@@ -1,0 +1,166 @@
+-- The state of a walk is the first phase carried on and, for each switch that is past, the change of the rate times powers of the
+-- length since then. No phase has to be found, and a switch that is a little off changes the state only a little.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use List, [], cond, false, true, inl, inr, ℕ, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path, which
+from Rattle.shared_motion.specs use advance, at, coded, lengths, Onward, Phase, sign, State3
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from native.Rat use leb→≤, ≤_antisymm
+from std.Bool use false≢true
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- The length since a switch, and 0 before it.
+abbrev pub since : ℚ → ℚ
+since s = cond (leb s Q0) Q0 s
+
+abbrev pub joined : State3 → State3 → State3
+joined x y = (x.0 ⊞ y.0, x.1 ⊞ y.1, x.2 ⊞ y.2)
+
+-- What a change c of the rate adds the length x later.
+abbrev pub bent : (c x : ℚ) → State3
+bent c x = advance c x (Q0, Q0, Q0)
+
+-- The switches of the phases, the first one at 0, after the rate k.
+abbrev pub switched : ℚ → List Phase → ℚ → State3
+switched k [] s = (Q0, Q0, Q0)
+switched k (p ∷ ps) s = joined (bent (sign p.1 ⊟ k) (since s)) (switched (sign p.1) ps (s ⊟ p.0))
+
+pub same3 : (x y : State3) → x.0 ≡ y.0 → x.1 ≡ y.1 → x.2 ≡ y.2 → x ≡ y
+same3 x y a w q = λ i. (a i, w i, q i)
+
+past : (x y : ℚ) → leb x y ≡ false → y ≺ x
+past x y no' le = false≢true (sym no' ∙ leb_yes x y le)
+
+since-late : (s : ℚ) → s ≼ Q0 → since s ≡ Q0
+since-late s h = ap (λ b. cond b Q0 s) (leb_yes s Q0 h)
+
+since-past : (s : ℚ) → Q0 ≼ s → since s ≡ s
+since-past s h = elim (which (leb s Q0)) [
+    | inl le ↦ ap (λ b. cond b Q0 s) le ∙ ≤_antisymm _ _ h (leb→≤ s Q0 (of_path (leb s Q0) le))
+    | inr gt ↦ ap (λ b. cond b Q0 s) gt
+  ]
+
+none-yet : (k : ℚ) (ps : List Phase) (s : ℚ) → Onward ps → s ≼ Q0 → switched k ps s ≡ (Q0, Q0, Q0)
+none-yet k [] s on h = refl
+none-yet k (p ∷ ps) s on h =
+    let left = none-yet (sign p.1) ps (s ⊟ p.0) on.1 (lin (h & on.0) (reify atom) unfold follows in tt) in
+    let c = sign p.1 ⊟ k in
+    ap (λ x. joined (bent c x) (switched (sign p.1) ps (s ⊟ p.0))) (since-late s h) ∙ ap (λ y. joined (bent c Q0) y) left
+        ∙ same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+-- The rate k up to s, and the rate j instead.
+turned : (k j s : ℚ) (x y : State3) → joined (advance k s x) (joined (bent (j ⊟ k) s) y) ≡ joined (advance j s x) y
+turned k j s x y = same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+further : (k l s : ℚ) (x : State3) → advance k (s ⊟ l) (advance k l x) ≡ advance k s x
+further k l s x = same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+alone : (x : State3) → x ≡ joined x (Q0, Q0, Q0)
+alone x = same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+stood : (k : ℚ) (x : State3) → x ≡ joined (advance k Q0 x) (Q0, Q0, Q0)
+stood k x = same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+pub walk-switched : (k : ℚ) (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → Q0 ≼ s → s ≼ lengths ps → (at ps s x).0 ≡ joined (advance k s x) (switched k ps s)
+walk-switched k [] s x on s0 end = stood k x ∙ ap (λ r. joined (advance k r x) (Q0, Q0, Q0)) (≤_antisymm _ _ s0 end)
+walk-switched k (p ∷ ps) s x on s0 end =
+    let j = sign p.1 in
+    let later = switched j ps (s ⊟ p.0) in
+    let begun : joined (advance k s x) (switched k (p ∷ ps) s) ≡ joined (advance j s x) later =
+        ap (λ r. joined (advance k s x) (joined (bent (j ⊟ k) r) later)) (since-past s s0) ∙ turned k j s x later in
+    elim (which (leb s p.0)) [
+      | inl le ↦
+          let short : s ≼ p.0 = leb→≤ s p.0 (of_path (leb s p.0) le) in
+          ap (λ b. (cond b (advance j s x, p.1) (at ps (s ⊟ p.0) (advance j p.0 x))).0) le ∙ alone (advance j s x)
+              ∙ ap (λ y. joined (advance j s x) y) (sym (none-yet j ps (s ⊟ p.0) on.1 (lin short (reify atom) unfold follows in tt))) ∙ sym begun
+      | inr gt ↦
+          let long : p.0 ≼ s = lin (past s p.0 gt) (reify atom) unfold follows in tt in
+          ap (λ b. (cond b (advance j s x, p.1) (at ps (s ⊟ p.0) (advance j p.0 x))).0) gt
+              ∙ walk-switched j ps (s ⊟ p.0) (advance j p.0 x) on.1 (lin long (reify atom) unfold follows in tt) (lin end (reify atom) unfold follows in tt)
+              ∙ ap (λ y. joined y later) (further j p.0 s x) ∙ sym begun
+    ]
+
+-- ---- One function of the length since each switch
+
+-- The changes of the rate, each times g of the length since then.
+abbrev pub swept : (ℚ → ℚ) → ℚ → List Phase → ℚ → ℚ
+swept g k [] s = Q0
+swept g k (p ∷ ps) s = (sign p.1 ⊟ k) ⊠ g s ⊞ swept g (sign p.1) ps (s ⊟ p.0)
+
+abbrev pub squared : ℚ → ℚ
+squared x = since x ⊠ since x
+
+abbrev pub cubed : ℚ → ℚ
+cubed x = since x ⊠ since x ⊠ since x
+
+pub swept-is : (k : ℚ) (ps : List Phase) (s : ℚ)
+    → switched k ps s ≡ (swept since k ps s, (1 // 2) ⊠ swept squared k ps s, swept cubed k ps s)
+swept-is k [] s = same3 _ _ refl (ring (reify atom) (unfold alike in tt)) refl
+swept-is k (p ∷ ps) s =
+    ap (λ y. joined (bent (sign p.1 ⊟ k) (since s)) y) (swept-is (sign p.1) ps (s ⊟ p.0))
+    ∙ same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+-- 1 from a switch on.
+abbrev pub gone : ℚ → ℚ
+gone x = cond (leb Q0 x) (1 // 1) Q0
+
+ahead : (k : ℚ) (ps : List Phase) (s : ℚ) → Onward ps → s ≺ Q0 → swept gone k ps s ≡ Q0
+ahead k [] s on h = refl
+ahead k (p ∷ ps) s on h =
+    let left = ahead (sign p.1) ps (s ⊟ p.0) on.1 (λ back. h (lin (back & on.0) (reify atom) unfold follows in tt)) in
+    let none : gone s ≡ Q0 = elim (which (leb Q0 s)) [
+      | inl up ↦ absurd (h (leb→≤ Q0 s (of_path _ up)))
+      | inr down ↦ ap (λ b. cond b (1 // 1) Q0) down
+    ] in
+    ap (λ x. (sign p.1 ⊟ k) ⊠ x ⊞ swept gone (sign p.1) ps (s ⊟ p.0)) none ∙ ap (λ y. (sign p.1 ⊟ k) ⊠ Q0 ⊞ y) left
+      ∙ ring (reify atom) (unfold alike in tt)
+
+-- The rate is that of the start with its changes.
+pub coded-swept : (k : ℚ) (ps : List Phase) (s : ℚ) → Onward ps → Q0 ≼ s → s ≺ lengths ps → sign (coded ps s) ≡ k ⊞ swept gone k ps s
+coded-swept k [] s on s0 end = absurd (end s0)
+coded-swept k (p ∷ ps) s on s0 end =
+    let j = sign p.1 in
+    let now : gone s ≡ 1 // 1 = ap (λ b. cond b (1 // 1) Q0) (leb_yes Q0 s s0) in
+    let step : k ⊞ swept gone k (p ∷ ps) s ≡ j ⊞ swept gone j ps (s ⊟ p.0) =
+      ap (λ x. k ⊞ ((j ⊟ k) ⊠ x ⊞ swept gone j ps (s ⊟ p.0))) now ∙ ring (reify atom) (unfold alike in tt) in
+    elim (which (leb p.0 s)) [
+      | inl over ↦
+          let after = leb→≤ p.0 s (of_path _ over) in
+          ap (λ b. sign (cond b (coded ps (s ⊟ p.0)) p.1)) over
+          ∙ coded-swept j ps (s ⊟ p.0) on.1 (lin after (reify atom) unfold follows in tt)
+              (λ back. end (lin back (reify atom) unfold follows in tt))
+          ∙ sym step
+      | inr under ↦
+          let short = past p.0 s under in
+          ap (λ b. sign (cond b (coded ps (s ⊟ p.0)) p.1)) under
+          ∙ (ring (reify atom) (unfold alike in tt) ∙ ap (λ y. j ⊞ y) (sym (ahead j ps (s ⊟ p.0) on.1 (λ back. short (lin back (reify atom) unfold follows in tt)))))
+          ∙ sym step
+    ]
+
+-- ---- Before the last of more phases
+
+pub at-more : (ps qs : List Phase) (s : ℚ) (x : State3) → Q0 ≼ s → s ≺ lengths ps → at (ps ++ qs) s x ≡ at ps s x
+at-more [] qs s x s0 end = absurd (end s0)
+at-more (p ∷ ps) qs s x s0 end = elim (which (leb s p.0)) [
+    | inl le ↦
+        ap (λ b. cond b (advance (sign p.1) s x, p.1) (at (ps ++ qs) (s ⊟ p.0) (advance (sign p.1) p.0 x))) le
+        ∙ sym (ap (λ b. cond b (advance (sign p.1) s x, p.1) (at ps (s ⊟ p.0) (advance (sign p.1) p.0 x))) le)
+    | inr gt ↦
+        let long = past s p.0 gt in
+        ap (λ b. cond b (advance (sign p.1) s x, p.1) (at (ps ++ qs) (s ⊟ p.0) (advance (sign p.1) p.0 x))) gt
+        ∙ at-more ps qs (s ⊟ p.0) (advance (sign p.1) p.0 x) (lin long (reify atom) unfold follows in tt)
+            (λ back. end (lin back (reify atom) unfold follows in tt))
+        ∙ sym (ap (λ b. cond b (advance (sign p.1) s x, p.1) (at ps (s ⊟ p.0) (advance (sign p.1) p.0 x))) gt)
+  ]
+
+pub coded-more : (ps qs : List Phase) (s : ℚ) → Q0 ≼ s → s ≺ lengths ps → coded (ps ++ qs) s ≡ coded ps s
+coded-more [] qs s s0 end = absurd (end s0)
+coded-more (p ∷ ps) qs s s0 end = elim (which (leb p.0 s)) [
+    | inl over ↦
+        let after = leb→≤ p.0 s (of_path _ over) in
+        ap (λ b. cond b (coded (ps ++ qs) (s ⊟ p.0)) p.1) over
+        ∙ coded-more ps qs (s ⊟ p.0) (lin after (reify atom) unfold follows in tt) (λ back. end (lin back (reify atom) unfold follows in tt))
+        ∙ sym (ap (λ b. cond b (coded ps (s ⊟ p.0)) p.1) over)
+    | inr under ↦ ap (λ b. cond b (coded (ps ++ qs) (s ⊟ p.0)) p.1) under ∙ sym (ap (λ b. cond b (coded ps (s ⊟ p.0)) p.1) under)
+  ]

@@ -3,7 +3,7 @@
 // Limits that differ by direction: "the library takes limits per direction" in spec/motion.md.
 
 use ramps::input::{finite, limit};
-use ramps::nat::{D, at_most, constant, decode, minus, plus, times};
+use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, minus, plus, plus_counted, times, times_counted};
 
 use crate::extended::{served, usual};
 use crate::input::{Control, Input, Limits};
@@ -83,44 +83,53 @@ fn larger(x: u64, y: u64) -> u64
 }
 
 // The limit a that applies to a state of the size x: x itself where that is past a by at most 10⁻¹² of m, the larger of the two limits.
+// `work` gets the steps, here and in the next two.
 #[total]
-fn eased(x: u64, a: u64, m: u64) -> u64
+fn eased(x: u64, a: u64, m: u64, work: &mut u64) -> u64
     ensures { result ≡ eased_as x a m }
+    ensures steps { work.new ≤ work.old + 14000 }
+    ensures grows { work.old ≤ work.new }
 {
     if x <= a {
         return a;
     }
-    let scale = constant(1000000000000, 0);
-    let bound = plus(&times(&decode(a), &scale), &decode(m));
-    if at_most(&times(&decode(x), &scale), &bound) { x } else { a }
+    let scale = constant_counted(1000000000000, 0, work);
+    let bound = plus_counted(&times_counted(&decode_counted(a, work), &scale, work), &decode_counted(m, work), work);
+    if at_most_counted(&times_counted(&decode_counted(x, work), &scale, work), &bound, work) { x } else { a }
 }
 
 // The upper limit h that applies to the state x, and the size l of the lower one.
 #[total]
-fn upper(x: u64, h: u64, m: u64) -> u64
+fn upper(x: u64, h: u64, m: u64, work: &mut u64) -> u64
     ensures { result ≡ upper_as x h m }
+    ensures steps { work.new ≤ work.old + 14000 }
+    ensures grows { work.old ≤ work.new }
 {
-    if x < SIGN { eased(x, h, m) } else { h }
+    if x < SIGN { eased(x, h, m, work) } else { h }
 }
 
 #[total]
-fn lower(x: u64, l: u64, m: u64) -> u64
+fn lower(x: u64, l: u64, m: u64, work: &mut u64) -> u64
     ensures { result ≡ lower_as x l m }
+    ensures steps { work.new ≤ work.old + 14000 }
+    ensures grows { work.old ≤ work.new }
 {
-    if x < SIGN { l } else { eased(x - SIGN, l, m) }
+    if x < SIGN { l } else { eased(x - SIGN, l, m, work) }
 }
 
 // The acceleration limits that apply: the size of the lower one, and the upper one.
 #[total]
-fn rates(input: &Input) -> (u64, u64)
+pub(crate) fn rates_counted(input: &Input, work: &mut u64) -> (u64, u64)
     ensures { result ≡ rates_as input.now }
     ensures size { Ranging input.now → (result.0 < 9223372036854775808) × (result.1 < 9223372036854775808) }
+    ensures steps { work.new ≤ work.old + 28000 }
+    ensures grows { work.old ≤ work.new }
 {
     let h = input.limits.a_max.to_bits();
     let l = low(h, input.limits.a_min.to_bits());
     let m = larger(h, l);
     let a0 = input.current.a.to_bits();
-    (lower(a0, l, m), upper(a0, h, m))
+    (lower(a0, l, m, work), upper(a0, h, m, work))
 }
 
 // 2j times the speed that is left when the acceleration is taken away.
@@ -167,8 +176,8 @@ pub(crate) fn speeds(input: &Input) -> (u64, u64)
     let j = input.limits.j_max.to_bits();
     let t = left(v0, input.current.a.to_bits(), j);
     let y = times(&constant(2, 0), &decode(j));
-    let high = cleared(&t, &y, h, m, upper(v0, h, m));
-    (cleared(&minus(t), &y, l, m, lower(v0, l, m)), high)
+    let high = cleared(&t, &y, h, m, upper(v0, h, m, &mut 0));
+    (cleared(&minus(t), &y, l, m, lower(v0, l, m, &mut 0)), high)
 }
 
 // A finite number in [-l, h].
@@ -253,8 +262,8 @@ fn pair_near(x: u64, hi: u64, lo: u64) -> bool
 {
     let l = low(hi, lo);
     let m = larger(hi, l);
-    let least = lower(x, l, m);
-    let most = upper(x, hi, m);
+    let least = lower(x, l, m, &mut 0);
+    let most = upper(x, hi, m, &mut 0);
     limit(least) && (limit(most) && among(x, least, most))
 }
 

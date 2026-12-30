@@ -17,7 +17,7 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use
     Unramped, At-target, Keeps-motion, Slow-at, grouped, passed-on, rate, span, watched
-from Rattle.joint_modes.specs.Clock use Room, held, on, stepped
+from Rattle.joint_modes.specs.Clock use Later, Room, held, on, stepped
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use
     clock-Clock, timing-Timing,
@@ -28,11 +28,11 @@ from Rattle.outside.types use parts-Motion
 use Rattle.outside_joints.specs as W
 pub from Rattle.outside_joints.specs use BoundsOn, Covers, Past, StateOn, WaysOn
 from Rattle.motion.specs.Sides use Inside, a-room, a-sides, even, sided, v-room, v-sides
-from Rattle.outside_joints.specs.Clock use Placed
+from Rattle.outside_joints.specs.Clock use Placed, Reads
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
 from Rattle.shared_motion.specs use Formed
-from Rattle.motion.specs.Stop use halt, still, Stoppable as Steadied
+from Rattle.motion.specs.Stop use halt, still
 from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput as Refused
 from native.List use get_elem?, replicate
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -240,6 +240,10 @@ Goes δ whole fresh h o next =
     Room δ h.clock × Answers h.motion whole (coming δ h) (fresh && is-new h.clock) o × Told (coming δ h) o.time
     × (next ≡ onward δ h o.state) × (coming δ h ≡ had δ h ⊞ value (to_bits δ)) × (Q0 ≺ value (to_bits δ))
 
+-- What the next cycle of the motion h commands.
+abbrev pub Ahead : Float → Bool → several-Held → (input-State × Bool × Float) → Type 0
+Ahead δ whole h out = (next : clock-Clock) → Later δ h.clock (Some next) → Reads whole h.motion next δ out
+
 -- It has none: the clock has ended, or a value is too large for binary64, or the words are not a motion.
 abbrev pub Halted : Float → Bool → several-Held → Type 0
 Halted δ whole h = (¬ (Room δ h.clock)) ⊎ ((t : ℚ) × Placed whole h.motion (coming δ h) t × StateOn h.motion t (Err Refused))
@@ -420,12 +424,6 @@ Brakes-at _ _ _ = Lift ⊥
 -- A state has been commanded, and there is one entry of limits for each joint.
 abbrev pub Stoppable : Controller → List input-Limits → Type 0
 Stoppable c ls = (c.mode ≢ Idle) × (0 < c.size) × (c.size ≤ length c.held) × (length ls ≡ c.size)
-
--- The acceleration of each joint is within the limits given for its stop, and its jerk has one. From such a start the contract of `outside` has one
--- stop. That it has one from any other is not proved.
-abbrev pub Straight : Controller → List input-Limits → Type 0
-Straight c ls = (n : ℕ) (h : several-Held) (l : input-Limits) → get_elem? c.held n ≡ Some h → get_elem? ls n ≡ Some l
-    → Steadied h.joint.input.current l
 
 -- Every joint gets its own stop. It is refused only if a joint cannot stop on its own, and the first such joint is named, or if there
 -- is nothing to stop; then nothing changes.

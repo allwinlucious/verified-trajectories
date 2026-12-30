@@ -1,6 +1,6 @@
--- The least stop by its formula: a ramp of the acceleration to a peak, a hold, and a ramp to 0, each length rounded down. The state fixes every word
--- of it, so there is one answer.
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌ as ◌+ₙ◌
+-- The least change of the speed by its formula: a ramp of the acceleration to a peak, a hold, and a ramp to 0, each length rounded down. The start s, the
+-- end e and the limits fix every word of it, so there is one answer. A stop is that to the speed 0.
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌ as ◌+ₙ◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
 from RattleFloats.Ieee use binary64
@@ -13,38 +13,50 @@ from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
 from reals.Rational.Rat use abs, ℚ, leb, nat, neg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌ as ◌≺◌
 
-from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, TrajectoryDuration
-from Rattle.motion.specs use Ends-a, Ends-v, Finite, flag, infinity, Limit, signed, Under, value
+from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, LimitRange, TrajectoryDuration
+from Rattle.motion.specs use Ends-a, Ends-v, Finite, flag, infinity, Limit, signed, Under, value, Zero
 from Rattle.motion.specs.Sides use a-low, a-most, Inside as Between
 from RattleFloats.Ieee use Float, binary64, of_bits
 
 abbrev pub zero : Float
 zero = of_bits binary64 0
 
--- The limits that a stop reads are in their ranges, and the acceleration is within its own.
+-- The end: a speed, and no acceleration.
+abbrev pub Settles : input-State → Type 0
+Settles e = Finite (to_bits e.v) × Zero (to_bits e.a)
+
+-- How much faster the joint is than it shall be.
+abbrev pub gap : input-State → input-State → ℚ
+gap s e = value (to_bits s.v) - value (to_bits e.v)
+
+-- A limit of the acceleration: one that is served, or 10⁹, which stands in where there is none.
+abbrev pub Rate : ℕ → Type 0
+Rate w = (4722366482869645 // (2 ^ 72) ≤ value w) × (value w ≤ 1000000000 // 1)
+
+-- The limits that are read are in their ranges, and the acceleration is within its own.
 abbrev pub Slowable : input-State → input-Limits → Type 0
 Slowable s l =
-    (Finite (to_bits s.v) × Finite (to_bits s.a)) × (Limit (a-low l) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max))
+    (Finite (to_bits s.v) × Finite (to_bits s.a)) × (Rate (a-low l) × Rate (to_bits l.a_max) × Limit (to_bits l.j_max))
     × Between (value (to_bits s.a)) (value (a-low l)) (value (to_bits l.a_max))
 
--- 2j times the speed that is left when the acceleration is taken away at full jerk. The joint is pushed down from a speed above 0, and up from any other.
-abbrev pub settling : input-State → input-Limits → ℚ
-settling s l =
+-- 2j times what is left of the gap when the acceleration is taken away at full jerk. The joint is pushed down where that is above 0, and else up.
+abbrev pub settling : input-State → input-State → input-Limits → ℚ
+settling s e l =
     let b = value (to_bits s.a) in
-    nat 2 * value (to_bits l.j_max) * value (to_bits s.v) + cond (leb 𝟘 b) (b * b) (neg (b * b))
+    nat 2 * value (to_bits l.j_max) * gap s e + cond (leb 𝟘 b) (b * b) (neg (b * b))
 
 abbrev pub Pushed : (down : Bool) → ℚ → Type 0
 Pushed down u = cond down (𝟘 ≺ u) (u ≤ 𝟘)
 
--- In the direction of the push: the acceleration at the start, the limit for it as a word, and a² less 2j times the speed.
+-- In the direction of the push: the acceleration at the start, the limit for it as a word, and a² less 2j times the gap.
 abbrev pub start-rate : Bool → input-State → ℚ
 start-rate down s = signed down (value (to_bits s.a))
 
 abbrev pub most-rate : Bool → input-Limits → ℕ
 most-rate down l = cond down (a-low l) (to_bits l.a_max)
 
-abbrev pub needed : Bool → input-State → input-Limits → ℚ
-needed down s l = value (to_bits s.a) * value (to_bits s.a) - nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v))
+abbrev pub needed : Bool → input-State → input-State → input-Limits → ℚ
+needed down s e l = value (to_bits s.a) * value (to_bits s.a) - nat 2 * value (to_bits l.j_max) * signed down (gap s e)
 
 abbrev pub Squares : ℕ → ℚ → Type 0
 Squares w x = nat 2 * (value w * value w) ≤ x
@@ -57,19 +69,15 @@ Peak top x p = Squares p x × ((p ≡ top) ⊎ ((p < top) × (x ≺ nat 2 * (val
 abbrev pub peak-of : (a j : ℚ) → ℕ → ℚ
 peak-of a j w0 = a + value w0 * j
 
--- What the hold is computed with: the limit A, or the peak that is reached where the first ramp is longer than that from -A.
-abbrev pub held-rate : (a A q : ℚ) → ℚ
-held-rate a A q = cond (leb (neg A) a) A q
-
 abbrev pub Floor : (m y : ℚ) → ℕ → Type 0
 Floor m y w = Under m y 0 infinity w
 
 abbrev pub Lengths : (a j x : ℚ) → (top p w0 w1 w2 : ℕ) → Type 0
 Lengths a j x top p w0 w1 w2 =
     let q = peak-of a j w0 in
-    let r = held-rate a (value top) q in
+    let A = value top in
     Peak top x p × Floor (value p - a) j w0
-    × (((p < top) × (w1 ≡ 0)) ⊎ ((p ≡ top) × Floor (x - nat 2 * (r * r)) (nat 2 * r * j) w1))
+    × (((p < top) × (w1 ≡ 0)) ⊎ ((p ≡ top) × Floor (x - nat 2 * (A * A)) (nat 2 * A * j) w1))
     × (((q ≺ 𝟘) × (w2 ≡ 0)) ⊎ ((𝟘 ≤ q) × Floor q j w2))
 
 -- What the lengths ask of the start: its acceleration is within the limit in the direction of the push, and once it is gone the joint moves the
@@ -79,48 +87,67 @@ Startable a j x top =
     ((1 // (2 ^ 20) ≤ j) × (j ≤ nat 1000000000) × (1 // (2 ^ 20) ≤ value top) × (value top ≤ nat 1000000000) × (neg (nat 1000000000) ≤ a) × (a ≤ value top))
     × (𝟘 ≤ x) × (𝟘 ≤ a → (nat 2 * (a * a) ≤ x) × ((w : ℕ) × (w < 9223372036854775808) × (a ≡ value w)))
 
-abbrev pub Brakes : input-State → input-Limits → (down : Bool) → (p w0 w1 w2 : ℕ) → Type 0
-Brakes s l down p w0 w1 w2 =
-    Pushed down (settling s l) × Lengths (start-rate down s) (value (to_bits l.j_max)) (needed down s l) (most-rate down l) p w0 w1 w2
+abbrev pub Brakes : input-State → input-State → input-Limits → (down : Bool) → (p w0 w1 w2 : ℕ) → Type 0
+Brakes s e l down p w0 w1 w2 =
+    Pushed down (settling s e l) × Lengths (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l) p w0 w1 w2
 
-abbrev pub braking-words : input-State → input-Limits → (down : Bool) → (w0 w1 w2 : ℕ) → sample-Trajectory
-braking-words s l down w0 w1 w2 = record {
-  row = 1; flip = flag down; p0 = to_bits s.p; v0 = to_bits s.v; a0 = to_bits s.a; pf = 0; vf = to_bits zero; af = to_bits zero;
+abbrev pub braking-words : input-State → input-State → input-Limits → (down : Bool) → (w0 w1 w2 : ℕ) → sample-Trajectory
+braking-words s e l down w0 w1 w2 = record {
+  row = 1; flip = flag down; p0 = to_bits s.p; v0 = to_bits s.v; a0 = to_bits s.a; pf = 0; vf = to_bits e.v; af = to_bits e.a;
   j = to_bits l.j_max; lim = 0; w0 = w0; w1 = w1; w2 = w2; w3 = 0; w4 = 0;
 }
 
--- The one stop, unless it takes more than 7000 s.
-abbrev pub Braked : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
-Braked s l (Ok tr) =
-    (down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s l down p w0 w1 w2 × (value w0 + value w1 + value w2 ≤ nat 7000) × (tr ≡ braking-words s l down w0 w1 w2)
-Braked s l (Err e) =
-    (e ≡ TrajectoryDuration) × ((down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s l down p w0 w1 w2 × (nat 7000 ≺ value w0 + value w1 + value w2))
+-- If the acceleration has no limit, the limits l only stand in for that, and the peak has to stay below them.
+abbrev pub Clear : (free : Bool) → input-Limits → (down : Bool) → ℕ → Type 0
+Clear free l down p = free ≡ true → p < most-rate down l
 
--- How near to rest every stop ends, by the larger limit of the acceleration and by the time that it takes.
-abbrev pub Rests : input-Limits → Result sample-Trajectory input-Error → Type 0
-Rests l (Ok tr) =
-    let W = a-most l in
+-- The one motion, unless it takes more than 7000 s or needs the acceleration that stands in for no limit.
+abbrev pub Braked : (free : Bool) → input-State → input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
+Braked free s e l (Ok tr) =
+    (down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s e l down p w0 w1 w2 × Clear free l down p × (value w0 + value w1 + value w2 ≤ nat 7000) × (tr ≡ braking-words s e l down w0 w1 w2)
+Braked free s e l (Err r) =
+    ((r ≡ TrajectoryDuration) × ((down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s e l down p w0 w1 w2 × Clear free l down p × (nat 7000 ≺ value w0 + value w1 + value w2)))
+    ⊎ ((r ≡ LimitRange) × (free ≡ true) × ((down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s e l down p w0 w1 w2 × (p ≡ most-rate down l)))
+
+-- How near to its end the motion comes, by an acceleration W and by the time that it takes.
+abbrev pub Rests-by : input-State → ℚ → Result sample-Trajectory input-Error → Type 0
+Rests-by e W (Ok tr) =
     let T = value tr.w0 + value tr.w1 + value tr.w2 in
-    Ends-a tr 𝟘 (nat 4 * unit_error binary64 * W + (1 // (2 ^ 1000)) * W) × Ends-v tr 𝟘 (nat 8 * unit_error binary64 * W * T + (1 // (2 ^ 1000)) * W)
-Rests l (Err e) = ⊤
+    Ends-a tr 𝟘 (nat 4 * unit_error binary64 * W + (1 // (2 ^ 1000)) * W) × Ends-v tr (value (to_bits e.v)) (nat 8 * unit_error binary64 * W * T + (1 // (2 ^ 1000)) * W)
+Rests-by e W (Err r) = ⊤
 
--- ---- No stop is shorter
+-- By the larger limit of the acceleration; and without such a limit by the accelerations of the motion itself, at its start and at its peak.
+abbrev pub Rests : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
+Rests e l r = Rests-by e (a-most l) r
 
--- A stop in the time t: the acceleration goes from that of the state to 0 within its limits and changes no faster than the jerk limit, and the
--- speed goes to 0. No limit of the speed is asked.
-abbrev pub Other-stop : input-State → input-Limits → ℝ → Type 1
-Other-stop s l t =
-    ChangesIn (C.neg (real (value (to_bits s.v)))) (real (value (to_bits s.a))) C.𝟘 (real (value (a-low l))) (real (value (to_bits l.a_max))) (real (value (to_bits l.j_max))) t
+abbrev pub Rests-free : input-State → input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
+Rests-free s e l r =
+    (r ≡ Err TrajectoryDuration) ⊎ (r ≡ Err LimitRange)
+    ⊎ ((down : Bool) × (p : ℕ) × Peak (most-rate down l) (needed down s e l) p × Rests-by e (abs (value (to_bits s.a)) + value p + 1 // (2 ^ 20)) r)
 
--- A stop of the time T is not longer than any other. Only where the first ramp starts farther from 0 than the limit A in the direction of the push
--- goes, which takes limits that differ by direction, it can be longer, by the share 2⁻⁵⁰ |a| / A.
-abbrev pub Unbeaten : input-State → input-Limits → Bool → ℚ → Type 1
-Unbeaten s l down T =
-    let A = value (most-rate down l) in
-    let a = start-rate down s in
-    (t : ℝ) → Other-stop s l t
-    → (neg A ≤ a → C.◌≤◌ (real T) t) × (C.◌≤◌ (C.◌*◌ (real A) (real T)) (C.◌*◌ (real (A + (1 // (2 ^ 50)) * abs a)) t))
+-- ---- No motion is shorter
 
-abbrev pub Soonest : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Soonest s l (Ok tr) = (down : Bool) × Pushed down (settling s l) × Unbeaten s l down (value tr.w0 + value tr.w1 + value tr.w2)
-Soonest s l (Err e) = (down : Bool) × Pushed down (settling s l) × (T : ℚ) × (nat 7000 ≺ T) × Unbeaten s l down T
+-- One in the time t: the acceleration goes from that of the start to 0 within its limits and changes no faster than the jerk limit, and the speed
+-- goes to that of the end. No limit of the speed is asked.
+abbrev pub Other-stop : input-State → input-State → input-Limits → ℝ → Type 1
+Other-stop s e l t =
+    ChangesIn (C.neg (real (gap s e))) (real (value (to_bits s.a))) C.𝟘 (real (value (a-low l))) (real (value (to_bits l.a_max))) (real (value (to_bits l.j_max))) t
+
+-- A motion of the time T is not longer than any other.
+abbrev pub Unbeaten : input-State → input-State → input-Limits → ℚ → Type 1
+Unbeaten s e l T = (t : ℝ) → Other-stop s e l t → C.◌≤◌ (real T) t
+
+abbrev pub Soonest : input-State → input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+Soonest s e l (Ok tr) = Unbeaten s e l (value tr.w0 + value tr.w1 + value tr.w2)
+Soonest s e l (Err r) = (T : ℚ) × (nat 7000 ≺ T) × Unbeaten s e l T
+
+-- Without a limit of the acceleration: not longer than any motion under a limit B of it, from the one that stands in for it on.
+abbrev pub Unbeaten-free : input-State → input-State → input-Limits → Bool → ℚ → Type 1
+Unbeaten-free s e l down T =
+    (B : ℚ) (t : ℝ) → value (most-rate down l) ≤ B
+    → ChangesIn (C.neg (real (gap s e))) (real (value (to_bits s.a))) C.𝟘 (real B) (real B) (real (value (to_bits l.j_max))) t → C.◌≤◌ (real T) t
+
+abbrev pub Soonest-free : input-State → input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+Soonest-free s e l (Ok tr) = (down : Bool) × Pushed down (settling s e l) × Unbeaten-free s e l down (value tr.w0 + value tr.w1 + value tr.w2)
+Soonest-free s e l (Err TrajectoryDuration) = (down : Bool) × Pushed down (settling s e l) × (T : ℚ) × (nat 7000 ≺ T) × Unbeaten-free s e l down T
+Soonest-free s e l (Err _) = Lift ⊤

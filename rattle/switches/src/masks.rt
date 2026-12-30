@@ -1,0 +1,116 @@
+#![dialect(Rattle)]
+
+//! Comparisons and choices, lane by lane.
+
+use std::simd::StdFloat;
+use std::simd::prelude::*;
+
+ghost { from Prim.Native.Nat use ◌^◌ };
+ghost { from Rattle.switches.specs use Each, Is, Lost, Lost_product, Wide, at, on };
+ghost { from RattleFloats.Ieee use eq, lt, neg as negated };
+ghost { from RattleFloats.Value use val };
+ghost { from Rattle.pairs.specs use Upto };
+ghost { from reals.Rational.Rat use abs, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+
+/// `a < b`.
+#[inline(always)]
+#[total]
+pub fn below(a: f64x4, b: f64x4) -> mask64x4
+    ensures { Each λ i. on result i ≡ lt (at a i) (at b i) }
+    ensures wide { Wide result }
+{
+    a.simd_lt(b)
+}
+
+#[inline(always)]
+#[total]
+pub fn equal(a: f64x4, b: f64x4) -> mask64x4
+    ensures { Each λ i. on result i ≡ eq (at a i) (at b i) }
+    ensures wide { Wide result }
+{
+    a.simd_eq(b)
+}
+
+#[inline(always)]
+#[total]
+pub fn both(m: mask64x4, k: mask64x4) -> mask64x4
+    requires { Wide m × Wide k }
+    ensures { Each λ i. on result i ≡ on m i && on k i }
+    ensures wide { Wide result }
+{
+    m & k
+}
+
+#[inline(always)]
+#[total]
+pub fn either(m: mask64x4, k: mask64x4) -> mask64x4
+    requires { Wide m × Wide k }
+    ensures { Each λ i. on result i ≡ on m i || on k i }
+    ensures wide { Wide result }
+{
+    m | k
+}
+
+/// Where one of the two is set, and not both.
+#[inline(always)]
+#[total]
+pub fn differ(m: mask64x4, k: mask64x4) -> mask64x4
+    requires { Wide m × Wide k }
+    ensures { Each λ i. on result i ≡ specs.differ (on m i) (on k i) }
+    ensures wide { Wide result }
+{
+    m ^ k
+}
+
+#[inline(always)]
+#[total]
+pub fn unless(m: mask64x4) -> mask64x4
+    requires { Wide m }
+    ensures { Each λ i. on result i ≡ not (on m i) }
+    ensures wide { Wide result }
+{
+    !m
+}
+
+/// `a` where the mask is set, and else `b`.
+#[inline(always)]
+#[total]
+pub fn pick(mask: mask64x4, a: f64x4, b: f64x4) -> f64x4
+    ensures { Each λ i. at result i ≡ cond (on mask i) (at a i) (at b i) }
+{
+    mask.select(a, b)
+}
+
+#[inline(always)]
+#[total]
+pub fn size(a: f64x4) -> f64x4
+    ensures { Each λ i. Is (at a i) (abs (val (at a i))) (at result i) }
+{
+    a.abs()
+}
+
+#[inline(always)]
+#[total]
+pub fn turned(a: f64x4) -> f64x4
+    ensures { Each λ i. at result i ≡ negated (at a i) }
+{
+    -a
+}
+
+/// The sum rounded.
+#[inline(always)]
+#[total]
+pub fn sum(a: f64x4, b: f64x4) -> f64x4
+    ensures { Each λ i. Upto 1000 (at a i) → Upto 1000 (at b i) → Lost (val (at a i) ⊞ val (at b i)) (at result i) }
+{
+    a + b
+}
+
+/// The product rounded.
+#[inline(always)]
+#[total]
+pub fn product(a: f64x4, b: f64x4) -> f64x4
+    ensures { Each λ i. Lost_product (at a i) (at b i) (at result i) }
+{
+    a * b
+}

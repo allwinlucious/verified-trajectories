@@ -1,0 +1,200 @@
+-- The word of a number from the floats of one lane: the first float, or the next one toward 0, which is the first times 1 - 2 ^ -53, rounded.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.motion.specs use Toward, mag, value, zero?
+from Rattle.motion.specs.Lemmas.Asked use word-same
+from Rattle.motion.specs.Lemmas.Round use abs-mag, choice, given, held-word, own-word
+from Rattle.motion.specs.Lemmas.Words use cleared, close, either, gap, high, negated, nonneg, tiny, zero-of, mono, strict, value-to_bits
+from Rattle.pairs.specs use part, power
+from Rattle.switches.crate.proofs.Steps use inside
+from Rattle.pairs.specs.Lemmas.Sizes use sizes
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fits, to_bits
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Proofs.Held use Held, abs_cases, fl_nearest
+from RattleFloats.Proofs.Rounding use fl-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from reals.Rational.Rat use ℚ, abs, nat, neg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_trans
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A float is at most the number of a word n, or at least that of the word after it.
+apart : (r : Float) (n : ℕ) → Good r → Q0 ≺ val r → n + 1 < 2 ^ 63 → (val r ≼ value n) ⊎ (value (n + 1) ≼ val r)
+apart r n R up small =
+    let w = to_bits binary64 r in
+    let is : value w ≡ val r = value-to_bits r R.0 R.1 in
+    let W : w < 2 ^ 63 = elim (either (2 ^ 63) w) [
+      | inl over ↦ absurd (up (lin (high w over & is) (reify atom) unfold follows in tt))
+      | inr it ↦ it
+    ] in
+    elim (either w n) [
+      | inl low ↦ inl (lin (mono w n low omega & is) (reify atom) unfold follows in tt)
+      | inr more ↦ inr (lin (mono (n + 1) w (omega only more) W & is) (reify atom) unfold follows in tt)
+    ]
+
+abbrev pub shrink : ℚ
+shrink = nat 1 ⊟ part 53
+
+pub before : (r : Float) (n : ℕ) → n + 1 < 9110782046170513408 → 1 // (2 ^ 1000) ≼ value n → Good r
+    → val r ≡ fl binary64 (value (n + 1) ⊠ shrink) → val r ≡ value n
+before r n small large R is =
+    let (g, step, least, most) = gap n omega large in
+    let x = value (n + 1) ⊠ shrink in
+    let p = value n in
+    let near = subst (λ z. abs (z ⊟ x) ≼ abs (p ⊟ x)) (sym is) (fl_nearest binary64 x p (held-word n omega)) in
+    let below : p ≼ x = lin (step & most) (reify atom) unfold follows in tt in
+    let size : abs (p ⊟ x) ≡ x ⊟ p = elim (abs_cases (p ⊟ x)) [
+      | inl (up, e) ↦ e ∙ ≤_antisymm _ _ (lin (up & below) (reify atom) unfold follows in tt) (lin (up & below) (reify atom) unfold follows in tt)
+      | inr (_, e) ↦ e ∙ ring (reify atom) (unfold alike in tt)
+    ] in
+    let s = inside _ _ near in
+    let least' : p ≼ val r = lin (s.1 & size) (reify atom) unfold follows in tt in
+    let some : Q0 ≺ val r = λ back. lin (back & least' & large) (reify atom) unfold follows in tt in
+    elim (apart r n R some omega) [
+      | inl low ↦ ≤_antisymm _ _ low least'
+      | inr far ↦ absurd (some (lin (far & s.0 & size & step & least & large) (reify atom) unfold follows in tt))
+    ]
+
+above : Q0 ≺ part 1000
+above = λ back. lin back (reify atom) unfold follows in tt
+
+pub cleared-of : (a : ℕ) → zero? a ≡ true → a % 9223372036854775808 ≡ 0
+cleared-of a is = grind
+
+-- Words of one number that is not 0.
+one-word : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → value a ≡ value b → part 1000 ≼ abs (value a) → a ≡ b
+one-word a b A B is large = elim (word-same a b A B is) [
+  | inl same ↦ same
+  | inr (none, _) ↦
+      let nothing : value a ≡ Q0 = zero-of a A (cleared-of a none) in
+      let size : abs (value a) ≡ Q0 = ap abs nothing ∙ O.abs_of_nonneg ℚ_algebra Q0 (O.≤_refl ℚ_algebra Q0) in
+      absurd (above (lin (large & size) (reify atom) unfold follows in tt))
+]
+
+long : power 990 ≺ power 1000
+long = λ back. lin back (reify atom) unfold follows in tt
+
+far : power 1000 ≼ value 9110782046170513408
+far = lin tt (reify atom) unfold follows in tt
+
+short : value 1 ≺ part 1000
+short = λ back. lin back (reify atom) unfold follows in tt
+
+-- The word before w, for a number that is neither tiny nor huge.
+around : (w : ℕ) → w < 2 ^ 63 → part 990 ≼ value w → value w ≼ power 990
+    → (w - 1 + 1 < 9110782046170513408) × (2 ≤ w) × (1 // (2 ^ 1000) ≼ value (w - 1)) × (w - 1 + 1 ≡ w)
+around w W large small =
+    let few : w < 9110782046170513408 = elim (either 9110782046170513408 w) [
+      | inl over ↦ absurd (long (lin (mono 9110782046170513408 w over W & far & small) (reify atom) unfold follows in tt))
+      | inr it ↦ it
+    ] in
+    let some : 2 ≤ w = elim (either 2 w) [
+      | inl it ↦ it
+      | inr under ↦ absurd (short (lin (mono w 1 (omega only under) omega & large) (reify atom) unfold follows in tt))
+    ] in
+    let back : w - 1 + 1 ≡ w = omega only some in
+    let near : value w ≼ value (w - 1) ⊞ value (w - 1) ⊠ (1 // (2 ^ 52)) ⊞ tiny =
+      subst (λ z. value z ≼ value (w - 1) ⊞ value (w - 1) ⊠ (1 // (2 ^ 52)) ⊞ tiny) back (close (w - 1) (omega only (some, W))) in
+    (subst (λ z. z < 9110782046170513408) (sym back) few, some, lin (near & large) (reify atom) unfold follows in tt, back)
+
+-- The word before that of h, toward 0.
+stepped : (h r : Float) → Good h → Good r → part 990 ≼ abs (val h) → abs (val h) ≼ power 990
+    → val r ≡ fl binary64 (val h ⊠ shrink) → to_bits binary64 r ≡ to_bits binary64 h - 1
+stepped h r H R large small is =
+    let w = to_bits binary64 h in
+    let W = to_bits-lt binary64 h H.1 in
+    let word : value w ≡ val h = value-to_bits h H.0 H.1 in
+    let own : value (to_bits binary64 r) ≡ val r = value-to_bits r R.0 R.1 in
+    let big : part 999 ≼ part 990 ⊠ nat 1 = lin tt (reify atom) unfold follows in tt in
+    elim (either (2 ^ 63) w) [
+      | inr low ↦
+          let up : Q0 ≼ val h = lin (nonneg w low & word) (reify atom) unfold follows in tt in
+          let size : abs (val h) ≡ val h = O.abs_of_nonneg ℚ_algebra _ up in
+          let (few, more, m-large, back) = around w low
+                (lin (word & size & large) (reify atom) unfold follows in tt) (lin (word & size & small) (reify atom) unfold follows in tt) in
+          let e : value (w - 1 + 1) ≡ val h = ap value back ∙ word in
+          let r-is : val r ≡ value (w - 1) = before r (w - 1) few m-large R (is ∙ ap (λ z. fl binary64 (z ⊠ shrink)) (sym e)) in
+          one-word _ _ (to_bits-lt binary64 r R.1) (omega only (W, more)) (own ∙ r-is)
+            (subst (λ z. part 1000 ≼ abs z) (sym (own ∙ r-is))
+              (≤_trans _ _ _ m-large (sizes (value (w - 1))).0))
+      | inl over ↦
+          let n = w - 2 ^ 63 in
+          let N : n < 2 ^ 63 = omega in
+          let split : n + 2 ^ 63 ≡ w = omega only over in
+          let flip : value n ≡ neg (val h) = lin (negated n N & ap value split & word) (reify atom) unfold follows in tt in
+          let down : Q0 ≼ neg (val h) = lin (nonneg n N & flip) (reify atom) unfold follows in tt in
+          let size : abs (val h) ≡ neg (val h) = O.abs_of_nonpos ℚ_algebra _ (lin down (reify atom) unfold follows in tt) in
+          let (few, more, m-large, back) = around n N
+                (lin (flip & size & large) (reify atom) unfold follows in tt) (lin (flip & size & small) (reify atom) unfold follows in tt) in
+          let (R', turned) = Good-neg r R in
+          let e : value (n - 1 + 1) ≡ neg (val h) = ap value back ∙ flip in
+          let turn : neg (val h ⊠ shrink) ≡ value (n - 1 + 1) ⊠ shrink = lin (multiple shrink e) (reify atom) unfold follows in tt in
+          let r-is : val (F.neg r) ≡ value (n - 1) =
+            before (F.neg r) (n - 1) few m-large R' (turned ∙ ap neg is ∙ sym (fl-neg binary64 _) ∙ ap (fl binary64) turn) in
+          let last : n - 1 + 2 ^ 63 ≡ w - 1 = omega only (over, more) in
+          let there : value (w - 1) ≡ neg (value (n - 1)) = ap value (sym last) ∙ negated (n - 1) (omega only (N, more)) in
+          let same : value (to_bits binary64 r) ≡ value (w - 1) =
+            lin (own & turned & r-is & there) (reify atom) unfold follows in tt in
+          one-word _ _ (to_bits-lt binary64 r R.1) (omega only W) same
+            (subst (λ z. part 1000 ≼ abs z) (sym (same ∙ there))
+              (≤_trans _ _ _ m-large (≤_trans _ _ _ (sizes (value (n - 1))).0 (subst (λ z. abs (value (n - 1)) ≼ z) (sym (O.abs-neg ℚ_algebra _)) (O.≤_refl ℚ_algebra _)))))
+    ]
+
+pub few : (h : Float) → Good h → abs (val h) ≼ power 990 → to_bits binary64 h % 9223372036854775808 < 9110782046170513408
+few h H small =
+    let w = to_bits binary64 h in
+    let W = to_bits-lt binary64 h H.1 in
+    let word : value w ≡ val h = value-to_bits h H.0 H.1 in
+    let n = w % 9223372036854775808 in
+    let size : value n ≡ abs (val h) = cleared w W ∙ ap mag word ∙ sym (abs-mag (val h)) in
+    elim (either 9110782046170513408 n) [
+      | inl over ↦ absurd (long (lin (mono 9110782046170513408 n over omega & far & size & small) (reify atom) unfold follows in tt))
+      | inr it ↦ it
+    ]
+
+-- The first float h and what the program gives: h, or h times 1 - 2 ^ -53 where the second float leads toward 0.
+pub told : (h l r : Float) (q off : ℚ) (down low : Bool) → Good h → Good r
+    → ((down ≡ true) × (val h ≺ Q0)) ⊎ ((down ≡ false) × (Q0 ≼ val h))
+    → ((low ≡ true) × (val l ≺ Q0)) ⊎ ((low ≡ false) × (Q0 ≺ val l))
+    → val h ≡ fl binary64 (val h ⊞ val l) → abs ((val h ⊞ val l) ⊟ q) ≼ off → off ≺ abs (val l)
+    → part 990 ≼ abs (val h) → abs (val h) ≼ power 990
+    → val r ≡ cond down (cond low (val h) (fl binary64 (val h ⊠ shrink))) (cond low (fl binary64 (val h ⊠ shrink)) (val h))
+    → Toward (to_bits binary64 r) (1 // (2 ^ 0)) q
+told h l r q off down low H R way part' normal near less large small is =
+    let w = to_bits binary64 h in
+    let W = to_bits-lt binary64 h H.1 in
+    let word : value w ≡ val h = value-to_bits h H.0 H.1 in
+    let n = w % 9223372036854775808 in
+    let size : value n ≡ abs (val h) = cleared w W ∙ ap mag word ∙ sym (abs-mag (val h)) in
+    let N : n < 2 ^ 63 = omega in
+    let few : n < 9110782046170513408 = elim (either 9110782046170513408 n) [
+      | inl over ↦ absurd (long (lin (mono 9110782046170513408 n over N & far & size & small) (reify atom) unfold follows in tt))
+      | inr it ↦ it
+    ] in
+    let some : 2 ≤ n = elim (either 2 n) [ | inl it ↦ it | inr under ↦ absurd (short (lin (mono n 1 (omega only under) omega & size & large) (reify atom) unfold follows in tt)) ] in
+    let big : part 990 ≼ abs (val h) = large in
+    let most = small in
+    let hs = fl binary64 (val h ⊠ shrink) in
+    let same : val r ≡ val h → to_bits binary64 r ≡ w = λ e.
+      let own : value (to_bits binary64 r) ≡ val r = value-to_bits r R.0 R.1 in
+      one-word _ _ (to_bits-lt binary64 r R.1) W (own ∙ e ∙ sym word)
+        (subst (λ z. part 1000 ≼ abs z) (sym (own ∙ e)) (lin large (reify atom) unfold follows in tt)) in
+    let picks : (d o : Bool) → down ≡ d → low ≡ o
+        → cond down (cond low (val h) hs) (cond low hs (val h)) ≡ cond d (cond o (val h) hs) (cond o hs (val h)) =
+      λ d o p q. ap₂ (λ d o. cond d (cond o (val h) hs) (cond o hs (val h))) p q in
+    let chooses : (d o : Bool) → down ≡ d → low ≡ o → choice w down low ≡ choice w d o = λ d o p q. ap₂ (choice w) p q in
+    given w n (val h) (val l) q off down low W refl some few word way part' normal near less (to_bits binary64 r) (
+      elim way [
+        | inl (d, _) ↦ elim part' [
+            | inl (o, _) ↦ same (is ∙ picks true true d o) ∙ sym (chooses true true d o)
+            | inr (o, _) ↦ stepped h r H R big most (is ∙ picks true false d o) ∙ sym (chooses true false d o)
+          ]
+        | inr (d, _) ↦ elim part' [
+            | inl (o, _) ↦ stepped h r H R big most (is ∙ picks false true d o) ∙ sym (chooses false true d o)
+            | inr (o, _) ↦ same (is ∙ picks false false d o) ∙ sym (chooses false false d o)
+          ]
+      ])

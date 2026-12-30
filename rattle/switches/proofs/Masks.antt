@@ -1,0 +1,99 @@
+-- Comparisons and choices in one lane.
+from RattleGenerated.Prelude use ThisTarget
+mod Masks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌ as ◌≪◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from Rattle.core.specs.Numbers.Simd use bools, zip_with
+from Rattle.switches.crate.needs use
+    masks-below-returns-goal, masks-equal-returns-goal, masks-both-returns-goal, masks-differ-returns-goal, masks-either-returns-goal, masks-unless-returns-goal, masks-pick-returns-goal, masks-size-returns-goal, masks-sum-returns-goal, masks-product-returns-goal
+from Rattle.switches.crate.proofs.Lanes use Next, Vec, good, product, sum, sum_lost
+from Rattle.switches.crate.proofs.Pairs use n1, picked
+from Rattle.switches.specs use Wide, at, differ, on
+from Rattle.pairs.specs use power
+from Rattle.pairs.specs.Lemmas.Sizes use off
+from RattleFloats.Ieee use Float, eq, lt, with_sign
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use abs, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from RattleIntegers.Integer use ℤ
+from native.List use get_or, get_or-map_of_lt, length, length-map, length-zip_with
+from std.Bool use Bool, false, not, ◌&&◌, ◌||◌
+from std.List use List, map
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+len : (m : List ℤ) → length (bools m) ≡ length m
+len m = length-map m _
+
+pub inside4 : {A : Type 0} (v : List A) → length v ≡ 4 → (i : ℕ) → i ≪ 4 → i ≪ length v
+inside4 v V i below = subst (λ n. i ≪ n) (sym V) below
+
+pub compared : (f : Float → Float → Bool) (a b : List Float) (m : List ℤ) → length a ≡ 4 → length b ≡ 4 → bools m ≡ zip_with f a b
+    → ((i : ℕ) → i ≪ 4 → on m i ≡ f (at a i) (at b i)) × Wide m
+compared f a b m A B is =
+    ((λ i below. ap (λ v. get_or v i false) is ∙ get_or-zip_with f a b i _ _ false (inside4 a A i below) (inside4 b B i below)),
+      sym (len m) ∙ ap length is ∙ length-zip_with f a b ∙ rw (A, B) std.Path.refl)
+
+pub joined : (f : Bool → Bool → Bool) (m k r : List ℤ) → Wide m → Wide k → bools r ≡ zip_with f (bools m) (bools k)
+    → ((i : ℕ) → i ≪ 4 → on r i ≡ f (on m i) (on k i)) × Wide r
+joined f m k r M K is =
+    let M' = len m ∙ M in
+    let K' = len k ∙ K in
+    ((λ i below. ap (λ v. get_or v i false) is ∙ get_or-zip_with f _ _ i false false false (inside4 _ M' i below) (inside4 _ K' i below)),
+      sym (len r) ∙ ap length is ∙ length-zip_with f _ _ ∙ rw (M', K') std.Path.refl)
+
+pub turned : (f : Bool → Bool) (m r : List ℤ) → Wide m → bools r ≡ map f (bools m)
+    → ((i : ℕ) → i ≪ 4 → on r i ≡ f (on m i)) × Wide r
+turned f m r M is =
+    let M' = len m ∙ M in
+    ((λ i below. ap (λ v. get_or v i false) is ∙ get_or-map_of_lt _ false false i f (inside4 _ M' i below)),
+      sym (len r) ∙ ap length is ∙ length-map _ f ∙ M')
+
+pub masks-below-returns {𝓁} : masks-below-returns-goal {𝓁}
+masks-below-returns k = (compared lt _ _ _ k.ranges.a-length k.ranges.b-length k.simd_lt.ensures.value).0
+
+pub masks-equal-returns {𝓁} : masks-equal-returns-goal {𝓁}
+masks-equal-returns k = (compared eq _ _ _ k.ranges.a-length k.ranges.b-length k.simd_eq.ensures.value).0
+
+pub masks-both-returns {𝓁} : masks-both-returns-goal {𝓁}
+masks-both-returns k = (joined (λ x y. x && y) _ _ _ k.requires.0 k.requires.1 k.bitand.ensures.value).0
+
+pub masks-either-returns {𝓁} : masks-either-returns-goal {𝓁}
+masks-either-returns k = (joined (λ x y. x || y) _ _ _ k.requires.0 k.requires.1 k.bitor.ensures.value).0
+
+pub masks-unless-returns {𝓁} : masks-unless-returns-goal {𝓁}
+masks-unless-returns k = (turned not _ _ k.requires k.not.ensures.value).0
+
+pub masks-pick-returns {𝓁} : masks-pick-returns-goal {𝓁}
+masks-pick-returns k = picked _ _ _ _ k.select.range-length k.select.ensures.value
+
+pub masks-size-returns {𝓁} : masks-size-returns-goal {𝓁}
+masks-size-returns k i below finite =
+    let is : at k.abs.result i ≡ with_sign false (at k.args.a i) =
+      ap (λ v. at v i) k.abs.ensures.value ∙ get_or-map_of_lt _ _ _ i _ (inside4 _ k.ranges.a-length i below) in
+    let (F, v) = abs_val (at k.args.a i) finite in
+    (subst IsFinite (sym is) F, ap val is ∙ v)
+
+pub masks-sum-returns {𝓁} : masks-sum-returns-goal {𝓁}
+masks-sum-returns k i below (af, p) (bf, q) =
+    let A : Vec k.args.a = (k.ranges.a-length, λ i b. (k.ranges.a-lanes i b).0) in
+    let B : Vec k.args.b = (k.ranges.b-length, λ i b. (k.ranges.b-lanes i b).0) in
+    let R : Vec k.add.result = (k.add.range-length, λ i b. (k.add.range-lanes i b).0) in
+    let (F, lost) = sum_lost _ _ _ A B R 1000 1001 n1 i below k.add.ensures.value af bf p q in
+    let size = lin (O.abs-add ℚ_algebra (val (at k.args.a i)) (val (at k.args.b i)) & p & q) (reify atom) unfold follows in tt in
+    (F, (sum _ _ _ A B R k.add.ensures.value i below af bf (≤_trans _ (power 1000 + power 1000) _ size (≤_trans _ _ _ n1.0 n1.1))).1, lost)
+
+pub masks-product-returns {𝓁} : masks-product-returns-goal {𝓁}
+masks-product-returns k i below af bf size =
+    let A : Vec k.args.a = (k.ranges.a-length, λ i b. (k.ranges.a-lanes i b).0) in
+    let B : Vec k.args.b = (k.ranges.b-length, λ i b. (k.ranges.b-lanes i b).0) in
+    let R : Vec k.mul.result = (k.mul.range-length, λ i b. (k.mul.range-lanes i b).0) in
+    let edge : power 1000 ≤ power 1020 = lin tt (reify atom) unfold follows in tt in
+    let ((F, _), v) = product _ _ _ A B R k.mul.ensures.value i below af bf (≤_trans _ _ _ size edge) in
+    (F, v, rw v (off _))
+
+pub masks-differ-returns {𝓁} : masks-differ-returns-goal {𝓁}
+masks-differ-returns k = (joined differ _ _ _ k.requires.0 k.requires.1 k.bitxor.ensures.value).0

@@ -13,6 +13,7 @@ outside the repository, is on the
 | [`recovery`](../rattle/recovery/) | the [fastest way back](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind) inside the limits from a state outside them |
 | [`motion`](../rattle/motion/) | the library for one joint: `plan`, `plan_axes`, `stop`, `sample`, `duration`, the reason of a refusal |
 | [`shared_motion`](../rattle/shared_motion/), [`group_motion`](../rattle/group_motion/) | a joint of a group at a time, and all joints of a group together |
+| [`switches`](../rattle/switches/) | the state of four joints side by side at a time, from pairs of floats, where these tell it |
 | [`joint_modes`](../rattle/joint_modes/) | several joints with a mode each |
 | [`outside`](../rattle/outside/), [`outside_joints`](../rattle/outside_joints/) | a start [outside the limits](../spec/motion.md#4-starting-outside-the-limits), for one joint and for several |
 | [`controller`](../rattle/controller/), [`joint_loop`](../rattle/joint_loop/) | the control loop and the protective stop, for one joint and for several |
@@ -20,10 +21,10 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Open today:** `fast`, and one test in `motion`. The new search is in the program, and its proof is not complete: `gaps.rt` (when a joint cannot arrive), `sided.rt` and
-`sided_group.rt` (limits per direction), `passed` in `search.rt`, `rides` in `group_check.rt`, and `surely_sided` in `reason.rt` of `motion`. Until then `bazel build //fast` fails,
-`bazel run //fast:fast.dev` names the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but they
-call these two. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
+**Open today:** only `fast`. The new search is in the program, and five functions of [`gaps.rt`](../rattle/fast/src/gaps.rt), on how far a motion gets between two times,
+are not proved: `peaked`, `rowed`, `can`, `cruised` and `short`. Until then `bazel build //fast` fails, `bazel run //fast:fast.dev` names the open goals, and
+[`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but those over it
+call it. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
@@ -54,9 +55,6 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
-- **One stop from outside the limits.** For a stop from an acceleration outside the limits given for it, or without a finite limit above 0 for the
-  acceleration or the jerk, that the contract of `outside` has only one result is not proved (`Straight` of
-  [`joint_loop`](../statements/joint_loop.txt)).
 - **What the statements leave open.** A motion "ends on the target" only [within a stated allowance](../spec/motion.md#11-all-tolerances), which can
   exceed a very small move of a joint that is moving at the start or the end. The planner states the limits at every instant. The library's `plan`, from a start
   within the limits, states them at every rational time, not every real one: the speed limit in position control only, and only until the motion ends if the
@@ -165,9 +163,9 @@ formalization of the same mathematics.
   - **Still assumed:** the settings stay as they are during a call, which only a signal handler of the same thread could change. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
     The check itself raises "inexact" and "denormal operand".
     A Rattle program that uses the crates without the C interface is not checked.
-- **The same bits again.** `plan`, `plan_axes`, `plan_joints` and the stops use no table, clock or random number, so two calls on one processor give the same bits. But for the stops that have [a formula](../spec/motion.md#promise-the-shortest-stop), whose contract names every word, that is
+- **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
-  `sample`, `duration`, `sample_cycle` and of an `update` that follows its motion name one answer for each input.
+  `stop`, `sample`, `duration`, `sample_cycle` and of an `update` that follows its motion name one answer for each input.
 - **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.

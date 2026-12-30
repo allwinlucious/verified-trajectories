@@ -10,10 +10,11 @@ from Rattle.controller.specs use Paced, alike
 from Rattle.controller.types use control-Mode, control-Output, Following, Idle, Released, Stopping
 from Rattle.joint_loop.crate.needs use
     several-plan-calculate-requires-goal, several-plan-put-requires-goal, several-plan-returns-goal, several-follow-returns-in-None-goal,
-    several-follow-returns-in-None-2-goal, several-follow-loop-i-preserved-goal, several-update-returns-then-size-len-goal,
+    several-follow-returns-else-held-goal, several-held_at-returns-goal, several-follow-loop-i-init-goal, several-follow-loop-i-preserved-goal, several-update-returns-then-size-len-goal,
     several-update-returns-then-stopping-goal, several-update-returns-then-stopping-clause-left-goal, several-serve-returns-then-n-len-goal,
-    several-serve-returns-in-None-goal, several-serve-returns-then-same-goal, several-serve-returns-then-same-clause-left-goal,
+    several-serve-returns-in-None-goal, several-serve-returns-then-not-legible-goal, several-serve-returns-then-same-goal, several-serve-returns-then-same-clause-left-goal,
     several-serve-returns-in-Err-2-goal, several-serve-returns-goal, several-serve-returns-clause-left-goal
+from Rattle.joint_loop.crate.proofs.Goals use untold
 from Rattle.joint_loop.crate.proofs.Lists use finished-more, in-front, set-here, set-there, some-inside, take-set
 from Rattle.joint_loop.crate.proofs.Memory use
     end-of, heard-length, held-at, length-set, longer, mapped-more, more-legible, next-at, nexts-length, now-at, nows-length, replies-length, same-legible, set-next,
@@ -21,7 +22,7 @@ from Rattle.joint_loop.crate.proofs.Memory use
 from Rattle.joint_loop.crate.proofs.Whole use Taken, failed, planned, went-anew, went-on
 from Rattle.joint_loop.specs use
     Controller, Halted, Sound, UpdatedAs, all-finished, all-unchanged, current, follows, is-following, is-stopping, unnamed
-from Rattle.joint_loop.specs.Cycle use Did, Did-at
+from Rattle.joint_loop.specs.Cycle use Did, Did-at, Read-on
 from Rattle.joint_loop.specs.Places use
     Broken, Heard, Legible, Plans, Serves, Turns, Unheard, mapped, nexts, nows, or-vacant, replies, seen, shown, source
 use Rattle.joint_loop.specs.Slices as One
@@ -120,39 +121,61 @@ several-plan-returns g k js hears =
 
 -- ---- A cycle.
 
+source-length : {S A : Type 0} (b : Bool) (ps : List (places-Place S A)) → length (source b ps) ≡ length ps
+source-length true ps = nexts-length ps
+source-length false ps = nows-length ps
+
+-- The cycle has not changed the places that are still to come.
+same-source : {S A : Type 0} (b : Bool) (old ps : List (places-Place S A)) (i : ℕ) → nows ps ≡ nows old
+    → ((n : ℕ) → i ≤ n → get_elem? (nexts ps) n ≡ get_elem? (nexts old) n) → (n : ℕ) → i ≤ n → get_elem? (source b old) n ≡ get_elem? (source b ps) n
+same-source true old ps i now next n least = sym (next n least)
+same-source false old ps i now next n least = ap (λ xs. get_elem? xs n) (sym now)
+
+-- What is held at a place and has been read ahead.
+pub several-held_at-returns {𝓁} : several-held_at-returns-goal {𝓁}
+several-held_at-returns g k = λ x at. elim k.if-planned.branch [
+      | inl y ↦
+        let p = y.element-places.value in
+        let is = some-injective _ _ (sym (ap (λ b. get_elem? (source b k.args.places.now) k.args.i) y.if-planned.is ∙ next-at k.args.places.now k.args.i p y.element-places.is) ∙ at) in
+        y.value-is ∙ y.held.ensures.value ∙ ap g.S-Keep.kept is
+      | inr y ↦
+        let p = y.element-places.value in
+        let is = some-injective _ _ (sym (ap (λ b. get_elem? (source b k.args.places.now) k.args.i) y.if-planned.is ∙ now-at k.args.places.now k.args.i p y.element-places.is) ∙ at) in
+        y.value-is ∙ y.held-else-planned.ensures.value ∙ ap g.S-Keep.kept is
+    ]
+
+-- The motion that is held for the i-th joint is the one that was read.
+met : {S : Type 0} (kept : S → Option several-Held) (δ : Float) (whole : Bool) (src : List S) (n i k : ℕ) (held : _) (told : _) (h : Option several-Held)
+    → Read-on kept δ whole src n i k held told → k < 4 → i < n → n ≤ length src → get_elem? held k ≡ Some h
+    → (x : S) × (get_elem? src i ≡ Some x) × (kept x ≡ h)
+met kept δ whole src n i k held told h read low less room at =
+    let (x, is) = some-inside' src i (omega only (less, room)) in
+    (x, is, some-injective _ _ (sym (subst (λ m. get_elem? held m ≡ Some (kept x)) (add-zero k) (read.0 0 x (omega only (low)) (omega only (less)) (subst (λ m. get_elem? src m ≡ Some x) (sym (add-zero i)) is))) ∙ at))
+  where
+    add-zero : (n : ℕ) → n + 0 ≡ n
+    add-zero n = omega
+    some-inside' : {A : Type 0} (xs : List A) (i : ℕ) → i < length xs → (x : A) × (get_elem? xs i ≡ Some x)
+    some-inside' [] i less = absurd omega
+    some-inside' (y ∷ xs) nought less = (y, refl)
+    some-inside' (y ∷ xs) (suc i) less = some-inside' xs i omega
+
+pub several-follow-loop-i-init {𝓁} : several-follow-loop-i-init-goal {𝓁}
+several-follow-loop-i-init g k =
+    (omega, refl, refl, (λ n least. refl), (λ i x less. absurd omega), (λ i x less. absurd omega), ([], refl, refl, refl, λ n less. absurd omega), omega, ((λ m x low less at. absurd omega), λ j h out at is. absurd (untold 4 j out is)))
+
+pub several-follow-returns-else-held {𝓁} : several-follow-returns-else-held-goal {𝓁}
+several-follow-returns-else-held g k =
+    let i = k.loop-i.i in
+    let from = met g.S-Keep.kept k.args.cycle k.args.whole (source k.args.planned k.loop-i.places) k.args.n i k.if-k-eq4.k k.if-k-eq4.held k.if-k-eq4.told k.element-held.value k.prove.1 k.prove.0 k.loop-i-test.is (subst (λ n. k.args.n ≤ n) (sym (source-length k.args.planned k.loop-i.places ∙ k.loop-i.places-keeps_length)) k.requires) (k.element-held.is) in
+    let here-old = same-source k.args.planned k.args.places.old k.loop-i.places i k.loop-i.invariant.1 k.loop-i.invariant.3 i omega ∙ from.1 in
+    (refl, inl (refl, inr (i, from.0, k.loop-i-test.is, here-old, from.2 ∙ k.in-None.is)))
+
 pub several-follow-returns-in-None {𝓁} : several-follow-returns-in-None-goal {𝓁}
 several-follow-returns-in-None g k =
     let i = k.loop-i.i in
-    let inv = k.loop-i.invariant in
-    let old = k.args.places.old in
-    let from : (x : g.S.Value) × (get_elem? (source k.args.planned old) i ≡ Some x) × (g.S-Keep.kept x ≡ k.if-planned.one) = elim k.if-planned.branch [
-        | inl y ↦
-          let p = y.element-places.value in
-          (p.next, ap (λ b. get_elem? (source b old) i) y.if-planned.is ∙ sym (inv.3 i omega) ∙ next-at k.loop-i.places i p y.element-places.is,
-           sym y.held-one.ensures.value ∙ sym y.one-is)
-        | inr y ↦
-          let p = y.element-places.value in
-          (p.now, ap (λ b. get_elem? (source b old) i) y.if-planned.is ∙ ap (λ xs. get_elem? xs i) (sym inv.1) ∙ now-at k.loop-i.places i p y.element-places.is,
-           sym y.held-one-else-planned.ensures.value ∙ sym y.one-is)
-      ] in
-    (refl, inl (refl, inr (i, from.0, k.loop-i-test.is, from.1, from.2 ∙ k.in-None.is)))
-
-pub several-follow-returns-in-None-2 {𝓁} : several-follow-returns-in-None-2-goal {𝓁}
-several-follow-returns-in-None-2 g k =
-    let i = k.loop-i.i in
-    let inv = k.loop-i.invariant in
-    let old = k.args.places.old in
-    let from : (x : g.S.Value) × (get_elem? (source k.args.planned old) i ≡ Some x) × (g.S-Keep.kept x ≡ k.if-planned.one) = elim k.if-planned.branch [
-        | inl y ↦
-          let p = y.element-places.value in
-          (p.next, ap (λ b. get_elem? (source b old) i) y.if-planned.is ∙ sym (inv.3 i omega) ∙ next-at k.loop-i.places i p y.element-places.is,
-           sym y.held-one.ensures.value ∙ sym y.one-is)
-        | inr y ↦
-          let p = y.element-places.value in
-          (p.now, ap (λ b. get_elem? (source b old) i) y.if-planned.is ∙ ap (λ xs. get_elem? xs i) (sym inv.1) ∙ now-at k.loop-i.places i p y.element-places.is,
-           sym y.held-one-else-planned.ensures.value ∙ sym y.one-is)
-      ] in
-    (refl, inr (i, k.in-Some.field-0, refl, k.loop-i-test.is, held-at g.S-Keep.kept _ i from.0 k.in-Some.field-0 from.1 (from.2 ∙ k.in-Some.is),
+    let from = met g.S-Keep.kept k.args.cycle k.args.whole (source k.args.planned k.loop-i.places) k.args.n i k.if-k-eq4.k k.if-k-eq4.held k.if-k-eq4.told k.element-held.value k.prove.1 k.prove.0 k.loop-i-test.is (subst (λ n. k.args.n ≤ n) (sym (source-length k.args.planned k.loop-i.places ∙ k.loop-i.places-keeps_length)) k.requires) (k.element-held.is) in
+    let here-old = same-source k.args.planned k.args.places.old k.loop-i.places i k.loop-i.invariant.1 k.loop-i.invariant.3 i omega ∙ from.1 in
+    (refl, inr (i, k.in-Some.field-0, refl, k.loop-i-test.is, held-at g.S-Keep.kept _ i from.0 k.in-Some.field-0 here-old (from.2 ∙ k.in-Some.is),
                 (rw k.in-None-advance.is at k.advance.ensures.value)))
 
 pub several-follow-loop-i-preserved {𝓁} : several-follow-loop-i-preserved-goal {𝓁}
@@ -164,16 +187,8 @@ several-follow-loop-i-preserved g k =
     let old = k.args.places.old in
     let ps = k.loop-i.places in
     let src = source k.args.planned old in
-    let from : (x : g.S.Value) × (get_elem? (source k.args.planned old) i ≡ Some x) × (g.S-Keep.kept x ≡ k.if-planned.one) = elim k.if-planned.branch [
-        | inl y ↦
-          let p = y.element-places.value in
-          (p.next, ap (λ b. get_elem? (source b old) i) y.if-planned.is ∙ sym (inv.3 i omega) ∙ next-at k.loop-i.places i p y.element-places.is,
-           sym y.held-one.ensures.value ∙ sym y.one-is)
-        | inr y ↦
-          let p = y.element-places.value in
-          (p.now, ap (λ b. get_elem? (source b old) i) y.if-planned.is ∙ ap (λ xs. get_elem? xs i) (sym inv.1) ∙ now-at k.loop-i.places i p y.element-places.is,
-           sym y.held-one-else-planned.ensures.value ∙ sym y.one-is)
-      ] in
+    let from = met kept k.args.cycle k.args.whole (source k.args.planned k.loop-i.places) k.args.n i k.if-k-eq4.k k.if-k-eq4.held k.if-k-eq4.told k.element-held.value k.prove.1 k.prove.0 k.loop-i-test.is (subst (λ n. k.args.n ≤ n) (sym (source-length k.args.planned k.loop-i.places ∙ k.loop-i.places-keeps_length)) k.requires) (k.element-held.is) in
+    let here-old = same-source k.args.planned k.args.places.old k.loop-i.places i k.loop-i.invariant.1 k.loop-i.invariant.3 i omega ∙ from.1 in
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
     let h = k.in-Some.field-0 in
     let o = k.in-Some-advance.field-0.0 in
@@ -201,7 +216,7 @@ several-follow-loop-i-preserved g k =
     let one : Did k.args.cycle k.args.whole k.args.planned h o h' =
         ((rw k.in-Some-advance.is at k.advance.ensures.value), (rw k.in-Some-advance.is at k.advance.ensures.within),
          (rw k.in-Some-advance.is at k.advance.ensures.arrives)) in
-    let src-at : get_elem? (shown kept src) i ≡ Some h = held-at kept src i from.0 h from.1 (from.2 ∙ k.in-Some.is) in
+    let src-at : get_elem? (shown kept src) i ≡ Some h = held-at kept src i from.0 h here-old (from.2 ∙ k.in-Some.is) in
     let all : k.after-if-finished.value ≡ (all-finished os && o.finished) = elim k.after-if-finished.branch [
         | inl y ↦ y.value-is ∙ sym (ap₂ (λ a b. a && b) (sym fin-is ∙ y.if-finished.is) y.if-finished-then-finished.is)
         | inr y ↦ elim y.not-then-finished.branch [
@@ -211,7 +226,7 @@ several-follow-loop-i-preserved g k =
       ] in
     (omega only (next, k.loop-i-test.is), nows-is, ap length is ∙ length-set ps i z ∙ inv.2,
      (λ n least. there n (omega only (least, next)) ∙ inv.3 n (omega only (least, next))),
-     more-legible kept i k.i.result src from.0 h next inv.4 from.1 (from.2 ∙ k.in-Some.is),
+     more-legible kept i k.i.result src from.0 h next inv.4 here-old (from.2 ∙ k.in-Some.is),
      more-legible kept i k.i.result _ x' h' next (same-legible kept i (nexts ps) _ (λ n less. there n (omega only (less))) inv.5) here k.keep-next.ensures.value,
      (os ++ [ o ], longer os o ∙ ap suc size ∙ sym next,
       ap₂ (λ n xs. take n xs) next replies-is ∙ take-set (replies ps) i a' in-replies ∙ ap₂ (λ xs x. xs ++ [ x ]) told-is k.tell-answer.ensures.value
@@ -230,7 +245,12 @@ several-follow-loop-i-preserved g k =
                 (sym src-at)
                 (subst₂ (Did-at k.args.cycle k.args.whole k.args.planned (Some h)) (sym (ap (get_elem? (os ++ [ o ])) (sym size) ∙ end-of os o))
                   (sym (held-at kept _ i x' h' here k.keep-next.ensures.value)) one))
-        ]))
+        ]),
+     omega only (k.k.is, k.prove.0),
+     ((λ m x low less at.
+        subst (λ j. get_elem? k.if-k-eq4.held j ≡ Some (kept x)) (omega only (k.k.is))
+          (k.prove.1.0 (suc m) x (omega only (low, k.k.is)) (omega only (less, next)) (sym (same-source k.args.planned old ps i inv.1 inv.3 _ omega) ∙ subst (λ j. get_elem? src j ≡ Some x) (omega only (next)) at))),
+      k.prove.1.1))
   where
     set-twice : {X : Type 0} (xs : List X) (i : ℕ) (x y : X) → set (set xs i x) i y ≡ set xs i y
     set-twice [] nought x y = refl
@@ -310,9 +330,28 @@ several-serve-returns-in-None g k =
     let many : length js ≡ k.len-n.result = heard-length asks qs js hears ∙ sym k.len-n.ensures.value in
     let size : length qs ≡ c.size =
         sym (heard-length asks qs js hears) ∙ sym (current-size (seen c hs) js w (sym (k.current.ensures.value hs js many) ∙ k.if-current.is)) in
-    let bad = subst (λ r. elim r [ Some same ↦ same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) k.in-None.is
+    let bad = subst (λ r. elim r [ Some same ↦ Legible kept (length qs) (nows ps) → same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) k.in-None.is
           (k.all_unchanged.ensures.value js hears) in
     inl (unnamed, refl, inl (inr (subst (λ n. Broken kept n (nows ps)) size bad), refl))
+
+pub several-serve-returns-then-not-legible {𝓁} : several-serve-returns-then-not-legible-goal {𝓁}
+several-serve-returns-then-not-legible g k =
+    let c = k.args.head.old in
+    let ps = k.args.places.old in
+    let qs = k.args.joints.now in
+    let w = k.args.timing.now in
+    let kept = g.S-Keep.kept in
+    let asks = g.Q-Ask.asks k.args.moving in
+    let hs = shown kept (nows ps) in
+    let (js, hears) : (js : List joints-Joint) × Heard asks qs js =
+        subst (λ r. elim r [ Ok _ ↦ (js : List joints-Joint) × Heard asks qs js | Err i ↦ Unheard asks qs i ]) k.in-Ok.is k.heard.ensures.value in
+    let many : length js ≡ k.len-n.result = heard-length asks qs js hears ∙ sym k.len-n.ensures.value in
+    let is : current (seen c hs) js w ≡ true = elim k.if-current.branch [
+        | inl y ↦ sym (k.current.ensures.value hs js many) ∙ y.if-current.is
+        | inr y ↦ absurd (false≢true (sym y.same-is ∙ k.if-same.is))
+      ] in
+    let size : k.len-n.result ≡ c.size = sym many ∙ sym (current-size (seen c hs) js w is) in
+    inl (unnamed, refl, inl (inr (subst₂ (λ n xs. Broken kept n xs) size k.follow-turned.ensures.now (k.legible.ensures.back k.if-not-legible.is)), refl))
 
 pub several-serve-returns-then-same {𝓁} : several-serve-returns-then-same-goal {𝓁}
 several-serve-returns-then-same g k =
@@ -328,29 +367,35 @@ several-serve-returns-then-same g k =
         subst (λ r. elim r [ Ok _ ↦ (js : List joints-Joint) × Heard asks qs js | Err i ↦ Unheard asks qs i ]) k.in-Ok.is k.heard.ensures.value in
     let many : length js ≡ k.len-n.result = heard-length asks qs js hears ∙ sym k.len-n.ensures.value in
     let room : c.size ≤ length ps = k.requires.unnamed-1 in
+    let good : Legible kept (length qs) (nows ps) =
+        subst (λ n. Legible kept n (nows ps)) k.len-n.ensures.value (elim k.after-match-turned.branch [
+          | inl y ↦ subst (Legible kept k.len-n.result) k.follow-turned.ensures.now (y.legible.ensures.value y.if-not-legible.is)
+          | inr y ↦ (subst (Turns kept told c.cycle c.timing.whole false k.len-n.result (nows ps) (nexts k.borrow-follow.new) (replies k.borrow-follow.new))
+              y.in-Ok-turned.is k.follow-turned.ensures.value).2
+        ]) in
     let now-same : (current (seen c hs) js w ≡ true) × (all-unchanged hs js ≡ true) = elim k.if-current.branch [
         | inl y ↦
-          let every = subst (λ r. elim r [ Some same ↦ same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
+          let every = subst (λ r. elim r [ Some same ↦ Legible kept (length qs) (nows ps) → same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
                 (y.all_unchanged.ensures.value js hears) in
-          (sym (k.current.ensures.value hs js many) ∙ y.if-current.is, sym every ∙ sym y.same-is ∙ k.if-same.is)
+          (sym (k.current.ensures.value hs js many) ∙ y.if-current.is, sym (every good) ∙ sym y.same-is ∙ k.if-same.is)
         | inr y ↦ absurd (false≢true (sym y.same-is ∙ k.if-same.is))
       ] in
     let size : k.len-n.result ≡ c.size = sym many ∙ sym (current-size (seen c hs) js w now-same.0) in
     let follows-is : follows (seen c hs) js w ≡ true =
         ap₂ (λ a b. is-stopping c.mode || (a && b)) now-same.0 now-same.1 ∙ or-true (is-stopping c.mode) in
-    let taken : Taken false k.borrow-follow.new k.args.places.new c c k.args.head.new k.follow.result k.match-follow.value = elim k.match-follow.branch [
-        | inl w ↦ inl (w.in-Ok-follow.field-0, w.in-Ok-follow.is,
+    let taken : Taken false k.borrow-follow.new k.args.places.new c c k.args.head.new k.follow-turned.result k.match-turned-then-same.value = elim k.match-turned-then-same.branch [
+        | inl w ↦ inl (w.in-Ok-turned-2.field-0, w.in-Ok-turned-2.is,
             ap nows (k.end-places ∙ w.places-is) ∙ w.take_over.ensures.value
             ∙ ap (λ n. take n (nexts k.borrow-follow.new) ++ drop n (nows k.borrow-follow.new)) size,
             ap replies (k.end-places ∙ w.places-is) ∙ w.take_over.ensures.answers, k.end-head, w.value-is)
-        | inr w ↦ inr (w.in-Err-follow.field-0, w.in-Err-follow.is, ap nows (k.end-places ∙ w.places-is), k.end-head, w.value-is)
+        | inr w ↦ inr (w.in-Err-turned-2.field-0, w.in-Err-turned-2.is, ap nows (k.end-places ∙ w.places-is), k.end-head, w.value-is)
       ] in
     (went-on kept told asks c ps qs w room k.ranges.head-cycle.0
       (λ new r step. inl (k.requires.awake, (js, hears, inr (roomy kept ps c.size room,
          subst (λ b. UpdatedAs b (seen c hs) js w new r) (sym follows-is) (record { lower = step; })))))
-      k.borrow-follow.new k.args.places.new k.follow.ensures.now k.follow.ensures.room k.follow.result k.match-follow.value k.args.head.new
-      (subst (λ n. Turns kept told c.cycle c.timing.whole false n (nows ps) (nexts k.borrow-follow.new) (replies k.borrow-follow.new) k.follow.result) size
-        k.follow.ensures.value) taken).0
+      k.borrow-follow.new k.args.places.new k.follow-turned.ensures.now k.follow-turned.ensures.room k.follow-turned.result k.match-turned-then-same.value k.args.head.new
+      (subst (λ n. Turns kept told c.cycle c.timing.whole false n (nows ps) (nexts k.borrow-follow.new) (replies k.borrow-follow.new) k.follow-turned.result) size
+        k.follow-turned.ensures.value) taken).0
 
 pub several-serve-returns-then-same-clause-left {𝓁} : several-serve-returns-then-same-clause-left-goal {𝓁}
 several-serve-returns-then-same-clause-left g k =
@@ -366,29 +411,35 @@ several-serve-returns-then-same-clause-left g k =
         subst (λ r. elim r [ Ok _ ↦ (js : List joints-Joint) × Heard asks qs js | Err i ↦ Unheard asks qs i ]) k.in-Ok.is k.heard.ensures.value in
     let many : length js ≡ k.len-n.result = heard-length asks qs js hears ∙ sym k.len-n.ensures.value in
     let room : c.size ≤ length ps = k.requires.unnamed-1 in
+    let good : Legible kept (length qs) (nows ps) =
+        subst (λ n. Legible kept n (nows ps)) k.len-n.ensures.value (elim k.after-match-turned.branch [
+          | inl y ↦ subst (Legible kept k.len-n.result) k.follow-turned.ensures.now (y.legible.ensures.value y.if-not-legible.is)
+          | inr y ↦ (subst (Turns kept told c.cycle c.timing.whole false k.len-n.result (nows ps) (nexts k.borrow-follow.new) (replies k.borrow-follow.new))
+              y.in-Ok-turned.is k.follow-turned.ensures.value).2
+        ]) in
     let now-same : (current (seen c hs) js w ≡ true) × (all-unchanged hs js ≡ true) = elim k.if-current.branch [
         | inl y ↦
-          let every = subst (λ r. elim r [ Some same ↦ same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
+          let every = subst (λ r. elim r [ Some same ↦ Legible kept (length qs) (nows ps) → same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
                 (y.all_unchanged.ensures.value js hears) in
-          (sym (k.current.ensures.value hs js many) ∙ y.if-current.is, sym every ∙ sym y.same-is ∙ k.if-same.is)
+          (sym (k.current.ensures.value hs js many) ∙ y.if-current.is, sym (every good) ∙ sym y.same-is ∙ k.if-same.is)
         | inr y ↦ absurd (false≢true (sym y.same-is ∙ k.if-same.is))
       ] in
     let size : k.len-n.result ≡ c.size = sym many ∙ sym (current-size (seen c hs) js w now-same.0) in
     let follows-is : follows (seen c hs) js w ≡ true =
         ap₂ (λ a b. is-stopping c.mode || (a && b)) now-same.0 now-same.1 ∙ or-true (is-stopping c.mode) in
-    let taken : Taken false k.borrow-follow.new k.args.places.new c c k.args.head.new k.follow.result k.match-follow.value = elim k.match-follow.branch [
-        | inl w ↦ inl (w.in-Ok-follow.field-0, w.in-Ok-follow.is,
+    let taken : Taken false k.borrow-follow.new k.args.places.new c c k.args.head.new k.follow-turned.result k.match-turned-then-same.value = elim k.match-turned-then-same.branch [
+        | inl w ↦ inl (w.in-Ok-turned-2.field-0, w.in-Ok-turned-2.is,
             ap nows (k.end-places ∙ w.places-is) ∙ w.take_over.ensures.value
             ∙ ap (λ n. take n (nexts k.borrow-follow.new) ++ drop n (nows k.borrow-follow.new)) size,
             ap replies (k.end-places ∙ w.places-is) ∙ w.take_over.ensures.answers, k.end-head, w.value-is)
-        | inr w ↦ inr (w.in-Err-follow.field-0, w.in-Err-follow.is, ap nows (k.end-places ∙ w.places-is), k.end-head, w.value-is)
+        | inr w ↦ inr (w.in-Err-turned-2.field-0, w.in-Err-turned-2.is, ap nows (k.end-places ∙ w.places-is), k.end-head, w.value-is)
       ] in
     (went-on kept told asks c ps qs w room k.ranges.head-cycle.0
       (λ new r step. inl (k.requires.awake, (js, hears, inr (roomy kept ps c.size room,
          subst (λ b. UpdatedAs b (seen c hs) js w new r) (sym follows-is) (record { lower = step; })))))
-      k.borrow-follow.new k.args.places.new k.follow.ensures.now k.follow.ensures.room k.follow.result k.match-follow.value k.args.head.new
-      (subst (λ n. Turns kept told c.cycle c.timing.whole false n (nows ps) (nexts k.borrow-follow.new) (replies k.borrow-follow.new) k.follow.result) size
-        k.follow.ensures.value) taken).1
+      k.borrow-follow.new k.args.places.new k.follow-turned.ensures.now k.follow-turned.ensures.room k.follow-turned.result k.match-turned-then-same.value k.args.head.new
+      (subst (λ n. Turns kept told c.cycle c.timing.whole false n (nows ps) (nexts k.borrow-follow.new) (replies k.borrow-follow.new) k.follow-turned.result) size
+        k.follow-turned.ensures.value) taken).1
 
 pub several-serve-returns-in-Err-2 {𝓁} : several-serve-returns-in-Err-2-goal {𝓁}
 several-serve-returns-in-Err-2 g k =
@@ -406,9 +457,11 @@ several-serve-returns-in-Err-2 g k =
     let room : c.size ≤ length ps = k.requires.unnamed-1 in
     let quiet : follows (seen c hs) js w ≡ false = awake-follows (seen c hs) js w k.requires.awake (elim k.if-current.branch [
         | inl y ↦
-          let every = subst (λ r. elim r [ Some same ↦ same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
+          let every = subst (λ r. elim r [ Some same ↦ Legible kept (length qs) (nows ps) → same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
                 (y.all_unchanged.ensures.value js hears) in
-          inr (sym every ∙ sym y.same-is ∙ k.if-same.is)
+          let size = current-size (seen c hs) js w (sym (k.current.ensures.value hs js many) ∙ y.if-current.is) ∙ heard-length asks qs js hears in
+          let good = subst (λ n. Legible kept n (nows ps)) size (k.legible-2.ensures.value k.if-not-legible-2.is) in
+          inr (sym (every good) ∙ sym y.same-is ∙ k.if-same.is)
         | inr y ↦ inl (sym (k.current.ensures.value hs js many) ∙ y.if-current.is)
       ]) in
     let f = k.in-Err-plan.field-0 in
@@ -434,29 +487,31 @@ several-serve-returns g k =
     let room : c.size ≤ length ps = k.requires.unnamed-1 in
     let quiet : follows (seen c hs) js w ≡ false = awake-follows (seen c hs) js w k.requires.awake (elim k.if-current.branch [
         | inl y ↦
-          let every = subst (λ r. elim r [ Some same ↦ same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
+          let every = subst (λ r. elim r [ Some same ↦ Legible kept (length qs) (nows ps) → same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
                 (y.all_unchanged.ensures.value js hears) in
-          inr (sym every ∙ sym y.same-is ∙ k.if-same.is)
+          let size = current-size (seen c hs) js w (sym (k.current.ensures.value hs js many) ∙ y.if-current.is) ∙ heard-length asks qs js hears in
+          let good = subst (λ n. Legible kept n (nows ps)) size (k.legible-2.ensures.value k.if-not-legible-2.is) in
+          inr (sym (every good) ∙ sym y.same-is ∙ k.if-same.is)
         | inr y ↦ inl (sym (k.current.ensures.value hs js many) ∙ y.if-current.is)
       ]) in
     let n-is : k.len-n.result ≡ length js = sym many in
     let b : several-Head = record { cycle = c.cycle; mode = Following; timing = w; size = length js; } in
-    let taken : Taken true k.borrow-follow-2.new k.args.places.new c b k.args.head.new k.follow-2.result k.match-follow-2.value =
-      elim k.match-follow-2.branch [
-        | inl y ↦ inl (y.in-Ok-follow-2.field-0, y.in-Ok-follow-2.is,
+    let taken : Taken true k.borrow-follow-2.new k.args.places.new c b k.args.head.new k.follow.result k.match-follow.value =
+      elim k.match-follow.branch [
+        | inl y ↦ inl (y.in-Ok-follow.field-0, y.in-Ok-follow.is,
             ap nows (k.end-places ∙ y.places-is) ∙ y.take_over-in-Ok.ensures.value
             ∙ ap (λ n. take n (nexts k.borrow-follow-2.new) ++ drop n (nows k.borrow-follow-2.new)) n-is,
             ap replies (k.end-places ∙ y.places-is) ∙ y.take_over-in-Ok.ensures.answers,
             k.end-head ∙ y.head-is ∙ ap (λ n. record { cycle = c.cycle; mode = Following; timing = w; size = n; }) n-is, y.value-is)
-        | inr y ↦ inr (y.in-Err-follow-2.field-0, y.in-Err-follow-2.is, ap nows (k.end-places ∙ y.places-is), k.end-head ∙ y.head-is, y.value-is)
+        | inr y ↦ inr (y.in-Err-follow.field-0, y.in-Err-follow.is, ap nows (k.end-places ∙ y.places-is), k.end-head ∙ y.head-is, y.value-is)
       ] in
-    (went-anew kept told asks c ps qs w js hears k.requires.awake quiet room k.ranges.head-cycle.0 (k.legible.ensures.value k.if-not-legible.is)
+    (went-anew kept told asks c ps qs w js hears k.requires.awake quiet room k.ranges.head-cycle.0 (k.legible-2.ensures.value k.if-not-legible-2.is)
       k.borrow-plan.new k.borrow-follow-2.new k.args.places.new
       (subst (Plans kept (seen c hs) js w (nexts k.borrow-plan.new)) k.in-Ok-plan.is (k.plan.ensures.value js hears))
-      (k.follow-2.ensures.now ∙ k.plan.ensures.now) (k.follow-2.ensures.room ∙ k.plan.ensures.room)
-      k.follow-2.result k.match-follow-2.value k.args.head.new
-      (subst (λ n. Turns kept told c.cycle w.whole true n (nexts k.borrow-plan.new) (nexts k.borrow-follow-2.new) (replies k.borrow-follow-2.new) k.follow-2.result)
-        n-is k.follow-2.ensures.value) taken).0
+      (k.follow.ensures.now ∙ k.plan.ensures.now) (k.follow.ensures.room ∙ k.plan.ensures.room)
+      k.follow.result k.match-follow.value k.args.head.new
+      (subst (λ n. Turns kept told c.cycle w.whole true n (nexts k.borrow-plan.new) (nexts k.borrow-follow-2.new) (replies k.borrow-follow-2.new) k.follow.result)
+        n-is k.follow.ensures.value) taken).0
 
 pub several-serve-returns-clause-left {𝓁} : several-serve-returns-clause-left-goal {𝓁}
 several-serve-returns-clause-left g k =
@@ -474,27 +529,29 @@ several-serve-returns-clause-left g k =
     let room : c.size ≤ length ps = k.requires.unnamed-1 in
     let quiet : follows (seen c hs) js w ≡ false = awake-follows (seen c hs) js w k.requires.awake (elim k.if-current.branch [
         | inl y ↦
-          let every = subst (λ r. elim r [ Some same ↦ same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
+          let every = subst (λ r. elim r [ Some same ↦ Legible kept (length qs) (nows ps) → same ≡ all-unchanged hs js | None ↦ Broken kept (length qs) (nows ps) ]) y.in-Some.is
                 (y.all_unchanged.ensures.value js hears) in
-          inr (sym every ∙ sym y.same-is ∙ k.if-same.is)
+          let size = current-size (seen c hs) js w (sym (k.current.ensures.value hs js many) ∙ y.if-current.is) ∙ heard-length asks qs js hears in
+          let good = subst (λ n. Legible kept n (nows ps)) size (k.legible-2.ensures.value k.if-not-legible-2.is) in
+          inr (sym (every good) ∙ sym y.same-is ∙ k.if-same.is)
         | inr y ↦ inl (sym (k.current.ensures.value hs js many) ∙ y.if-current.is)
       ]) in
     let n-is : k.len-n.result ≡ length js = sym many in
     let b : several-Head = record { cycle = c.cycle; mode = Following; timing = w; size = length js; } in
-    let taken : Taken true k.borrow-follow-2.new k.args.places.new c b k.args.head.new k.follow-2.result k.match-follow-2.value =
-      elim k.match-follow-2.branch [
-        | inl y ↦ inl (y.in-Ok-follow-2.field-0, y.in-Ok-follow-2.is,
+    let taken : Taken true k.borrow-follow-2.new k.args.places.new c b k.args.head.new k.follow.result k.match-follow.value =
+      elim k.match-follow.branch [
+        | inl y ↦ inl (y.in-Ok-follow.field-0, y.in-Ok-follow.is,
             ap nows (k.end-places ∙ y.places-is) ∙ y.take_over-in-Ok.ensures.value
             ∙ ap (λ n. take n (nexts k.borrow-follow-2.new) ++ drop n (nows k.borrow-follow-2.new)) n-is,
             ap replies (k.end-places ∙ y.places-is) ∙ y.take_over-in-Ok.ensures.answers,
             k.end-head ∙ y.head-is ∙ ap (λ n. record { cycle = c.cycle; mode = Following; timing = w; size = n; }) n-is, y.value-is)
-        | inr y ↦ inr (y.in-Err-follow-2.field-0, y.in-Err-follow-2.is, ap nows (k.end-places ∙ y.places-is), k.end-head ∙ y.head-is, y.value-is)
+        | inr y ↦ inr (y.in-Err-follow.field-0, y.in-Err-follow.is, ap nows (k.end-places ∙ y.places-is), k.end-head ∙ y.head-is, y.value-is)
       ] in
-    (went-anew kept told asks c ps qs w js hears k.requires.awake quiet room k.ranges.head-cycle.0 (k.legible.ensures.value k.if-not-legible.is)
+    (went-anew kept told asks c ps qs w js hears k.requires.awake quiet room k.ranges.head-cycle.0 (k.legible-2.ensures.value k.if-not-legible-2.is)
       k.borrow-plan.new k.borrow-follow-2.new k.args.places.new
       (subst (Plans kept (seen c hs) js w (nexts k.borrow-plan.new)) k.in-Ok-plan.is (k.plan.ensures.value js hears))
-      (k.follow-2.ensures.now ∙ k.plan.ensures.now) (k.follow-2.ensures.room ∙ k.plan.ensures.room)
-      k.follow-2.result k.match-follow-2.value k.args.head.new
-      (subst (λ n. Turns kept told c.cycle w.whole true n (nexts k.borrow-plan.new) (nexts k.borrow-follow-2.new) (replies k.borrow-follow-2.new) k.follow-2.result)
-        n-is k.follow-2.ensures.value) taken).1
+      (k.follow.ensures.now ∙ k.plan.ensures.now) (k.follow.ensures.room ∙ k.plan.ensures.room)
+      k.follow.result k.match-follow.value k.args.head.new
+      (subst (λ n. Turns kept told c.cycle w.whole true n (nexts k.borrow-plan.new) (nexts k.borrow-follow-2.new) (replies k.borrow-follow-2.new) k.follow.result)
+        n-is k.follow.ensures.value) taken).1
 

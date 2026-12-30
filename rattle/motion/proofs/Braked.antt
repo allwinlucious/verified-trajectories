@@ -15,23 +15,23 @@ from Rattle.motion.crate.proofs.Stopping use ends-as, promised, size-turned, slo
 from Rattle.motion.specs.Answer use Always, Safe-even
 from Rattle.motion.crate.proofs.SidedSafe use sided-safe
 from Rattle.motion.specs.Lemmas.Uneven use each-top
-from Rattle.motion.specs.Lemmas.Levels use over-by
 from Rattle.motion.specs.Lemmas.PlainSafe use apart, raised
 from RattleFloats.Value use unit_error, val
 from Rattle.motion.specs.Lemmas.Calm use always, wider-jerks, z0
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.crate.proofs.BrakingGoals use floored, last-large, reached-high, start-down, start-up
-from Rattle.motion.specs use a-target, Ends-a, Ends-v, Finite, flag, infinity, Limit, signed, Size, value, zero?
-from Rattle.motion.specs.Braking use Braked, Brakes, braking-words, Rests, Startable, Floor, Pushed, Lengths, most-rate, needed, Peak, peak-of, settling, Slowable, start-rate
+from Rattle.motion.specs use a-target, Ends-a, Ends-v, Finite, flag, infinity, Limit, signed, Size, value, Zero, zero?
+from Rattle.motion.specs.Braking use Braked, Brakes, Rate, braking-words, gap, Settles, Rests, Rests-by, Rests-free, Startable, Floor, Pushed, Lengths, most-rate, needed, Peak, peak-of, settling, Slowable, start-rate
 use Rattle.motion.specs.Lemmas.Braking as B
 from Rattle.motion.specs.Lemmas.Braking use Down, E
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Finish use wider
-from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
-from Rattle.motion.specs.Lemmas.Words use close, mono, nonneg, tiny, tiny-pos, value-to_bits, zero-word
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos, rate-finite, rate-low, rate-pos
+from Rattle.motion.specs.Lemmas.Words use close, mono, nonneg, tiny, tiny-pos, value-to_bits, zero-of, zero-word
 from Rattle.motion.specs.Sides use a-low, even, a-most, a-sides, matches, low, sided, Speeds-in, v-low, Within-sides
-from Rattle.motion.specs.Stop use Between-speeds, Brakeable, end-at, Exactly, faced, Fine, Halts, first-at, Inside, last-at, peak-at, second-at, Slack, Slow-enough, halt, zero, speed-at, start-at
-from Rattle.motion.types use input-Limits, input-State, sample-Trajectory
+from Rattle.motion.specs.Stop use Between-speeds, Brakeable, end-at, Exactly, faced, Fine, Halts, first-at, Inside, last-at, peak-at, second-at, Slack, Slow-enough, halt, speed-at, start-at, still
+from Rattle.motion.types use input-Input, input-Limits, input-State, sample-Trajectory, Velocity
+from Rattle.fast.specs.Lemmas.Floats use sizes
 from native.Rat use mul-pos, total, ≤_dec
 from reals.Rational.Rat use abs, ℚ, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌ as ◌≺◌
 from reals.Rational.RatLaws use ℚ_algebra
@@ -39,6 +39,10 @@ use reals.Solver.Order as O
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- The room of a limit that is eased for a start past it by a rounding.
+abbrev pub eased-by : ℚ → ℚ
+eased-by M = M + (1 // (10 ^ 12)) * M
 
 -- A length of at most 7000 s is rounded down.
 pub in-time : (m y : ℚ) (w : ℕ) → 𝟘 ≺ y → value w ≤ nat 7000 → Floor m y w → Down (value w * y) m (tiny * y)
@@ -83,8 +87,7 @@ lengths-down a j x top p w0 w1 w2 j-low t top-pos low t0 t1 t2 ((square, peak), 
              inl (lin (multiple j (ap value h.1 ∙ zero-word)) (reify atom) unfold follows in tt, (value (p +ₙ 1), total _ _ more.1, N0, lin (close p omega) (reify atom) unfold follows in tt))
          ]
        | inr h ↦
-         let is : cond (leb (neg A) a) A (peak-of a j w0) ≡ A = ap (λ b. cond b A (peak-of a j w0)) (leb_yes _ _ low) in
-         let floor : Floor (x - nat 2 * (A * A)) (nat 2 * A * j) w1 = subst (λ r. Floor (x - nat 2 * (r * r)) (nat 2 * r * j) w1) is h.1 in
+         let floor : Floor (x - nat 2 * (A * A)) (nat 2 * A * j) w1 = h.1 in
          let Aj : 𝟘 ≺ nat 2 * A * j = subst (λ z. 𝟘 ≺ z) (ring (reify atom) (unfold alike in tt)) (mul-pos _ _ (mul-pos (nat 2) A (λ le. lin le (reify atom) unfold follows in tt) top-pos) pos) in
          let d = in-time _ _ _ Aj t1 floor in
          let w1-pos : 𝟘 ≤ value w1 = nonneg w1 (omega (floor.1)) in
@@ -93,6 +96,23 @@ lengths-down a j x top p w0 w1 w2 j-low t top-pos low t0 t1 t2 ((square, peak), 
   where
     never : p < top → p ≡ top → ⊥
     never h e = omega (h, e)
+
+-- ---- To rest
+
+-- What is asked, for any end.
+abbrev slow : input-State → input-State → input-Limits → input-Input
+slow s e l = record { control = Velocity; current = s; target = e; limits = l; }
+
+none-of : (w : ℕ) → w < 2 ^ 64 → Zero w → value w ≡ 𝟘
+none-of w range none = zero-of w range none
+
+none-finite : (w : ℕ) → Zero w → Finite w
+none-finite w none = omega
+
+plainly : (down : Bool) (s : input-State) (l : input-Limits) → Pushed down (settling s still l)
+    → Pushed down (nat 2 * value (to_bits l.j_max) * value (to_bits s.v) + cond (leb 𝟘 (value (to_bits s.a))) (value (to_bits s.a) * value (to_bits s.a)) (neg (value (to_bits s.a) * value (to_bits s.a))))
+plainly down s l = subst (λ g. Pushed down (nat 2 * value (to_bits l.j_max) * g + cond (leb 𝟘 (value (to_bits s.a))) (value (to_bits s.a) * value (to_bits s.a)) (neg (value (to_bits s.a) * value (to_bits s.a)))))
+    (lin z0 (reify atom) unfold follows in tt)
 
 -- ---- From the numbers to what the program looked at
 
@@ -106,17 +126,17 @@ at-least-one v = by (leb v (nat 1)) refl
 seen : (B : ℚ) {x y : ℚ} → x ≡ y → Size y B → Size x B
 seen B is h = subst (λ z. Size z B) (sym is) h
 
-pub braked-fine : (s : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → even l ≡ true → Inside s l → Brakes s l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
-    → Fine (braking-words s l down w0 w1 w2) w0 w1 w2 l
+pub braked-fine : (s : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → even l ≡ true → Inside s l → Brakes s still l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
+    → Fine (braking-words s still l down w0 w1 w2) w0 w1 w2 l
 braked-fine s l down p w0 w1 w2 same (_, (lv, la, lj), (v-low, v-high, _, _), (a-low', a-high, _, _), (turn-up, turn-low)) (pushed, lengths) short =
-    let tr = braking-words s l down w0 w1 w2 in
+    let tr = braking-words s still l down w0 w1 w2 in
     let A = value (to_bits l.a_max) in
     let V = value (to_bits l.v_max) in
     let j = value (to_bits l.j_max) in
     let a = start-rate down s in
     let y = nat 2 * j * signed down (value (to_bits s.v)) in
     let top-is : most-rate down l ≡ to_bits l.a_max = the-top down in
-    let x-is : needed down s l ≡ a * a - y = the-square down in
+    let x-is : needed down s still l ≡ a * a - y = the-square down in
     let j-low : 1 // (2 ^ 20) ≤ j = lin lj.0 (reify atom) unfold follows in tt in
     let j0 : 𝟘 ≤ j = total _ _ (limit-pos _ lj) in
     let n0 : w0 < 9223372036854775808 = omega (lengths.1.1) in
@@ -177,18 +197,19 @@ braked-fine s l down p w0 w1 w2 same (_, (lv, la, lj), (v-low, v-high, _, _), (a
     the-top : (down : Bool) → most-rate down l ≡ to_bits l.a_max
     the-top true = same-low l same
     the-top false = refl
-    the-square : (down : Bool) → needed down s l ≡ start-rate down s * start-rate down s - nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v))
-    the-square true = ring (reify atom) (unfold alike in tt)
-    the-square false = ring (reify atom) (unfold alike in tt)
+    the-square : (down : Bool) → needed down s still l ≡ start-rate down s * start-rate down s - nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v))
+    the-square true = lin (multiple (nat 2 * value (to_bits l.j_max)) z0) (reify atom) unfold follows in tt
+    the-square false = lin (multiple (nat 2 * value (to_bits l.j_max)) z0) (reify atom) unfold follows in tt
     the-start : (down : Bool) → Size (start-rate down s) (value (to_bits l.a_max))
     the-start true = (lin a-high (reify atom) unfold follows in tt, lin a-low' (reify atom) unfold follows in tt)
     the-start false = (a-low', a-high)
-    the-speed : (down : Bool) → Pushed down (settling s l)
+    the-speed : (down : Bool) → Pushed down (settling s still l)
         → (let a = start-rate down s in
            let y = nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v)) in
            let B = nat 2 * value (to_bits l.j_max) * value (to_bits l.v_max) in
            Size y B × (𝟘 ≤ a → y + a * a ≤ B) × (a ≤ 𝟘 → neg B ≤ y - a * a) × (𝟘 ≤ a * a - y))
-    the-speed true pushed =
+    the-speed true pushed' =
+        let pushed = plainly true s l pushed' in
         let j0 : 𝟘 ≤ value (to_bits l.j_max) = total _ _ (limit-pos _ lj) in
         let up : 𝟘 ≤ value (to_bits l.v_max) - value (to_bits s.v) = lin v-high (reify atom) unfold follows in tt in
         let low' : 𝟘 ≤ value (to_bits l.v_max) + value (to_bits s.v) = lin v-low (reify atom) unfold follows in tt in
@@ -196,7 +217,8 @@ braked-fine s l down p w0 w1 w2 same (_, (lv, la, lj), (v-low, v-high, _, _), (a
         ((lin (j0 ✕ up) (reify atom) unfold follows in tt, lin (j0 ✕ low') (reify atom) unfold follows in tt),
          (λ a0. lin (turn-low (lin a0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt), (λ a0. lin (turn-up (lin a0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt),
          lin x0 (reify atom) unfold follows in tt)
-    the-speed false pushed =
+    the-speed false pushed' =
+        let pushed = plainly false s l pushed' in
         let j0 : 𝟘 ≤ value (to_bits l.j_max) = total _ _ (limit-pos _ lj) in
         let up : 𝟘 ≤ value (to_bits l.v_max) - value (to_bits s.v) = lin v-high (reify atom) unfold follows in tt in
         let low' : 𝟘 ≤ value (to_bits l.v_max) + value (to_bits s.v) = lin v-low (reify atom) unfold follows in tt in
@@ -208,7 +230,7 @@ braked-fine s l down p w0 w1 w2 same (_, (lv, la, lj), (v-low, v-high, _, _), (a
 
 -- What the program calculates for such words.
 spelled : (s : input-State) (l : input-Limits) (down : Bool) (w0 w1 w2 : ℕ)
-    → (let tr = braking-words s l down w0 w1 w2 in
+    → (let tr = braking-words s still l down w0 w1 w2 in
        let j = value (to_bits l.j_max) in
        let a = start-rate down s in
        let y = nat 2 * j * signed down (value (to_bits s.v)) in
@@ -231,11 +253,11 @@ scaled-limit j w low high h =
 between-as : {x y : ℚ} (L H : ℚ) → x ≡ y → (neg L ≤ y) × (y ≤ H) → (neg L ≤ x) × (x ≤ H)
 between-as L H is h = (lin (h.0 & is) (reify atom) unfold follows in tt, lin (h.1 & is) (reify atom) unfold follows in tt)
 
--- What the hold keeps to there, by the limit or by the peak that is reached.
+-- What the hold keeps to there.
 hold-either : (a j x : ℚ) (top p w0 w1 w2 : ℕ) → 1 // (2 ^ 20) ≤ j → 𝟘 ≺ value top → value w1 ≤ nat 7000 → p < 9218868437227405312 → Lengths a j x top p w0 w1 w2
     → ((value w1 * j ≡ 𝟘) × ((N : ℚ) × (x ≤ nat 2 * (N * N)) × (𝟘 ≤ N) × (N ≤ value p + E * value p + tiny * j * nat (2 ^ 20))))
       ⊎ ((value p ≡ value top) × (𝟘 ≤ value w1 * j)
-         × ((nat 2 * value top * (value w1 * j) ≤ x - nat 2 * (value top * value top)) ⊎ (nat 2 * (a + value w0 * j) * (value w1 * j) ≤ x - nat 2 * ((a + value w0 * j) * (a + value w0 * j)))))
+         × (nat 2 * value top * (value w1 * j) ≤ x - nat 2 * (value top * value top)))
 hold-either a j x top p w0 w1 w2 j-low top-pos t1 below ((square, peak), floor0, hold, last) =
     let j0 : 𝟘 ≤ j = lin j-low (reify atom) unfold follows in tt in
     let A = value top in
@@ -248,18 +270,13 @@ hold-either a j x top p w0 w1 w2 j-low top-pos t1 below ((square, peak), floor0,
           inl (lin (multiple j (ap value h.1 ∙ zero-word)) (reify atom) unfold follows in tt,
                (value (p +ₙ 1), total _ _ more.1, nonneg (p +ₙ 1) omega, lin (close p omega & total _ _ tiny-pos ✕ g) (reify atom) unfold follows in tt))
       ]
-      | inr h ↦ inr (ap value h.0, lin (nonneg w1 (omega (h.1.1)) ✕ j0) (reify atom) unfold follows in tt, by (leb (neg A) a) h.1)
+      | inr h ↦ inr (ap value h.0, lin (nonneg w1 (omega (h.1.1)) ✕ j0) (reify atom) unfold follows in tt, lin h.1.2 (reify atom) unfold follows in tt)
     ]
-  where
-    by : (b : Bool) → Floor (x - nat 2 * (cond b (value top) (a + value w0 * j) * cond b (value top) (a + value w0 * j))) (nat 2 * cond b (value top) (a + value w0 * j) * j) w1
-        → (nat 2 * value top * (value w1 * j) ≤ x - nat 2 * (value top * value top)) ⊎ (nat 2 * (a + value w0 * j) * (value w1 * j) ≤ x - nat 2 * ((a + value w0 * j) * (a + value w0 * j)))
-    by true h = inl (lin h.2 (reify atom) unfold follows in tt)
-    by false h = inr (lin h.2 (reify atom) unfold follows in tt)
 
-pub braked-slow : (s : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Brakeable s l → Slowable s l → Brakes s l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
-    → Slow-enough (braking-words s l down w0 w1 w2) l
+pub braked-slow : (s : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Brakeable s l → Slowable s l → Brakes s still l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
+    → Slow-enough (braking-words s still l down w0 w1 w2) l
 braked-slow s l down p w0 w1 w2 (_, (gl, gh, _, _), (v-down, v-up), turn-up, turn-low) (_, (ll, la, lj), (a-low', a-high)) (pushed, lengths) short =
-    let tr = braking-words s l down w0 w1 w2 in
+    let tr = braking-words s still l down w0 w1 w2 in
     let j = value (to_bits l.j_max) in
     let a = start-rate down s in
     let y = nat 2 * j * signed down (value (to_bits s.v)) in
@@ -275,7 +292,7 @@ braked-slow s l down p w0 w1 w2 (_, (gl, gh, _, _), (v-down, v-up), turn-up, tur
     let t0 = nonneg w0 n0 in
     let t1 = nonneg w1 n1 in
     let t2 = nonneg w2 n2 in
-    let lA : Limit top = the-limit down in
+    let lA : Rate top = the-limit down in
     let L' : Lengths a j (a * a - y) top p w0 w1 w2 = subst (λ x. Lengths a j x top p w0 w1 w2) (the-square down) lengths in
     let t = limit-end top lA in
     let ((square, peak), floor0, _, last) = L' in
@@ -300,37 +317,39 @@ braked-slow s l down p w0 w1 w2 (_, (gl, gh, _, _), (v-down, v-up), turn-up, tur
                let a : value w2 * j ≤ 𝟘 = lin (d.1 & down) (reify atom) unfold follows in tt in
                lin (a & d.0) (reify atom) unfold follows in tt
            ]) in
-    let (one, two, more, less) = B.speeds-between a y j A L H (value p) q (value w0 * j) (value w1 * j) (value w2 * j) (tiny * j) σ0 σs A-low (lin (total _ _ lA.1) (reify atom) unfold follows in tt)
+    let (one, two, more, less) = B.speeds-between a y j A L H (value p) q (value w0 * j) (value w1 * j) (value w2 * j) (tiny * j) σ0 σs A-low (lin lA.1 (reify atom) unfold follows in tt)
           (the-start down) p0 pA first refl ramped L-low H-low sum y-in turns x0 square
-          (hold-either a j (a * a - y) top p w0 w1 w2 j-low (limit-pos _ lA) (lin (short & t0 & t2) (reify atom) unfold follows in tt) below L') in
+          (hold-either a j (a * a - y) top p w0 w1 w2 j-low (rate-pos _ lA) (lin (short & t0 & t2) (reify atom) unfold follows in tt) below L') in
     let (e-is, one-is, two-is, three-is) = spelled s l down w0 w1 w2 in
     let sq-is = ap (λ z. z * z) e-is in
     (lin tt (reify atom) unfold follows in tt,
      subst (Between-speeds (end-at tr w0 w2) (first-at tr w0) (second-at tr w0 w1) (last-at tr w0 w1 w2)) (sym (the-turn down))
        (between-as L H one-is one, between-as L H two-is two, between-as L H (ap₂ (λ x y. x + y) three-is sq-is) more, between-as L H (ap₂ (λ x y. x - y) three-is sq-is) less))
   where
-    limit-end : (w : ℕ) → Limit w → w < infinity
-    limit-end w h = let low = limit-low w h in let end = limit-finite w h in omega
-    the-limit : (down : Bool) → Limit (most-rate down l)
+    limit-end : (w : ℕ) → Rate w → w < infinity
+    limit-end w h = let low = rate-low w h in let end = rate-finite w h in omega
+    the-limit : (down : Bool) → Rate (most-rate down l)
     the-limit true = ll
     the-limit false = la
-    the-square : (down : Bool) → needed down s l ≡ start-rate down s * start-rate down s - nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v))
-    the-square true = ring (reify atom) (unfold alike in tt)
-    the-square false = ring (reify atom) (unfold alike in tt)
-    the-speed : (down : Bool) → Pushed down (settling s l)
+    the-square : (down : Bool) → needed down s still l ≡ start-rate down s * start-rate down s - nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v))
+    the-square true = lin (multiple (nat 2 * value (to_bits l.j_max)) z0) (reify atom) unfold follows in tt
+    the-square false = lin (multiple (nat 2 * value (to_bits l.j_max)) z0) (reify atom) unfold follows in tt
+    the-speed : (down : Bool) → Pushed down (settling s still l)
         → (let a = start-rate down s in
            let j = value (to_bits l.j_max) in
            let y = nat 2 * j * signed down (value (to_bits s.v)) in
            let (L, H) = faced down (nat 2 * j * value (v-low l)) (nat 2 * j * value (to_bits l.v_max)) in
            ((neg L ≤ y) × (y ≤ H)) × (a ≤ 𝟘 → neg L ≤ y - a * a) × (𝟘 ≤ a * a - y))
-    the-speed true pushed =
+    the-speed true pushed' =
+        let pushed = plainly true s l pushed' in
         let j0 : 𝟘 ≤ value (to_bits l.j_max) = total _ _ (limit-pos _ lj) in
         let up : 𝟘 ≤ value (to_bits l.v_max) - value (to_bits s.v) = lin v-up (reify atom) unfold follows in tt in
         let low' : 𝟘 ≤ value (v-low l) + value (to_bits s.v) = lin v-down (reify atom) unfold follows in tt in
         let (x0, _) = start-down (value (to_bits s.a)) (nat 2 * value (to_bits l.j_max) * value (to_bits s.v)) pushed in
         ((lin (j0 ✕ up) (reify atom) unfold follows in tt, lin (j0 ✕ low') (reify atom) unfold follows in tt),
          (λ a0. lin (turn-up (lin a0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt), lin x0 (reify atom) unfold follows in tt)
-    the-speed false pushed =
+    the-speed false pushed' =
+        let pushed = plainly false s l pushed' in
         let j0 : 𝟘 ≤ value (to_bits l.j_max) = total _ _ (limit-pos _ lj) in
         let up : 𝟘 ≤ value (to_bits l.v_max) - value (to_bits s.v) = lin v-up (reify atom) unfold follows in tt in
         let low' : 𝟘 ≤ value (v-low l) + value (to_bits s.v) = lin v-down (reify atom) unfold follows in tt in
@@ -338,8 +357,8 @@ braked-slow s l down p w0 w1 w2 (_, (gl, gh, _, _), (v-down, v-up), turn-up, tur
         ((lin (j0 ✕ low') (reify atom) unfold follows in tt, lin (j0 ✕ up) (reify atom) unfold follows in tt),
          (λ a0. lin (turn-low a0) (reify atom) unfold follows in tt), lin x0 (reify atom) unfold follows in tt)
     the-start : (down : Bool) → neg (nat 1000000000) ≤ start-rate down s
-    the-start true = lin (a-high & total _ _ la.1) (reify atom) unfold follows in tt
-    the-start false = lin (a-low' & total _ _ ll.1) (reify atom) unfold follows in tt
+    the-start true = lin (a-high & la.1) (reify atom) unfold follows in tt
+    the-start false = lin (a-low' & ll.1) (reify atom) unfold follows in tt
     the-turn : (down : Bool) {l h : ℚ} → faced (eqb (flag down) 1) l h ≡ faced down l h
     the-turn true = refl
     the-turn false = refl
@@ -358,12 +377,14 @@ braked-slow s l down p w0 w1 w2 (_, (gl, gh, _, _), (v-down, v-up), turn-up, tur
 
 -- ---- The limits of the acceleration, each by itself, and the end
 
-mod _ (s : input-State) (l : input-Limits) (fp : T (fits binary64 s.p)) (fv : T (fits binary64 s.v)) (fa : T (fits binary64 s.a))
-      (gv : T (fits binary64 l.v_max)) (ga : T (fits binary64 l.a_max)) (gj : T (fits binary64 l.j_max)) (some : Finite (to_bits s.p)) (ready : Slowable s l) where
+-- What the request has are the limits L, and l are those that serve it.
+mod _ (s e : input-State) (l L : input-Limits) (fp : T (fits binary64 s.p)) (fv : T (fits binary64 s.v)) (fa : T (fits binary64 s.a))
+      (gv : T (fits binary64 L.v_max)) (ga : T (fits binary64 L.a_max)) (gj : T (fits binary64 L.j_max)) (jerk-is : L.j_max ≡ l.j_max) (some : Finite (to_bits s.p)) (ready : Slowable s l)
+      (gp : T (fits binary64 e.p)) (gu : T (fits binary64 e.v)) (gb : T (fits binary64 e.a)) (ra : to_bits e.a < 2 ^ 64) (calm : Settles e) where
 
   -- With any room n and h of the two limits.
-  pub braked-rates : (down : Bool) (p w0 w1 w2 : ℕ) (n h : ℚ) → value (a-low l) ≤ n → value (to_bits l.a_max) ≤ h → Brakes s l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
-      → Rates-kept (halt s l) (braking-words s l down w0 w1 w2) (value (to_bits l.j_max)) n h
+  pub braked-rates : (down : Bool) (p w0 w1 w2 : ℕ) (n h : ℚ) → value (a-low l) ≤ n → value (to_bits l.a_max) ≤ h → Brakes s e l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
+      → Rates-kept (slow s e L) (braking-words s e l down w0 w1 w2) (value (to_bits l.j_max)) n h
   braked-rates down p w0 w1 w2 n h nl hl (pushed, lengths) short =
       let ((fin-v, fin-a), (ll, la, lj), (a-low', a-high)) = ready in
       let j = value (to_bits l.j_max) in
@@ -376,38 +397,36 @@ mod _ (s : input-State) (l : input-Limits) (fp : T (fits binary64 s.p)) (fv : T 
       let t0 = nonneg w0 n0 in
       let t1 = nonneg w1 n1 in
       let t2 = nonneg w2 n2 in
-      let fit : Fit (halt s l) = (fp, fv, fa, zero-fits, zero-fits, zero-fits, gv, ga, gj) in
-      let n0' : 𝟘 ≤ n = lin (nl & total _ _ (limit-pos _ ll)) (reify atom) unfold follows in tt in
-      let h0' : 𝟘 ≤ h = lin (hl & total _ _ (limit-pos _ la)) (reify atom) unfold follows in tt in
+      let fit : Fit (slow s e L) = (fp, fv, fa, gp, gu, gb, gv, ga, gj) in
+      let n0' : 𝟘 ≤ n = lin (nl & total _ _ (rate-pos _ ll)) (reify atom) unfold follows in tt in
+      let h0' : 𝟘 ≤ h = lin (hl & total _ _ (rate-pos _ la)) (reify atom) unfold follows in tt in
       let ((square, peak), floor0, _, last) = lengths in
-      let lA : Limit (most-rate down l) = the-limit ll la down in
+      let lA : Rate (most-rate down l) = the-limit ll la down in
       let peak-most : value p ≤ value (most-rate down l) = elim peak [
             | inl e ↦ lin (multiple (1 // 1) (ap value e)) (reify atom) unfold follows in tt
-            | inr h ↦ let end = limit-low _ lA in mono p (most-rate down l) (omega (h.0)) (omega (end))
+            | inr h ↦ let end = rate-low _ lA in mono p (most-rate down l) (omega (h.0)) (omega (end))
           ] in
       let up : a ≤ q = lin (t0 ✕ j0) (reify atom) unfold follows in tt in
       let down' : q ≤ value (most-rate down l) = lin (floor0.2 & peak-most) (reify atom) unfold follows in tt in
-      let e = q - value w2 * j in
-      let ends : (a ≤ e) × (e ≤ value (most-rate down l)) ⊎ ((𝟘 ≤ e) × (e ≤ value (most-rate down l))) = elim last [
+      let d = q - value w2 * j in
+      let ends : (a ≤ d) × (d ≤ value (most-rate down l)) ⊎ ((𝟘 ≤ d) × (d ≤ value (most-rate down l))) = elim last [
             | inl h ↦ let flat = ap value h.1 ∙ zero-word in inl (lin (up & multiple j flat) (reify atom) unfold follows in tt, lin (down' & multiple j flat) (reify atom) unfold follows in tt)
             | inr h ↦ inr (lin h.1.2 (reify atom) unfold follows in tt, lin (down' & t2 ✕ j0) (reify atom) unfold follows in tt)
           ] in
       let a-is : value (to_bits s.a) ≡ val s.a = value-to_bits _ (finite-is _ fa fin-a) fa in
-      let none : value (to_bits zero) ≡ 𝟘 = z0 in
-      let A0 = total _ _ (limit-pos _ la) in
-      let L0 = total _ _ (limit-pos _ ll) in
-      rates-of (halt s l) j n h fit refl some fin-v fin-a zero-finite zero-finite n0' h0' (lin (none & n0') (reify atom) unfold follows in tt, lin (none & h0') (reify atom) unfold follows in tt)
+      let none : value (to_bits e.a) ≡ 𝟘 = none-of (to_bits e.a) ra calm.1 in
+      let A0 = total _ _ (rate-pos _ la) in
+      let L0 = total _ _ (rate-pos _ ll) in
+      rates-of (slow s e L) j n h fit refl some fin-v fin-a calm.0 (none-finite (to_bits e.a) calm.1) n0' h0' (lin (none & n0') (reify atom) unfold follows in tt, lin (none & h0') (reify atom) unfold follows in tt)
         (lin (a-is & a-low' & nl) (reify atom) unfold follows in tt, lin (a-is & a-high & hl) (reify atom) unfold follows in tt)
         down w0 w1 w2 (to_bits l.j_max) t0 t1 t2 (lin short (reify atom) unfold follows in tt) (limit-pos _ lj) (lin (total _ _ lj.1) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
         (turned-in down n h nl hl (lin (up & a-start down ready) (reify atom) unfold follows in tt) down' (first-is down a-is))
         (elim ends [
            | inl (x, y) ↦ turned-in down n h nl hl (lin (x & a-start down ready) (reify atom) unfold follows in tt) y (last-is down a-is)
-           | inr (x, y) ↦ turned-in down n h nl hl (lin (x & total _ _ (limit-pos _ (the-limit la ll down))) (reify atom) unfold follows in tt) y (last-is down a-is)
+           | inr (x, y) ↦ turned-in down n h nl hl (lin (x & total _ _ (rate-pos _ (the-limit la ll down))) (reify atom) unfold follows in tt) y (last-is down a-is)
          ])
     where
-      zero-finite : Finite (to_bits zero)
-      zero-finite = omega
-      the-limit : {x y : ℕ} → Limit x → Limit y → (down : Bool) → Limit (cond down x y)
+      the-limit : {x y : ℕ} → Rate x → Rate y → (down : Bool) → Rate (cond down x y)
       the-limit lx ly true = lx
       the-limit lx ly false = ly
       a-start : (down : Bool) → Slowable s l → neg (value (cond down (to_bits l.a_max) (a-low l))) ≤ start-rate down s
@@ -425,46 +444,60 @@ mod _ (s : input-State) (l : input-Limits) (fp : T (fits binary64 s.p)) (fv : T 
       last-is true is = lin is (reify atom) unfold follows in tt
       last-is false is = lin is (reify atom) unfold follows in tt
 
-  -- What `plan` promises of its motions.
-  pub braked-safe : (tr : sample-Trajectory) → Braked s l (Ok tr) → Always (halt s l) tr × (sided (halt s l) ≡ true → Within-sides (halt s l) tr)
-  braked-safe tr (down, p, w0, w1, w2, brakes, short, is) =
-      subst (λ tr. Always (halt s l) tr × (sided (halt s l) ≡ true → Within-sides (halt s l) tr)) (sym is) (by (sided (halt s l)) refl)
+  -- What `plan` promises of its motions, if the limits that serve them are within its room.
+  pub braked-safe : (free : Bool) (tr : sample-Trajectory) → 𝟘 ≤ value (to_bits L.a_max)
+      → (sided (slow s e L) ≡ true → (value (a-low l) ≤ (a-sides L).0) × (value (to_bits l.a_max) ≤ (a-sides L).1))
+      → (sided (slow s e L) ≡ false → (value (a-low l) ≤ eased-by (value (to_bits L.a_max))) × (value (to_bits l.a_max) ≤ eased-by (value (to_bits L.a_max))))
+      → Braked free s e l (Ok tr) → Always (slow s e L) tr × (sided (slow s e L) ≡ true → Within-sides (slow s e L) tr)
+  braked-safe free tr A0 two one (down, p, w0, w1, w2, brakes, _, short, is) =
+      subst (λ tr. Always (slow s e L) tr × (sided (slow s e L) ≡ true → Within-sides (slow s e L) tr)) (sym is) (by (sided (slow s e L)) refl)
     where
       own : sample-Trajectory
-      own = braking-words s l down w0 w1 w2
-      J0 : 𝟘 ≤ value (to_bits l.j_max)
-      J0 = total _ _ (limit-pos _ ready.1.2)
-      A0 : 𝟘 ≤ value (to_bits l.a_max)
-      A0 = total _ _ (limit-pos _ ready.1.1)
-      L0 : 𝟘 ≤ value (a-low l)
-      L0 = total _ _ (limit-pos _ ready.1.0)
-      not-true : (x : Bool) → not x ≡ false → x ≡ true
-      not-true true e = refl
-      not-true false e = sym e
-      larger-of : 𝟘 ≤ a-most l
-      larger-of = lin ((each-top (value (to_bits l.a_max)) (value (a-low l))).0 & A0) (reify atom) unfold follows in tt
-      by : (b : Bool) → sided (halt s l) ≡ b → Always (halt s l) own × (sided (halt s l) ≡ true → Within-sides (halt s l) own)
-      by true e =
-          let kept = braked-rates down p w0 w1 w2 (a-sides l).0 (a-sides l).1 (lin larger-of (reify atom) unfold follows in tt) (lin larger-of (reify atom) unfold follows in tt) brakes short in
-          let safe = sided-safe (halt s l) own e J0
-                ((((lin (L0 & larger-of) (reify atom) unfold follows in tt, lin (A0 & larger-of) (reify atom) unfold follows in tt), kept.0), (λ p. absurd (apart (halt s l) refl p)), kept.1, kept.2, kept.3, kept.4, kept.5, kept.6)) in
-          (safe.0, λ _. subst (λ b. cond b (Within-sides (halt s l) own) (Safe-even (halt s l) own)) e safe.1)
-      by false e =
-          let same : a-low l ≡ to_bits l.a_max = low-same (to_bits l.a_max) (to_bits l.a_min) (zero? (to_bits l.a_min)) refl (not-true _ e) in
-          let A = value (to_bits l.a_max) in
-          let kept = braked-rates down p w0 w1 w2 (over-by A) (over-by A) (lin (ap value same & A0) (reify atom) unfold follows in tt) (lin A0 (reify atom) unfold follows in tt) brakes short in
-          (always (halt s l) own (over-by A) 𝟘 (raised (value (to_bits l.j_max))) e
-             (kept.6, kept.0, (λ p. absurd (apart (halt s l) refl p)), (λ _. wider-jerks own _ _ (lin J0 (reify atom) unfold follows in tt) kept.1), kept.2, kept.3, kept.4, kept.5) (lin A0 (reify atom) unfold follows in tt)
-             (λ p. absurd (apart (halt s l) refl p)) (lin J0 (reify atom) unfold follows in tt),
-           λ t. absurd (false≢true (sym e ∙ t)))
+      own = braking-words s e l down w0 w1 w2
+      J-is : value (to_bits L.j_max) ≡ value (to_bits l.j_max)
+      J-is = ap (λ x. value (to_bits x)) jerk-is
+      J0 : 𝟘 ≤ value (to_bits L.j_max)
+      J0 = lin (total _ _ (limit-pos _ ready.1.2) & J-is) (reify atom) unfold follows in tt
+      by : (b : Bool) → sided (slow s e L) ≡ b → Always (slow s e L) own × (sided (slow s e L) ≡ true → Within-sides (slow s e L) own)
+      by true is' =
+          let (low', high') = two is' in
+          let kept = subst (λ J. Rates-kept (slow s e L) own J (a-sides L).0 (a-sides L).1) (sym J-is) (braked-rates down p w0 w1 w2 (a-sides L).0 (a-sides L).1 low' high' brakes short) in
+          let safe = sided-safe (slow s e L) own is' J0
+                ((((lin (total _ _ (rate-pos _ ready.1.0) & low') (reify atom) unfold follows in tt, lin (total _ _ (rate-pos _ ready.1.1) & high') (reify atom) unfold follows in tt), kept.0),
+                  (λ p. absurd (apart (slow s e L) refl p)), kept.1, kept.2, kept.3, kept.4, kept.5, kept.6)) in
+          (safe.0, λ _. subst (λ b. cond b (Within-sides (slow s e L) own) (Safe-even (slow s e L) own)) is' safe.1)
+      by false is' =
+          let (low', high') = one is' in
+          let A = value (to_bits L.a_max) in
+          let kept = subst (λ J. Rates-kept (slow s e L) own J (eased-by A) (eased-by A)) (sym J-is) (braked-rates down p w0 w1 w2 (eased-by A) (eased-by A) low' high' brakes short) in
+          (always (slow s e L) own (eased-by A) 𝟘 (raised (value (to_bits L.j_max))) is'
+             (kept.6, kept.0, (λ p. absurd (apart (slow s e L) refl p)), (λ _. wider-jerks own _ _ (lin J0 (reify atom) unfold follows in tt) kept.1), kept.2, kept.3, kept.4, kept.5) (lin A0 (reify atom) unfold follows in tt)
+             (λ p. absurd (apart (slow s e L) refl p)) (lin J0 (reify atom) unfold follows in tt),
+           λ t. absurd (false≢true (sym is' ∙ t)))
+
+-- For the limits as they are given.
+own-room : (l : input-Limits) (s e : input-State) → Slowable s l → (𝟘 ≤ value (to_bits l.a_max))
+    × (sided (slow s e l) ≡ true → (value (a-low l) ≤ (a-sides l).0) × (value (to_bits l.a_max) ≤ (a-sides l).1))
+    × (sided (slow s e l) ≡ false → (value (a-low l) ≤ eased-by (value (to_bits l.a_max))) × (value (to_bits l.a_max) ≤ eased-by (value (to_bits l.a_max))))
+own-room l s e ready =
+    (A0, (λ _. (lin larger-of (reify atom) unfold follows in tt, lin larger-of (reify atom) unfold follows in tt)),
+     (λ is'. (lin (ap value (low-same (to_bits l.a_max) (to_bits l.a_min) (zero? (to_bits l.a_min)) refl (not-true _ is')) & A0) (reify atom) unfold follows in tt, lin A0 (reify atom) unfold follows in tt)))
+  where
+    A0 : 𝟘 ≤ value (to_bits l.a_max)
+    A0 = total _ _ (rate-pos _ ready.1.1)
+    larger-of : 𝟘 ≤ a-most l
+    larger-of = lin ((each-top (value (to_bits l.a_max)) (value (a-low l))).0 & A0) (reify atom) unfold follows in tt
+    not-true : (x : Bool) → not x ≡ false → x ≡ true
+    not-true true h = refl
+    not-true false h = sym h
 
 -- ---- The stop keeps to what it promises
 
 pub braked-halts : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → T (fits binary64 s.p) → T (fits binary64 s.v) → T (fits binary64 s.a) → T (fits binary64 l.v_max) → T (fits binary64 l.a_max)
-    → T (fits binary64 l.j_max) → Finite (to_bits s.p) → Slowable s l → Braked s l (Ok tr) → Rests l (Ok tr) → Halts s l (Ok tr)
+    → T (fits binary64 l.j_max) → Finite (to_bits s.p) → Slowable s l → Braked false s still l (Ok tr) → Rests still l (Ok tr) → Halts s l (Ok tr)
 braked-halts s l tr fp fv fa gv ga gj some ready answer rests =
-    let (always', sides) = braked-safe s l fp fv fa gv ga gj some ready tr answer in
-    let (down, p, w0, w1, w2, brakes, short, is) = answer in
+    let (always', sides) = (let room = own-room l s still ready in braked-safe s still l l fp fv fa gv ga gj refl some ready zero-fits zero-fits zero-fits omega (omega, refl) false tr room.0 room.1 room.2 answer) in
+    let (down, p, w0, w1, w2, brakes, _, short, is) = answer in
     (always',
      (λ same inside. subst (Exactly s l) (sym is) (promised s l fp fv fa gv ga gj inside same down w0 w1 w2 w0 w1 w2 (braked-fine s l down p w0 w1 w2 same inside brakes short)).1),
      sides,
@@ -473,7 +506,7 @@ braked-halts s l tr fp fv fa gv ga gj some ready answer rests =
        let n1 : w1 < 9223372036854775808 = elim brakes.1.2 [ | inl h ↦ omega (h.1) | inr h ↦ omega (h.1.1) ] in
        let n2 : w2 < 9223372036854775808 = elim brakes.1.3 [ | inl h ↦ omega (h.1) | inr h ↦ omega (h.1.1) ] in
        subst (λ tr. Speeds-in tr (value (v-low l)) (value (to_bits l.v_max))) (sym is)
-         (slow-kept s l (braking-words s l down w0 w1 w2) (down, to_bits l.j_max, w0, w1, w2, nonneg w0 n0, nonneg w1 n1, nonneg w2 n2, (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl))
+         (slow-kept s l (braking-words s still l down w0 w1 w2) (down, to_bits l.j_max, w0, w1, w2, nonneg w0 n0, nonneg w1 n1, nonneg w2 n2, (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl))
            (braked-slow s l down p w0 w1 w2 from ready brakes short) from)),
      (λ _. rests))
 
@@ -486,21 +519,19 @@ hold-along x r j w r1 j1 t h =
     let d = in-time _ _ _ rj t h in
     (lin d.1 (reify atom) unfold follows in tt, lin d.2 (reify atom) unfold follows in tt)
 
-held-at : {x q A j : ℚ} {w : ℕ} (b : Bool) → 𝟘 ≺ A → 𝟘 ≺ q → 𝟘 ≺ j → value w ≤ nat 7000 → Floor (x - nat 2 * (cond b A q * cond b A q)) (nat 2 * cond b A q * j) w → B.Hold-at x q A (value w * j) (tiny * j)
-held-at {x} {q} {A} {j} {w} true A1 q1 j1 t h = let k = hold-along x A j w A1 j1 t h in (A, inl refl, k.0, k.1)
-held-at {x} {q} {A} {j} {w} false A1 q1 j1 t h = let k = hold-along x q j w q1 j1 t h in (q, inr refl, k.0, k.1)
-
-pub braked-rests : (s : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Slowable s l → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s l) (most-rate down l) → Brakes s l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
-    → Rests l (Ok (braking-words s l down w0 w1 w2))
-braked-rests s l down p w0 w1 w2 (_, (ll, la, lj), (a-low', a-high)) start (pushed, lengths) short =
-    let tr = braking-words s l down w0 w1 w2 in
+-- By any W that the accelerations at the start and at the peak do not pass, if a hold is at the limit: C stands for the limit.
+rests-by : (s e : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) (C W : ℚ) → Slowable s l → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l) → Brakes s e l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
+    → 1 // (2 ^ 20) ≤ C → C ≤ nat 1000000000 → C ≤ W → neg W ≤ start-rate down s → value p ≤ C → (p ≡ most-rate down l → C ≡ value (most-rate down l))
+    → Rests-by e W (Ok (braking-words s e l down w0 w1 w2))
+rests-by s e l down p w0 w1 w2 C W (_, (ll, la, lj), (a-low', a-high)) start (pushed, lengths) short C-low C-high C-in a-in pC at-top =
+    let tr = braking-words s e l down w0 w1 w2 in
     let j = value (to_bits l.j_max) in
     let a = start-rate down s in
     let y = nat 2 * j * signed down (value (to_bits s.v)) in
-    let x = needed down s l in
+    let u = nat 2 * j * signed down (value (to_bits e.v)) in
+    let x = needed down s e l in
     let top = most-rate down l in
     let A = value top in
-    let W = a-most l in
     let q = a + value w0 * j in
     let ((j-low, j-high, A-low, A-high, a-low, _), _, _) = start in
     let pos = limit-pos _ lj in
@@ -518,7 +549,6 @@ braked-rests s l down p w0 w1 w2 (_, (ll, la, lj), (a-low', a-high)) start (push
     let ((square, peak), floor0, held, last) = lengths in
     let below : p < 9218868437227405312 = elim peak [ | inl e ↦ omega (e, t) | inr h ↦ omega (h.0, t) ] in
     let p0 : 𝟘 ≤ value p = nonneg p (omega (below)) in
-    let pA : value p ≤ A = elim peak [ | inl e ↦ lin (multiple (1 // 1) (ap value e)) (reify atom) unfold follows in tt | inr h ↦ mono p top (omega (h.0)) (omega (t)) ] in
     let σ0 : 𝟘 ≤ tiny * j = lin (total _ _ tiny-pos ✕ j0) (reify atom) unfold follows in tt in
     let σs : tiny * j ≤ 1 // (2 ^ 200) = let g : 𝟘 ≤ nat 1000000000 - j = lin j-high (reify atom) unfold follows in tt in lin (total _ _ tiny-pos ✕ g & tiny-small) (reify atom) unfold follows in tt in
     let ramped : (𝟘 ≤ q → Down (value w2 * j) q (tiny * j)) × (q ≤ 𝟘 → value w2 * j ≡ 𝟘) =
@@ -534,9 +564,8 @@ braked-rests s l down p w0 w1 w2 (_, (ll, la, lj), (a-low', a-high)) start (push
     let z1-top : value w1 * j ≤ nat (2 ^ 43) =
           let g : 𝟘 ≤ nat 7000 - value w1 = lin t1' (reify atom) unfold follows in tt in let g' : 𝟘 ≤ nat 1000000000 - j = lin j-high (reify atom) unfold follows in tt in
           lin (g ✕ j0 & g') (reify atom) unfold follows in tt in
-    let W-in = most down in
     let hold : ((value w1 * j ≡ 𝟘) × (nat 2 * (value p * value p) ≤ x) × ((N : ℚ) × (x ≤ nat 2 * (N * N)) × (𝟘 ≤ N) × (N ≤ value p + E * value p + nat (2 ^ 20) * (tiny * j))))
-          ⊎ ((value p ≡ A) × B.Hold-at x q A (value w1 * j) (tiny * j)) =
+          ⊎ ((value p ≡ C) × B.Hold-at x C (value w1 * j) (tiny * j)) =
           elim held [
             | inl h ↦ elim peak [
               | inl e ↦ absurd (omega only (h.0, e))
@@ -545,44 +574,95 @@ braked-rests s l down p w0 w1 w2 (_, (ll, la, lj), (a-low', a-high)) start (push
                 inl (lin (multiple j (ap value h.1 ∙ zero-word)) (reify atom) unfold follows in tt, square,
                      (value (p +ₙ 1), total _ _ more.1, nonneg (p +ₙ 1) (omega (more.0, t)), lin (close p (omega (more.0, t)) & total _ _ tiny-pos ✕ g) (reify atom) unfold follows in tt))
             ]
-            | inr h ↦
-              let full : Floor (A - a) j w0 = subst (λ p. Floor (value p - a) j w0) h.0 floor0 in
-              let reached = reached-high a j x top w0 t start full in
-              inr (ap value h.0, held-at (leb (neg A) a) (limit-pos _ (the-limit down)) (λ no'. lin (no' & reached.0 & A-low) (reify atom) unfold follows in tt) pos t1' h.1)
+            | inr h ↦ inr (ap value h.0 ∙ sym (at-top h.0), subst (λ c. B.Hold-at x c (value w1 * j) (tiny * j)) (sym (at-top h.0)) (hold-along x A j w1 (rate-pos _ (the-limit down)) pos t1' h.1))
           ] in
-    let (e-in, l-in) = B.rests a x A W (value p) q (value w0 * j) (value w1 * j) (value w2 * j) (tiny * j) σ0 σs A-low W-in.0 W-in.1 a-low A-high p0 pA refl
+    let (e-in, l-in) = B.rests a x C W (value p) q (value w0 * j) (value w1 * j) (value w2 * j) (tiny * j) σ0 σs C-low C-in a-in a-low C-high p0 pC refl
           (in-time _ _ _ pos t0' floor0) ramped.0 ramped.1 z1-0 z1-top hold in
     let σ-most : tiny * j ≤ 1 // (2 ^ 1040) = let g : 𝟘 ≤ nat 1000000000 - j = lin j-high (reify atom) unfold follows in tt in lin (total _ _ tiny-pos ✕ g) (reify atom) unfold follows in tt in
-    let W0 : 𝟘 ≤ W = lin (W-in.0 & A-low) (reify atom) unfold follows in tt in
-    let W1 : 𝟘 ≤ nat (2 ^ 20) * W - nat 1 = lin (W-in.0 & A-low) (reify atom) unfold follows in tt in
-    let (a-end, v-end) = ends-as down (to_bits s.p) (to_bits s.v) (to_bits s.a) (to_bits zero) (to_bits zero) (to_bits l.j_max) w0 w1 w2 in
+    let W0 : 𝟘 ≤ W = lin (C-in & C-low) (reify atom) unfold follows in tt in
+    let W1 : 𝟘 ≤ nat (2 ^ 20) * W - nat 1 = lin (C-in & C-low) (reify atom) unfold follows in tt in
+    let (a-end, v-end) = ends-as down (to_bits s.p) (to_bits s.v) (to_bits s.a) (to_bits e.v) (to_bits e.a) (to_bits l.j_max) w0 w1 w2 in
     let start-is : start-at tr ≡ a = the-turn down (value (to_bits s.a)) in
     let speed-is : speed-at tr ≡ y = ap (λ z. nat 2 * (j * z)) (the-turn down (value (to_bits s.v))) ∙ ring (reify atom) (unfold alike in tt) in
-    let e = q - value w2 * j in
+    let d = q - value w2 * j in
     let peak-is : peak-at tr w0 ≡ q = lin start-is (reify atom) unfold follows in tt in
-    let end-is : end-at tr w0 w2 ≡ e = lin start-is (reify atom) unfold follows in tt in
-    let last-is : last-at tr w0 w1 w2 ≡ nat 2 * (q * q) + nat 2 * q * (value w1 * j) - x - e * e =
+    let end-is : end-at tr w0 w2 ≡ d = lin start-is (reify atom) unfold follows in tt in
+    let last-is : last-at tr w0 w1 w2 ≡ nat 2 * (q * q) + nat 2 * q * (value w1 * j) + u - x - d * d =
           ap₂ (λ z (b : ℚ × ℚ). z + j * value w2 * (b.0 + b.1)) (ap₂ (λ z b. z + nat 2 * (b * (j * value w1))) (ap₂ (λ z b. z + j * value w0 * (b + (b + j * value w0))) speed-is start-is) peak-is) (λ n. (peak-is n, end-is n))
-          ∙ lin (the-square down) (reify atom) unfold follows in tt in
+          ∙ lin (the-square down & multiple (nat 2 * j) (the-gap down)) (reify atom) unfold follows in tt in
     let a-in : Size (end-at tr w0 w2) (nat 4 * unit_error binary64 * W + (1 // (2 ^ 1000)) * W) = seen _ end-is (wider _ _ _ e-in (lin (σ-most & W0 & W1) (reify atom) unfold follows in tt)) in
-    let v-in : Size (last-at tr w0 w1 w2) (nat 2 * j * (nat 8 * unit_error binary64 * W * (value w0 + value w1 + value w2) + (1 // (2 ^ 1000)) * W)) = 
-          seen _ last-is (wider _ _ _ l-in (lin (σ0 ✕ W0 & j0 ✕ W0) (reify atom) unfold follows in tt)) in
+    let v-in : Size (last-at tr w0 w1 w2 - u) (nat 2 * j * (nat 8 * unit_error binary64 * W * (value w0 + value w1 + value w2) + (1 // (2 ^ 1000)) * W)) = 
+          seen _ (ap (λ z. z - u) last-is ∙ ring (reify atom) (unfold alike in tt)) (wider _ _ _ l-in (lin (σ0 ✕ W0 & j0 ✕ W0) (reify atom) unfold follows in tt)) in
     let a-turned = size-turned down _ _ a-in in
     let v-turned = size-turned down _ _ v-in in
     ((lin (a-turned.0 & a-end) (reify atom) unfold follows in tt, lin (a-turned.1 & a-end) (reify atom) unfold follows in tt),
-     (lin (v-turned.0 & v-end) (reify atom) unfold follows in tt, lin (v-turned.1 & v-end) (reify atom) unfold follows in tt))
+     (lin (v-turned.0 & v-end & the-end down & the-less down (last-at tr w0 w1 w2) u) (reify atom) unfold follows in tt, lin (v-turned.1 & v-end & the-end down & the-less down (last-at tr w0 w1 w2) u) (reify atom) unfold follows in tt))
   where
     the-turn : (down : Bool) (x : ℚ) → signed (eqb (flag down) 1) x ≡ signed down x
     the-turn true x = refl
     the-turn false x = refl
-    the-limit : (down : Bool) → Limit (most-rate down l)
+    the-limit : (down : Bool) → Rate (most-rate down l)
     the-limit true = ll
     the-limit false = la
-    limit-end : (w : ℕ) → Limit w → w < infinity
-    limit-end w h = let low = limit-low w h in let end = limit-finite w h in omega
-    most : (down : Bool) → (value (most-rate down l) ≤ a-most l) × (neg (a-most l) ≤ start-rate down s)
-    most true = let h = each-top (value (to_bits l.a_max)) (value (a-low l)) in (lin h.1 (reify atom) unfold follows in tt, lin (h.0 & a-high) (reify atom) unfold follows in tt)
-    most false = let h = each-top (value (to_bits l.a_max)) (value (a-low l)) in (lin h.0 (reify atom) unfold follows in tt, lin (h.1 & a-low') (reify atom) unfold follows in tt)
-    the-square : (down : Bool) → needed down s l ≡ start-rate down s * start-rate down s - nat 2 * value (to_bits l.j_max) * signed down (value (to_bits s.v))
+    limit-end : (w : ℕ) → Rate w → w < infinity
+    limit-end w h = let low = rate-low w h in let end = rate-finite w h in omega
+    the-square : (down : Bool) → needed down s e l ≡ start-rate down s * start-rate down s - nat 2 * value (to_bits l.j_max) * signed down (gap s e)
     the-square true = ring (reify atom) (unfold alike in tt)
     the-square false = ring (reify atom) (unfold alike in tt)
+    the-end : (down : Bool) → signed down (nat 2 * value (to_bits l.j_max) * signed down (value (to_bits e.v))) ≡ nat 2 * value (to_bits l.j_max) * value (to_bits e.v)
+    the-end true = ring (reify atom) (unfold alike in tt)
+    the-end false = ring (reify atom) (unfold alike in tt)
+    the-gap : (down : Bool) → signed down (gap s e) ≡ signed down (value (to_bits s.v)) - signed down (value (to_bits e.v))
+    the-gap true = ring (reify atom) (unfold alike in tt)
+    the-gap false = ring (reify atom) (unfold alike in tt)
+    the-less : (down : Bool) (x y : ℚ) → signed down (x - y) ≡ signed down x - signed down y
+    the-less true x y = ring (reify atom) (unfold alike in tt)
+    the-less false x y = refl
+
+peak-under : (top : ℕ) (x : ℚ) (p : ℕ) → Rate top → Peak top x p → value p ≤ value top
+peak-under top x p h (_, peak) = elim peak [
+    | inl e ↦ lin (multiple (1 // 1) (ap value e)) (reify atom) unfold follows in tt
+    | inr less ↦ mono p top (omega (less.0)) (let low = rate-low top h in let end = rate-finite top h in omega)
+  ]
+
+pub braked-rests : (s e : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Slowable s l → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l) → Brakes s e l down p w0 w1 w2 → value w0 + value w1 + value w2 ≤ nat 7000
+    → Rests e l (Ok (braking-words s e l down w0 w1 w2))
+braked-rests s e l down p w0 w1 w2 ready start brakes short =
+    let ((_, _, A-low, A-high, _, _), _, _) = start in
+    rests-by s e l down p w0 w1 w2 (value (most-rate down l)) (a-most l) ready start brakes short A-low A-high (most down).0 (most down).1
+      (peak-under _ _ p (the-limit down) brakes.1.0) (λ _. refl)
+  where
+    the-limit : (down : Bool) → Rate (most-rate down l)
+    the-limit true = ready.1.0
+    the-limit false = ready.1.1
+    most : (down : Bool) → (value (most-rate down l) ≤ a-most l) × (neg (a-most l) ≤ start-rate down s)
+    most true = let h = each-top (value (to_bits l.a_max)) (value (a-low l)) in (lin h.1 (reify atom) unfold follows in tt, lin (h.0 & ready.2.1) (reify atom) unfold follows in tt)
+    most false = let h = each-top (value (to_bits l.a_max)) (value (a-low l)) in (lin h.0 (reify atom) unfold follows in tt, lin (h.1 & ready.2.0) (reify atom) unfold follows in tt)
+
+-- Without a limit there is no hold, and the peak is what counts.
+pub freely-rests : (s e : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Slowable s l → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l) → Brakes s e l down p w0 w1 w2 → p < most-rate down l → value w0 + value w1 + value w2 ≤ nat 7000
+    → Rests-free s e l (Ok (braking-words s e l down w0 w1 w2))
+freely-rests s e l down p w0 w1 w2 ready start brakes under short =
+    inr (inr (down, p, brakes.1.0, elim (≤_dec (value p) (1 // (2 ^ 20))) [
+      | inl low ↦ rests-by s e l down p w0 w1 w2 (1 // (2 ^ 20)) W ready start brakes short (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+          (lin (z.2 & p0) (reify atom) unfold follows in tt) (turned down) low (λ e. absurd (omega only (e, under)))
+      | inr high ↦ rests-by s e l down p w0 w1 w2 (value p) W ready start brakes short (total _ _ high) (lin (pA & start.0.3) (reify atom) unfold follows in tt)
+          (lin z.2 (reify atom) unfold follows in tt) (turned down) (lin tt (reify atom) unfold follows in tt) (λ e. absurd (omega only (e, under)))
+    ]))
+  where
+    the-limit : (down : Bool) → Rate (most-rate down l)
+    the-limit true = ready.1.0
+    the-limit false = ready.1.1
+    top : ℕ
+    top = most-rate down l
+    W : ℚ
+    W = abs (value (to_bits s.a)) + value p + 1 // (2 ^ 20)
+    z : (value (to_bits s.a) ≤ abs (value (to_bits s.a))) × (neg (value (to_bits s.a)) ≤ abs (value (to_bits s.a))) × (𝟘 ≤ abs (value (to_bits s.a)))
+    z = sizes (value (to_bits s.a))
+    pA : value p ≤ value top
+    pA = peak-under top _ p (the-limit down) brakes.1.0
+    p0 : 𝟘 ≤ value p
+    p0 = nonneg p (let low = rate-low top (the-limit down) in omega)
+    turned : (down : Bool) → neg W ≤ start-rate down s
+    turned true = lin (z.0 & p0) (reify atom) unfold follows in tt
+    turned false = lin (z.1 & p0) (reify atom) unfold follows in tt

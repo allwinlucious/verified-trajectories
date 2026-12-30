@@ -7,12 +7,19 @@ from Rattle.joint_modes.specs.Settle use arriving, settled
 from Rattle.joint_modes.types use joints-Joint
 from Rattle.motion_ffi.crate.needs use
     joints-hand_over-loop-i-preserved-goal, joints-hand_over-returns-goal, joints-answer-hand_over-requires-goal, joints-choices-loop-entry-preserved-goal,
-    joints-choices-returns-goal, joints-chosen-returns-goal, joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal
+    joints-choices-returns-goal, joints-chosen-returns-goal, joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal,
+    joints-soon-returns-goal
 from Rattle.motion_ffi.crate.proofs.Handing use drop-end, none-some, the-whole, written
-from Rattle.motion_ffi.specs.Joints use Answers, Asked-before, Asked-for, Asks, asked-joint, JointsCall, Places, Same, Written, flags, pack
-from Rattle.motion_ffi.types use joints-Entry
+from Rattle.motion_ffi.specs.Joints use Answers, Asked-before, Asked-for, Asks, asked-joint, JointsCall, Places, Same, Soon, Unfound, Written, flags, pack, unpack
+from Rattle.motion_ffi.specs.Words use tidy
+from Rattle.joint_modes.types use Shared
+from Rattle.motion.types use input-Error, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
+from Rattle.outside_joints.types use motion-Motion
+use Rattle.shared_motion.specs as S
+from RattleFloats.Ieee use Float
+from Rattle.motion_ffi.types use joints-Entry, joints-Move
 from Rattle.outside_joints.specs.Lemmas.Lengths use planned-length
-from RattleGenerated.Prelude use Bool, Err, List, eqb, None, Ok, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, List, eqb, true, None, Ok, Option, Some, [], drop, length, take, ℕ, ◌<◌, ◌∷◌, ◌++◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Prim.Native.Nat use suc, zero as nought
 from native.List use get_elem?, set
 from std.List use append-nil, append_assoc
@@ -149,3 +156,30 @@ joints-chosen-returns k =
     (raw, rw k.in-Ok.is at k.read.ensures.value,
      sym k.deref_mut.ensures.after ∙ k.settle.ensures.value
      ∙ ap₂ (λ js xs. settled (arriving js) js xs) old all)
+
+-- ---- `soon`: the walk over a motion of a group has one kind of error, and it is the answer.
+
+shared-is : (x : joints-Move) → tidy x.lead ≡ true → x.shared ≡ 1 → Some (record { main = Shared x.group; lead = x.lead }) ≡ unpack x
+shared-is x neat one = rw (neat, one) refl
+
+told : (x : joints-Move) (t : Float) (s : input-State) → tidy x.lead ≡ true → x.shared ≡ 1 → x.lead.kind ≡ 0 → S.Sampled x.group t (Ok s) → Soon (unpack x) t s
+told x t s neat one here is = subst (λ m. Soon m t s) (shared-is x neat one) (is.1.0, inl (here, is))
+
+refused : (x : joints-Move) (t : Float) (e : input-Error) → tidy x.lead ≡ true → x.shared ≡ 1 → S.Sampled x.group t (Err e) → Unfound (unpack x) t
+refused x t InvalidInput neat one is = subst (λ m. Unfound m t) (shared-is x neat one) (λ here. inl (here, is))
+refused x t TrajectoryDuration neat one is = absurd is
+refused x t NoMotion neat one is = absurd is
+refused x t Unbounded neat one is = absurd is
+refused x t LimitRange neat one is = absurd is
+
+pub joints-soon-returns {𝓁} : joints-soon-returns-goal {𝓁}
+joints-soon-returns k =
+    let x = k.args.one.now in
+    let t = k.args.t in
+    let neat = sym k.tidy.ensures.value ∙ k.if-not-tidy.is in
+    let is = k.sample-2.ensures.exact in
+    let Fits : Option input-State → Type 0 = elim [ Some s ↦ Soon (unpack x) t s | None ↦ Unfound (unpack x) t ] in
+    elim k.match-sample-2.branch [
+      | inl w ↦ subst Fits (sym w.value-is) (told x t _ neat k.if-shared-ne1.is k.if-kind-ne0.is (subst (S.Sampled x.group t) w.in-Ok-sample.is is))
+      | inr w ↦ subst Fits (sym w.value-is) (refused x t _ neat k.if-shared-ne1.is (subst (S.Sampled x.group t) w.in-Err-sample.is is))
+    ]
