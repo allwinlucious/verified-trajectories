@@ -1,0 +1,154 @@
+-- One step of the search over the times of the motion with one peak: the way at this time and its tangent, by the floats of the step.
+from RattleGenerated.Prelude use ThisTarget
+mod PeakShort ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Coursing use bounds_of, caps_top
+from Rattle.fast.crate.proofs.PastSteps use Known
+from Rattle.fast.crate.proofs.PeakNear use Peak-as, peak_as, under_past, under_rate
+from Rattle.fast.crate.proofs.PeakStep use Close-to, tangent_test, way_test
+from Rattle.fast.crate.proofs.PlainBase use bits, both, plain, sizes
+from Rattle.fast.crate.proofs.PlainSide use grown, times
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use Sound
+from Rattle.fast.specs.Sided use Bounds
+from Rattle.fast.specs.GroupGaps use
+    Course-of, Coursed, faced, first-cap, first-half, gained-by, hold-in, last-cap, last-half, lasting, Limits, Looks-at, Next-time, One-way, Past-of, Past-rate, Peak-below, peak-in, Peak-of,
+    rate-in, rate-past, rate-with, Ready, spared, spared-rate, Timely, way-in, way-past, way-with, weight
+from Rattle.fast.types use gaps-Course, gaps-Past, gaps-Seen
+from Rattle.pairs.specs use part, power, size, Upto
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use computes, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+faced_sum : (s : Float) (x y : ℚ) → faced s (x + y) ≡ faced s x + faced s y
+faced_sum s x y = go (leb 𝟘 (val s)) where
+  go : (c : Bool) → cond c (x + y) (neg (x + y)) ≡ cond c x (neg x) + cond c y (neg y)
+  go true = refl
+  go false = ring (reify atom) (unfold alike in tt)
+
+faced_less : (s : Float) (x y : ℚ) → faced s (x - y) ≡ faced s x - faced s y
+faced_less s x y = go (leb 𝟘 (val s)) where
+  go : (c : Bool) → cond c (x - y) (neg (x - y)) ≡ cond c x (neg x) - cond c y (neg y)
+  go true = refl
+  go false = ring (reify atom) (unfold alike in tt)
+
+faced_size : (s : Float) (x : ℚ) → size (faced s x) ≡ size x
+faced_size s x = go (leb 𝟘 (val s)) where
+  go : (c : Bool) → size (cond c x (neg x)) ≡ size x
+  go true = refl
+  go false = O.abs-neg ℚ_algebra x
+
+-- Both accelerations are within the limits of this direction.
+within : (s : Float) (x rise fall : ℚ) → neg fall ≤ x → x ≤ rise → (neg (cond (leb 𝟘 (val s)) fall rise) ≤ faced s x) × (faced s x ≤ cond (leb 𝟘 (val s)) rise fall)
+within s x rise fall low_ high_ = go (leb 𝟘 (val s)) where
+  go : (c : Bool) → (neg (cond c fall rise) ≤ cond c x (neg x)) × (cond c x (neg x) ≤ cond c rise fall)
+  go true = (low_, high_)
+  go false = (lin high_ (reify atom) unfold follows in tt, lin low_ (reify atom) unfold follows in tt)
+
+zero_is : val (bits 0) ≡ 𝟘
+zero_is = unfold val computes in refl
+
+mod _ (v : gaps-Seen) (s t : Float) (x : gaps-Course) (p h : Float) (r : gaps-Past) (ready : Ready v) (way : One-way s) (timely : Timely t) (look : Course-of v s t x) (peak : Peak-of x p h)
+      (past : Past-of v s t x p h (bits 0) r) (rate : Past-rate v s x p h (bits 0) r)
+      (q : Ask) (l : Bounds) (sound : Sound q) (limits : Limits q l) (sees : Looks-at v q l) where
+
+  abbrev j : ℚ
+  j = q.j
+  abbrev T : ℚ
+  T = val t * q.j
+  abbrev S : ℚ
+  S = size (q.u * q.j) + size (q.w * q.j)
+  abbrev u' : ℚ
+  u' = faced s (q.u * q.j)
+  abbrev v' : ℚ
+  v' = faced s (q.w * q.j)
+  abbrev b0 : ℚ
+  b0 = faced s q.b
+  abbrev f0 : ℚ
+  f0 = faced s q.f
+  abbrev a0 : ℚ
+  a0 = first-cap s l
+  abbrev n0 : ℚ
+  n0 = last-cap s l
+  abbrev m : ℚ
+  m = val x.mean
+  abbrev θ : ℚ
+  θ = (5 // 4) * part 100 * S + part 1000
+  abbrev D : ℚ
+  D = faced s ((2 // 1) * q.d * (q.j * q.j))
+  abbrev own : ℚ
+  own = faced s (q.u * q.j + q.w * q.j)
+
+  jj : 𝟘 ≤ j
+  jj = lin sound.2.0 (reify atom) unfold follows in tt
+  T0 : 𝟘 ≤ T
+  T0 = lin (timely.0.1 ✕ jj) (reify atom) unfold follows in tt
+  T1 : T ≤ power 43
+  T1 = let a : 𝟘 ≤ power 13 - val t = lin timely.0.2 (reify atom) unfold follows in tt in let b : 𝟘 ≤ power 30 - j = lin sound.2.1 (reify atom) unfold follows in tt in lin (a ✕ jj & b) (reify atom) unfold follows in tt
+  S0 : 𝟘 ≤ S
+  S0 = lin ((sizes (q.u * q.j)).2 & (sizes (q.w * q.j)).2) (reify atom) unfold follows in tt
+  θ0 : 𝟘 ≤ θ
+  θ0 = lin S0 (reify atom) unfold follows in tt
+  b-in : (neg n0 ≤ b0) × (b0 ≤ a0)
+  b-in = within s q.b l.rise l.fall limits.4.0 limits.4.1
+  f-in : (neg n0 ≤ f0) × (f0 ≤ a0)
+  f-in = within s q.f l.rise l.fall limits.5.0 limits.5.1
+  bb : b0 ≤ a0
+  bb = b-in.1
+  ff : f0 ≤ a0
+  ff = f-in.1
+  ma : m ≤ a0
+  ma = (look q l sound limits sees).1.2
+  a-top : size a0 ≤ power 30
+  a-top = lin (plain a0 (caps_top s q l sound limits).0.0 & (caps_top s q l sound limits).0.1) (reify atom) unfold follows in tt
+  n-top : size n0 ≤ power 30
+  n-top = lin (plain n0 (caps_top s q l sound limits).1.0 & (caps_top s q l sound limits).1.1) (reify atom) unfold follows in tt
+  between : (y : ℚ) → neg n0 ≤ y → y ≤ a0 → size y ≤ power 30
+  between y low_ high_ = let g = low_ & high_ & (caps_top s q l sound limits).0.1 & (caps_top s q l sound limits).1.1 in both _ _ (lin g (reify atom) unfold follows in tt) (lin g (reify atom) unfold follows in tt)
+  caps : (size b0 ≤ power 30) × (size f0 ≤ power 30) × (size a0 ≤ power 30) × (size m ≤ power 30) × (T ≤ power 44) × (size (val x.change) ≤ power 90)
+  caps = (between b0 b-in.0 bb, between f0 f-in.0 ff, a-top, between m (look q l sound limits sees).1.1 ma, lin T1 (reify atom) unfold follows in tt, lin (bounds_of x (v, s, t, ready, way, timely, look)).change.1 (reify atom) unfold follows in tt)
+  span-near : size (val x.span - T) ≤ part 53 * size T
+  span-near = (look q l sound limits sees).0.1
+  b-near : size (val x.b - (b0 - m)) ≤ part 53 * size (b0 - m)
+  b-near = (look q l sound limits sees).2.1
+  f-near : size (val x.f - (f0 - m)) ≤ part 53 * size (f0 - m)
+  f-near = (look q l sound limits sees).3.1
+  up-near : size (val x.up - (a0 - m)) ≤ part 53 * size (a0 - m)
+  up-near = (look q l sound limits sees).4.1
+  change-near : size (val x.change - (v' - u' - m * T)) ≤ part 53 * ((5 // 1) * size (val x.change) + (5 // 1) * (size m * T)) + θ
+  change-near = lin (subst (λ z. size (val x.change - (z - m * T)) ≤ part 53 * ((5 // 1) * size (val x.change) + (5 // 1) * (size m * T)) + (5 // 4) * part 100 * S + part 1000)
+      (faced_less s (q.w * q.j) (q.u * q.j)) (look q l sound limits sees).6.1) (reify atom) unfold follows in tt
+
+  abbrev c : ℚ
+  c = peak.2
+  c-near : size (c - (1 // 2) * (val x.span + (val x.b + val x.f))) ≤ part 53 * ((9 // 4) * size c + (5 // 8) * (size (val x.b) + size (val x.f))) + part 1000
+  c-near = peak.3
+  row' : ((val p ≡ c) × (val h ≡ 𝟘) × (c ≤ val x.up)) ⊎ ((val p ≡ val x.up) × (val x.up ≤ c) × (size (val h - (2 // 1) * (c - val x.up)) ≤ (9 // 2) * part 53 * (c - val x.up) + part 1000))
+  row' = elim peak.4 [ inl free ↦ inl free | inr (at', over, held) ↦ inr (at', lin over (reify atom) unfold follows in tt, held) ]
+
+  own-is : own ≡ u' + v'
+  own-is = faced_sum s (q.u * q.j) (q.w * q.j)
+
+  mod _ (enough : size (b0 - f0) ≤ T + (1 // 8) * (size (b0 - m) + size (f0 - m))) where
+
+    abbrev p0 : ℚ
+    p0 = peak-in b0 f0 a0 T
+    abbrev k0 : ℚ
+    k0 = hold-in b0 f0 a0 T
+    as' : Peak-as b0 f0 a0 T p0 k0
+    as' = peak_as b0 f0 a0 T
+
+    way-1 : way-in u' b0 f0 a0 T - own * T ≤ way-past x p h 𝟘 + part 53 * spared x p h 𝟘 + θ * T + part 690
+    way-1 = lin (under_past u' v' b0 f0 a0 m T (val x.span) (val x.b) (val x.f) (val x.up) (val x.change) (val p) (val h) θ T0 θ0 bb ff ma caps span-near b-near f-near up-near change-near c c-near row' enough p0 k0 as' & multiple T own-is & multiple ((39 // 10) * size (first-half p h) + (19 // 10) * size (last-half x p h) + (129 // 10) * val x.span + (9 // 10) * (size (val x.b) + size (val x.f))) (plain 𝟘 (lin tt (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt
+    way-2 : way-past x p h 𝟘 + part 53 * spared x p h 𝟘 + part 603 ≤ val r.over + (D - own * T) + (5 // 4) * part 89 * S * T
+    way-2 = lin (subst (λ e. way-past x p h e + part 53 * spared x p h e + part 603 ≤ val r.over + (D - own * T) + (5 // 4) * part 89 * S * T) zero_is (past q l sound limits sees).4.1) (reify atom) unfold follows in tt
+
+    pub way_here : (far y : Float) → Close-to (val y) (val r.over + val far) → val y ≤ 𝟘
+        → way-in u' b0 f0 a0 T + val far + part 604 ≤ D + (7 // 10) * part 88 * S * T + (nat 1 - part 50) * val y
+    way_here far y near y0 = way_test _ _ _ own T D S _ (val y) (val far) θ S0 T0 (lin T1 (reify atom) unfold follows in tt) refl way-1 way-2 near y0
