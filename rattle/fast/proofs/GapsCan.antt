@@ -1,0 +1,244 @@
+-- `can`: where one peak alone ends fast enough at one time, it does so at all later ones or at all earlier ones, by the side of 0 on which it is.
+mod GapsCan ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use gaps-can-minus-requires-goal, gaps-can-plus-requires-goal, gaps-can-plus-twice-requires-goal, gaps-can-returns-clause-ends-goal
+from Rattle.fast.crate.proofs.Coursing use b_bound, f_bound
+from Rattle.fast.crate.proofs.PlainBase use both, plain, sizes
+from Rattle.fast.crate.proofs.Request.Bounds use leb_no, leb_yes
+from Rattle.fast.specs.GroupGaps use faced, first-cap, gain-in
+from Rattle.pairs.specs use part, power, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float, of_bits
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use computes, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The end of the motion with one peak, with half the sum of the time and the accelerations as its variable
+
+abbrev top_at : (a c : ℚ) → ℚ
+top_at a c = cond (leb a c) (a * ((2 // 1) * c - a)) (c * c)
+
+at_least : (P : ℚ → Type 0) (a c : ℚ) → (a ≤ c → P (a * ((2 // 1) * c - a))) → (c < a → P (c * c)) → P (top_at a c)
+at_least P a c far near = elim (≤_dec a c) [
+    | inl le ↦ subst (λ b. P (cond b (a * ((2 // 1) * c - a)) (c * c))) (sym (leb_yes a c le)) (far le)
+    | inr less ↦ subst (λ b. P (cond b (a * ((2 // 1) * c - a)) (c * c))) (sym (leb_no a c less)) (near less)
+  ]
+
+top_low : (a c : ℚ) → 𝟘 ≤ a → 𝟘 ≤ top_at a c
+top_low a c a0 = at_least (λ y. 𝟘 ≤ y) a c
+    (λ le. let g : 𝟘 ≤ c - a = lin le (reify atom) unfold follows in tt in lin (a0 ✕ g & a0 ✕ a0) (reify atom) unfold follows in tt)
+    (λ _. O.square_nonneg ℚ_algebra c)
+
+top_high : (a c : ℚ) → 𝟘 ≤ a → top_at a c ≤ c * c
+top_high a c a0 = at_least (λ y. y ≤ c * c) a c
+    (λ _. lin (O.square_nonneg ℚ_algebra (c - a)) (reify atom) unfold follows in tt)
+    (λ _. lin tt (reify atom) unfold follows in tt)
+
+-- On its own side of 0 it grows away from it.
+rises : (a c d : ℚ) → 𝟘 ≤ a → 𝟘 ≤ c → c ≤ d → top_at a c ≤ top_at a d
+rises a c d a0 c0 le = at_least (λ y. y ≤ top_at a d) a c
+    (λ far. at_least (λ y. a * ((2 // 1) * c - a) ≤ y) a d
+      (λ _. let g : 𝟘 ≤ d - c = lin le (reify atom) unfold follows in tt in lin (a0 ✕ g) (reify atom) unfold follows in tt)
+      (λ near. absurd (near (lin (far & le) (reify atom) unfold follows in tt))))
+    (λ near. at_least (λ y. c * c ≤ y) a d
+      (λ far.
+        let g : 𝟘 ≤ d - a = lin far (reify atom) unfold follows in tt in
+        let r : 𝟘 ≤ a - c = lin near (reify atom) unfold follows in tt in
+        lin (a0 ✕ g & r ✕ a0 & r ✕ c0) (reify atom) unfold follows in tt)
+      (λ _. let g : 𝟘 ≤ d - c = lin le (reify atom) unfold follows in tt in lin (g ✕ g & g ✕ c0) (reify atom) unfold follows in tt))
+
+falls : (a c d : ℚ) → 𝟘 ≤ a → c ≤ 𝟘 → d ≤ c → top_at a c ≤ top_at a d
+falls a c d a0 c0 le = at_least (λ y. top_at a c ≤ y) a d
+    (λ far.
+      let r : 𝟘 ≤ d - a = lin far (reify atom) unfold follows in tt in
+      let n : 𝟘 ≤ neg c = lin c0 (reify atom) unfold follows in tt in
+      let cc : c * c ≤ 𝟘 = let z : 𝟘 ≤ c = lin (far & le & a0) (reify atom) unfold follows in tt in lin (n ✕ z) (reify atom) unfold follows in tt in
+      lin (top_high a c a0 & cc & a0 ✕ r & a0 ✕ a0) (reify atom) unfold follows in tt)
+    (λ _.
+      let n : 𝟘 ≤ neg c = lin c0 (reify atom) unfold follows in tt in
+      let g : 𝟘 ≤ c - d = lin le (reify atom) unfold follows in tt in
+      lin (top_high a c a0 & g ✕ g & g ✕ n) (reify atom) unfold follows in tt)
+
+-- ---- What the program finds of the side
+
+-- x is half the sum of T and s; sp and y are both with their roundings, and r the sum of these.
+abbrev Sums-up : (T s sp y r : ℚ) → Type 0
+Sums-up T s sp y r = (𝟘 ≤ T) × (size (sp - T) ≤ part 53 * size T) × (size (y - s) ≤ part 53 * size s) × (size (r - (sp + y)) ≤ part 53 * size (sp + y))
+
+-- A square of a number between two others.
+squeezed : (x n : ℚ) → neg n ≤ x → x ≤ n → x * x ≤ n * n
+squeezed x n low high =
+    let g : 𝟘 ≤ x + n = lin low (reify atom) unfold follows in tt in
+    let h : 𝟘 ≤ n - x = lin high (reify atom) unfold follows in tt in
+    lin (g ✕ h) (reify atom) unfold follows in tt
+
+past_side : (T s sp y r : ℚ) → Sums-up T s sp y r → 𝟘 ≤ r → (𝟘 ≤ T + s) ⊎ ((T + s) * (T + s) ≤ part 100 * (s * s))
+past_side T s sp y r (T0, sp_by, y_by, r_by) r0 = elim (≤_dec 𝟘 (T + s)) [
+    | inl up ↦ inl up
+    | inr down ↦
+      let s_is : size s ≡ neg s = neg_size s (lin (down & T0) (reify atom) unfold follows in tt) in
+      let sum0 : 𝟘 ≤ sp + y = elim (≤_dec 𝟘 (sp + y)) [
+          | inl z ↦ z
+          | inr z ↦ absurd (z (lin (r0 & r_by & sizes (r - (sp + y)) & neg_size (sp + y) (lin z (reify atom) unfold follows in tt) & z) (reify atom) unfold follows in tt))
+        ] in
+      let low : neg (part 51 * neg s) ≤ T + s = lin (sum0 & sp_by & y_by & sizes (sp - T) & sizes (y - s) & plain T T0 & s_is & down) (reify atom) unfold follows in tt in
+      inr (lin (squeezed (T + s) (part 51 * neg s) low (lin (down & T0) (reify atom) unfold follows in tt) & O.square_nonneg ℚ_algebra s) (reify atom) unfold follows in tt)
+  ]
+  where
+    neg_size : (z : ℚ) → z ≤ 𝟘 → size z ≡ neg z
+    neg_size z z0 = sym (O.abs-neg ℚ_algebra z) ∙ plain (neg z) (lin z0 (reify atom) unfold follows in tt)
+
+before_side : (T s sp y r : ℚ) → Sums-up T s sp y r → r ≤ 𝟘 → (T + s ≤ 𝟘) ⊎ ((T + s) * (T + s) ≤ part 100 * (s * s))
+before_side T s sp y r (T0, sp_by, y_by, r_by) r0 = elim (≤_dec (T + s) 𝟘) [
+    | inl down ↦ inl down
+    | inr up ↦
+      let sum0 : sp + y ≤ 𝟘 = elim (≤_dec (sp + y) 𝟘) [
+          | inl z ↦ z
+          | inr z ↦ absurd (z (lin (r0 & r_by & sizes (r - (sp + y)) & plain (sp + y) (lin z (reify atom) unfold follows in tt) & z) (reify atom) unfold follows in tt))
+        ] in
+      let high : T + s ≤ part 53 * (T + size s) = lin (sum0 & sp_by & y_by & sizes (sp - T) & sizes (y - s) & plain T T0) (reify atom) unfold follows in tt in
+      let s0 : s ≤ 𝟘 = elim (≤_dec s 𝟘) [
+          | inl z ↦ z
+          | inr z ↦ absurd (up (lin (high & plain s (lin z (reify atom) unfold follows in tt) & T0 & z) (reify atom) unfold follows in tt))
+        ] in
+      let s_is : size s ≡ neg s = sym (O.abs-neg ℚ_algebra s) ∙ plain (neg s) (lin s0 (reify atom) unfold follows in tt) in
+      inr (lin (squeezed (T + s) (part 51 * neg s) (lin (up & s0) (reify atom) unfold follows in tt) (lin (high & s_is & s0 & T0) (reify atom) unfold follows in tt) & O.square_nonneg ℚ_algebra s) (reify atom) unfold follows in tt)
+  ]
+
+-- ---- The program
+
+pub gaps-can-minus-requires {𝓁} : gaps-can-minus-requires-goal {𝓁}
+gaps-can-minus-requires k =
+    let (_, _, timely, _) = k.requires in
+    let (a, b, _) = k.gained-more.ensures.gained k.args.q.now _ _ timely k.course-x.ensures.course in
+    ((a.0, lin a.1 (reify atom) unfold follows in tt), (b.0, lin b.1 (reify atom) unfold follows in tt))
+
+faced_size : (s : Float) (x : ℚ) → size (faced s x) ≡ size x
+faced_size s x = of (leb 𝟘 (val s))
+  where
+    of : (b : Bool) → size (cond b x (neg x)) ≡ size x
+    of true = refl
+    of false = O.abs-neg ℚ_algebra x
+
+faced_square : (s : Float) (x : ℚ) → faced s x * faced s x ≡ x * x
+faced_square s x = of (leb 𝟘 (val s))
+  where
+    of : (b : Bool) → cond b x (neg x) * cond b x (neg x) ≡ x * x
+    of true = refl
+    of false = lin tt (reify atom) unfold follows in tt
+
+pub gaps-can-plus-requires {𝓁} : gaps-can-plus-requires-goal {𝓁}
+gaps-can-plus-requires k =
+    let v = k.args.q.now in
+    let ready = k.requires.0 in
+    let (B, b_by) = b_bound v ready in
+    let (F_, f_by) = f_bound v ready in
+    let (X, x-is) = k.facing.ensures.facing in
+    let (Y, y-is) = k.facing-2.ensures.facing in
+    ((X, lin (ap size x-is & faced_size k.args.sign (val v.b) & b_by) (reify atom) unfold follows in tt),
+     (Y, lin (ap size y-is & faced_size k.args.sign (val v.f) & f_by) (reify atom) unfold follows in tt))
+
+pub gaps-can-plus-twice-requires {𝓁} : gaps-can-plus-twice-requires-goal {𝓁}
+gaps-can-plus-twice-requires k =
+    let v = k.args.q.now in
+    let (ready, _, timely, _) = k.requires in
+    let (q, l, sound, limits, view) = ready in
+    let (Sp, sp_by) = (k.course-x.ensures.course q l sound limits view).0 in
+    let (B, b_by) = b_bound v ready in
+    let (F_, f_by) = f_bound v ready in
+    let (_, x-is) = k.facing.ensures.facing in
+    let (_, y-is) = k.facing-2.ensures.facing in
+    let x = val k.facing.result in
+    let y = val k.facing-2.result in
+    let x_by : size x ≤ power 30 = lin (ap size x-is & faced_size k.args.sign (val v.b) & b_by) (reify atom) unfold follows in tt in
+    let y_by : size y ≤ power 30 = lin (ap size y-is & faced_size k.args.sign (val v.f) & f_by) (reify atom) unfold follows in tt in
+    let (P_, p_by) = k.plus.ensures.near in
+    let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
+    let T0 : 𝟘 ≤ val k.args.time * q.j = lin (timely.0.1 ✕ j0) (reify atom) unfold follows in tt in
+    let T1 : val k.args.time * q.j ≤ power 43 =
+        let g : 𝟘 ≤ power 13 - val k.args.time = lin timely.0.2 (reify atom) unfold follows in tt in
+        lin (g ✕ j0 & sound.2.1) (reify atom) unfold follows in tt in
+    let sum_by : size (x + y) ≤ power 31 = both _ _ (lin (sizes x & sizes y & x_by & y_by) (reify atom) unfold follows in tt) (lin (sizes x & sizes y & x_by & y_by) (reify atom) unfold follows in tt) in
+    let sp = val k.course-x.result.span in
+    let T = val k.args.time * q.j in
+    let r = val k.plus.result in
+    ((Sp, both _ _ (lin (sp_by & sizes (sp - T) & plain T T0 & T0 & T1) (reify atom) unfold follows in tt) (lin (sp_by & sizes (sp - T) & plain T T0 & T0 & T1) (reify atom) unfold follows in tt)),
+     (P_, both _ _ (lin (p_by & sizes (r - (x + y)) & sizes (x + y) & sum_by) (reify atom) unfold follows in tt) (lin (p_by & sizes (r - (x + y)) & sizes (x + y) & sum_by) (reify atom) unfold follows in tt)))
+
+zero_is : val (of_bits binary64 0) ≡ 𝟘
+zero_is = unfold val computes in refl
+
+pub gaps-can-returns-clause-ends {𝓁} : gaps-can-returns-clause-ends-goal {𝓁}
+gaps-can-returns-clause-ends k yes_ q l sound limits view Z side =
+    let (_, _, timely, (M_, may0, _)) = k.requires in
+    let s = k.args.sign in
+    let may = val k.args.may in
+    let (_, _, near) = k.gained-more.ensures.gained k.args.q.now _ _ timely k.course-x.ensures.course in
+    let g = near q l sound limits view in
+    let (X_, sum) = k.minus.ensures.near in
+    let more = val k.gained-more.result.0 in
+    let off = val k.gained-more.result.1 in
+    let over_ : may ≤ val k.minus.result = read_least M_ X_ k.if-not-minus-may.is in
+    let T = val k.args.time * q.j in
+    let b = faced s q.b in
+    let f = faced s q.f in
+    let a = first-cap s l in
+    let S = size (q.u * q.j) + size (q.w * q.j) in
+    let c = (1 // 2) * (T + (b + f)) in
+    let d = (1 // 2) * (Z + (b + f)) in
+    let E = (1 // 2) * (b * b + f * f) + faced s (q.w * q.j - q.u * q.j) in
+    let gained_ : (nat 1 - part 52) * may ≤ top_at a c - E + (3 // 2) * part 100 * S + part 899 =
+          let r = val k.minus.result in
+          let x = more - off in
+          let x_low : (nat 1 - part 52) * may ≤ x = elim (≤_dec 𝟘 x) [
+              | inl up ↦ lin (over_ & sum & plain x up & sizes (r - x) & up & may0) (reify atom) unfold follows in tt
+              | inr down ↦
+                let x_is : size x ≡ neg x = sym (O.abs-neg ℚ_algebra x) ∙ plain (neg x) (lin down (reify atom) unfold follows in tt) in
+                absurd (down (lin (over_ & sum & x_is & sizes (r - x) & may0) (reify atom) unfold follows in tt))
+            ] in
+          lin (x_low & g & sizes (more - gain-in q l s T)) (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ a = cap0 s in
+    let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
+    let T0 : 𝟘 ≤ T = lin (timely.0.1 ✕ j0) (reify atom) unfold follows in tt in
+    let (Sp, sp_by) = (k.course-x.ensures.course q l sound limits view).0 in
+    let b_is : val k.facing.result ≡ b = k.facing.ensures.facing.1 ∙ ap (faced s) view.0.1 in
+    let f_is : val k.facing-2.result ≡ f = k.facing-2.ensures.facing.1 ∙ ap (faced s) view.1.1 in
+    let y_by : size (val k.plus.result - (b + f)) ≤ part 53 * size (b + f) =
+          subst (λ z. size (val k.plus.result - (b + z)) ≤ part 53 * size (b + z)) f_is
+            (subst (λ z. size (val k.plus.result - (z + val k.facing-2.result)) ≤ part 53 * size (z + val k.facing-2.result)) b_is k.plus.ensures.near.1) in
+    let (R_, r_by) = k.plus-twice.ensures.near in
+    let sums : Sums-up T (b + f) (val k.course-x.result.span) (val k.plus.result) (val k.plus-twice.result) = (T0, sp_by, y_by, r_by) in
+    let squares : (b + f) * (b + f) ≤ nat 2 * (q.b * q.b + q.f * q.f) =
+          lin (O.square_nonneg ℚ_algebra (b - f) & faced_square s q.b & faced_square s q.f) (reify atom) unfold follows in tt in
+    let Q0 : 𝟘 ≤ q.b * q.b + q.f * q.f = lin (O.square_nonneg ℚ_algebra q.b & O.square_nonneg ℚ_algebra q.f) (reify atom) unfold follows in tt in
+    let small : (T + (b + f)) * (T + (b + f)) ≤ part 100 * ((b + f) * (b + f)) → top_at a c ≤ part 100 * (q.b * q.b + q.f * q.f) =
+          λ h. lin (top_high a c a0 & h & squares & Q0) (reify atom) unfold follows in tt in
+    let grows : top_at a c ≤ top_at a d + part 100 * (q.b * q.b + q.f * q.f) = elim k.if-later.branch [
+        | inl w ↦
+          let after : T ≤ Z = subst (λ e. cond e (T ≤ Z) (Z ≤ T)) w.if-later.is side in
+          let r0 : 𝟘 ≤ val k.plus-twice.result = lin (read_least {a = of_bits binary64 0} tt R_ (sym w.value-is ∙ yes_) & zero_is) (reify atom) unfold follows in tt in
+          elim (past_side _ _ _ _ _ sums r0) [
+            | inl up ↦ lin (rises a c d a0 (lin up (reify atom) unfold follows in tt) (lin after (reify atom) unfold follows in tt) & Q0) (reify atom) unfold follows in tt
+            | inr h ↦ lin (small h & top_low a d a0) (reify atom) unfold follows in tt
+          ]
+        | inr w ↦
+          let before : Z ≤ T = subst (λ e. cond e (T ≤ Z) (Z ≤ T)) w.if-later.is side in
+          let r0 : val k.plus-twice.result ≤ 𝟘 = lin (read_least {b = of_bits binary64 0} R_ tt (sym w.value-is ∙ yes_) & zero_is) (reify atom) unfold follows in tt in
+          elim (before_side _ _ _ _ _ sums r0) [
+            | inl down ↦ lin (falls a c d a0 (lin down (reify atom) unfold follows in tt) (lin before (reify atom) unfold follows in tt) & Q0) (reify atom) unfold follows in tt
+            | inr h ↦ lin (small h & top_low a d a0) (reify atom) unfold follows in tt
+          ]
+      ] in
+    lin (gained_ & grows) (reify atom) unfold follows in tt
+  where
+    cap0 : (s : Float) → 𝟘 ≤ first-cap s l
+    cap0 s = of (leb 𝟘 (val s))
+      where
+        of : (e : Bool) → 𝟘 ≤ cond e l.rise l.fall
+        of true = lin limits.0.0 (reify atom) unfold follows in tt
+        of false = lin limits.1.0 (reify atom) unfold follows in tt
