@@ -50,19 +50,19 @@ inline Shape furthest(const Side &q, double T) {
     else {
         double sum = t / (2 * q.e), less = 2 * D / t;
         p = (sum + less) / 2, z = (sum - less) / 2;
-        if ((z < -q.b) | (p < q.a)) {  // the ramp from a to b is all there is time for, and the speed at the end what it gives
-            if (z < -q.b) z = -q.b, p = sum - z;
-            if (p < q.a) p = q.a, z = sum - p;
-            D = (p - z) * sum * q.e;
-        }
         if (p > q.A || z > q.B) {  // one of them is held
             const double first = std::sqrt(std::fmax(q.B * t + D, 0) / q.e) - q.B, last = std::sqrt(std::fmax(q.A * t - D, 0) / q.e) - q.A;
             if ((p > q.A) & (last <= q.B)) p = q.A, z = last, falls = 4 * z < -p;
             else if (first <= q.A) z = q.B, p = first, falls = 4 * p < -z;
             else p = q.A, z = q.B;
         } else falls = p * p + 4 * p * z + z * z < 0;
-        if (p < q.A) x = p * p * q.e, t1 = 2 * p * q.e;
-        else x = D + z * z * q.e, t1 = t - 2 * z * q.e;
+        const bool rigid = (z < -q.b) | (p < q.a);  // there is no time to miss the speed at the end by k: it is what the ramps give
+        if (z < -q.b) z = -q.b, p = std::fmin(q.A, sum - z);
+        if (p < q.a) p = q.a, z = std::fmin(q.B, sum - p);
+        if ((p >= q.A) & (z >= q.B)) return {p, z, q.v + x, x / q.A + q.A * q.e, t, (2 * q.v + x) / 2 * (x / q.A + q.A * q.e) + (q.v + x + q.f) / 2 * (t - x / q.A - q.A * q.e) - q.d, false};
+        t1 = p < q.A ? 2 * p * q.e : t - 2 * z * q.e;
+        if (rigid) D = (p < q.A ? p * p * q.e : q.A * (t1 - q.A * q.e)) - (z < q.B ? z * z * q.e : q.B * (t - t1 - q.B * q.e));
+        x = p < q.A ? p * p * q.e : D + z * z * q.e;
     }
     double w = q.v + x;
     if ((w > q.V) & (p > 0) & (z > 0)) {
@@ -186,11 +186,14 @@ template <bool formulas> inline double plan(const Ask *q, size_t n, One *o, Shap
         }
         if (++steps > 64 * n || !(T <= bang::LONGEST)) return -1;
         double was = T;
-        for (int k = 0; k < 2; k++)
-            if ((T > o[i].from[k]) & (T < o[i].to[k])) T = o[i].to[k];
+        auto leave = [&] {  // the times in which the speed cannot be gained
+            for (int k = 0; k < 2; k++)
+                if ((T > o[i].from[k]) & (T < o[i].to[k])) T = o[i].to[k];
+        };
+        leave();
         for (int k = 0; k < 2 && !o[i].speed; k++) {
             shapes[i][k] = furthest(o[i].side[k], T);
-            if (shut(o[i], o[i].side[k], shapes[i][k], T)) T = std::fmax(opening<formulas>(o[i], o[i].side[k], T), std::nextafter(T, INFINITY));
+            if (shut(o[i], o[i].side[k], shapes[i][k], T)) T = std::fmax(opening<formulas>(o[i], o[i].side[k], T), std::nextafter(T, INFINITY)), leave();
         }
         fine = T == was ? fine + 1 : 0;
     }
