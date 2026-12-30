@@ -10,10 +10,10 @@ use joint_loop::several::{self, Held};
 use group_motion::group::Pace;
 use outside::parts::{Lead, none};
 use outside::plan::{back_counted, outside};
-use outside_joints::clock::{command, sample as sample_motion};
+use outside_joints::clock::{command, read as read_motion};
 use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{self as led, Motion as Led};
-use joint_modes::clock::{Clock, ended as ended_at, sample as sample_at};
+use joint_modes::clock::{Clock, read as read_at};
 use joint_modes::joints::{Error as JointError, Joint, Mode};
 use joint_modes::motion::Motion;
 use joint_modes::timing::{LEAST_TIME, Timing};
@@ -420,11 +420,11 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
                 while k < 3 {
                     let held = places[k].now;
                     if let Motion::Shared(_) = held.motion.main {
-                        let again = sample_motion(&held.motion, &held.clock, c.cycle, whole);
+                        let again = read_motion(&held.motion, &held.clock, c.cycle, whole);
                         counted(&mut m, again.1, again.2, again.3);
                         match again.0 {
-                            Ok(state) => {
-                                if !same_state(&state, &places[k].answer.state) {
+                            Ok(found) => {
+                                if !same_state(&found.0, &places[k].answer.state) {
                                     code = "differs";
                                 }
                             }
@@ -554,26 +554,19 @@ pub fn lines() {
             let own = Motion::Own(tr);
             let cycle = 2.0 * total / (samples as f64);
             let mut m = meter(samples as usize);
-            let mut over = meter(samples as usize);
             let mut code = "ok";
             let mut i = 0;
             while i < samples {
                 let from = before();
-                let answer = sample_at(&own, &Clock { count: i, passed: 0 }, cycle, false);
+                let answer = read_at(&own, &Clock { count: i, passed: 0 }, cycle, false);
                 after(&mut m, from);
                 counted(&mut m, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
                     code = name(error);
                 }
-                let mut end = 0;
-                let from = before();
-                ended_at(&own, &Clock { count: i, passed: 0 }, cycle, false, &mut end);
-                after(&mut over, from);
-                counted(&mut over, 0, 0, end);
                 i += 1;
             }
             row(id, "cycle", code, &mut m);
-            row(id, "ended", "ok", &mut over);
         } else if kind == "back" {
             // id kind input(10) samples: a start outside the limits, for one joint and for three that arrive together.
             let request = input(&fields, 2);
@@ -652,26 +645,19 @@ pub fn lines() {
             }
             row(id, "jerk", code, &mut m);
             let mut m = meter(repeats as usize);
-            let mut over = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = sample_at(&own, &clock, cycle, false);
+                let answer = read_at(&own, &clock, cycle, false);
                 after(&mut m, from);
                 counted(&mut m, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
                     code = name(error);
                 }
-                let mut end = 0;
-                let from = before();
-                ended_at(&own, &clock, cycle, false, &mut end);
-                after(&mut over, from);
-                counted(&mut over, 0, 0, end);
                 i += 1;
             }
             row(id, "cycle", code, &mut m);
-            row(id, "ended", "ok", &mut over);
             let mut m = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
@@ -698,7 +684,7 @@ pub fn lines() {
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = sample_at(&shared, &clock, cycle, false);
+                let answer = read_at(&shared, &clock, cycle, false);
                 after(&mut m, from);
                 counted(&mut m, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
@@ -746,33 +732,19 @@ pub fn lines() {
             let cycle = number(&fields, 39);
             let repeats = word(&fields, 40);
             let mut states = meter(repeats as usize);
-            let mut ends = meter(repeats as usize);
-            let mut jerks = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = sample_motion(&motion, &clock, cycle, true);
+                let answer = read_motion(&motion, &clock, cycle, true);
                 after(&mut states, from);
                 counted(&mut states, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
                     code = name(error);
                 }
-                let mut work = 0;
-                let from = before();
-                outside_joints::clock::ended(&motion, &clock, cycle, true, &mut work);
-                after(&mut ends, from);
-                counted(&mut ends, 0, 0, work);
-                let mut work = 0;
-                let from = before();
-                outside_joints::clock::jerk(&motion, &clock, cycle, true, &mut work);
-                after(&mut jerks, from);
-                counted(&mut jerks, 0, 0, work);
                 i += 1;
             }
             row(id, "led", code, &mut states);
-            row(id, "led_ended", code, &mut ends);
-            row(id, "led_jerk", code, &mut jerks);
         } else if kind == "away" {
             // id kind input(10): the way back of a start outside the limits.
             let mut m = meter(1);

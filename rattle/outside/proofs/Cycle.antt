@@ -2,20 +2,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Cycle ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Err, Ok, Result
+from RattleGenerated.Prelude use Err, Ok, Result, ℕ
 from Rattle.motion.specs use SampledAt
 from Rattle.motion.specs.Lemmas.Finish use arrival, within
 from Rattle.motion.specs.Lemmas.Once use state-one
 from Rattle.motion.types use input-Error, input-State
 from Rattle.outside.crate.needs use
     parts-sample_main-returns-clause-exact-goal, parts-sample_main-returns-clause-bounds-goal, parts-sample_main-returns-clause-arrives-goal,
-    parts-sample_main-returns-clause-only-goal
+    parts-sample_main-returns-clause-only-goal, parts-sample_main-read-got-requires-clause-later-goal
 from Rattle.outside.crate.proofs.LoopGoals use past-is
 from Rattle.outside.specs use ArrivesOn, BoundsOn, Later, Reached, onward-time
 from Rattle.outside.types use parts-Motion
 from RattleFloats.Solve.Rat use atom, follows, lin
-from reals.Rational.Rat use ℚ
-from std.Path use refl, subst
+from reals.Rational.Rat use ℚ, 𝟘, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr
+from Rattle.motion.specs.Quick use Found
+from std.Path use refl, subst, sym
 
 bounds-on : (m : parts-Motion) (t : ℚ) (r : Result input-State input-Error) → Reached m.lead t → Later m t r → BoundsOn m t r
 bounds-on m t (Err e) reached h = tt
@@ -29,8 +31,19 @@ arrives-later m t (Ok out) h = λ i fit held after over'.
 
 pub parts-sample_main-returns-clause-exact {𝓁} : parts-sample_main-returns-clause-exact-goal {𝓁}
 parts-sample_main-returns-clause-exact k =
-    subst (λ t. SampledAt k.args.m.now.main t k.read.result.0)
-      (past-is k.args.m.now refl k.set_difference.ensures.value k.requires.start) k.read.ensures.value
+    let tr = k.args.m.now.main in
+    subst (λ t. SampledAt tr t k.match-got.value.0) (past-is k.args.m.now refl k.set_difference.ensures.value k.requires.start) (elim k.match-got.branch [
+      | inl w ↦
+        let (proper, (scale, given, _, _)) = subst (Found tr k.borrow-set_difference.new.0) w.in-Ok.is k.read-got.ensures.value in
+        subst (λ (r : Result input-State input-Error × ℕ × ℕ). SampledAt tr k.borrow-set_difference.new.0 r.0) (sym w.value-is) (scale, given, proper)
+      | inr w ↦ subst (λ (r : Result input-State input-Error × ℕ × ℕ). SampledAt tr k.borrow-set_difference.new.0 r.0) (sym w.value-is)
+          (subst (Found tr k.borrow-set_difference.new.0) w.in-Err.is k.read-got.ensures.value)
+    ])
+
+pub parts-sample_main-read-got-requires-clause-later {𝓁} : parts-sample_main-read-got-requires-clause-later-goal {𝓁}
+parts-sample_main-read-got-requires-clause-later k =
+    let reached = k.requires.unnamed-1.2 in
+    subst (λ z. 𝟘 ≼ z) (sym (past-is k.args.m.now refl k.set_difference.ensures.value k.requires.start)) (lin reached (reify atom) unfold follows in tt)
 
 pub parts-sample_main-returns-clause-bounds {𝓁} : parts-sample_main-returns-clause-bounds-goal {𝓁}
 parts-sample_main-returns-clause-bounds k = bounds-on k.args.m.now k.args.t.now.0 _ k.requires.unnamed-1.2 (parts-sample_main-returns-clause-exact k)

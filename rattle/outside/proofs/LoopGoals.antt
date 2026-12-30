@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod LoopGoals ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, cond, eqb, false, true, ⊤, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use value, exact, initial, Finite, Scale, State3, infinity, sign
@@ -21,6 +21,7 @@ from Rattle.motion.specs.Sides use Speed-allowed
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, TrajectoryDuration, NoMotion,
     Unbounded, LimitRange, replan-Held as Main-held
+from Rattle.motion.specs.Rate use worded
 from Rattle.outside.crate.needs use
     jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
@@ -35,7 +36,7 @@ from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike
 from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 -- ---- One sample at a time
 
@@ -61,12 +62,12 @@ pub past-is : (m : parts-Motion) {p t t' f : ℚ} → t ≡ t' → p ≡ t ⊟ f
 past-is m e g h = g ∙ ap (λ x. x ⊟ _) e ∙ ap (λ x. _ ⊟ x) h ∙ ring (reify atom) (unfold alike in tt)
 
 pub jerk-jerk-turning-sign-requires-clause-later {𝓁} : jerk-jerk-turning-sign-requires-clause-later-goal {𝓁}
-jerk-jerk-turning-sign-requires-clause-later k =
+jerk-jerk-turning-sign-requires-clause-later k = (k.wellformed.ensures.value k.if-not-wellformed.is,
     let m = k.args.m.now in
     let past = past-is m refl k.set_difference.ensures.value k.start.ensures.value in
     let reached = subst (λ s. s ≼ k.borrow-set_decode.new.0) k.start.ensures.value (k.at_most.ensures.value k.if-not-at_most.is) in
     ( subst₂ (λ x y. x ≺ y) (zero-is k.set_constant.ensures.value) k.set_decode-2.ensures.value (k.at_most-2.ensures.back k.if-at_most.is)
-    , subst (λ p. Q0 ≼ p) (sym past) (lin reached (reify atom) unfold follows in tt) )
+    , subst (λ p. Q0 ≼ p) (sym past) (lin reached (reify atom) unfold follows in tt) ))
 
 -- The word of the jerk with the sign s.
 turned : (j s : ℕ) → j < 2 ^ 64 → Q0 ≺ value j → (w : ℕ)
@@ -93,6 +94,18 @@ turned j s word pos w h =
         ]
     ]
 
+-- The word of the jerk with a sign.
+wordings : (k j : ℕ) → ((k ≡ 1) × (worded k j ≡ j)) ⊎ (((k ≡ 2) × (worded k j ≡ j % 9223372036854775808 + 9223372036854775808)) ⊎ ((k ≢ 1) × (k ≢ 2) × (worded k j ≡ 0)))
+wordings zero j = inr (inr (omega, omega, refl))
+wordings (suc zero) j = inl (refl, refl)
+wordings (suc (suc zero)) j = inr (inl (refl, refl))
+wordings (suc (suc (suc k))) j = inr (inr (omega, omega, ap₂ (λ a b. cond a j (cond b (j % 9223372036854775808 + 9223372036854775808) 0)) off off'))
+  where
+    off : eqb (suc (suc (suc k))) 1 ≡ false
+    off = grind
+    off' : eqb (suc (suc (suc k))) 2 ≡ false
+    off' = grind
+
 pub jerk-jerk-returns {𝓁} : jerk-jerk-returns-goal {𝓁}
 jerk-jerk-returns k =
     let m = k.args.m.now in
@@ -104,18 +117,9 @@ jerk-jerk-returns k =
     let pos : Scale m.main =
       subst₂ (λ x y. x ≺ y) (zero-is k.set_constant.ensures.value) k.set_decode-2.ensures.value (k.at_most-2.ensures.back k.if-at_most.is) in
     let rated = subst (λ t. Turning m.main t k.turning-sign.result) past k.turning-sign.ensures.value in
-    let w = k.if-sign-eq1.word in
-    let s = k.turning-sign.result in
-    let which-one : ((s ≡ 1) × (w ≡ m.main.j)) ⊎ (((s ≡ 2) × (w ≡ m.main.j % 9223372036854775808 + 9223372036854775808))
-                    ⊎ ((s ≢ 1) × (s ≢ 2) × (w ≡ 0))) = elim k.if-sign-eq1.branch [
-        | inl a ↦ inl (a.if-sign-eq1.is, a.word-is)
-        | inr b ↦ elim b.if-sign-eq2.branch [
-            | inl c ↦ inr (inl (c.if-sign-eq2.is, b.word-is ∙ c.word-is ∙ c.word.is))
-            | inr c ↦ inr (inr (b.if-sign-eq1.is, c.if-sign-eq2.is, b.word-is ∙ c.word-is))
-          ]
-      ] in
-    let is = turned m.main.j k.turning-sign.result k.ranges.m-main-j pos w which-one in
-    let out : to_bits k.from_bits.result ≡ w = ap to_bits k.from_bits.ensures.value ∙ word-bits w is.1 in
+    let w = worded k.turning-sign.result m.main.j in
+    let is = turned m.main.j k.turning-sign.result k.ranges.m-main-j pos w (wordings k.turning-sign.result m.main.j) in
+    let out : to_bits k.signed.result ≡ w = ap to_bits k.signed.ensures.value ∙ word-bits w is.1 in
     let whole = ap value out ∙ is.0 in
     inr ( k.if-kind-eq0.is
         , inr ( (subst Finite k.to_bits-bits.ensures.value (k.finite.ensures.value k.if-not-finite.is), k.formed.ensures.value k.if-not-formed.is)

@@ -287,7 +287,7 @@ class CycleCostChecker(unittest.TestCase):
             self.assertEqual(self.failures(text, cases), ["share-costliest share_sample: 50000 ns, over 40 times the 900 ns of the median share"])
 
     def test_a_part_that_made_no_call_fails(self):
-        self.assert_fails(rows(set_in("ended", calls=0)), "ended: no call was made")
+        self.assert_fails(rows(set_in("jerk", calls=0)), "jerk: no call was made")
 
     def test_a_part_in_which_nothing_succeeded_fails(self):
         self.assert_fails(rows(set_in("duration", code="InvalidInput")), "duration: no case in which every call succeeded")

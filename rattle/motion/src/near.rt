@@ -9,12 +9,15 @@
 use ramps::near::{N, at_most, constant, copy, decode, lead, minus, plus, sub, times};
 
 use crate::input::State;
+use crate::quick::{Moment, stopped};
 use crate::sample::{Trajectory, probe, velocity_row, wellformed};
 
 ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes, stops };
 ghost { from Rattle.ramps.specs use Each, Known };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from reals.Rational.Rat use ℚ, leb as reaches, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+ghost { from Rattle.motion.specs.Jerk use Turning };
+ghost { from Rattle.motion.specs.Quick use Does, Stops };
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, leb as reaches, ◌≤◌ as ◌≼◌, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
 
 // The binary64 word of +∞.
 const INFINITY: u64 = 9218868437227405312;
@@ -295,13 +298,15 @@ pub fn empty(x: &N) -> bool
 }
 
 // The exact state at the time t: the acceleration, the speed, and how far the position is past the
-// one of the word that comes with it.
+// one of the word that comes with it. The last result is the sign of the jerk of the phase that holds t, or
+// begins there, and `None` past all of them.
 #[total]
-fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
-    requires { j.now ≡ specs.value tr.now.j }
+fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64, Option<u32>)>
+    requires { (j.now ≡ specs.value tr.now.j) × (qzero ≼ j.now ⊠ t.now) }
     ensures {
         Each result λ r. specs.state-is r.0 r.1 (specs.six-jj tr.now ⊠ specs.value r.3 ⊞ r.2) (specs.exact tr.now t.now)
     }
+    ensures stops { Each result λ r. Stops tr.now t.now r.4 }
 {
     let mut a = decode(tr.a0);
     let mut w = times(j, &decode(tr.v0));
@@ -313,7 +318,7 @@ fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
         let start = if p.1 { p.2 } else { a };
         if !at_most(&p.0, &left)? {
             let next = advance(&start, &w, &d, p.3, &left);
-            return Some((next.0, next.1, next.2, tr.p0));
+            return Some((next.0, next.1, next.2, tr.p0, Some(p.3)));
         }
         // Many rows leave phases empty.
         if empty(&p.0) {
@@ -328,16 +333,16 @@ fn at(tr: &Trajectory, j: &N, t: &N) -> Option<(N, N, N, u64)>
         i += 1;
     }
     if at_most(&times(j, t), &zero())? {
-        return Some((decode(tr.a0), times(j, &decode(tr.v0)), zero(), tr.p0));
+        return Some((decode(tr.a0), times(j, &decode(tr.v0)), zero(), tr.p0, None));
     }
     let target_a = decode(tr.af);
     let target_w = times(j, &decode(tr.vf));
     if velocity_row(tr.row) {
         let held = advance(&target_a, &target_w, &d, 0, &left);
-        Some((held.0, held.1, held.2, tr.p0))
+        Some((held.0, held.1, held.2, tr.p0, None))
     } else {
         let held = advance(&target_a, &target_w, &zero(), 0, &left);
-        Some((held.0, held.1, held.2, tr.pf))
+        Some((held.0, held.1, held.2, tr.pf, None))
     }
 }
 
@@ -408,11 +413,12 @@ pub fn toward(d: N, y: &N, b: u64) -> (Option<u64>, u64)
     if up || r == 0 { (Some(r), found.1) } else { (Some(r + 9223372036854775808), found.1) }
 }
 
-// The state at a time that is not negative, and the number of words that the three searches try. The later ones run also
+// What the motion does at a time, and the number of words that the three searches for its state try. The later ones run also
 // when an earlier one found nothing.
 #[total]
-fn given(tr: &Trajectory, time: &N) -> (Option<State>, u64)
-    ensures { Each result.0 λ out. specs.Scale tr.now × specs.Given out tr.now (specs.exact tr.now time.now) }
+fn given(tr: &Trajectory, time: &N) -> (Option<Moment>, u64)
+    requires { specs.Proper tr.now × (qzero ≼ time.now) }
+    ensures { Each result.0 λ out. Does tr.now time.now out }
     ensures most { result.1 ≤ 300 }
 {
     let j = decode(tr.j);
@@ -440,7 +446,20 @@ fn given(tr: &Trajectory, time: &N) -> (Option<State>, u64)
         Some(x) => x,
         None => return (None, tried),
     };
-    (Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried)
+    let state = State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) };
+    (Some(stopped(tr, state, end.4)), tried)
+}
+
+// A time that is known not to be negative.
+#[total]
+pub(crate) fn later(t: f64) -> Option<N>
+    ensures { Each result λ (x : ℚ). (x ≡ specs.value (to_bits t)) × (qzero ≼ x) }
+{
+    let time = decode(t.to_bits());
+    if !at_most(&zero(), &time)? {
+        return None;
+    }
+    Some(time)
 }
 
 /// What `sample` returns, where the enclosures tell, and the number of words tried.
@@ -450,18 +469,22 @@ pub(crate) fn state(tr: &Trajectory, t: f64) -> (Option<State>, u64)
     ensures { Each result.0 λ out. specs.Sampled tr.now t (Ok out) }
     ensures most { result.1 ≤ 300 }
 {
-    let time = decode(t.to_bits());
-    match at_most(&zero(), &time) {
-        Some(true) => {}
-        _ => return (None, 0),
+    let time = match later(t) {
+        Some(time) => time,
+        None => return (None, 0),
+    };
+    let found = given(tr, &time);
+    match found.0 {
+        Some(moment) => (Some(moment.state), found.1),
+        None => (None, found.1),
     }
-    given(tr, &time)
 }
 
 /// What `sample::read` returns at the time t ≥ 0, where the enclosures tell, and the number of words tried.
 #[total]
-pub fn state_at(tr: &Trajectory, t: &N) -> (Option<State>, u64)
-    ensures { Each result.0 λ out. specs.SampledAt tr.now t.now (Ok out) }
+pub fn read(tr: &Trajectory, t: &N) -> (Option<Moment>, u64)
+    requires { qzero ≼ t.now }
+    ensures { Each result.0 λ out. specs.Proper tr.now × Does tr.now t.now out }
     ensures most { result.1 ≤ 300 }
 {
     if !wellformed(tr) {
@@ -470,13 +493,17 @@ pub fn state_at(tr: &Trajectory, t: &N) -> (Option<State>, u64)
     given(tr, t)
 }
 
-/// What `sample::ended` returns, where the enclosures tell.
+/// The sign of the jerk at the time t ≥ 0, as 0 none, 1 up, 2 down, where the enclosures tell.
 #[total]
-pub fn ended(tr: &Trajectory, t: &N) -> Option<bool>
-    ensures { Known result (reaches (specs.length-of tr.now) (specs.value tr.now.j ⊠ t.now)) }
+pub(crate) fn turning(tr: &Trajectory, t: &N) -> Option<u32>
+    requires { specs.Proper tr.now × (qzero ≼ t.now) }
+    ensures { Each result λ k. specs.Scale tr.now × Turning tr.now t.now k }
 {
-    let (j, sum) = spanned(tr)?;
-    at_most(&sum, &times(&j, t))
+    let j = decode(tr.j);
+    if at_most(&j, &zero())? {
+        return None;
+    }
+    Some(at(tr, &j, t)?.4.unwrap_or(0))
 }
 
 // The jerk of the words and the exact sum of the seven phase lengths, where the enclosures tell and the jerk is

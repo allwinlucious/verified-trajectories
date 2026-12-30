@@ -14,15 +14,15 @@ counts every request for memory, and prints for each case what its calls cost. T
 the rows:
 
 - **No allocation** in `update` that follows a motion (before and after a protective stop), `sample`, `jerk`,
-  `cycle`, `ended` and `duration`, and in a cycle of the loop for several joints that follows (`joints`:
+  `cycle` and `duration`, and in a cycle of the loop for several joints that follows (`joints`:
   three joints with the request of the case, each on its own motion; `group`: three that are to arrive together,
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
-  duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
+  duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one cycle of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
-  `group-back-…` for three that are to arrive together), and `outside_joints::clock::command`, the cycle of a loop, on their main parts (`back-cycle`). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
+  `group-back-…` for three that are to arrive together), and `outside_joints::clock::command`, the cycle of a loop, on their main parts (`back-cycle`).
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk and of the end) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 600 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop at most 1,100,000, or 185,000 without a jerk limit.
+  A cycle takes at most 1,103,137 steps, or 2,674,811 for a motion with a timing, both 60,000 more with a way back, and a stop at most 1,100,000, or 185,000 without a jerk limit.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -38,7 +38,7 @@ the rows:
 A counted cycle reports the longest of its three exact results, in limbs. That is 0 where floats or enclosures
 answered, and also where exact numbers decided and all three results are 0, so the column of cycles on exact
 numbers counts those that certainly were, and may miss some. `sample` and `duration` have no counted
-form, and `ended` reports its steps only: whether one of their calls was on exact numbers is not reported, and not required here.
+form: whether one of their calls was on exact numbers is not reported, and not required here.
 
 The test can fail: the case `vector` asks for memory once and must be counted, so a counter that is stuck at
 zero is a failure; so is a case without its rows, a row that no case asked for, a row twice, a kind of case
@@ -74,32 +74,28 @@ FORGED = 400
 MOST_TRIED = 600
 MOST_LIMBS = 259
 MOST_LIMBS_SHARED = 336
-# The proved limits on the steps of a call: `sample` of the clock, `follow_counted` and `stop_counted`.
-MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_671, "recycled": 2_675_671,
-              "group": 2_433_354, "group-timed": 2_433_354, "share": 2_433_185, "led": 2_464_354, "led_ended": 31_530, "led_jerk": 272_787,
-              "stop": 1_100_000, "ended": 28_193}
+# The proved limits on the steps of a call: `read` of the clock, `follow_counted` and `stop_counted`.
+MOST_STEPS = {"cycle": 1_103_137, "follow": 1_103_137, "after": 1_103_137, "own-recycled": 1_103_137, "timed": 2_674_811, "recycled": 2_674_811,
+              "group": 2_674_811, "group-timed": 2_674_811, "share": 2_674_811, "led": 2_734_811, "stop": 1_100_000}
 # No case stops with an acceleration limit that is infinite or 0 or a jerk limit of 0: no limit is proved there.
 # What a way back adds to a cycle, for a start outside the limits.
-WAY_BACK = 93_000
+WAY_BACK = 60_000
 # The most steps of a call in these rows, exactly.
 PINNED = {
-    ("forged-195", "cycle"): 830,
-    ("forged-8", "cycle"): 4777,
-    ("forged-11", "cycle"): 6456,
-    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2095,
-    ("loop-small-moving-1e-300_under_999999999.0_999999999.0_inf", "timed"): 3132,
-    ("midway-small-moving-1e-300_under_999999999.0_999999999.0_inf", "recycled"): 3115,
-    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2096,
+    ("forged-195", "cycle"): 837,
+    ("forged-8", "cycle"): 4784,
+    ("forged-11", "cycle"): 6463,
+    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 1771,
+    ("loop-small-moving-1e-300_under_999999999.0_999999999.0_inf", "timed"): 3114,
+    ("midway-small-moving-1e-300_under_999999999.0_999999999.0_inf", "recycled"): 3097,
+    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 1772,
     ("outside-0", "timed"): 15,
-    ("outside-272", "timed"): 612,
-    ("led-end", "led"): 21,
-    ("led-end", "led_ended"): 5,
-    ("led-end", "led_jerk"): 19,
-    ("led-top", "led"): 516,
-    ("led-top", "led_jerk"): 145,
-    ("share-145", "share"): 3276,
-    ("share-434", "share"): 3308,
-    ("share-costliest", "share"): 7774,
+    ("outside-272", "timed"): 582,
+    ("led-end", "led"): 29,
+    ("led-top", "led"): 706,
+    ("share-145", "share"): 3328,
+    ("share-434", "share"): 3316,
+    ("share-costliest", "share"): 7834,
 }
 # The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
 # enclosures it is 4.7, 0.68 and 7.6 times as long. On a motion with a way back pairs of floats answer, in 0.2 to 0.45 of that time; without
@@ -130,11 +126,11 @@ MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-
 PARTS = {
     "follow": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed"),
     "brake": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed", "stop", "after"),
-    "sample": ("duration", "sample", "jerk", "cycle", "ended"),
+    "sample": ("duration", "sample", "jerk", "cycle"),
     "back": BACK,
-    "words": ("sample", "jerk", "cycle", "ended", "duration"),
+    "words": ("sample", "jerk", "cycle", "duration"),
     "share": ("share", "share_sample", "share_jerk"),
-    "led": ("led", "led_ended", "led_jerk"),
+    "led": ("led",),
     "away": ("way",),
     "stop": ("stop",),
     "plan": ("plan",),
@@ -143,7 +139,7 @@ PARTS = {
 # What a kind prints when its first call (the plan, or the start of the controller) is refused.
 REFUSED_AS = {"follow": "follow", "brake": "follow", "sample": "sample"}
 # Parts in which no call may ask for memory, and those that report a counted cycle.
-FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "share", "share_sample", "share_jerk", "led", "led_ended", "led_jerk", *MAY_REFUSE}
+FREE = {"follow", "after", "sample", "jerk", "cycle", "duration", "share", "share_sample", "share_jerk", "led", *MAY_REFUSE}
 COUNTED = {"follow", "after", "own-recycled", "cycle", "group", "group-timed", "share", "led", *TIMED}
 # The parts whose cycles sample a shared motion, with the bound on the length of its numbers.
 SHARED = {"group", "group-timed", "share", "led"}
@@ -517,7 +513,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Most steps in a call | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_sample", "share_jerk", "led", "led_ended", "led_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "way", "stop", "plan", "vector"):
+    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_sample", "share_jerk", "led", "cycle", "sample", "jerk", "duration", *BACK, "way", "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue

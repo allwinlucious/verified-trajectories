@@ -13,9 +13,22 @@ use crate::sample::{Shared, four, named};
 use ramps::input::finite;
 
 ghost { from Rattle.ramps.specs use Each };
-ghost { from Rattle.shared_motion.specs.Near use Begun, Lengths, Passes, Turned };
-ghost { from Rattle.shared_motion.specs.Jerk use jolt, driven };
-ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+ghost { from Rattle.shared_motion.specs.Near use Begun, Holds, Lengths, Passes, Placed, Turned };
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, driven, jolt };
+ghost { from reals.Rational.Rat use ℚ, leb as reaches, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+
+/// Where a joint is at a time, times the denominator of its scale: the acceleration, the speed times j, 6 j² times the way from the
+/// position of the word `from`, the jerk from there on, and whether the motion has ended.
+#[derive(Drop)]
+#[total]
+pub struct Place {
+    a: N,
+    w: N,
+    d: N,
+    from: u64,
+    jerk: N,
+    past: bool,
+}
 
 // A walk over phases, with the time `left` to go. `a` is the acceleration here. `w` and `d` are the speed and the position at
 // the end of that time if the rate stayed `code` until then: so only a change of the rate costs products. `done` says that
@@ -108,8 +121,10 @@ fn pass(k: &mut Walk, len: &N, code: u32) -> bool
         return true;
     }
     let rest = sub(&k.left, len);
+    // With time left after the phase, the rate is none of its own.
+    let mut stops = true;
     if !k.done {
-        let stops = match at_most(&rest, &zero()) {
+        stops = match at_most(&rest, &zero()) {
             Some(stops) => stops,
             None => return false,
         };
@@ -122,7 +137,7 @@ fn pass(k: &mut Walk, len: &N, code: u32) -> bool
             k.a = gained(&k.a, code, len);
         }
     }
-    if !k.told {
+    if stops && !k.told {
         let goes = match at_most(&zero(), &rest) {
             Some(goes) => goes,
             None => return false,
@@ -310,23 +325,22 @@ fn begin(a: N, w: &N, s: &N) -> Walk
     ensures codes { result.code ≤ 2 }
 {
     let end = advance(&a, w, &zero(), 0, s);
-    Walk { done: false, code: 0, told: true, rate: 0, a, w: end.1, d: end.2, left: copy(s) }
+    Walk { done: false, code: 0, told: false, rate: 0, a, w: end.1, d: end.2, left: copy(s) }
 }
 
-// A walk that looks only for the rate at the time s, and with `told` for nothing: it tests the phases.
+// The rate that a walk over all phases has found, times j: 0 where the time is past them.
 #[total]
-fn search(told: bool, s: &N) -> Walk
-    ensures { (result.done ≡ true) × (result.told ≡ told) × (result.left ≡ s.now) }
-    ensures codes { result.code ≤ 2 }
+fn driving(k: &Walk, j: &N) -> N
+    ensures { result ≡ specs.sign (cond k.now.told k.now.rate 0) ⊠ j.now }
 {
-    Walk { done: true, code: 0, told, rate: 0, a: zero(), w: zero(), d: zero(), left: copy(s) }
+    turned(if k.told { k.rate } else { 0 }, j)
 }
 
 #[total]
-fn blended(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
-    requires { j.now ≡ specs.value m.now.j }
+fn blended(m: &Shared, j: &N, s: &N) -> Option<(N, N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≡ 0) }
     ensures {
-        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.blended m.now s.now)
+        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.blended m.now s.now) × (r.3 ≡ driven m.now s.now)
             × specs.Fills (specs.whole m.now) (specs.low m.now) × specs.Fills (specs.whole m.now) (specs.high m.now)
     }
 {
@@ -341,14 +355,14 @@ fn blended(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
     }
     let c = decode(m.weight);
     let o = sub(&constant(1, 0), &c);
-    Some((mixed(&c, &o, &x.a, &y.a), mixed(&c, &o, &x.w, &y.w), mixed(&c, &o, &x.d, &y.d)))
+    Some((mixed(&c, &o, &x.a, &y.a), mixed(&c, &o, &x.w, &y.w), mixed(&c, &o, &x.d, &y.d), mixed(&c, &o, &driving(&x, j), &driving(&y, j))))
 }
 
 #[total]
-fn levelled(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
-    requires { j.now ≡ specs.value m.now.j }
+fn levelled(m: &Shared, j: &N, s: &N) -> Option<(N, N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≡ 1) }
     ensures {
-        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.levelled m.now s.now)
+        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.levelled m.now s.now) × (r.3 ≡ driven m.now s.now)
             × specs.Fills (specs.whole m.now) (specs.level (specs.is-down m.now) (specs.value m.now.l0) (specs.value m.now.ra) (specs.value m.now.raf) (specs.whole m.now))
     }
 {
@@ -356,15 +370,19 @@ fn levelled(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
     let all = times(j, &decode(m.t));
     let mut x = begin(copy(&b), &times(j, &decode(m.rv)), s);
     level(&mut x, m.down == 1, &decode(m.l0), &b, &decode(m.raf), &all)?;
-    if x.done { Some((x.a, x.w, x.d)) } else { None }
+    if !x.done {
+        return None;
+    }
+    let rate = driving(&x, j);
+    Some((x.a, x.w, x.d, rate))
 }
 
 // In the walk the speed takes the place of the acceleration, as in `specs.sped`.
 #[total]
-fn sped(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
+fn sped(m: &Shared, j: &N, s: &N) -> Option<(N, N, N, N)>
     requires { j.now ≡ specs.value m.now.j }
     ensures {
-        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.sped m.now s.now)
+        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.sped m.now s.now) × (r.3 ≡ qzero)
             × ((specs.whole m.now ≼ specs.value m.now.l0)
                 ⊎ specs.Fills (specs.whole m.now) (specs.level (specs.is-down m.now) (specs.value m.now.l0) (specs.value m.now.rv) (specs.value m.now.rvf) (specs.whole m.now)))
     }
@@ -373,7 +391,6 @@ fn sped(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
     let x = decode(m.l0);
     let all = times(j, &decode(m.t));
     let mut k = begin(copy(&u), &zero(), s);
-    k.told = false;
     if at_most(&all, &x)? {
         // The first phase goes on beyond the end.
         if !pass(&mut k, &x, if m.down == 1 { 2 } else { 1 }) || !k.told {
@@ -385,8 +402,7 @@ fn sped(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
     if !k.done {
         return None;
     }
-    let rate = if k.told { k.rate } else { 0 };
-    Some((turned(rate, j), times(j, &k.a), times(&constant(6, 0), &times(j, &k.w))))
+    Some((driving(&k, j), times(j, &k.a), times(&constant(6, 0), &times(j, &k.w)), zero()))
 }
 
 // This word times x.
@@ -400,10 +416,10 @@ fn scaled(word: u64, x: &N) -> N
 
 // The reference joint after the time s in σ, its position as the difference from that of the word rp.
 #[total]
-fn reference(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
+fn reference(m: &Shared, j: &N, s: &N) -> Option<(N, N, N, N)>
     requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≤ 4) }
     ensures {
-        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.reference m.now s.now)
+        Each result λ r. specs.state-is r.0 r.1 (specs.square m.now ⊠ specs.value m.now.rp ⊞ r.2) (specs.reference m.now s.now) × (r.3 ≡ driven m.now s.now)
             × specs.Rows-fill m.now.kind m.now
     }
 {
@@ -414,34 +430,35 @@ fn reference(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
     } else if m.kind == 2 {
         sped(m, j, s)
     } else if m.kind == 3 {
-        Some(advance(&signed(m.down == 1, m.l0), &times(j, &decode(m.rv)), &zero(), 0, s))
+        let x = advance(&signed(m.down == 1, m.l0), &times(j, &decode(m.rv)), &zero(), 0, s);
+        Some((x.0, x.1, x.2, zero()))
     } else {
-        Some(advance(&zero(), &times(j, &signed(m.down == 1, m.l0)), &zero(), 0, s))
+        let x = advance(&zero(), &times(j, &signed(m.down == 1, m.l0)), &zero(), 0, s);
+        Some((x.0, x.1, x.2, zero()))
     }
 }
 
 // This joint while it follows the reference, times the denominator of the scale, its position as the difference from p0.
 #[total]
-fn own(m: &Shared, j: &N, s: &N) -> Option<(N, N, N)>
+fn own(m: &Shared, j: &N, s: &N) -> Option<(N, N, N, N)>
     requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≤ 4) }
     ensures {
         Each result λ r. specs.state-is r.0 r.1 (specs.value m.now.den ⊠ specs.square m.now ⊠ specs.value m.now.p0 ⊞ r.2)
-                (specs.own m.now (specs.reference m.now s.now))
+                (specs.own m.now (specs.reference m.now s.now)) × (r.3 ≡ specs.value m.now.num ⊠ driven m.now s.now)
             × specs.Rows-fill m.now.kind m.now
     }
 {
     let x = reference(m, j, s)?;
-    Some((scaled(m.num, &x.0), scaled(m.num, &x.1), scaled(m.num, &x.2)))
+    Some((scaled(m.num, &x.0), scaled(m.num, &x.1), scaled(m.num, &x.2), scaled(m.num, &x.3)))
 }
 
 // The state at a time from the start on: in the motion, and from its end on. The position is the difference from that of
 // the word that comes with it.
 #[total]
-fn going(m: &Shared, j: &N, t: &N) -> Option<(N, N, N, u64)>
+fn going(m: &Shared, j: &N, t: &N) -> Option<Place>
     requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≤ 4) }
     ensures {
-        Each result λ r. specs.state-is r.0 r.1 (specs.value m.now.den ⊠ specs.square m.now ⊠ specs.value r.3 ⊞ r.2) (specs.going m.now t.now)
-            × specs.Rows-fill m.now.kind m.now
+        Each result λ r. Holds m.now t.now (specs.going m.now t.now) r × specs.Rows-fill m.now.kind m.now
     }
 {
     let end = decode(m.t);
@@ -450,27 +467,26 @@ fn going(m: &Shared, j: &N, t: &N) -> Option<(N, N, N, u64)>
     // Past the end this also tests the rows.
     let x = own(m, j, &s)?;
     if !past {
-        return Some((x.0, x.1, x.2, m.p0));
+        return Some(Place { a: x.0, w: x.1, d: x.2, from: m.p0, jerk: x.3, past });
     }
     let a = scaled(m.den, &decode(m.af));
     let w = scaled(m.den, &times(j, &decode(m.vf)));
     let rest = times(j, &sub(t, &end));
     if m.kind == 0 || m.kind == 2 || m.kind == 4 {
         let held = advance(&a, &w, &zero(), 0, &rest);
-        Some((held.0, held.1, held.2, m.pf))
+        Some(Place { a: held.0, w: held.1, d: held.2, from: m.pf, jerk: zero(), past })
     } else {
         let held = advance(&a, &w, &x.2, 0, &rest);
-        Some((held.0, held.1, held.2, m.p0))
+        Some(Place { a: held.0, w: held.1, d: held.2, from: m.p0, jerk: zero(), past })
     }
 }
 
 // The exact state at the time t ≥ 0.
 #[total]
-fn exact(m: &Shared, j: &N, t: &N) -> Option<(N, N, N, u64)>
+fn exact(m: &Shared, j: &N, t: &N) -> Option<Place>
     requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≤ 4) }
     ensures {
-        Each result λ r. specs.state-is r.0 r.1 (specs.value m.now.den ⊠ specs.square m.now ⊠ specs.value r.3 ⊞ r.2) (specs.exact m.now t.now)
-            × specs.Rows-fill m.now.kind m.now
+        Each result λ r. Holds m.now t.now (specs.exact m.now t.now) r × specs.Rows-fill m.now.kind m.now
     }
 {
     let x = going(m, j, t)?;
@@ -479,9 +495,9 @@ fn exact(m: &Shared, j: &N, t: &N) -> Option<(N, N, N, u64)>
     }
     let w = scaled(m.den, &times(j, &decode(m.v0)));
     if m.a0 == 9223372036854775808 && !at_most(&decode(m.t), &zero())? {
-        return Some((x.0, w, zero(), m.p0));
+        return Some(Place { a: x.a, w, d: zero(), from: m.p0, jerk: x.jerk, past: x.past });
     }
-    Some((scaled(m.den, &decode(m.a0)), w, zero(), m.p0))
+    Some(Place { a: scaled(m.den, &decode(m.a0)), w, d: zero(), from: m.p0, jerk: x.jerk, past: x.past })
 }
 
 // Whether the words are finite numbers and name a kind of motion.
@@ -498,32 +514,45 @@ fn words(m: &Shared) -> bool
         && four(m.l3, m.l4, m.h1, m.h2) && four(m.h3, m.h4, m.rp, m.rv) && four(m.ra, m.rvf, m.raf, m.num) && finite(m.den)
 }
 
-// Whether the rows that the walk goes over last as long as the motion, with no phase of negative length.
+// The rate of the reference joint at the time s in σ, where the rows last as long as the motion, with no phase of negative length.
+// With `told` it only tests that.
 #[total]
-fn runs(m: &Shared, j: &N) -> Option<()>
+fn rated(m: &Shared, j: &N, told: bool, s: &N) -> Option<N>
     requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≤ 4) }
-    ensures { result ≡ Some tt → specs.Rows-fill m.now.kind m.now }
+    ensures { Each result λ r. specs.Rows-fill m.now.kind m.now × (told ≡ false → r ≡ driven m.now s.now) }
 {
     if m.kind >= 3 {
-        return Some(());
+        return Some(zero());
     }
     let all = times(j, &decode(m.t));
     let x = decode(m.l0);
     if m.kind == 2 && at_most(&all, &x)? {
-        return Some(());
+        return Some(zero());
     }
-    // A walk that has nothing left to find: it only tests the phases.
-    let mut k = search(true, &zero());
+    let mut k = Walk { done: true, code: 0, told, rate: 0, a: zero(), w: zero(), d: zero(), left: copy(s) };
     if m.kind == 2 {
-        return level(&mut k, m.down == 1, &x, &decode(m.rv), &decode(m.rvf), &all);
+        level(&mut k, m.down == 1, &x, &decode(m.rv), &decode(m.rvf), &all)?;
+        return Some(zero());
     }
     let b = decode(m.ra);
     let f = decode(m.raf);
     if m.kind == 1 {
-        return level(&mut k, m.down == 1, &x, &b, &f, &all);
+        level(&mut k, m.down == 1, &x, &b, &f, &all)?;
+        return Some(driving(&k, j));
     }
-    rows(&mut k, m, &b, &f, &all)?;
-    Some(())
+    let y = rows(&mut k, m, &b, &f, &all)?;
+    let c = decode(m.weight);
+    Some(mixed(&c, &sub(&constant(1, 0), &c), &driving(&k, j), &driving(&y, j)))
+}
+
+// Whether the enclosures tell that the words are a motion, but for its rows.
+#[total]
+fn sound(m: &Shared, j: &N) -> bool
+    requires { j.now ≡ specs.value m.now.j }
+    ensures { result ≡ true → specs.Rows-fill m.now.kind m.now → specs.Formed m.now }
+    ensures kinds { result ≡ true → m.now.kind ≤ 4 }
+{
+    words(m) && above(j) && above(&decode(m.den)) && onward(&decode(m.t))
 }
 
 /// Whether the enclosures tell that the words are a motion.
@@ -532,10 +561,10 @@ pub(crate) fn formed(m: &Shared) -> bool
     ensures { result ≡ true → specs.Formed m.now }
 {
     let j = decode(m.j);
-    if !words(m) || !above(&j) || !above(&decode(m.den)) || !onward(&decode(m.t)) {
+    if !sound(m, &j) {
         return false;
     }
-    if let Some(_) = runs(m, &j) { true } else { false }
+    if let Some(_) = rated(m, &j, true, &zero()) { true } else { false }
 }
 
 // Whether x is known to be above 0.
@@ -547,26 +576,32 @@ fn above(x: &N) -> bool
     if let Some(false) = at_most(x, &zero()) { true } else { false }
 }
 
-/// What `read` returns, where the enclosures tell, and the number of words that the three searches try.
+/// Where the joint is at the time t ≥ 0, where the enclosures tell that and that the words are a motion.
 #[total]
-pub fn state(m: &Shared, t: &N) -> (Option<State>, u64)
-    ensures { Each result.0 λ out. specs.Read m.now t.now (Ok out) }
-    ensures only { Each result.0 λ out. (r : _) → specs.Read m.now t.now r → r ≡ Ok out }
+pub fn place(m: &Shared, t: &N) -> Option<Place>
+    ensures { Each result λ r. Placed m.now t.now r }
+{
+    let j = decode(m.j);
+    if !sound(m, &j) || !onward(t) {
+        return None;
+    }
+    exact(m, &j, t)
+}
+
+/// The state there, and the number of words that the three searches try.
+#[total]
+pub fn state(m: &Shared, at: Place) -> (Option<State>, u64)
+    ghost t: { ℚ }
+    requires { Placed m.now t at }
+    ensures { Each result.0 λ out. specs.Read m.now t (Ok out) }
     ensures most { result.1 ≤ 300 }
 {
     let j = decode(m.j);
     let den = decode(m.den);
-    if !words(m) || !above(&j) || !above(&den) || !onward(&decode(m.t)) {
-        return (None, 0);
-    }
-    let end = match exact(m, &j, t) {
-        Some(end) => end,
-        None => return (None, 0),
-    };
     let speed = scaled(m.den, &j);
-    let got_a = toward(end.0, &den, 0);
-    let got_v = toward(end.1, &speed, 0);
-    let got_p = toward(end.2, &times(&speed, &times(&constant(6, 0), &j)), end.3);
+    let got_a = toward(at.a, &den, 0);
+    let got_v = toward(at.w, &speed, 0);
+    let got_p = toward(at.d, &times(&speed, &times(&constant(6, 0), &j)), at.from);
     let tried = got_a.1 + got_v.1 + got_p.1;
     let a = match got_a.0 {
         Some(x) => x,
@@ -583,68 +618,60 @@ pub fn state(m: &Shared, t: &N) -> (Option<State>, u64)
     (Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried)
 }
 
+// The jerk for its exact value times the denominator of the scale, and the number of words that the search tries.
+#[total]
+fn rounded(m: &Shared, q: &N) -> (Option<f64>, u64)
+    ghost t: { ℚ }
+    requires { specs.Formed m.now × (qzero ≼ t) × (q.now ≡ jolt m.now t) }
+    ensures { Each result.0 λ out. JerkAt m.now t out }
+    ensures most { result.1 ≤ 100 }
+{
+    let found = toward(copy(q), &decode(m.den), 0);
+    match found.0 {
+        Some(word) => (Some(f64::from_bits(word)), found.1),
+        None => (None, found.1),
+    }
+}
+
+/// The jerk there, and the number of words that the search tries.
+#[total]
+pub fn jerk(m: &Shared, at: &Place) -> (Option<f64>, u64)
+    ghost t: { ℚ }
+    requires { Placed m.now t at.now }
+    ensures { Each result.0 λ out. JerkAt m.now t out }
+    ensures most { result.1 ≤ 100 }
+{
+    rounded(m, &at.jerk)
+}
+
+/// The jerk at the time t ≥ 0 for a caller that asks for nothing else there: it needs no state.
+#[total]
+pub fn jerk_alone(m: &Shared, t: &N) -> Option<f64>
+    ensures { Each result λ out. specs.Formed m.now × (qzero ≼ t.now) × JerkAt m.now t.now out }
+{
+    let j = decode(m.j);
+    if !sound(m, &j) || !onward(t) {
+        return None;
+    }
+    let past = at_most(&decode(m.t), t)?;
+    let rate = rated(m, &j, past, &times(&j, t))?;
+    let q = if past { zero() } else { scaled(m.num, &rate) };
+    rounded(m, &q).0
+}
+
+/// Whether the motion has ended there.
+#[inline(always)]
+#[total]
+pub fn past(at: &Place) -> bool
+    ensures { (m : _) (t : ℚ) → Placed m t at.now → result ≡ reaches (specs.value m.t) t }
+{
+    at.past
+}
+
 /// The number of a word.
 #[total]
 pub(crate) fn word(bits: u64) -> N
     ensures { result ≡ specs.value bits }
 {
     decode(bits)
-}
-
-/// The same for a time that may be negative: then nothing.
-#[total]
-pub(crate) fn state_from(m: &Shared, t: &N) -> (Option<State>, u64)
-    ensures { Each result.0 λ out. (qzero ≼ t.now) × specs.Read m.now t.now (Ok out) }
-    ensures most { result.1 ≤ 300 }
-{
-    if onward(t) { state(m, t) } else { (None, 0) }
-}
-
-// The rate of the reference joint at the time s in σ, where it moves with a jerk limit.
-#[total]
-fn rated(m: &Shared, j: &N, s: &N) -> Option<N>
-    requires { (j.now ≡ specs.value m.now.j) × (m.now.kind ≤ 1) }
-    ensures { Each result λ r. r ≡ driven m.now s.now }
-{
-    let b = decode(m.ra);
-    let f = decode(m.raf);
-    let all = times(j, &decode(m.t));
-    let mut x = search(false, s);
-    if m.kind == 1 {
-        level(&mut x, m.down == 1, &decode(m.l0), &b, &f, &all)?;
-        return Some(turned(if x.told { x.rate } else { 0 }, j));
-    }
-    let y = rows(&mut x, m, &b, &f, &all)?;
-    let c = decode(m.weight);
-    let o = sub(&constant(1, 0), &c);
-    Some(mixed(&c, &o, &turned(if x.told { x.rate } else { 0 }, j), &turned(if y.told { y.rate } else { 0 }, j)))
-}
-
-/// The word of the jerk that `jerk_at` returns, where the enclosures tell, and the number of words that the search tries.
-#[total]
-pub(crate) fn jerk(m: &Shared, t: &N) -> (Option<u64>, u64)
-    ensures { Each result.0 λ w. specs.Toward w (specs.value m.now.den) (jolt m.now t.now) }
-    ensures most { result.1 ≤ 100 }
-{
-    let den = decode(m.den);
-    if !above(&den) {
-        return (None, 0);
-    }
-    let q = match jolted(m, t) {
-        Some(q) => q,
-        None => return (None, 0),
-    };
-    toward(q, &den, 0)
-}
-
-// The jerk at the time t, times the denominator of the scale.
-#[total]
-fn jolted(m: &Shared, t: &N) -> Option<N>
-    ensures { Each result λ r. r ≡ jolt m.now t.now }
-{
-    if at_most(&decode(m.t), t)? || m.kind > 1 {
-        return Some(zero());
-    }
-    let j = decode(m.j);
-    Some(scaled(m.num, &rated(m, &j, &times(&j, t))?))
 }
