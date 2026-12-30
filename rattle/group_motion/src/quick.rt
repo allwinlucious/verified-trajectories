@@ -22,7 +22,7 @@ use motion::checked::{self, Units, about, brief, brought, faint, given, given_si
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
 use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
-use shared_motion::build::{HIGH, Row, blend, levelled};
+use shared_motion::build::{HIGH, Row, add_level, blend, levelled};
 use shared_motion::sample::{Shared, formed};
 
 use crate::group::{Fault, Pace, passed, whole};
@@ -216,6 +216,20 @@ fn level(input: &Input, q: &Asked, time: f64, found: (bool, u64)) -> Shared
     }
 }
 
+// The same motion, put at the end of the list.
+#[total]
+fn add_that(input: &Input, q: &Asked, time: f64, found: (bool, u64), out: &mut Vec<Shared>)
+    ensures { (r : _) × (out.new ≡ out.old ++ [ r ]) × specs.Level-said input.now (to_bits time) q.now found r }
+{
+    let (s, e) = (&input.current, &input.target);
+    let j = q.limits.a_max.to_bits();
+    if placed(input) {
+        add_level(out, 2, time.to_bits(), j, found, (s.p.to_bits(), s.v.to_bits(), HIGH), (e.p.to_bits(), e.v.to_bits(), 0));
+    } else {
+        add_level(out, 1, time.to_bits(), j, found, (s.p.to_bits(), s.v.to_bits(), s.a.to_bits()), (0, e.v.to_bits(), e.a.to_bits()));
+    }
+}
+
 const SHARE: f64 = 9.094947017729282e-13; // 2^-40
 const LITTLE: f64 = 2.409919865102884e-181; // 2^-600
 const LARGE: f64 = 1.2676506002282294e30; // 2^100
@@ -249,7 +263,7 @@ fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64, out: &mut Ve
     let down = gap < 0.0;
     let mut word = gap.abs().to_bits();
     if spare(from, to, gap, q.limits.a_max * time) {
-        out.push(level(input, q, time, (down, word)));
+        add_that(input, q, time, (down, word), out);
         return true;
     }
     let mut left: u32 = 4;
@@ -290,12 +304,26 @@ fn kind_of(joints: &[Asking], late: bool) -> Kind
     if joints.len() > MOST || uneven || (with && without) || (late && !with) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
 }
 
+// Room for the motions of n joints.
+#[total]
+fn blanks(n: usize) -> Vec<Move>
+    ensures { length result ≡ n }
+{
+    let mut all = Vec::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        all.push(STILL);
+        i += 1;
+    }
+    all
+}
+
 // The answers of the planner, in the one of the three places that is for the kind of the group.
 #[derive(Drop)]
 pub struct Answers {
     cycles: f64,
     turns: [Turn; MOST],
-    moves: [Move; MOST],
+    moves: Vec<Move>,
     any: Vec<Either>,
 }
 
@@ -303,7 +331,7 @@ const STILL: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_
 
 #[total]
 pub fn nothing() -> Answers {
-    Answers { cycles: 0.0, turns: [Turn { time: 0.0, w: 0.0 }; MOST], moves: [STILL; MOST], any: Vec::new() }
+    Answers { cycles: 0.0, turns: [Turn { time: 0.0, w: 0.0 }; MOST], moves: Vec::new(), any: Vec::new() }
 }
 
 // Whether a limit is missing in the units of the planner.
@@ -429,11 +457,16 @@ fn searched<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answer
     let mut tries = 0;
     let code = match kind {
         Kind::Plain => plain_group::plan_paced(joints, &when.beat, &mut out.turns[..n], &mut out.cycles, &mut tries),
-        Kind::Jerk => if when.late {
-            group_all::plan_waiting(joints, &when.waits, &when.beat, &mut out.moves[..n], &mut out.cycles)
-        } else {
-            group_all::plan_paced(joints, &when.beat, &mut out.moves[..n], &mut out.cycles, &mut tries)
-        },
+        Kind::Jerk => {
+            let mut moves = blanks(n);
+            let code = if when.late {
+                group_all::plan_waiting(joints, &when.waits, &when.beat, &mut moves, &mut out.cycles)
+            } else {
+                group_all::plan_paced(joints, &when.beat, &mut moves, &mut out.cycles, &mut tries)
+            };
+            out.moves = moves;
+            code
+        }
         Kind::Any => {
             let (mut any, mut other, mut all) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
             let mut i = 0;
@@ -535,7 +568,7 @@ fn time_of(kind: Kind, found: &Answers, i: usize) -> f64
 {
     match kind {
         Kind::Plain => if i < MOST { found.turns[i].time } else { 0.0 },
-        Kind::Jerk => if i < MOST { found.moves[i].time } else { 0.0 },
+        Kind::Jerk => if i < found.moves.len() { found.moves[i].time } else { 0.0 },
         Kind::Any => if i < found.any.len() { span(&found.any[i]) } else { 0.0 },
     }
 }
@@ -565,7 +598,7 @@ pub fn write<level l>(input: &Input, found: &Found, answers: &Answers, i: usize,
     let (q, unit) = (&found.asked[i], found.unit);
     match found.kind {
         Kind::Plain => i < MOST && turned(input, q, &answers.turns[i], time, unit, out),
-        Kind::Jerk => i < MOST && smooth(input, q, &answers.moves[i], time, unit, out),
+        Kind::Jerk => i < answers.moves.len() && smooth(input, q, &answers.moves[i], time, unit, out),
         Kind::Any => i < answers.any.len() && match &answers.any[i] {
             Either::Jerk(m) => smooth(input, q, m, time, unit, out),
             Either::Plain(m) => turned(input, q, m, time, unit, out),

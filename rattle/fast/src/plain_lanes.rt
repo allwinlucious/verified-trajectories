@@ -1,0 +1,133 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit: the guesses for the joints of a group, four side by side. They are trusted for nothing.
+
+use std::simd::StdFloat;
+use std::simd::prelude::*;
+
+use crate::plain::MOST;
+use crate::plain_check::Plain;
+
+/// What the guesses need of four joints.
+#[derive(Copy, Clone, Drop)]
+struct Four {
+    v0: f64x4,
+    vf: f64x4,
+    top: f64x4,
+    a: f64x4,
+    half: f64x4,
+    ad: f64x4,
+}
+
+#[inline(always)]
+#[total]
+fn four(p: &[Plain; MOST], i: usize) -> Four
+    requires { i + 3 < 16 }
+{
+    let (x, y, z, u) = (&p[i], &p[i + 1], &p[i + 2], &p[i + 3]);
+    Four {
+        v0: f64x4::from_array([x.v0, y.v0, z.v0, u.v0]),
+        vf: f64x4::from_array([x.vf, y.vf, z.vf, u.vf]),
+        top: f64x4::from_array([x.top, y.top, z.top, u.top]),
+        a: f64x4::from_array([x.a, y.a, z.a, u.a]),
+        half: f64x4::from_array([x.half.high, y.half.high, z.half.high, u.half.high]),
+        ad: f64x4::from_array([x.ad.high, y.ad.high, z.ad.high, u.ad.high]),
+    }
+}
+
+#[inline(always)]
+#[total]
+fn all(x: f64) -> f64x4 {
+    f64x4::splat(x)
+}
+
+#[inline(always)]
+#[total]
+fn least(a: f64x4, b: f64x4) -> f64x4 {
+    a.simd_lt(b).select(a, b)
+}
+
+#[inline(always)]
+#[total]
+fn most(a: f64x4, b: f64x4) -> f64x4 {
+    a.simd_gt(b).select(a, b)
+}
+
+/// The least time of each.
+#[inline(always)]
+#[total]
+fn times(p: &Four) -> f64x4 {
+    let sum = p.v0 + p.vf;
+    let up = p.ad.simd_ge(all(0.5) * (p.vf - p.v0).abs() * sum);
+    let g = most(p.half + up.select(p.ad, -p.ad), all(0.0));
+    let past = g.simd_ge(p.top * p.top);
+    let peaks = past.select(p.top + g / p.top, all(2.0) * g.sqrt());
+    (peaks + up.select(-sum, sum)) / p.a
+}
+
+/// The speed between the ramps of a motion that takes `time`, and none where that is lost to roundings.
+#[inline(always)]
+#[total]
+fn speeds(p: &Four, time: f64x4) -> f64x4 {
+    let (low, high) = (least(p.v0, p.vf), most(p.v0, p.vf));
+    let (whole, change, ends) = (p.a * time, high - low, high + low);
+    let mid = whole - change;
+    let line = p.ad - all(0.5) * change * ends;
+    let c = line / mid;
+    let free = mid.simd_gt(all(0.0));
+    let straight = free & c.simd_ge(low) & c.simd_le(high);
+    let up = free.select(c, line).simd_gt(free.select(high, all(0.0)));
+    let (ad, sum) = (up.select(p.ad, -p.ad), up.select(ends, -ends));
+    let b = whole + sum;
+    let g = p.half + ad;
+    let square = b * b - all(4.0) * g;
+    let told = square.simd_gt(all(0.125) * b * b) & b.simd_gt(all(0.0)) & sum.abs().simd_lt(all(0.75) * whole) & g.abs().simd_gt(all(0.125) * (p.half + ad.abs()));
+    let past = all(2.0) * g / (b + square.sqrt());
+    let w = straight.select(c, told.select(up.select(past, -past), all(f64::INFINITY)));
+    let hair = all(1e-13) * whole;
+    let w = (w.simd_gt(high) & w.simd_le(high + hair)).select(high, w);
+    let w = (w.simd_lt(low) & w.simd_ge(low - hair)).select(low, w);
+    most(least(w, p.top), -p.top)
+}
+
+#[inline(always)]
+#[total]
+fn put(x: f64x4, i: usize, out: &mut [f64; MOST])
+    requires { i + 3 < 16 }
+{
+    let [a, b, c, d] = x.to_array();
+    out[i] = a;
+    out[i + 1] = b;
+    out[i + 2] = c;
+    out[i + 3] = d;
+}
+
+/// The least time of each of the first n joints.
+#[inline(always)]
+#[total]
+pub fn guesses<level l>(p: &[Plain; MOST], n: usize) -> [f64; MOST]
+    where l >= 1, logic l
+{
+    let mut out = [0.0; MOST];
+    let mut k = 0;
+    while k < 4 && 4 * k < n {
+        put(times(&four(p, 4 * k)), 4 * k, &mut out);
+        k += 1;
+    }
+    out
+}
+
+/// A speed for each of the first n joints, between two full ramps that take `time`.
+#[inline(always)]
+#[total]
+pub fn paces<level l>(p: &[Plain; MOST], n: usize, time: f64) -> [f64; MOST]
+    where l >= 1, logic l
+{
+    let mut out = [0.0; MOST];
+    let mut k = 0;
+    while k < 4 && 4 * k < n {
+        put(speeds(&four(p, 4 * k), all(time)), 4 * k, &mut out);
+        k += 1;
+    }
+    out
+}

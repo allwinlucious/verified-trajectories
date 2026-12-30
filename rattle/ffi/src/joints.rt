@@ -11,7 +11,7 @@ use joint_modes::settle::settle;
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::{self as alone, Trajectory};
 use outside::parts::Lead;
-use outside_joints::joints::{lead_of, plan_parts};
+use outside_joints::joints::plan_parts;
 use outside_joints::motion::{Motion, duration, recovery, sample};
 use shared_motion::sample::{self as shared, Shared};
 use switches::{moment, own};
@@ -21,7 +21,7 @@ use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, code as code_of};
 
 ghost { from Rattle.joint_loop.specs.Places use mapped };
-ghost { from Rattle.outside_joints.specs use joined };
+ghost { from Rattle.outside_joints.specs use joined, lead-of as lead_of };
 ghost { from Rattle.motion_ffi.specs.Online use Read };
 ghost { from Rattle.motion_ffi.specs.Axes use no-main as no_own };
 ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, Soon, Unfound, is-no-group as is_no_group, is-no-own as is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none as no_setting, Read-so as Read_so, joint-code as joint_code, asked-joint as asked_joint, place };
@@ -153,6 +153,25 @@ pub(crate) fn motion_of(it: &Move) -> Option<Motion>
     }
 }
 
+// Written where it stays: a motion that is put together elsewhere and then copied at once holds the processor up.
+#[total]
+#[inline(always)]
+fn put(main: &Main, leads: &[Lead], i: usize, room: &mut MaybeUninit<Move>)
+    ensures { room.new ≡ Some (pack (record { main = main.now; lead = lead_of leads.now i; })) }
+{
+    let to = room.write(Move { shared: 0, spare: 0, own: NO_OWN, group: NO_GROUP, lead: NO_LEAD });
+    match main {
+        Main::Own(own) => to.own = *own,
+        Main::Shared(group) => {
+            to.shared = 1;
+            to.group = *group;
+        }
+    }
+    if i < leads.len() {
+        to.lead = leads[i];
+    }
+}
+
 #[total]
 fn hand_over(mains: &[Main], leads: &[Lead], out: &mut [MaybeUninit<Move>])
     requires { length out.old ≡ length mains.now }
@@ -160,7 +179,7 @@ fn hand_over(mains: &[Main], leads: &[Lead], out: &mut [MaybeUninit<Move>])
 {
     let mut i = 0;
     while i < mains.len() {
-        out[i] = MaybeUninit::new(packed(Motion { main: mains[i], lead: lead_of(leads, i) }));
+        put(&mains[i], leads, i, &mut out[i]);
         i += 1;
     }
 }

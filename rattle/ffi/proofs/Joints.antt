@@ -11,13 +11,15 @@ from Rattle.joint_modes.types use joints-Joint
 from Rattle.motion_ffi.crate.needs use
     joints-hand_over-loop-i-preserved-goal, joints-hand_over-returns-goal, joints-answer-hand_over-requires-goal, joints-choices-loop-entry-preserved-goal,
     joints-choices-returns-goal, joints-chosen-returns-goal, joints-read-loop-i-preserved-goal, joints-read-returns-goal, joints-motion_plan_joints-returns-goal,
-    joints-walked-returns-goal
+    joints-walked-returns-goal, joints-put-returns-goal
 from Rattle.motion_ffi.crate.proofs.Handing use drop-end, none-some, the-whole, written
 from Rattle.motion_ffi.specs.Joints use Answers, Read-so, Asked-before, Asked-for, Asks, asked-joint, JointsCall, Places, Same, Soon, Unfound, Written, flags, pack, unpack
 from Rattle.motion_ffi.specs.Words use tidy
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.types use input-Error, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
 from Rattle.outside_joints.types use motion-Motion
+from Rattle.outside.types use parts-Lead
+from Rattle.outside.specs use none as no-lead
 use Rattle.joint_modes.specs.Settle as J
 use Rattle.shared_motion.specs as S
 from RattleFloats.Ieee use Float
@@ -70,6 +72,37 @@ joints-answer-hand_over-requires k =
     let planned = planned-length _ _ (record { cycles = found.cycles; motions = joined found.mains found.leads }) (rw k.in-Ok-plan_parts.is at k.plan_parts.ensures.planned) in
     omega only (planned, joined-length found.mains found.leads, read, ap length k.deref.ensures.value, ap length k.deref-in-Ok.ensures.value, k.if-len-len.is, k.len-else-len-eq0.ensures.value, k.len-else-len-eq0-2.ensures.value)
 
+lead-at : (ls : List parts-Lead) (i : ℕ) (l : parts-Lead) → get_elem? ls i ≡ Some l → lead-of ls i ≡ l
+lead-at [] i l is = absurd (none-some l i [] refl is)
+lead-at (x ∷ ls) nought l is = some-injective _ _ is
+lead-at (x ∷ ls) (suc i) l is = lead-at ls i l is
+
+lead-past : (ls : List parts-Lead) (i : ℕ) → length ls ≤ i → lead-of ls i ≡ no-lead
+lead-past [] i h = refl
+lead-past (x ∷ ls) nought h = absurd (omega only (h))
+lead-past (x ∷ ls) (suc i) h = lead-past ls i (omega only (h))
+
+pub joints-put-returns {𝓁} : joints-put-returns-goal {𝓁}
+joints-put-returns k =
+    let old = k.write-to.ensures.value in
+    let m = k.match-main in
+    let shared = ap (λ x. x.shared) old in
+    let spare = ap (λ x. x.spare) old in
+    let own = ap (λ x. x.own) old in
+    let group = ap (λ x. x.group) old in
+    let ends : (l : parts-Lead) → l ≡ lead-of k.args.leads.now k.args.i
+            → record { shared = m.to-shared; spare = k.write-to.result.old.spare; own = m.to-own; group = m.to-group; lead = l } ≡ pack (record { main = k.args.main.now; lead = lead-of k.args.leads.now k.args.i }) =
+          λ l is. elim m.branch [
+            | inl w ↦ grind_qf only (w.to-shared-is, w.to-own-is, w.to-group-is, w.in-Own.is, shared, spare, group, is)
+            | inr w ↦ grind_qf only (w.to-shared-is, w.to-own-is, w.to-group-is, w.in-Shared.is, spare, own, is)
+          ] in
+    k.write-to.ensures.writes_back ∙ ap (λ x. Some x) (elim k.if-i-len.branch [
+        | inl w ↦ w.end-to ∙ ends _ (sym (lead-at k.args.leads.now k.args.i w.element-leads.value w.element-leads.is))
+        | inr w ↦
+          let past : length k.args.leads.now ≤ k.args.i = omega only (w.if-i-len.is, k.len.ensures.value) in
+          w.end-to ∙ ends _ (ap (λ x. x.lead) old ∙ sym (lead-past _ _ past))
+      ])
+
 pub joints-hand_over-loop-i-preserved {𝓁} : joints-hand_over-loop-i-preserved-goal {𝓁}
 joints-hand_over-loop-i-preserved k =
     let i = k.loop-i.i in
@@ -79,10 +112,8 @@ joints-hand_over-loop-i-preserved k =
     let x : motion-Motion = record { main = k.element-mains.value; lead = lead-of k.args.leads.now i } in
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
     let inside : suc i ≤ length ms = omega only (k.loop-i-test.is, k.len.ensures.value) in
-    let whole : k.new-out.result ≡ Some (pack x) = k.new-out.ensures.value ∙ ap (λ y. Some y) k.packed.ensures.value
-        ∙ ap (λ l. Some (pack (record { main = k.element-mains.value; lead = l }))) k.lead_of.ensures.value in
-    subst (λ n. (n ≤ length ms) × (set k.loop-i.out i k.new-out.result ≡ mapped (λ m. Some (pack m)) (take n all) ++ drop n os)) (sym next)
-      (inside, ap₂ (λ zs y. set zs i y) k.loop-i.invariant.1 whole
+    subst (λ n. (n ≤ length ms) × (set k.loop-i.out i k.borrow-put.new ≡ mapped (λ m. Some (pack m)) (take n all) ++ drop n os)) (sym next)
+      (inside, ap₂ (λ zs y. set zs i y) k.loop-i.invariant.1 k.put.ensures.value
          ∙ written (λ m. Some (pack m)) all os i x (joined-at ms k.args.leads.now i _ k.element-mains.is) (omega only (inside, k.requires)))
 
 pub joints-hand_over-returns {𝓁} : joints-hand_over-returns-goal {𝓁}
