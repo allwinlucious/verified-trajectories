@@ -26,9 +26,10 @@ Climbs t x s t' x' s' = (t ≤ t') × (s ≤ s') × (x + s * (t' - t) ≤ x') ×
 abbrev pub Or : Type 0 → Type 0 → Type 1
 Or A B = (x y : ℝ) → (A → x ≤ y) → (B → x ≤ y) → x ≤ y
 
--- The way rises by no more than the first rate allows, or by no more than the second, and then U holds of the second time.
+-- The way rises by no more than the first rate allows, or by no more than the second, and then U holds of the second time. If no time passes it
+-- does not fall.
 abbrev pub Rises : Type 0 → (t x s t' x' s' : ℝ) → Type 1
-Rises U t x s t' x' s' = (t ≤ t') × Or ((s' ≤ s) × (x' ≤ x + s * (t' - t))) (U × (s ≤ s') × (x' ≤ x + s' * (t' - t)))
+Rises U t x s t' x' s' = (t ≤ t') × (t' ≤ t → x ≤ x') × Or ((s' ≤ s) × (x' ≤ x + s * (t' - t))) (U × (s ≤ s') × (x' ≤ x + s' * (t' - t)))
 
 pub climbs_on : (t x s t' x' s' t'' x'' s'' : ℝ) → Climbs t x s t' x' s' → Climbs t' x' s' t'' x'' s'' → Climbs t x s t'' x'' s''
 climbs_on t x s t' x' s' t'' x'' s'' (a, b, c, d) (a', b', c', d') =
@@ -38,10 +39,10 @@ climbs_on t x s t' x' s' t'' x'' s'' (a, b, c, d) (a', b', c', d') =
 
 pub rises_on : (U V : Type 0) (t x s t' x' s' t'' x'' s'' : ℝ) → Rises U t x s t' x' s' → Rises V t' x' s' t'' x'' s''
     → (U → V × Climbs t' x' s' t'' x'' s'') → Rises V t x s t'' x'' s''
-rises_on U V t x s t' x' s' t'' x'' s'' (a, first) (a', second) on =
+rises_on U V t x s t' x' s' t'' x'' s'' (a, still, first) (a', still', second) on =
     let up : 𝟘 ≤ t' - t = lin a (reify atom) unfold follows in tt in
     let up' : 𝟘 ≤ t'' - t' = lin a' (reify atom) unfold follows in tt in
-    (≤_trans _ _ _ a a', λ X Y low high. first X Y
+    (≤_trans _ _ _ a a', λ none. ≤_trans _ _ _ (still (≤_trans _ _ _ a' none)) (still' (≤_trans _ _ _ none a)), λ X Y low high. first X Y
       (λ (b, c).
         let later : 𝟘 ≤ (s - s') * (t'' - t') = times_nonneg _ _ (lin b (reify atom) unfold follows in tt) up' in
         second X Y
@@ -214,7 +215,14 @@ mod _ (l r a : ℝ) where
       times_on = lin st (reify atom) unfold follows in tt
 
       pub free_rises : Rises (Up-free q y) t1 x1 v1 t2 x2 v2
-      free_rises = (times_on, λ X Y low high. classical (q + y ≤ 𝟘) X Y
+      free_rises = (times_on,
+          λ none. classical (q + y ≤ 𝟘) _ _
+            (λ z. lin (of_≡ (still z)) (reify atom) unfold follows in tt)
+            (λ some.
+              let st' : p + z ≡ q + y = ≤_antisymm _ _ st (lin none (reify atom) unfold follows in tt) in
+              mul_cancel ℝ_algebra _ _ (q + y) some (lin (of_≡ (from_first p z q y e e' s0 st)
+                & multiple ((q + y - (p + z)) * ((q + y + (p + z) + (p + z)) * (q + y) - (p - z) * (p - z))) (of_≡ st') & multiple ((q + y) * v1) (of_≡ st')) (reify atom) unfold follows in tt)),
+          λ X Y low high. classical (q + y ≤ 𝟘) X Y
           (λ none. low (lin (multiple z (of_≡ (n1 none)) & multiple y (of_≡ (n2 none)) & fallen) (reify atom) unfold follows in tt,
             lin (of_≡ (still none) & multiple v1 (of_≡ (n1 none)) & multiple v1 (of_≡ (n2 none))) (reify atom) unfold follows in tt))
           (λ some. classical (v2 ≤ v1) X Y
@@ -292,7 +300,13 @@ mod _ (l r a : ℝ) where
             lin (less & on ✕ k2) (reify atom) unfold follows in tt)
 
     pub held_rises : Rises (Up-held a y) m1 w1 g1 m2 w2 g2
-    held_rises = (longer_held, λ X Y low high. classical (g2 ≤ g1) X Y
+    held_rises = (longer_held,
+        λ none.
+          let no_more : (v - u) * (v - u) ≤ 𝟘 = lin ((≤_of_not-≤ _ _ some) ✕ none & of_≡ gap' & uv ✕ u0) (reify atom) unfold follows in tt in
+          let vu : v - u ≡ 𝟘 = ≤_antisymm _ _ (≤_of_squares ℝ_algebra (v - u) 𝟘 (≤_refl _) (lin no_more (reify atom) unfold follows in tt)) uv in
+          mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_first & multiple ((v - u) * ((u + v) * (u + v) - a * (v + v + u))) (of_≡ vu)
+            & multiple (a * g1) (of_≡ (≤_antisymm _ _ none longer_held))) (reify atom) unfold follows in tt),
+        λ X Y low high. classical (g2 ≤ g1) X Y
         (λ k. low (k, below_held (≤_refl _) k))
         (λ k. high
           (classical (𝟘 ≤ a + rat (4 // 1) * y) _ _ (λ up. up)
@@ -503,7 +517,7 @@ mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) where
         (up'', climbs_on (T x) (A x) (rate_of x) (T g) (A g) (rate_of g) (T y) (A y) (rate_of y) on on')
 
   -- A level from which the rate grows: without holds or with the first peak held, below 0, or from 0 on.
-  mod _ (m b : ℝ) (am : neg a ≤ m) (mb : m ≤ b) where
+  mod _ (m : ℝ) (am : neg a ≤ m) (b : ℝ) (mb : m ≤ b) where
 
     abbrev On : Type 0
     On = A m + rate_of m * (T b - T m) ≤ A b
@@ -525,50 +539,61 @@ mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) where
           (λ fb. past_0 (≤_of_not-≤ _ _ no) m0 (let_go_up m 𝟘 am m0 (≤_refl _) hm fb up).1)
           (λ held. past_0 (≤_of_not-≤ _ _ no) m0 (held_up m 𝟘 am m0 (≤_refl _) (≤_of_not-≤ _ _ held) up).1))
 
-  -- ---- Shut between two times
+  -- The rate grows from the level m on.
+  abbrev Ahead : ℝ → Type 1
+  Ahead m = (b : ℝ) → m ≤ b → A m + rate_of m * (T b - T m) ≤ A b
 
-  mod _ (x m b C : ℝ) (ax : neg a ≤ x) (xm : x ≤ m) (mb : m ≤ b) (first : A x ≤ C) (last : A b ≤ C) (tangent_ : A x + rate_of x * (T b - T x) ≤ C) where
+  -- What the way does between any two levels, for an inequality.
+  mod _ (x m : ℝ) (ax : neg a ≤ x) (xm : x ≤ m) (X Y : ℝ)
+        (each : (U : Type 0) → Rises U (T x) (A x) (rate_of x) (T m) (A m) (rate_of m) → (U → Ahead m) → X ≤ Y) where
 
     am : neg a ≤ m
     am = ≤_trans _ _ _ ax xm
 
-    finish : (U : Type 0) → Rises U (T x) (A x) (rate_of x) (T m) (A m) (rate_of m) → (U → A m + rate_of m * (T b - T m) ≤ A b) → A m ≤ C
-    finish U (_, rises) ahead =
-        let on : 𝟘 ≤ T m - T x = lin (time_mono l r a ap_ lr x m ax xm) (reify atom) unfold follows in tt in
-        let to : 𝟘 ≤ T b - T m = lin (time_mono l r a ap_ lr m b am mb) (reify atom) unfold follows in tt in
-        rises (A m) C
-          (λ (_, less). classical (rate_of x ≤ 𝟘) _ _
-            (λ down. lin (less & on ✕ down & first) (reify atom) unfold follows in tt)
-            (λ up. lin (less & to ✕ (≤_of_not-≤ _ _ up) & tangent_) (reify atom) unfold follows in tt))
-          (λ (u, _, less). classical (rate_of m ≤ 𝟘) _ _
-            (λ down. lin (less & on ✕ down & first) (reify atom) unfold follows in tt)
-            (λ up. lin (ahead u & to ✕ (≤_of_not-≤ _ _ up) & last) (reify atom) unfold follows in tt))
+    just : (y : ℝ) → Climbs-on y m → Rises (𝟘 ≤ a) (T y) (A y) (rate_of y) (T m) (A m) (rate_of m)
+    just y on = (on.0, λ none. lin (on.2 & multiple (rate_of y) (of_≡ (≤_antisymm _ _ on.0 none))) (reify atom) unfold follows in tt, λ X Y low high. high (a0, on.1, on.3))
 
-    from_0 : 𝟘 ≤ m → A m + rate_of m * (T b - T m) ≤ A b
-    from_0 m0 = (positive m b m0 mb).2
-
-    through_0 : 𝟘 ≤ m → x ≤ 𝟘 → (U : Type 0) → Rises U (T x) (A x) (rate_of x) (T 𝟘) (A 𝟘) (rate_of 𝟘) → A m ≤ C
-    through_0 m0 before U to =
+    through_0 : 𝟘 ≤ m → (U : Type 0) → Rises U (T x) (A x) (rate_of x) (T 𝟘) (A 𝟘) (rate_of 𝟘) → X ≤ Y
+    through_0 m0 U to =
         let on = positive 𝟘 m (≤_refl _) m0 in
-        finish (𝟘 ≤ a)
-          (rises_on U (𝟘 ≤ a) (T x) (A x) (rate_of x) (T 𝟘) (A 𝟘) (rate_of 𝟘) (T m) (A m) (rate_of m) to
-            (on.0, λ X Y low high. high (a0, on.1, on.3)) (λ _. (a0, on)))
-          (λ _. from_0 m0)
+        each (𝟘 ≤ a)
+          (rises_on U (𝟘 ≤ a) (T x) (A x) (rate_of x) (T 𝟘) (A 𝟘) (rate_of 𝟘) (T m) (A m) (rate_of m) to (just 𝟘 on) (λ _. (a0, on)))
+          (λ _ b mb. (positive m b m0 mb).2)
 
-    -- If the way is below C at two times, and the tangent at the first is so at the second, the way is below C between them.
-    pub shut_between : A m ≤ C
-    shut_between = classical (m ≤ 𝟘) _ _
+    rises_so : X ≤ Y
+    rises_so = classical (m ≤ 𝟘) _ _
         (λ m0. classical (gained m ≤ a * a) _ _
           (λ fm. classical (gained x ≤ a * a) _ _
-            (λ fx. finish _ (free_on x m ax xm m0 fx) (ahead_free m b am mb m0 fm))
-            (λ hx. finish _ (let_go x m ax xm m0 (≤_of_not-≤ _ _ hx) fm) (ahead_free m b am mb m0 fm)))
-          (λ hm. finish _ (held_on x m ax xm m0 (≤_of_not-≤ _ _ hm)) (ahead_held m b am mb m0 (≤_of_not-≤ _ _ hm))))
+            (λ fx. each _ (free_on x m ax xm m0 fx) (λ up b mb. ahead_free m am b mb m0 fm up))
+            (λ hx. each _ (let_go x m ax xm m0 (≤_of_not-≤ _ _ hx) fm) (λ up b mb. ahead_free m am b mb m0 fm up)))
+          (λ hm. each _ (held_on x m ax xm m0 (≤_of_not-≤ _ _ hm)) (λ up b mb. ahead_held m am b mb m0 (≤_of_not-≤ _ _ hm) up)))
         (λ no. let m0 = ≤_of_not-≤ _ _ no in
           classical (x ≤ 𝟘) _ _
             (λ before. classical (gained 𝟘 ≤ a * a) _ _
               (λ f0. classical (gained x ≤ a * a) _ _
-                (λ fx. through_0 m0 before _ (free_on x 𝟘 ax before (≤_refl _) fx))
-                (λ hx. through_0 m0 before _ (let_go x 𝟘 ax before (≤_refl _) (≤_of_not-≤ _ _ hx) f0)))
-              (λ h0. through_0 m0 before _ (held_on x 𝟘 ax before (≤_refl _) (≤_of_not-≤ _ _ h0))))
-            (λ up. let on = positive x m (≤_of_not-≤ _ _ up) xm in
-              finish (𝟘 ≤ a) (on.0, λ X Y low high. high (a0, on.1, on.3)) (λ _. from_0 m0)))
+                (λ fx. through_0 m0 _ (free_on x 𝟘 ax before (≤_refl _) fx))
+                (λ hx. through_0 m0 _ (let_go x 𝟘 ax before (≤_refl _) (≤_of_not-≤ _ _ hx) f0)))
+              (λ h0. through_0 m0 _ (held_on x 𝟘 ax before (≤_refl _) (≤_of_not-≤ _ _ h0))))
+            (λ up. each (𝟘 ≤ a) (just x (positive x m (≤_of_not-≤ _ _ up) xm)) (λ _ b mb. (positive m b m0 mb).2)))
+
+  -- Two levels that take the same time cover the same.
+  pub steady : (x m : ℝ) → neg a ≤ x → x ≤ m → T m ≤ T x → A x ≡ A m
+  steady x m ax xm none = ≤_antisymm _ _
+      (rises_so x m ax xm _ _ (λ U (_, still, _) _. still none))
+      (rises_so x m ax xm _ _ (λ U (on, _, rises) _.
+        let e = ≤_antisymm _ _ none on in
+        rises _ _ (λ (_, less). lin (less & multiple (rate_of x) (of_≡ e)) (reify atom) unfold follows in tt)
+          (λ (_, _, less). lin (less & multiple (rate_of m) (of_≡ e)) (reify atom) unfold follows in tt)))
+
+  -- If the way is at most C at two times, and the tangent at the first is so at the second, the way is at most C between them.
+  pub shut_between : (x m b C : ℝ) → neg a ≤ x → x ≤ m → m ≤ b → A x ≤ C → A b ≤ C → A x + rate_of x * (T b - T x) ≤ C → A m ≤ C
+  shut_between x m b C ax xm mb first last straight =
+      let on : 𝟘 ≤ T m - T x = lin (time_mono l r a ap_ lr x m ax xm) (reify atom) unfold follows in tt in
+      let to : 𝟘 ≤ T b - T m = lin (time_mono l r a ap_ lr m b (≤_trans _ _ _ ax xm) mb) (reify atom) unfold follows in tt in
+      rises_so x m ax xm (A m) C (λ U (_, _, rises) ahead. rises (A m) C
+        (λ (_, less). classical (rate_of x ≤ 𝟘) _ _
+          (λ down. lin (less & on ✕ down & first) (reify atom) unfold follows in tt)
+          (λ up. lin (less & to ✕ (≤_of_not-≤ _ _ up) & straight) (reify atom) unfold follows in tt))
+        (λ (u, _, less). classical (rate_of m ≤ 𝟘) _ _
+          (λ down. lin (less & on ✕ down & first) (reify atom) unfold follows in tt)
+          (λ up. lin (ahead u b mb & to ✕ (≤_of_not-≤ _ _ up) & last) (reify atom) unfold follows in tt)))
