@@ -15,6 +15,7 @@ use fast::plain::{Joint as Asked, MOST};
 use fast::plain_group;
 use fast::mixed::{self, Either};
 use fast::plain_joint::Turn;
+use fast::plain_sided::equal;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
@@ -485,6 +486,87 @@ pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Shared
     }
 }
 
+// The joints with a finite limit that no motion of the time t reaches for each missing one, whether the largest limit stands in for one past the range in
+// these units, and the first joint where it does for a missing one.
+#[total]
+fn filled(asked_by: &[Asking], plain: &[Asked], limits: &[Given], t: f64) -> (Vec<Asked>, bool, Option<usize>)
+    requires { (length plain.now ≡ length asked_by.now) × (length limits.now ≡ length asked_by.now) }
+    ensures joints { (length result.0 ≡ length plain.now) × specs.Filled plain.now limits.now result.0 }
+    ensures endless { (p : _) → result.2 ≡ Some p → specs.Without-end asked_by.now p }
+{
+    let n = plain.len();
+    let mut joints = Vec::with_capacity(n);
+    let mut top = false;
+    let mut endless = None;
+    let mut i = 0;
+    while i < n {
+        let q = &plain[i];
+        let used = stand_ins(q, &limits[i], t);
+        top = top || topped(&limits[i], &used);
+        if endless.is_none() && topped(&asked_by[i].input.limits, &used) {
+            endless = Some(asked_by[i].place);
+        }
+        joints.push(Asked { mode: q.mode, control: q.control, current: q.current, target: q.target, limits: used });
+        i += 1;
+    }
+    (joints, top, endless)
+}
+
+// The joints whose stand-ins hold up to the time `time`, with their waits, and whether no stand-in is far too large.
+#[total]
+fn standing(first: &[Asked], joints: &[Asked], limits: &[Given], waits: &[Pair], time: f64) -> (Vec<Asked>, Vec<Pair>, bool)
+    requires { (length joints.now ≡ length first.now) × (length limits.now ≡ length first.now) × (length waits.now ≡ length first.now) }
+    ensures { result.2 ≡ true → specs.Standing first.now joints.now limits.now waits.now time result.0 result.1 (length first.now) }
+{
+    let (mut rest, mut left) = (Vec::new(), Vec::new());
+    let mut near = true;
+    let mut i = 0;
+    while i < first.len() {
+        let (a, b) = served(&first[i], &limits[i], time);
+        if a {
+            rest.push(joints[i]);
+            left.push(waits[i]);
+        }
+        near = near && b;
+        i += 1;
+    }
+    (rest, left, near)
+}
+
+// The arrival in seconds, its cycles, and what the planner found for each joint.
+#[total]
+fn finished<level l>(joints: &[Asked], kind: Kind, found: &Answers, wide: bool, unit: f64, time: f64, pace: &Beat) -> Option<(f64, u64, Vec<Found>)>
+    where l >= 1, logic l
+    ensures found { (r : _) → result ≡ Some r → (length r.2 ≡ length joints.now) × specs.Finds joints.now kind found.now wide unit r.2 }
+    ensures ends { (r : _) → result ≡ Some r → specs.Ends-at pace.now found.now unit time r.0 r.1 }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        let asked = match if wide && equal(&joints[i].limits) { raised(&joints[i]) } else { Some(joints[i]) } {
+            Some(q) => q,
+            None => return None,
+        };
+        out.push(Found { asked, motion: own(kind, found, i), unit });
+        i += 1;
+    }
+    let (end, k) = if pace.cycle > 0.0 {
+        match whole(found.cycles) {
+            Some(k) => match passed(k, pace.cycle) {
+                Some(t) => (t, k),
+                None => return None,
+            },
+            None => return None,
+        }
+    } else {
+        (time * unit, 0)
+    };
+    // In seconds a time can be too small for a number of its own.
+    if over(end, unit, 1) == time { Some((end, k, out)) } else { None }
+}
+
+const LATE: Fault = Fault { error: Error::TrajectoryDuration, joint: None };
+
 /// The common time, its cycles, and the motion of each joint, or why there is none.
 #[total]
 pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<Found>), Fault>
@@ -498,19 +580,19 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
     let unit = unit_of(asked_by, most(pace.least, pace.cycle));
     let when = match when(asked_by, pace, unit) {
         Some(w) => w,
-        None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+        None => return Err(LATE),
     };
     let kind = kind_of(asked_by, when.late);
     let mut limits = Vec::with_capacity(n);
     let mut plain = Vec::with_capacity(n);
     let mut t = most(when.beat.least, when.beat.cycle);
-    let mut open = false;
+    let mut free = false;
     let mut i = 0;
     while i < n {
         let own = &asked_by[i].input;
         let l = if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) };
         let q = asked(own, &l, unit);
-        open = open || without(&l);
+        free = free || without(&l);
         t = most(t, about(&q.current, &q.target, &l));
         limits.push(l);
         plain.push(q);
@@ -519,74 +601,27 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
     let mut found = nothing();
     let mut left: u32 = 3;
     loop {
-        let mut joints = plain.clone();
-        // Whether the largest limit stands in for one past the range in these units, and the first joint where it does for a missing one.
-        let mut top = false;
-        let mut endless = None;
-        let mut i = 0;
-        while open && i < n {
-            joints[i].limits = stand_ins(&plain[i], &limits[i], t);
-            top = top || topped(&limits[i], &joints[i].limits);
-            if endless.is_none() && topped(&asked_by[i].input.limits, &joints[i].limits) {
-                endless = Some(asked_by[i].place);
-            }
-            i += 1;
-        }
-        let first = if open { joints.clone() } else { Vec::new() };
+        let (first, top, endless) = if free { filled(asked_by, &plain, &limits, t) } else { (plain.clone(), false, None) };
+        let mut joints = first.clone();
         left -= 1;
         t = match solved(&mut joints, kind, &when, &mut found) {
             Ok((wide, time)) => {
-                // The joints whose stand-ins hold up to this time.
-                let (mut rest, mut waits) = (Vec::new(), Vec::new());
-                let mut near = true;
-                let mut i = 0;
-                while open && i < n {
-                    let (a, b) = served(&first[i], &limits[i], time);
-                    if a {
-                        rest.push(joints[i]);
-                        waits.push(when.waits[i]);
-                    }
-                    near = near && b;
-                    i += 1;
-                }
+                let (rest, waits, near) = if free { standing(&first, &joints, &limits, &when.waits, time) } else { (Vec::new(), Vec::new(), true) };
                 let held = rest.len();
                 // Nothing is before the first time that the pace allows.
                 let start = when.beat.from(0.0).0;
                 let earliest = start <= 7000.0 && time <= start;
-                if near && (!open || held == n || earliest || (top && held > 0 && alone(&rest, waits, kind, &when, time))) {
-                    let mut out = Vec::with_capacity(n);
-                    let mut i = 0;
-                    while i < n {
-                        let asked = match if wide { raised(&joints[i]) } else { Some(joints[i]) } {
-                            Some(q) => q,
-                            None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-                        };
-                        out.push(Found { asked, motion: own(kind, &found, i), unit });
-                        i += 1;
-                    }
-                    let k = match if pace.cycle > 0.0 { whole(found.cycles) } else { Some(0) } {
-                        Some(k) => k,
-                        None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+                if near && (!free || held == n || earliest || (top && held > 0 && alone(&rest, waits, kind, &when, time))) {
+                    return match finished(&joints, kind, &found, wide, unit, time, pace) {
+                        Some(r) => Ok(r),
+                        None => Err(LATE),
                     };
-                    let end = if pace.cycle > 0.0 {
-                        match passed(k, pace.cycle) {
-                            Some(t) => t,
-                            None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-                        }
-                    } else {
-                        time * unit
-                    };
-                    // In seconds a time can be too small for a number of its own.
-                    if over(end, unit, 1) != time {
-                        return Err(Fault { error: Error::TrajectoryDuration, joint: None });
-                    }
-                    return Ok((end, k, out));
                 }
                 time
             }
             Err(_) => 7000.0,
         };
-        if !open || left == 0 {
+        if !free || left == 0 {
             return Err(Fault { error: if endless.is_some() { Error::LimitRange } else { Error::TrajectoryDuration }, joint: endless });
         }
     }

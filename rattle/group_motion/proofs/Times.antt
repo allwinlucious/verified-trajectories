@@ -52,6 +52,15 @@ In-full x unit y =
     Scales x unit 1 y × (IsFinite x → Halved unit 0 → IsFinite y)
     × ((k : ℕ) → Halved unit k → IsFinite x → size (scaled (nat (2 ^ k)) 1 (val x)) ≤ nat (2 ^ 1020) → IsFinite y)
 
+-- What is finite in units is so in seconds.
+pub unscaled : (x unit y : Float) (k : ℕ) → Scales x unit 1 y → Halved unit k → IsFinite y → IsFinite x × (val y ≡ nat (2 ^ k) * val x)
+unscaled x unit y k scales halved Y =
+    let (X, is) = scales (nat (2 ^ k)) (inl (k, halved, refl)) Y in
+    (X, elim is [
+      | inl e ↦ e
+      | inr (half, _, _) ↦ absurd (no-less (lin (one-more k & half) (reify atom) unfold follows in tt))
+    ])
+
 exactly : (x unit y : Float) (k : ℕ) → In-full x unit y → Halved unit k → IsFinite x → (k ≡ 0) ⊎ (abs (val x) ≤ nat 8000) → IsFinite y × (val y ≡ nat (2 ^ k) * val x)
 exactly x unit y k (scales, one, full) halved X small =
     let Y : IsFinite y = elim small [
@@ -61,10 +70,7 @@ exactly x unit y k (scales, one, full) halved X small =
               (lin (product (nat (2 ^ k)) (val x) & ap (λ z. z * abs (val x)) (plain (nat (2 ^ k)) (lin r1 (reify atom) unfold follows in tt))
                  & (r0-of k) ✕ (left most) & r2) (reify atom) unfold follows in tt))
       ] in
-    (Y, elim (scales (nat (2 ^ k)) (inl (k, halved, refl)) Y).1 [
-      | inl e ↦ e
-      | inr (half, _, _) ↦ absurd (no-less (lin (one-more k & half) (reify atom) unfold follows in tt))
-    ])
+    (Y, (unscaled x unit y k scales halved Y).1)
   where
     size-is : (x : ℚ) → size x ≡ abs x
     size-is x = refl
@@ -78,7 +84,7 @@ exactly x unit y k (scales, one, full) halved X small =
 val-of-inf : (s : Bool) → val (inf s) ≡ 𝟘
 val-of-inf s = unfold val computes in refl
 
-same-val : (x y : Float) → F.eq x y ≡ true → val x ≡ val y
+pub same-val : (x y : Float) → F.eq x y ≡ true → val x ≡ val y
 same-val (fin a b c) (fin d e f) h = (eq_iff (fin a b c) (fin d e f) tt tt).0 (subst T (sym h) tt)
 same-val (inf a) (inf b) h = val-of-inf a ∙ sym (val-of-inf b)
 same-val (fin _ _ _) (inf _) h = absurd (false≢true h)
@@ -92,13 +98,18 @@ other-val x y X Y h same = subst T h ((eq_iff x y X Y).1 same)
 
 -- ---- The list of the waits
 
-at-end : {A : Type 0} (xs : List A) (y x : A) (n : ℕ) → get_elem? (xs ++ (y ∷ [])) n ≡ Some x → (get_elem? xs n ≡ Some x) ⊎ ((n ≡ length xs) × (y ≡ x))
+pub at-end : {A : Type 0} (xs : List A) (y x : A) (n : ℕ) → get_elem? (xs ++ (y ∷ [])) n ≡ Some x → (get_elem? xs n ≡ Some x) ⊎ ((n ≡ length xs) × (y ≡ x))
 at-end [] y x zero h = inr (refl, some-injective _ _ h)
 at-end [] y x (suc n) h = absurd (none-ne-some _ h)
 at-end (z ∷ zs) y x zero h = inl h
 at-end (z ∷ zs) y x (suc n) h = elim (at-end zs y x n h) [ | inl e ↦ inl e | inr (e, s) ↦ inr (ap suc e, s) ]
 
-length-end : {A : Type 0} (xs : List A) (y : A) → length (xs ++ (y ∷ [])) ≡ suc (length xs)
+pub last-or : (n m : ℕ) → n <ₙ suc m → (n <ₙ m) ⊎ (n ≡ m)
+last-or n zero h = inr omega
+last-or zero (suc m) h = inl omega
+last-or (suc n) (suc m) h = elim (last-or n m omega) [ | inl b ↦ inl omega | inr e ↦ inr (ap suc e) ]
+
+pub length-end : {A : Type 0} (xs : List A) (y : A) → length (xs ++ (y ∷ [])) ≡ suc (length xs)
 length-end [] y = refl
 length-end (x ∷ xs) y = ap suc (length-end xs y)
 
@@ -180,10 +191,6 @@ quick-when-loop-i-preserved k =
     make h l = (h, l)
     small : (x : ℚ) → mag x ≤ 8000 // 1 → abs x ≤ nat 8000
     small x h = subst (λ z. z ≤ 8000 // 1) (sym (size_is x)) h
-    last-or : (n m : ℕ) → n <ₙ suc m → (n <ₙ m) ⊎ (n ≡ m)
-    last-or n zero h = inr omega
-    last-or zero (suc m) h = inl omega
-    last-or (suc n) (suc m) h = elim (last-or n m omega) [ | inl b ↦ inl omega | inr e ↦ inr (ap suc e) ]
     nothing-waits : (m : ℕ) (w x y : Pair) → Waits-longer w x → val x.0 ≡ 𝟘 → val x.1 ≡ 𝟘 → (val y.0 ≡ nat (2 ^ m) * val x.0) → (val y.1 ≡ nat (2 ^ m) * val x.1)
         → (exact y ≡ 𝟘) × (exact w ≡ 𝟘)
     nothing-waits m w x y (_, low, up, _) h l yh yl =
@@ -192,7 +199,7 @@ quick-when-loop-i-preserved k =
          (let down : exact w ≤ 𝟘 = lin (up & x-is) (reify atom) unfold follows in tt in ≤_antisymm _ _ down low))
 
 -- The later of two times.
-later : (x y z : Float) → IsFinite x → IsFinite y → z ≡ cond (F.lt x y) y x → IsFinite z × (val x ≤ val z) × (val y ≤ val z) × ((z ≡ x) ⊎ (z ≡ y))
+pub later : (x y z : Float) → IsFinite x → IsFinite y → z ≡ cond (F.lt x y) y x → IsFinite z × (val x ≤ val z) × (val y ≤ val z) × ((z ≡ x) ⊎ (z ≡ y))
 later x y z X Y is = pick (F.lt x y) refl
   where
     pick : (b : Bool) → F.lt x y ≡ b → IsFinite z × (val x ≤ val z) × (val y ≤ val z) × ((z ≡ x) ⊎ (z ≡ y))
@@ -208,7 +215,7 @@ later x y z X Y is = pick (F.lt x y) refl
 shortest-is : val (of_bits binary64 4197354852709302272) ≡ 1 // (2 ^ 91)
 shortest-is = unfold val computes in refl
 
-not-up : (x : Float) → IsFinite x → F.lt (of_bits binary64 0) x ≡ false → val x ≤ 𝟘
+pub not-up : (x : Float) → IsFinite x → F.lt (of_bits binary64 0) x ≡ false → val x ≤ 𝟘
 not-up x X b = stable _ _ (λ far. subst T b ((lt_iff (of_bits binary64 0) x tt X).1 (λ up. far (lin (up & zero-float) (reify atom) unfold follows in tt))))
 
 -- The least time before the units: that of the pace, or the cycle after which the first joint that moves can arrive.
