@@ -2,8 +2,8 @@
 
 How the fastest motions are found, why they are the fastest, and how the programs find them without a rounding error in
 a decision. What the library promises is on another page, [the specification](../spec/motion.md); this one gives the
-reasons. It needs calculus and nothing else, and is meant to be read from the top: chapter 1 has the one idea that all
-solvers share, chapters 2 and 3 the two problems of a single joint, 4 the places where the least time jumps, 5 stops and
+reasons. It needs calculus and nothing else, and is meant to be read from the top: chapter 1 has the one formula behind
+every case and the one idea that all solvers share, chapters 2 and 3 the two problems of a single joint, 4 the places where the least time jumps, 5 stops and
 starts outside the limits, 6 several joints, 7 the step from real numbers to binary64, and 8 blends.
 
 **Proved** at the end of a section names the theorems in [`lean/`](../lean/) (about real numbers) and the crates in
@@ -32,6 +32,125 @@ starts outside the limits, 6 several joints, 7 the step from real numbers to bin
 | Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved [under conditions](blends.md#what-is-proved-in-lean), gap `≤ τ(1 − cos(θ/2))` | ⬜ |
 
 ## 1. One idea for all solvers
+
+### A change of speed, a hold, a change of speed
+
+Take a trapezoid: speed up to `w`, hold `w`, slow down. With a jerk limit `J` only the time of a change of speed is
+different. Write `e = 1/J` for the time in which the acceleration changes by 1, so that no jerk limit is `e = 0`. To
+change the speed by `x ≥ 0`, without acceleration before and after, takes at least
+
+    τ(x) = x/A + A e     if x ≥ A² e:   the acceleration rises to its limit A, stays there and falls again
+    τ(x) = 2 √(x e)      otherwise:     it rises and falls, and does not reach A
+
+(chapters 2 and 3 call it `t_r`), and the mean speed on the way is halfway between the two ends. **Without acceleration
+at start and target a fastest motion is a change to some speed `w`, a hold, and a change to the end speed:**
+
+    D = (v0 + w)/2 · τ(|w − v0|)  +  w · hold  +  (w + vf)/2 · τ(|w − vf|),      T = τ(|w − v0|) + hold + τ(|w − vf|).
+
+There is a hold only at a speed limit, `w = V` or `w = −V`; otherwise `w` comes from the equation. If the target is
+farther than the direct change from `v0` to `vf` gets, `w` is above both speeds, and if it is nearer, below both. With
+limits that differ by direction the two changes have different `A`.
+
+**Every other case is what is left** when a limit is not there or not reached. The first four rows are from rest to rest
+over a way of the size `D ≥ 0`; for a target behind the start take the mirror image:
+
+| Case | What is left |
+|---|---|
+| every limit reached: `V ≥ A²/J` and `D ≥ V · τ(V)` | `T = D/V + V/A + A/J` |
+| no jerk limit, `V` reached: `D ≥ V²/A` | `T = D/V + V/A`: the trapezoid |
+| no jerk limit, `V` not reached: `D ≤ V²/A` | `T = 2 √(D/A)`: the triangle |
+| a speed limit alone | `T = D/V` |
+| `V` not reached, with any speeds at the ends | no hold |
+| `A` not there or not reached | `τ(x) = 2 √(x/J)`; without a jerk limit `A` is always reached |
+| control of the speed, a stop | one `τ` alone |
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/ramps-dark.png">
+  <img src="media/ramps-light.png" width="700" alt="Speed over time of one move over 1.5 m from rest to rest, with the speed limit 1 and the acceleration limit 2. Without a jerk limit it is a trapezoid of 2 s. With the jerk limit 10 the corners are round and it takes 2.2 s, with the jerk limit 4 it takes 2.5 s: each time A/J more">
+</picture>
+</div>
+
+**One parabola.** If both changes reach `A`, put `τ` into the way without a hold. With `κ = A² e`
+
+    A D = w² + κ w − (v0² + vf²)/2 + κ (v0 + vf)/2,
+    w = −κ/2 + √( κ²/4 + A D + (v0² + vf²)/2 − κ (v0 + vf)/2 ),
+
+for a `w` above both speeds. For `κ = 0` this is the usual peak of a triangle, `w² = A D + (v0² + vf²)/2`.
+
+**Accelerations at the ends** shift the ends. Take the motion that first speeds up: its acceleration rises from `a0`,
+and at the end it rises to `af`. (For the other direction change the signs of the way, the speeds and the
+accelerations.) Move both ends along these two ramps to where the acceleration is 0. The formula above holds for the
+motion between the moved ends, with `D'`, `T'`, `v0'` and `vf'`:
+
+    v0' = v0 − a0² e/2,      vf' = vf − af² e/2,      T' = T + a0 e − af e,
+    D'  = D + (v0 a0 e − a0³ e²/3) − (vf af e − af³ e²/3).
+
+The signs count. For `a0 > 0` the start moves back in time and a piece is added, for `a0 < 0` it moves forward and a
+piece is cut off; at the end `af > 0` cuts and `af < 0` adds. So `T'` and `D'` are not those of the motion itself. From
+1 m/s without acceleration to 1.5 m/s with 1 m/s², over 7/6 m with `J = 1` and `V = A = 3`, the acceleration just rises
+for 1 s. There `v0' = vf' = 1`, `D' = 0` and `T' = 0`.
+
+Two things do not follow from the shift alone. The motion has to pass `a0` and `af` on its ramps, so there can be
+durations that no motion takes ([levels](#levels-and-the-gap-between-them)). And between the two changes the
+acceleration has to pass 0. Where it keeps one sign there is no speed `w`, and [chapter
+3](#levels-and-the-gap-between-them) has the motion. Without a jerk limit nothing is shifted: that is why `a0` counts
+for nothing there.
+
+### Without a jerk limit as the limit of it
+
+**More limit, less time.** Raising a limit adds motions, so as long as start and target are within the limits the
+least time `T_J` never grows with `J`, `V` or `A`, and never falls below `T_∞`, that without a jerk limit.
+
+**The other side is a moving average.** Take any motion without a jerk limit, and at each instant the mean of its
+speed over the last `δ` seconds, with the end speeds held before and after. The result keeps the limits `V` and `A`,
+and its acceleration changes at most at the rate `2A/δ`. It has no acceleration at its ends, takes `δ` longer, and
+gets `(v0 + vf)/2 · δ` farther. So with `δ = 2A/J`
+
+    T_∞(D)  ≤  T_J(D)  ≤  T_∞( D − (v0 + vf)/2 · δ ) + δ.
+
+As `J` grows, `δ` goes to 0 and both sides meet, wherever `T_∞` does not jump at `D`. From rest to rest it never
+jumps, and `T_J` is at most `2A/J` more than `T_∞`. The line also says where to look for exceptions. There are two
+places where "one limit less" is not simply "a little faster".
+
+**An exact tie.** From 1 m/s to 2 m/s over 1.5 m, with `V = 3` and `A = 1`, one ramp does it in 1 s. Any jerk limit
+makes that ramp a little longer. It then ends beyond the target, and the joint has to slow down, roll back and come
+again. That takes 7.32, 5.25, 5.02 and 5.0002 s for `J` = 1, 10, 100 and 10⁴, and never less than 5 s. So the least
+times go to 5 s, and not to 1 s.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/tie-dark.png">
+  <img src="media/tie-light.png" width="700" alt="The least time from 1 to 2 m/s over the way D. Each curve falls slowly at 5 to 6.5 s and jumps down to about 1 s at the way of the direct ramp: 1.5 m without a jerk limit, 1.65 m for J = 10, 2.25 m for J = 2. At 1.5 m the curve without a jerk limit is already at 1 s, the others are still above 5 s">
+</picture>
+</div>
+
+The jump is at the end of the direct ramp, and moves to 1.5 m as `J` grows. At every other way the curves meet.
+[Chapter 4](#4-where-the-least-time-jumps) lists the places where a least time with a jerk limit jumps. That the list is
+complete is the result of a scan and not of a proof.
+
+**A start outside the limits.** There a motion first gets back within them [as fast as it can](#the-way-back), and
+only then goes on in the fastest way. A slower way back covers more ground, so a *smaller* jerk limit can give the
+shorter whole. From 3 m/s to rest over 10 m, with `V = A = 1` in both directions, it takes 8.5 s without a jerk limit
+and 8.432 s with `J = 2`. In tests with the library, all with equal limits in both directions, the time grew with `J` in
+this way by up to 9 %. With limits that differ by direction the library [refuses such a
+start](../spec/motion.md#what-is-refused-with-limits-per-direction).
+
+**Proved**, for motions without acceleration at their ends unless another is named:
+`PositionJerkState1D.fastest_isLeast` (the fastest motion, equal limits), `PositionJerk1D.fastest_isLeast` and
+`Ramp.fastest_isLeast` (the table, with and without a jerk limit), `VelocityState1D.fastest_isLeast` (control of the
+speed), `OneIdea.way_held` and `OneIdea.way_free` (the parabola, and that it is the way without a jerk limit for `e =
+0`), `Directional.Fits.motion` (the shifted ends, for limits per direction and any end accelerations with [settled
+speeds](#the-settled-speed) within the limits, at jerk limit 1),
+`Recovery.Motion.mono` and `Recovery.Motion.moves` (more limit, less time, for any ends), `OneIdea.average` (the
+moving average), `OneIdea.least_near` and `OneIdea.least_near_rest` (the line above, for limits per direction with the
+larger of the two for `A`), `OneIdea.tends` (the limit, for equal limits in both directions), `OneIdea.alone` (the 1 s of
+the tie, and never less than 5 s), `OneIdea.alone_tends` (its least times go to 5 s).
+
+**Only computed or tested:** the times of the tie for the four jerk limits, the limit for moves with accelerations at
+the ends, and everything about a start outside the limits. The line `T = D/V` has no theorem.
+
+### How far a joint can get in a given time
 
 **A motion** of duration `T` is a function on `[0, T]`: the acceleration `a(t)`, or the speed `v(t)` where the jerk is
 not limited. A limit on a rate is written without a derivative, `|a(t) − a(s)| ≤ J |t − s|`, so nothing has to be
@@ -73,14 +192,9 @@ both ends gets less far with more time. Then `D` can lie within the interval, la
 durations between are **blocked**. This is what makes several joints hard ([chapter 6](#6-several-joints)), and it makes
 the least time jump ([chapter 4](#4-where-the-least-time-jumps)).
 
-**More limit, less time.** Raising a limit adds motions, so `T*` never grows. As the jerk limit goes to infinity `T*`
-goes to that without a jerk limit, but for one exception: where the least time without a jerk limit stands alone. From
-speed 1 to speed 2 over 3/2 with the limits 3 on the speed and 1 on the acceleration, one ramp does it in 1 s, and the
-next possible duration is 5 s. A finite jerk limit excludes the bare ramp, and its least times go to 5 s.
-
 **Proved:** `Recovery.Motion.mix`, `PositionJerkGeneral1D.exists_motion_iff` (the interval),
 `Recovery.durations_closed`, `Ramp.durations_closed`, `Recovery.durations_mirror`, `Recovery.durations_reverse`,
-`Ramp.durations_mirror`, `Ramp.durations_reverse`. The last paragraph is not proved; the example is checked by a test.
+`Ramp.durations_mirror`, `Ramp.durations_reverse`.
 
 ## 2. One quantity with a limited rate
 
@@ -731,6 +845,36 @@ those below `T_S` and those inside finitely many blocked intervals between roots
 (the example), `ManyAxes.sync_exists_isLeast`, `DirectionalSync.tSync_isLeast_search`, `DirectionalSync.notMem_iff`,
 `DirectionalSync.gaps_lt`.
 
+### How many durations are blocked
+
+For one joint with a jerk limit: at most four intervals, two for each direction, besides the durations that are too
+short to join the two states or lie in the [gap between two levels](#levels-and-the-gap-between-them), which no target
+can change. This holds for limits per direction, under two conditions:
+
+- `v_min < 0 < v_max`.
+- Both states are within the limits with their [settled speeds](#the-settled-speed), `v0 + a0 |a0|/(2J)` for the start
+  and, because it is read backwards in time, `vf − af |af|/(2J)` for the target. A state can fail this and still have a
+  motion: with all limits 1, the acceleration 1 held for 0.05 s leads from 0.9 to 0.95 m/s, and the settled speed of
+  that start is 1.4 m/s. Nothing is proved about the number of intervals for such states.
+
+The reason is the shape of the furthest way over the duration. As long as the motion has no cruise the way grows at the
+[waiting speed](#levels-and-the-gap-between-them). That one first falls and then grows ([the
+zones](#one-check-of-the-least-time)), so this part of the way is first concave and then convex. In the concave part the
+way is above `D` on one interval, in the convex part below `D` on one. With a cruise it grows at `v_max` in a straight
+line. That slope can be smaller than the one just before: from rest to rest with all limits 1 the way is `T³/32` up to 4
+s and `T − 2` from there on, and its slope falls from 1.5 to 1. So the whole is not convex, but the line only rises, and
+once the way is past `D` there it stays so. As the time grows a direction can be shut, open, shut and open for good, and
+no more. Up to the level 0
+only the peak or only the trough can reach its limit, never both, and so two different limits change nothing there.
+From level 0 on the way of two ramps lies above its tangents whatever the two limits are.
+
+With equal limits a direction is shut on one interval only from the first duration on at which its acceleration passes
+zero while it falls.
+
+**Proved:** `Openings.two_pieces` (a direction), `Openings.blocked_four` (a joint), `Blocked.tangent` (the two ramps),
+`Blocked.blocked_two` (equal limits), all at jerk limit 1, which is a [choice of
+units](#the-furthest-motion-of-a-duration).
+
 ### How the program searches
 
 Comparing roots of different joints exactly is hard. A binary64 answer does not need it. Start at `T = 0`, and ask every
@@ -1119,9 +1263,8 @@ jerk in the plane, is on [the page on blends](blends.md): the model, each result
 
 - **Jumps of the least time:** a proof that there is no sixth place. An answer does not depend on it: it could only
   leave a detour.
-- **Blocked durations:** a bound on their number for one joint with limits per direction. For equal limits there are at
-  most two blocked intervals after the first duration that is steady in both directions (`Blocked.blocked_two`, at jerk
-  limit 1), and before that no bound is known.
+- **No jerk limit as the limit of a growing one:** a proof for moves with accelerations at the ends, and a bound on what a
+  smaller jerk limit can gain for a start outside the limits.
 - **The way back in a narrow speed range:** an explicit fastest one. That one exists is proved.
 - **A given duration with limits per direction:** a proof that one of the roundings always passes the exact test.
 - **Blends:** [the list on their page](blends.md#open).
