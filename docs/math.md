@@ -831,9 +831,16 @@ a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.r
 
 ### Next to a tie, with a jerk limit
 
-For one joint the full test looks at the corners of the window around the target and at the motions with one peak (chapter 3). Far from every
-jump two looks at the furthest way do the same. Read the motions so that the joint first goes towards the target, and let the errors allow `e` of the
-speed at the end and `p t` of the position after the time `t`.
+For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
+are guesses with the errors that count, and each piece between them is tested.
+
+**Of two right answers the shorter one.** An answer may miss the target by all of the errors, but only motions that end within 3/4 of them count
+against it. After its state was rounded, the rest of a motion can end a hair outside of these 3/4. Then the detour that ends exactly at the target is right
+too. So the first motion that is found is the answer only if nothing within 97/100 of the errors is shorter. The 3/4 decide for the motions that are
+tried after it, and for it again if none of them is right.
+
+**Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
+target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.
 
 - **A motion that ends faster or slower by `y` moves the furthest way by at most `|y| t`.** Change its end evenly over the time: this is again a
   motion, and the change of the way is at most that. So a motion of the time `t` that ends inside of the errors is no further than the furthest one
