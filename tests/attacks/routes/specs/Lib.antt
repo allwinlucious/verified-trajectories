@@ -1,5 +1,5 @@
 -- What `stands_still` promises: the answer of `plan`, or for three requests a motion that does not begin.
-from RattleGenerated.Prelude use Lift, Ok, Result, false, true, Bool, ℕ, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use eqb, Lift, Ok, Result, false, true, Bool, ℕ, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use binary64, fits
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
@@ -9,7 +9,7 @@ from Rattle.motion.specs.Sides use sided
 from Rattle.pairs.specs use part as part', size
 from RattleFloats.Value use val
 from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use nat, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use nat, neg, ℚ, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.motion.types use Position, Velocity, input-Error, input-Input, sample-Trajectory
 from std.Bool use cond
 
@@ -89,13 +89,23 @@ Turns i =
     × (size (val i.current.a) ≤ nat (10 ^ 9)) × (size (val i.target.a) ≤ nat (10 ^ 9)) × (value (to_bits i.limits.j_max) ≤ nat (10 ^ 9))
     × (1 // (10 ^ 58) ≤ size (val i.target.v - val i.current.v))
 
--- The same, with a way that a second at full jerk down passes by half of it or more, also where the target is on the other side: J is the jerk
--- limit and A the acceleration at the start.
-abbrev pub Passes : input-Input → Type 0
-Passes i =
+-- The change of the speed over three phases at the rates K, 0 and -K, from the acceleration A.
+abbrev pub gained : (A K x y z : ℚ) → ℚ
+gained A K x y z =
+    let p = A + K * x in
+    (1 // 2) * ((A + p) * x + (p + (p - K * z)) * z) + p * y
+
+-- Such a row, of up to 10⁴ s, that changes the speed by more than is asked for, or by less: by a 2⁻¹⁰th of it, which counts for the rounding of the
+-- two speeds, and a 2⁻⁴⁸th of what the accelerations are worth in its time.
+abbrev pub Strays : input-Input → sample-Trajectory → Type 0
+Strays i tr =
     let A = val i.current.a in
-    let J = value (to_bits i.limits.j_max) in
+    let F = val i.target.a in
+    let J = value tr.j in
+    let T = value tr.w0 + value tr.w1 + value tr.w2 in
     let way = val i.target.v - val i.current.v in
+    let off = part' 10 * size way + part' 48 * ((size A + size F + J * T) * T) + 1 // (10 ^ 50) in
+    let gain = gained A (cond (eqb tr.flip 1) (neg J) J) (value tr.w0) (value tr.w1) (value tr.w2) in
     (sided i ≡ false) × (special i ≡ false) × (without i ≡ false) × (i.control ≡ Velocity) × (calm i ≡ false)
-    × (size A ≤ nat (10 ^ 9)) × (size (val i.target.a) ≤ nat (10 ^ 9)) × (J ≤ nat (10 ^ 9))
-    × (way + (1 // 2) * size way + part' 47 * (size A + size (val i.target.a) + nat 2 * J) + 1 // (10 ^ 50) ≤ A - (1 // 2) * J)
+    × (size A ≤ nat (10 ^ 9)) × (size F ≤ nat (10 ^ 9)) × (J ≤ nat (10 ^ 9)) × (T ≤ nat (10 ^ 4))
+    × ((way + off ≤ gain) ⊎ (gain ≤ way - off))
