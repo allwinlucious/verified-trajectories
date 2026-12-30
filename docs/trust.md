@@ -36,7 +36,7 @@ It may also find no answer, and what it says then is no more than that. How rare
 ([`stress_library.py`](../tests/random/stress_library.py), [`check_late_replans.py`](../tests/checks/check_late_replans.py)).
 
 With limits that differ by direction the planner promises the same, each limit in its own direction, for one joint ([contract](../rattle/fast/specs/Sided.antt)) and for joints with a
-jerk limit in a group by position ([contract](../rattle/fast/specs/Paced.antt)). There an error of the speed counts by at most 16 times the smaller of the two speed limits. In a group
+jerk limit in a group by position ([contract](../rattle/fast/specs/Paced.antt)). For one joint alone an error of the speed counts by at most 16 times the smaller of the two speed limits. In a group
 velocity control and joints on a line are refused with `LimitRange` if a limit differs.
 
 **Joints of a group without a jerk limit.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the greatest speed on its way and

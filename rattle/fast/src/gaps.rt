@@ -44,9 +44,9 @@ pub struct Seen {
     aim: f64,
     /// The share of the errors of one joint alone that is all of them here.
     of: f64,
-    /// For limits that differ, what a motion that counts against an answer may miss of the speed and, for each second, of the way: that is not the
-    /// share of a group. Else -1.
-    pub counts: f64,
+    /// For one joint alone whose limits differ, what a motion that counts against an answer may miss of the speed and, for each second, of the
+    /// way: that is not the share of a group. Else -1.
+    counts: f64,
 }
 
 #[total]
@@ -78,7 +78,7 @@ fn seen(s: &Sums) -> Seen
     }
 }
 
-/// The same under the limits of each direction.
+/// The same under the limits of each direction, for a joint of a group.
 #[total]
 pub fn seen_sided(x: &Sided) -> Seen
     requires { specs.Sided-Held x.now }
@@ -91,9 +91,17 @@ pub fn seen_sided(x: &Sided) -> Seen
         fall: x.fall,
         above: subtract(two_prod(x.up, x.jerk), half).high,
         under: add(two_prod(x.down, x.jerk), half).high,
-        counts: may(x, 0.7505),
         ..q
     }
+}
+
+/// The same for one joint alone, with the errors that count there.
+#[total]
+fn seen_alone(x: &Sided) -> Seen
+    requires { specs.Sided-Held x.now }
+    ensures viewed { specs.Viewed-alone x.now result }
+{
+    Seen { counts: may(x, 0.7505), size: x.wide.u.high.abs() + x.wide.w.high.abs() + x.wide.q0.high + x.wide.q1.high, room: x.wide.room, ..seen_sided(x) }
 }
 
 impl Seen {
@@ -239,24 +247,11 @@ const AIM: f64 = 0.86;
 const LOW: f64 = 0.79;
 const HIGH: f64 = 0.92;
 
-/// The errors that an answer may have, of which the search counts a share. Where more than that counts against one, it is more by as little as
-/// an answer can be proved with.
-#[inline(always)]
-#[total]
-fn allowed(q: &Seen, span: f64, left: f64) -> (f64, f64) {
-    let (may, pace) = windows(q, span, left);
-    if q.counts < 0.0 {
-        return (may, pace);
-    }
-    let up = |x: f64| min(max(x, 1.306 * q.counts), 1.01 * x);
-    (up(may), up(pace))
-}
-
 #[inline(always)]
 #[total]
 fn far(q: &Seen, sign: f64, time: f64) -> Far {
     let left = left(q, time);
-    let (may, pace) = allowed(q, time * q.jerk, left);
+    let (may, pace) = windows(q, time * q.jerk, left);
     let x = furthest(q, sign, time, left, AIM * may, AIM * pace, false);
     if q.size < 0.0 {
         return x;
@@ -475,6 +470,7 @@ pub fn shut<level l>(q: &Seen, x: &Reason, from: f64, to: f64) -> bool
     requires { specs.Seconds from × specs.Seconds to }
     ensures shut { result ≡ true → (s : _) (o : _) (a : _) → specs.Viewed s q.now → specs.Sound a → specs.Holds o a s → specs.Shuts a from to }
     ensures sided { result ≡ true → (y : _) (o : _) (a : _) → specs.Viewed-sided y q.now → specs.Sound a → specs.Holds o a y.wide → specs.Sided-Fits a y → specs.Sided-Shuts a (specs.bounds y) from to }
+    ensures alone { result ≡ true → (y : _) (o : _) (a : _) → specs.Viewed-alone y q.now → specs.Sound a → specs.Holds o a y.wide → specs.Sided-Fits a y → specs.Sided-Shuts-alone a (specs.bounds y) from to }
 {
     let (mut at, mut next) = (from, to);
     for _ in 0..64 {
@@ -675,7 +671,7 @@ pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
 pub fn first_sided(x: &Sided, aim: f64) -> Option<[Row; 2]>
     requires { specs.Sided-Held x.now }
 {
-    opening(&x.wide, seen_sided(x), aim)
+    opening(&x.wide, seen_alone(x), aim)
 }
 
 #[inline(always)]
@@ -713,11 +709,11 @@ fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
 pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held x.now × specs.Seconds to }
-    ensures barred { result ≡ true → (o : _) (a : _) → specs.Sound a → specs.Holds o a x.now.wide → specs.Sided-Fits a x.now → specs.Sided-Shuts a (specs.bounds x.now) specs.zero to }
+    ensures barred { result ≡ true → (o : _) (a : _) → specs.Sound a → specs.Holds o a x.now.wide → specs.Sided-Fits a x.now → specs.Sided-Shuts-alone a (specs.bounds x.now) specs.zero to }
 {
     let s = &x.wide;
-    let q = seen_sided(x);
-    let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..q };
+    let q = seen_alone(x);
+    let alone = Seen { aim: 0.9, of, ..q };
     let mut from = least(s, q.counts);
     if from > to {
         return true;
@@ -765,7 +761,8 @@ pub fn least<level l>(s: &Sums, miss: f64) -> f64
     where l >= 1, logic l
     requires { specs.Held s.now }
     ensures shorter { miss ≡ specs.zero → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.No-shorter (specs.Jerky q) result }
-    ensures sided { (y : _) (o : _) (q : _) → y.wide ≡ s.now → specs.Sound q → specs.Holds o q y.wide → specs.Sided-Fits q y → specs.Slight-by q (specs.bounds y) miss → specs.No-shorter (specs.Uneven q (specs.bounds y)) result }
+    ensures sided { miss ≡ specs.zero → (y : _) (o : _) (q : _) → y.wide ≡ s.now → specs.Sound q → specs.Holds o q y.wide → specs.Sided-Fits q y → specs.No-shorter (specs.Uneven q (specs.bounds y)) result }
+    ensures alone { (y : _) (o : _) (q : _) → y.wide ≡ s.now → specs.Sound q → specs.Holds o q y.wide → specs.Sided-Fits q y → specs.Slight-by q (specs.bounds y) miss → specs.No-shorter-alone q (specs.bounds y) result }
 {
     let ramp = one_ramp(s, &view(s, s.a0 < s.af)).unwrap_or(0.0);
     let change = max(subtract(s.w, s.u).high.abs() - miss, 0.0);
