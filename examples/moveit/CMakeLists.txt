@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(motion_moveit_adapter CXX)
 
 find_package(ament_cmake REQUIRED)
-find_package(motion 0.1 REQUIRED)  # the packaged library: ../../docs/install.md
+find_package(motion 0.2 REQUIRED)  # the packaged library: ../../docs/install.md
 find_package(moveit_core REQUIRED)
 find_package(moveit_msgs REQUIRED)
 find_package(pluginlib REQUIRED)

@@ -159,6 +159,8 @@ def check_brief(shut, motions, seed):
 def main(args):
     library = ctypes.CDLL(args[0])
     steps, seed = (int(x) for x in (args[1:] + ["20000", "1"][len(args) - 1:]))
+    if steps < 1:
+        sys.exit("STEPS has to be at least 1")
     ask = library.fast_shut
     ask.argtypes = [ctypes.POINTER(Request), ctypes.c_double, ctypes.c_uint32, ctypes.c_double, ctypes.c_double]
     closed, missed, wrong = check(lambda q, start, stop: ask(q, 1, 0, start, stop) == 0, steps, seed)

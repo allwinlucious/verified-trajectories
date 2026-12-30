@@ -6,12 +6,12 @@ The [license](../../LICENSE) is that of the library.
 
 ## Install
 
-[Get the archive](../../docs/install.md#make-the-files) `motion-0.1.0-linux-x86_64.tar.gz`, and copy this folder into the `src` of your workspace. Then, in the workspace:
+[Get the archive](../../docs/install.md#make-the-files) `motion-0.2.0-linux-x86_64.tar.gz`, and copy this folder into the `src` of your workspace. Then, in the workspace:
 
 ```sh
-sudo tar -xzf motion-0.1.0-linux-x86_64.tar.gz -C /opt
+sudo tar -xzf motion-0.2.0-linux-x86_64.tar.gz -C /opt
 colcon build --packages-select motion_moveit_adapter \
-    --cmake-args -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH=/opt/motion-0.1.0-linux-x86_64
+    --cmake-args -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH=/opt/motion-0.2.0-linux-x86_64
 source install/setup.bash
 ```
 

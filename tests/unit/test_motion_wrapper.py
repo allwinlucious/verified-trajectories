@@ -371,7 +371,7 @@ class Wrapper(unittest.TestCase):
 
     def one_and_several(self):
         """(a controller that follows, its update, its stop, the names of the C functions) for one joint and for several."""
-        for name in ("motion_controller_init", "motion_joints_controller_init"):
+        for name in ("motion_controller_init_0_2", "motion_joints_controller_init"):
             getattr(self.library, name).return_value = 0
         one, several = motion.Controller(0.001), motion.JointController(0.001)
         head_of(one._raw).mode = head_of(several._raw).mode = 1
@@ -509,7 +509,7 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(update.call_args.args[3:6], (None, 0, None))
 
     def test_a_refused_stop_says_why(self):
-        self.library.motion_controller_init.return_value = 0
+        self.library.motion_controller_init_0_2.return_value = 0
         controller = motion.Controller(0.001)
         self.library.motion_controller_stop.return_value = 1
         for mode, reason in ((0, "no state was commanded yet"), (1, "outside the accepted range")):

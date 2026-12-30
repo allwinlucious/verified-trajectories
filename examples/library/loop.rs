@@ -14,6 +14,7 @@ impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words
 
 #[link(name = "motion")]
 extern "C" {
+    #[link_name = "motion_controller_init_0_2"] // the name in the library changes with the struct
     fn motion_controller_init(controller: *mut Controller, cycle: f64) -> u32;
     fn motion_controller_update(controller: *mut Controller, input: *const Input, out: *mut Output) -> u32;
     fn motion_controller_stop(controller: *mut Controller, limits: *const Limits) -> u32;

@@ -19,7 +19,7 @@ struct Library {
     explicit Library(const char *path) {
         void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
         if (!h) { std::puts(dlerror()); std::exit(2); }
-        init = reinterpret_cast<decltype(init)>(dlsym(h, "motion_controller_init"));
+        init = reinterpret_cast<decltype(init)>(dlsym(h, "motion_controller_init_0_2"));
         update = reinterpret_cast<decltype(update)>(dlsym(h, "motion_controller_update"));
         stop = reinterpret_cast<decltype(stop)>(dlsym(h, "motion_controller_stop"));
         duration = reinterpret_cast<decltype(duration)>(dlsym(h, "motion_duration"));

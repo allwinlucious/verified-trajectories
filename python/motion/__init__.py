@@ -29,7 +29,7 @@ from collections.abc import Sized
 from pathlib import Path
 from typing import NamedTuple
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["Error", "InvalidInput", "TrajectoryDuration", "Reason", "State", "Trajectory", "GroupTrajectory",
            "Extrema", "Plan", "plan", "replan", "plan_axes",
@@ -170,7 +170,8 @@ def _load():
     default = here / "libmotion.so"  # in the wheel
     if not default.exists():
         default = here.parents[1] / "build" / "libmotion.so"
-    library = ctypes.CDLL(os.environ.get("MOTION_LIBRARY") or str(default))
+    path = os.environ.get("MOTION_LIBRARY") or str(default)
+    library = ctypes.CDLL(path)
     signatures = {
         "motion_plan": [ctypes.POINTER(_Input), ctypes.POINTER(_Trajectory)],
         "motion_replan": [ctypes.POINTER(_Held), ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(_Input)],
@@ -199,7 +200,7 @@ def _load():
         "motion_move_first_time_at": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.c_double, ctypes.c_void_p],
         "motion_move_first_time_at_speed": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.c_double, ctypes.c_void_p],
         # include/motion_controller.h: controller.py passes these structs by reference.
-        "motion_controller_init": [ctypes.c_void_p, ctypes.c_double],
+        "motion_controller_init_0_2": [ctypes.c_void_p, ctypes.c_double],
         "motion_controller_update": [ctypes.c_void_p] * 3,
         "motion_controller_update_timed": [ctypes.c_void_p] * 4,
         "motion_controller_set_cycle": [ctypes.c_void_p, ctypes.c_double],
@@ -215,7 +216,9 @@ def _load():
         "motion_joints_controller_release": [ctypes.c_void_p],
     }
     for name, arguments in signatures.items():
-        function = getattr(library, name)
+        function = getattr(library, name, None)
+        if function is None:  # the name of a function changes with the structs that it writes
+            raise ImportError(f"{path} is not the library of motion {__version__}: it has no {name}")
         function.argtypes = arguments
         function.restype = ctypes.c_uint32
     return library
@@ -523,7 +526,7 @@ def _request(current, target, v_max, a_max, j_max, control, v_min=None, a_min=No
 
 
 def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None):
-    """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
+    """The fastest motion from `current` to `target`, each a (position, velocity, acceleration), up to 2**-38 of its time and 2**-40 s.
 
     control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
@@ -836,7 +839,8 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     Every joint can start and arrive moving. The joints with "time" or "line", and those with "time_if_necessary" that have
     to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
-    least time in which it can. One joint alone takes its own fastest motion. Several joints with "line" that
+    least time in which it can, up to 2**-38 of that time and 2**-40 s: at 4 s, 15.5 ps more. One joint alone takes its own fastest motion,
+    with the same room. Several joints with "line" that
     start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to rounding.
     Otherwise NoLine is raised. Limits may be math.inf or 0 in a group too. A limit of 0 can leave a joint one duration only: the group takes it, or raises
     TrajectoryDuration without a joint if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in `plan`, but not

@@ -4,7 +4,8 @@
 
 Each joint starts at its start, ends at rest on its target, keeps its limits in between, and all of them
 take one time, on one line if asked. The end error is measured by the joint's own distance, however short that is, as
-`Arrived` in rattle/motion/specs/Axes.antt says: a joint may not be left standing because another one goes far.
+`Arrived` in rattle/motion/specs/Axes.antt says: a joint may not be left standing because another one goes far. The time is compared
+with the exact least one, which common.py works out from the way and the limits alone.
 """
 import math
 import random
@@ -14,6 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 import motion  # noqa: E402
+from check_multi_axis import line  # noqa: E402
+from common import compare_position_jerk_time  # noqa: E402
 
 MOVES = 400
 SAMPLES = 60
@@ -39,7 +42,7 @@ def move(rng):
 
 
 def short_moves():
-    """Moves that the wrong programs of tests/attacks/axes and tests/attacks/multi_axis leave out, and shorter ones."""
+    """Moves that the wrong programs of tests/attacks/axes leave out, and shorter ones."""
     one = dict(v_max=1.0, a_max=1.0, j_max=1.0)
     fast = dict(v_max=9.9e8, a_max=9.9e8, j_max=9.9e8)
     for joints in ([(1e-8, one)], [(-1e-8, one)], [(0.02, one), (6e12, fast)], [(6e12, fast), (-0.02, one)],
@@ -60,6 +63,21 @@ def missed(trajectory, p0, pf, j):
     rest = Fraction(j) * (2 * Fraction(math.ulp(t))) ** 3
     grain = Fraction(math.ulp(max(abs(float(p0)), abs(float(pf)))))
     return abs(Fraction(trajectory.sample(t).p) - pf) > reach + rest + grain
+
+
+def late(m, planned):
+    """Whether the motions take longer than the exact least time by more than 2^-38 of it and 2^-40 s, chapter 5 of spec/motion.md, and the 2^-40 that
+    the phases of one joint may be longer than the common time."""
+    time = Fraction(max(t.duration for t in planned)) * (1 - Fraction(1, 2**52)) / (1 + Fraction(1, 2**40))
+    time = (time - Fraction(1, 2**40)) / (1 + Fraction(1, 2**38))
+    ways = [(q - p, v, a, j) for p, q, v, a, j in zip(m["start"], m["target"], m["v_max"], m["a_max"], m["j_max"])]
+    alone = [line(ways)] if m["line"] else [line([way]) for way in ways]
+    return time > 0 and not any(problem and not_shorter(time, problem) for problem in alone)
+
+
+def not_shorter(time, problem):
+    """Whether the least time of `problem` is `time` or more."""
+    return compare_position_jerk_time(time, *problem) <= 0
 
 
 def problems(m, planned):
@@ -125,7 +143,8 @@ def main():
     failures = 0
     moves = [move(rng) for _ in range(MOVES)] + list(short_moves())
     for number, m in enumerate(moves):
-        for problem in problems(m, motion.plan_axes(**m))[:3]:
+        planned = motion.plan_axes(**m)
+        for problem in problems(m, planned)[:3] + ["takes longer than it has to"] * late(m, planned):
             failures += 1
             print(f"move {number}: {problem}")
     count = 0

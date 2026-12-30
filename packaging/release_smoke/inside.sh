@@ -75,7 +75,7 @@ cmake -S /smoke/mixed -B mixed -DCMAKE_PREFIX_PATH="$moved" > log 2>&1 && cmake 
 
 sed -i 's/LANGUAGES C CXX/LANGUAGES C/; /cpp/d; /STANDARD/d' project/CMakeLists.txt
 project only_c "$moved" > log && cmake --build only_c >> log || { cat log; fail "a project in C alone does not build"; }
-for asked in 0.0 0.2 1.0 "${version%.*}.$((${version##*.} + 1))"; do
+for asked in 0.0 0.1 1.0 "${version%.*}.$((${version##*.} + 1))"; do
     sed -i "s/find_package(motion [0-9.]*/find_package(motion $asked/" project/CMakeLists.txt
     ! project "other-$asked" "$moved" > log 2>&1 || fail "find_package(motion $asked) takes version $version"
     grep -q "$version" log || { cat log; fail "find_package(motion $asked) fails for another reason"; }

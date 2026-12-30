@@ -55,6 +55,13 @@ class AxesChecker(unittest.TestCase):
         d = 2.0**-1040
         self.assertFalse(check_axes.missed(Ramp(0.0, d, duration=0.0), 0.0, d, 1.0))
 
+    def test_refuses_a_time_that_is_not_the_least(self):
+        for line in (False, True):
+            two = dict(start=[0.0] * 2, target=[2.0] * 2, line=line, v_max=[1.0] * 2, a_max=[1.0] * 2, j_max=[1.0] * 2)
+            for time, late in ((4.0, False), (4.0 * (1 + 2.0**-39), False), (4.0 * (1 + 2.0**-36), True), (8.0, True)):
+                with self.subTest(line=line, time=time):
+                    self.assertEqual(check_axes.late(two, [Ramp(0.0, 2.0, duration=time)] * 2), late)
+
     def test_tries_the_moves_of_the_attacks(self):
         tried = [m["target"] for m in check_axes.short_moves()]
         self.assertIn([1e-8], tried)

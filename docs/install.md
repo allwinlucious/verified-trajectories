@@ -1,4 +1,4 @@
-# Installing the library (0.1.0)
+# Installing the library (0.2.0)
 
 A library that plans and samples the motion of one joint, or of any number of joints together. Using the packaged form needs no Rattle, Bazel or Lean.
 Nothing is published yet: there is no release to download and no package index has it, so the two files come from
@@ -6,8 +6,8 @@ Nothing is published yet: there is no release to download and no package index h
 
 | File | What is in it |
 |---|---|
-| `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, the C headers and `motion.hpp` in `include/`, the files for [CMake and pkg-config](#cmake-and-pkg-config), this guide, the licenses |
-| `verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl` | the Python package `motion` with the library inside, the licenses |
+| `motion-0.2.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, the C headers and `motion.hpp` in `include/`, the files for [CMake and pkg-config](#cmake-and-pkg-config), this guide, the licenses |
+| `verified_trajectories_motion-0.2.0-py3-none-manylinux_2_34_x86_64.whl` | the Python package `motion` with the library inside, the licenses |
 
 ## Platform limits
 
@@ -24,7 +24,8 @@ Nothing is published yet: there is no release to download and no package index h
   [one controller](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
   [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
 - **Headers and library have to be of the same version.** After an update compile C and C++ programs again, and compare the structs that a Rust
-  program declares by hand with the headers. The size of `motion_controller` changes between versions, and no call can notice a struct that is too small.
+  program declares by hand with the headers. The size of `motion_controller` changes between versions. A program from before 0.2.0 does not start
+  a controller with this library: the function is `motion_controller_init_0_2` in it, a name that the header puts in for C and C++ and that other languages have to use.
 - No bound on the time or memory of a call is proved, so it makes no real-time promise.
 
 ## License
@@ -41,23 +42,23 @@ Rattle's repository, laid out as they are there; `rattle/NOTICE` in it is about 
 C and C++, in any folder that you may write to (here `/opt`, as root):
 
 ```sh
-tar -xzf motion-0.1.0-linux-x86_64.tar.gz -C /opt
-M=/opt/motion-0.1.0-linux-x86_64
+tar -xzf motion-0.2.0-linux-x86_64.tar.gz -C /opt
+M=/opt/motion-0.2.0-linux-x86_64
 g++ -std=c++17 -I"$M/include" app.cpp -L"$M/lib" -lmotion -Wl,-rpath,"$M/lib" -o app
 ```
 
 ### CMake and pkg-config
 
 The unpacked folder can be moved anywhere, as a whole: its files find the library from where they are. In a CMake project,
-with `-DCMAKE_PREFIX_PATH=/opt/motion-0.1.0-linux-x86_64`:
+with `-DCMAKE_PREFIX_PATH=/opt/motion-0.2.0-linux-x86_64`:
 
 ```cmake
-find_package(motion 0.1 REQUIRED)
+find_package(motion 0.2 REQUIRED)
 target_link_libraries(app PRIVATE motion::motion)
 ```
 
 It asks for C++17 in a project with C++, and works in one with C alone. A version fits if its first two numbers are the ones asked
-for and it is not older than that: 0.1.0 does not fit `find_package(motion 0.1.5)`. With pkg-config, which leaves the run path to you:
+for and it is not older than that: 0.2.0 does not fit `find_package(motion 0.2.5)`. With pkg-config, which leaves the run path to you:
 
 ```sh
 export PKG_CONFIG_PATH="$M/lib/pkgconfig"
@@ -79,7 +80,7 @@ Python 3.9 or newer, from the file (do not ask an index for it by name):
 
 ```sh
 python3 -m venv venv
-venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+venv/bin/pip install --no-index ./verified_trajectories_motion-0.2.0-py3-none-manylinux_2_34_x86_64.whl
 ```
 
 ## First move

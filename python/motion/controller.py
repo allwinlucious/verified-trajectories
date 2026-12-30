@@ -95,7 +95,7 @@ class Controller(_Locked):
 
     def __init__(self, cycle):
         super().__init__(_Controller())
-        _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
+        _call("motion_controller_init_0_2", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position", min_duration=None,
                whole_cycles=False, v_min=None, a_min=None):
