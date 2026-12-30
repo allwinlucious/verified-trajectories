@@ -636,6 +636,8 @@ def missing(tally, count):
 
 
 def check(count, seed, program=None):
+    if count < 1:
+        sys.exit("the count has to be at least 1")
     rng, tally, failures, rows = random.Random(seed), Counter(), [], []
 
     def alone(given, *questions):
