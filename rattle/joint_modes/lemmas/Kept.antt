@@ -2,17 +2,29 @@
 from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Group use Widened
-from Rattle.fast.specs.Clause use Window
-from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Smooth, Uneven, Mixed-Drives, Mixed-Wants, Raised-joint
+from Rattle.fast.specs.Clause use table, Window
+from Rattle.fast.specs.Paced use Last-until, Jerky, Kind, Leaning, Smooth, Uneven, Mixed-Drives, Mixed-Wants, Raised-joint
 from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.fast.types use mixed-Either, plain-Joint
-from Rattle.group_motion.specs use Arrives, asking, Coasted, Evenly, Evens, inert, last, Left, level, Motions, On-time, planned, placed, ramps, Said-as, Sees, start, Taken
+from Rattle.group_motion.specs use Arrives, asking, Coasted, Evenly, Evens, inert, last, Left, level, Motions, On-time, firsts, planned, seconds, Solved, Together-as, Used, placed, ramps, Said-as, Sees, start, Taken
 from Rattle.group_motion.specs.Lemmas.Taken use coasts-of, level-some, not-true, ruled-of, sided-of, even-ramp
 from Rattle.group_motion.specs.Lines use is-placed
 from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Sides-shared, Speeds
 from Rattle.joint_modes.specs.Lemmas.AtOneRate use glide-rates, ramp-rates
 from Rattle.joint_modes.specs.Lemmas.Coast use coasted-rates, coasted-speeds, serves-jerk
 from Rattle.joint_modes.specs.Lemmas.Planned use Beside-of, Bounded-as, control-of, Ended, ended-of, even-planned, lows-some, Lasting, placed-by, sided-planned, target-of
+from Rattle.joint_modes.specs.Lemmas.Origin use Not-early
+from Rattle.joint_modes.specs.Lemmas.Costing use astray
+from Rattle.joint_modes.specs.Lemmas.Lasting use lasting
+from Rattle.joint_modes.specs.Lemmas.Lists use some-at, some-inside
+from Rattle.group_motion.types use group-Pace, group-Plan
+from Rattle.motion.specs.Lemmas.Beside use In
+from Rattle.motion.specs.Lemmas.Levels use unit-pos
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Support.Numbers use pow_pos
+from std.Option use none-ne-some, some-injective
 from Rattle.joint_modes.specs.Lemmas.Slower use within-room
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs use a-limit, a-target, extended, frozen, infinity, j-limit, over, p-target, Size, v-limit, v-target, value, Zero
@@ -20,7 +32,7 @@ from Rattle.motion.specs.Rules use HoldsEven, HoldsFor, Jumping, unlimited
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.specs.Lemmas.Calm use served-low, target-in, v-low as v-low-of
 from Rattle.motion.specs.Lemmas.Kinds use none-of
-from Rattle.motion.specs.Lemmas.Words use zero-of, zero-word
+from Rattle.motion.specs.Lemmas.Words use mag-of, mono, value-to_bits, zero-of, zero-word
 from Rattle.shared_motion.specs.Lemmas.JerkLimit use constant-keeps
 from RattleFloats.Ieee use binary64
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt
@@ -36,7 +48,7 @@ use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use ◌≤◌ as ◌≤ₙ◌, Bool, cond, eqb, false, List, not, Some, [], true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use length, ◌+◌ as ◌+ₙ◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, Bool, cond, eqb, false, List, not, Some, [], true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌, ◌&&◌, ◌||◌
 from native.List use get_elem?
 from native.Rat use total
 from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
@@ -59,6 +71,9 @@ second-true p a h k = grind_qf only (h, k)
 
 word-is-of : (m n : ℕ) → eqb m n ≡ true → m ≡ n
 word-is-of m n h = grind_qf only h
+
+ramps-then : (a b : Bool) → a ≡ false → not (a || b) ≡ false → b ≡ true
+ramps-then a b h k = grind_qf only (h, k)
 
 -- ---- A joint that is planned
 
@@ -118,14 +133,14 @@ planned-kept i w u r t d (y, e) m fit lows taken plans unit u1 (full, x, k, k', 
 
 -- ---- A joint that goes on as it is
 
-coasting-kept : (i : input-Input) (d : ℕ) (m : sample-Shared) → Taken i → inert i ≡ true → d ≤ₙ last → Arrives d i → Coasted i d m → Keeps-shared i m
-coasting-kept i d m taken still short arrives h =
+coasting-kept : (i : input-Input) (d t : ℕ) (m : sample-Shared) → Taken i → inert i ≡ true → t ≤ₙ last → value d ≤ value t → Arrives t i → Coasted i d m → Keeps-shared i m
+coasting-kept i d t m taken still short early arrives h =
     let even : sided i ≡ false = elim (which (sided i)) [ | inl uneven ↦ absurd (false≢true (sym (sided-of i taken uneven).0 ∙ still)) | inr even ↦ even ] in
     let formed = h.6 in
     (formed, subst (Accelerates (Shared m)) (a-even i even) (coasted-rates i d m h),
      (λ p.
        let there = placed-by i.control p in
-       let (speeds, V0, goal) = coasted-speeds i d m short there arrives h in
+       let (speeds, V0, goal) = coasted-speeds i d t m short early there arrives h in
        (subst (Speeds (Shared m)) (v-even i even) speeds, subst (λ r. 𝟘 ≤ r) (v-even i even) (lin V0 (reify atom) unfold follows in tt), subst (Size (v-target i)) (v-even i even) goal,
         h.4 ∙ there, ap value (h.1.3 ∙ ap (λ b. cond b (to_bits i.target.p) 0) there))),
      ap value h.1.5, ap value h.1.4, (λ four. absurd (omega only (four, h.3.1))), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
@@ -161,3 +176,118 @@ even-kept i d m fit taken moves ramp d0 formed h =
         (formed, subst (Accelerates (Shared m)) (a-even i even) (ramp-rates i d m moving d0 A0 formed h), (λ p. absurd (false≢true (sym moving ∙ placed-by i.control p))),
          ap value ends.5 ∙ rest, ap value ends.4, (λ four. absurd (omega only (levelled.0, four))), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
     ]
+
+-- ---- All of them
+
+-- The motions of the joints, in their order.
+abbrev pub All-kept : List input-Input → List sample-Shared → Type 0
+All-kept [] [] = ⊤
+All-kept [] (m ∷ ms) = ⊥
+All-kept (i ∷ is) [] = ⊥
+All-kept (i ∷ is) (m ∷ ms) = Keeps-shared i m × All-kept is ms
+
+-- The words of the inputs are those of floats.
+abbrev pub All-words : List input-Input → Type 0
+All-words [] = ⊤
+All-words (i ∷ is) = (Fit i × Lows i) × All-words is
+
+-- What a wait leaves of the common time.
+left-in : (w : Pair) (t d : ℕ) → 𝟘 ≤ exact w → Left w t d → (𝟘 ≤ value d) × (value d ≤ value t) × (value d ≡ val (from_bits d))
+left-in w t d w0 (is, (sound, d0, fits, _)) =
+    let same : value d ≡ val (from_bits d) = ap value is ∙ value-to_bits (from_bits d) sound.0 sound.1 in
+    (lin (same & d0) (reify atom) unfold follows in tt, lin (same & fits & w0) (reify atom) unfold follows in tt, same)
+
+abbrev All-early : List (input-Input × Pair) → Type 0
+All-early js = (n : ℕ) (a : input-Input × Pair) → get_elem? js n ≡ Some a → 𝟘 ≤ exact a.1
+
+walk : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (ms : List sample-Shared) → Unit u r → u ≤ nat 1 → t ≤ₙ last → All-words is → Not-early ws
+    → ((n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → Taken i × (inert i ≡ true → Arrives t i))
+    → ((n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (asking is ws) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q)
+    → Motions u r t is ws found ms → All-kept is ms
+walk u r t [] ws found ms unit u1 short words early each facts h = subst (All-kept []) (sym h.1) tt
+walk u r t (i ∷ is) [] found ms unit u1 short words early each facts h = absurd h
+walk u r t (i ∷ is) (w ∷ ws) found [] unit u1 short words early each facts h = absurd h
+walk u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) unit u1 short words early each facts (d, left, formed, h) =
+    step (planned i) refl (λ found facts h. walk u r t is ws found ms unit u1 short words.1 early.1 (λ n i at. each (suc n) i at) facts h) facts h
+  where
+    taken : Taken i
+    taken = (each 0 i refl).0
+    len : (𝟘 ≤ value d) × (value d ≤ value t) × (value d ≡ val (from_bits d))
+    len = left-in w t d early.0 left
+    other : (b : Bool) → inert i ≡ b → planned i ≡ false → cond b (Coasted i d m) (Evenly i d m) → Keeps-shared i m
+    other true still _ h = coasting-kept i d t m taken still short len.1 ((each 0 i refl).1 still) h
+    other false moves plans h = even-kept i d m words.0.0 taken moves (ramps-then _ _ moves plans) len.0 formed h
+    step : (b : Bool) → planned i ≡ b
+        → ((found : List (plain-Joint × mixed-Either)) → ((n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (asking is ws) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q)
+            → Motions u r t is ws found ms → All-kept is ms)
+        → ((n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (cond b ((i, w) ∷ asking is ws) (asking is ws)) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q)
+        → cond b ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r i d q m × Motions u r t is ws rest ms)
+            (cond (inert i) (Coasted i d m) (Evenly i d m) × Motions u r t is ws found ms)
+        → Keeps-shared i m × All-kept is ms
+    step true plans go facts (q, rest, is-q, said, h) =
+        (planned-kept i w u r t d q m words.0.0 words.0.1 taken plans unit u1 (facts 0 (i, w) q refl (ap (λ xs. get_elem? xs 0) is-q)) left said formed,
+         go rest (λ n a p at-a at-p. facts (suc n) a p at-a (ap (λ xs. get_elem? xs (suc n)) is-q ∙ at-p)) h)
+    step false plans go facts (own, h) = (other (inert i) refl plans own, go found facts h)
+
+-- ---- What the planner's answer says of each planned joint
+
+first-at : (found : List (plain-Joint × mixed-Either)) (n : ℕ) (q : plain-Joint × mixed-Either) → get_elem? found n ≡ Some q
+    → (get_elem? (firsts found) n ≡ Some q.0) × (get_elem? (seconds found) n ≡ Some q.1)
+first-at [] n q h = absurd (none-ne-some _ h)
+first-at (p ∷ found) zero q h = let e = some-injective _ _ h in (ap (λ p. Some p.0) e, ap (λ p. Some p.1) e)
+first-at (p ∷ found) (suc n) q h = first-at found n q h
+
+not-longer : value last ≡ 7000 // 1
+not-longer = mag-of last omega ∙ //_same _ _ _ _ (pow_pos 40) (pow_pos 0) omega
+
+facts-of : (raised : Bool) (is : List input-Input) (ws : List Pair) (pace : group-Pace) (u r : ℚ) (t : ℕ) (found : List (plain-Joint × mixed-Either)) → Unit u r → u ≤ nat 1 → t ≤ₙ last
+    → All-early (asking is ws) → Solved raised is ws pace u r t found
+    → (n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (asking is ws) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q
+facts-of raised is ws pace u r t found unit u1 short early
+      (whole, beat, xs, ws', T, c, _, (many, waits, each), used, (_, _, _, (Tf, T0, T1), _, (k', reads', driven, _)), (k, reads, _), worded, spoken) n a (y, e) at-a at-q =
+    let few = some-inside (asking is ws) n a at-a in
+    let (x, at-x) = some-at xs n (subst (λ l. n <ₙ l) (sym many) few) in
+    let (w', at-w) = some-at ws' n (subst (λ l. n <ₙ l) (sym waits) few) in
+    let (at-y, at-e) = first-at found n (y, e) at-q in
+    let (sees, wait) = each n a x w' at-a at-x at-w in
+    let (T', left-for, drives) = driven n e at-e in
+    let (w'', at-w', until) = left-for.lower in
+    let same-w : w'' ≡ w' = some-injective _ _ (sym at-w' ∙ at-w) in
+    let u0 = total _ _ (unit-pos u r unit).0 in
+    let r0 = total _ _ (unit-pos u r unit).1 in
+    let w0 = early n a at-a in
+    let w0' : 𝟘 ≤ exact w' = O.mul_cancel ℚ_algebra 𝟘 (exact w') (((2 ^ 99) +ₙ 1) // (2 ^ 99)) (λ back. no-one (lin back (reify atom) unfold follows in tt)) (lin (wait.0 & r0 ✕ w0) (reify atom) unfold follows in tt) in
+    let t1 : value t ≤ nat 7000 = lin (mono t last short omega & not-longer) (reify atom) unfold follows in tt in
+    (whole n, x, k n, k' n, table, T', val T, sees, worded n x at-x, near raised used n x y at-x at-y, reads n x at-x, reads' n y at-y, drives,
+     λ d left.
+       let (d0, d1, d-is) = left-in a.1 t d w0 left in
+       (lin (d1 & t1) (reify atom) unfold follows in tt, d0, until.1,
+        λ J J0. subst (λ x. In (astray J (u * (J * val T'))) (J * x - u * (J * val T'))) (sym d-is)
+          (lasting J u r (value t) T (from_bits d) T' a.1 w' J0 u0 u1 unit.0 (elim spoken [ | inl is ↦ inl is | inr near ↦ inr (lin near.1.0 (reify atom) unfold follows in tt, lin near.1.1 (reify atom) unfold follows in tt) ]) w0 w0'
+            (lin (left.1.2 & left.1.1 & t1) (reify atom) unfold follows in tt) t1 T1 T0 wait left.1 (subst (λ w. Last-until (val T - exact w) T') same-w until))))
+  where
+    no-one : 1 // 1 ≤ 𝟘 → ⊥
+    no-one h = lin h (reify atom) unfold follows in tt
+    near : (raised : Bool) → Used raised beat ws' xs (firsts found) T → (n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? (firsts found) n ≡ Some y → (y ≡ x) ⊎ Raised-joint x y
+    near false used n x y at-x at-y = inl (some-injective _ _ (sym at-y ∙ ap (λ ys. get_elem? ys n) used.lower ∙ at-x))
+    near true (_, _, _, each, _) n x y at-x at-y = inr (each n x y at-x at-y)
+
+early-asked : (is : List input-Input) (ws : List Pair) → Not-early ws → All-early (asking is ws)
+early-asked [] ws h n a at = absurd (none-ne-some _ at)
+early-asked (i ∷ is) [] h n a at = absurd (none-ne-some _ at)
+early-asked (i ∷ is) (w ∷ ws) h n a at = step (planned i) (λ n at. early-asked is ws h.1 n a at) n at
+  where
+    step : (b : Bool) → ((n : ℕ) → get_elem? (asking is ws) n ≡ Some a → 𝟘 ≤ exact a.1) → (n : ℕ) → get_elem? (cond b ((i, w) ∷ asking is ws) (asking is ws)) n ≡ Some a → 𝟘 ≤ exact a.1
+    step true go zero at = subst (λ a. 𝟘 ≤ exact a.1) (some-injective _ _ at) h.0
+    step true go (suc n) at = go n at
+    step false go n at = go n at
+
+pub together-kept : (raised : Bool) (is : List input-Input) (ws : List Pair) (pace : group-Pace) (plan : group-Plan) → All-words is → Not-early ws → Together-as raised is ws pace plan → All-kept is plan.motions
+together-kept raised is ws pace plan words early ((taken, _, _), (_, _, _, short), _, on-time, (u, r, found, (unit, u1), h, answer)) =
+    walk u r plan.duration is ws found plan.motions unit u1 short words early
+      (λ n i at. (taken n i at, λ still. on-time n i (some-inside is n i at) (at, still)))
+      (λ n a q at-a at-q. facts-of raised is ws pace u r plan.duration found unit u1 short (early-asked is ws early) (solved (length (asking is ws)) (some-inside (asking is ws) n a at-a) answer) n a q at-a at-q) h
+  where
+    solved : {A B : Type 1} {n : ℕ} (m : ℕ) → n <ₙ m → cond {2} (eqb m 0) A B → B
+    solved zero less h = absurd (omega only (less))
+    solved {A = A} {B = B} (suc m) less h = subst (λ b. cond {2} b A B) (differ (suc m) 0 (λ e. omega only (e))) h
