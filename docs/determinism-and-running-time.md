@@ -269,11 +269,14 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/sided_group.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | up to three tests, each of up to six crests, in floats |
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
+| fast | `src/search.rt` | `beside` | loop | 1 | the joints left | `n`, or up to the first joint that comes too late | one motion of a joint in a given time, with its check, in floats |
+| fast | `src/search.rt` | `led` | loop | 2 | the joints left, then the rounds left | `n`, then at most 3 rounds | one compare, then one plan of a joint, one `beside` and one test of that joint |
 | fast | `src/search.rt` | `all_land` | loop | 1 | the range | `n`, or up to the first joint that does not land | one motion in a given time, with its check, in floats |
 | fast | `src/search.rt` | `later` | loop | 1 | what is left up to 131072 | at most 16: it doubles from 2 to 65536 | one compare |
 | fast | `src/search.rt` | `search` | loop | 3 | the times left to try, then the joints left | `n`, then at most 65,536 times of `n`, then `n`; none of the checks tries 256 times | one motion of a joint in a given time, with its check, in floats; where that fails, the list of its arrivals |
 | fast | `src/waiting.rt` | `at_once` | loop | 1 | the joints left | `n` | two compares |
 | fast | `src/waiting.rt` | `placed` | loop | 1 | the range | `n` | one joint checked, in floats |
+| fast | `src/waiting.rt` | `quick` | loop | 1 | the joints left | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `quick` | loop | 1 | the joints left | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `sought` | loop | 1 | the range | 2 | two writes |
