@@ -326,11 +326,12 @@ fn when(joints: &[Asking], pace: &Beat, unit: f64) -> Option<When>
     ensures { (r : _) (k : ℕ) → result ≡ Some r → Halved unit k → (k ≡ 0) ⊎ (val pace.now.cycle ≼ nat 1 × val pace.now.least ≼ nat 1) → specs.When-in joints.now pace.now ((2 ^ k) // 1) r }
 {
     let mut waits = Vec::with_capacity(joints.len());
+    let more = longest_left(joints, unit);
     let mut late = false;
     let mut moves = false;
     let mut i = 0;
     while i < joints.len() {
-        let wait = match waiting(&joints[i], unit) {
+        let wait = match waiting(&joints[i], more) {
             Some(w) => w,
             None => return None,
         };
@@ -345,16 +346,28 @@ fn when(joints: &[Asking], pace: &Beat, unit: f64) -> Option<When>
     Some(When { beat: Beat { least: if least > 0.0 { most(over(least, unit, 1), SHORTEST) } else { 0.0 }, cycle: over(pace.cycle, unit, 1) }, waits, late })
 }
 
-// The time in seconds after which the planner lets the joint start: that before its own start, and what its motion takes longer than the planner sees.
+// The longest `left_out` of the joints. All get the same: a joint in motion that is at its target cannot arrive a moment later.
 #[total]
-fn waiting(joint: &Asking, unit: f64) -> Option<Pair>
+fn longest_left(joints: &[Asking], unit: f64) -> f64 {
+    let mut more = 0.0;
+    let mut i = 0;
+    while i < joints.len() {
+        more = most(more, left_out(&joints[i].input, unit));
+        i += 1;
+    }
+    // The planner tells no times apart below 1e-200.
+    if more > 0.0 { most(more, 1e-180 * unit) } else { 0.0 }
+}
+
+// The time in seconds after which the planner lets the joint start: that before its own start, and `more`, what the motions take longer than the planner sees.
+#[total]
+fn waiting(joint: &Asking, more: f64) -> Option<Pair>
     ensures { (w : _) → result ≡ Some w → specs.Waits-longer joint.now.wait w }
 {
     let w = joint.wait;
     if !(w.high >= 0.0 && w.high <= 7000.0 && w.low >= -1.0 && w.low <= 1.0 && w.high + w.low == w.high) {
         return None;
     }
-    let more = left_out(&joint.input, unit);
     Some(if more > 0.0 && more <= LAG { plus(two_sum(w.high, more), w.low) } else { w })
 }
 
@@ -580,8 +593,12 @@ fn finished<level l>(joints: &[Asked], kind: Kind, found: &Answers, wide: bool, 
     } else {
         (time * unit, 0)
     };
-    // In seconds a time can be too small for a number of its own.
-    if over(end, unit, 1) == time { Some((end, k, out)) } else { None }
+    if over(end, unit, 1) == time {
+        return Some((end, k, out));
+    }
+    // Below the smallest normal number a time has fewer bits: there one next to it stands for it, that after it if the nearest is before it.
+    let near = if over(end, unit, 1) < time { end + 5e-324 } else { end };
+    if near < 2.2250738585072014e-308 && near >= pace.least && time >= 0.0 && time <= 1.0 && !(pace.cycle > 0.0) { Some((near, k, out)) } else { None }
 }
 
 const LATE: Fault = Fault { error: Error::TrajectoryDuration, joint: None };
