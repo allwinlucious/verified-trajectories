@@ -1031,7 +1031,8 @@ So is one that reaches the speed limit and has a hold of 0: the rounding may hav
 
 **Proved** without a jerk limit, for all three: `right` in [`PlainRest.antt`](../rattle/fast/proofs/PlainRest.antt), and
 `plain-sure-returns-clause-good` in [`PlainSureRight.antt`](../rattle/fast/proofs/PlainSureRight.antt) from the time (`PlainSureTime.no_later`) and the end
-(`PlainSureLands.lands`). From rest to rest with a jerk limit the formula is tested, not proved yet.
+(`PlainSureLands.lands`). From rest to rest with a jerk limit it is proved too
+([how](#from-rest-to-rest)).
 
 ### An error is a share of the motion
 

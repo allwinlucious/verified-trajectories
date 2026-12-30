@@ -265,8 +265,8 @@ class CycleCostChecker(unittest.TestCase):
             cases += f"{name} share 1 2 3\n"
             one += f"{name} share ok 5 0 0 7 3 1 5000 900 4000\n{name} share_sample ok 5 0 0 0 0 0 0 900 4000\n{name} share_jerk ok 5 0 0 0 0 0 0 15 4000\n"
         self.assertEqual(self.failures(one, cases), [])
-        for name, part, usual, slow in (("share-costliest", "share_sample", 900, 90000), ("share-costliest", "share_jerk", 30, 90000),
-                                        ("share-costliest", "share_jerk", 30, 50), ("share-1", "share_sample", 900, 4600), ("share-1", "share_jerk", 30, 1500)):
+        for name, part, usual, slow in (("share-costliest", "share_sample", 900, 90000), ("share-costliest", "share_jerk", 15, 90000),
+                                        ("share-costliest", "share_jerk", 15, 50), ("share-1", "share_sample", 900, 4600), ("share-1", "share_jerk", 15, 1500)):
             with self.subTest(name=name, part=part, slow=slow):
                 text = one.replace(f"{name} {part} ok 5 0 0 0 0 0 0 {usual} 4000", f"{name} {part} ok 5 0 0 0 0 0 0 {slow} 90000")
                 self.assert_fails(text, f"{name} {part}: {slow} ns, over", cases=cases)

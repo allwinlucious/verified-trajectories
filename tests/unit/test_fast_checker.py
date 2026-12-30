@@ -408,6 +408,7 @@ class FastChecker(unittest.TestCase):
         class Never:
             class library:
                 fast_plan = fast_plain = staticmethod(lambda q, r: 9)
+                fast_raised_plan = fast_raised_plain = staticmethod(lambda q, r, tries: 9)
 
             def plan(self, joints, jerk, raised):
                 return 9, []
@@ -417,6 +418,27 @@ class FastChecker(unittest.TestCase):
                 counts, _ = check_fast.block("1", "never", kind, True, n, 5)
                 self.assertEqual(counts["right"], 0)
                 self.assertEqual(counts["unknown"] + counts["refused"], 5)
+
+    def test_what_a_planner_says_of_raised_limits(self):
+        """A joint without a jerk limit from 0 to 1 m at 1 m/s and 1 m/s², under limits as given and under raised ones."""
+        x = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, INF)
+
+        def answer(code):
+            def call(q, r, *_):
+                r._obj.time, r._obj.w, r._obj.t1, r._obj.t2, r._obj.t3 = 2.0, 1.0, 1.0, 0.0, 1.0
+                return code
+            return call
+
+        def raised(tries):
+            def call(q, r, word):
+                word._obj.value = tries
+                return answer(0)(q, r)
+            return call
+        for code, tries, said in ((0, 0, ("right", False)), (0, 1, ("right", False)), (9, 3, ("right", True)),
+                                  (0, 3, ("wrong", False)), (9, 0, ("wrong", False)), (0, 2, ("wrong", False))):
+            planner = SimpleNamespace(library=SimpleNamespace(fast_plain=answer(code), fast_raised_plain=raised(tries)))
+            with self.subTest(code=code, tries=tries), patch.object(check_fast, "faulty", lambda *_: 0):
+                self.assertEqual(check_fast.once_more(planner, x), said)
 
     def test_rows_next_to_the_longest_time(self):
         for given, row, short in LAST:
