@@ -179,7 +179,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `back` | loop | 1 | the range | at most 4 lengths of a step | one bound of the way, in floats |
 | fast | `src/gaps.rt` | `barred` | loop | 1 | the range | at most 16 openings | one `gap` and one `ahead`, in floats |
 | fast | `src/gaps.rt` | `easy` | recursion | 1 | none | 1: the method asks the function of the same name | one furthest motion in each direction, in floats |
-| fast | `src/gaps.rt` | `falls_short` | loop | 1 | the range | at most 6 steps back | two bounds of the way and one `back`, in floats |
+| fast | `src/gaps.rt` | `falls_short` | loop | 1 | the range | at most 24 steps back | two bounds of the way and one `back`, in floats |
 | fast | `src/gaps.rt` | `gains` | loop | 3 | the range | at most 40, 12 and 52 | one or two furthest motions of a time, in floats |
 | fast | `src/gaps.rt` | `gap` | loop | 2 | the range | 2, twice | one compare |
 | fast | `src/gaps.rt` | `gap` | recursion | 1 | none | 1: the method asks the function of the same name | one `gap`, in floats |
