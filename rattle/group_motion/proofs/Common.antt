@@ -1,0 +1,275 @@
+-- What the planner says in units, for the whole group in seconds.
+from RattleGenerated.Prelude use ThisTarget
+mod Common ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, leb, List, None, Ok, Err, Option, Some, [], Lift, cond, eqb, drop, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌++◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Group use Binary64, lift, lift-jerk, TOP, wide
+from Rattle.fast.specs.Paced use Jerky, Kind, Mixed-Drives, Mixed-Wants, Smooth, First-from, On-pace
+from Rattle.fast.types use pace-Pace
+from Rattle.group_motion.crate.proofs.Found use asked-at, elem-at, all-asked, or-yes, seen-moving, seen-placed
+from Rattle.group_motion.crate.proofs.Pace use word-number, short-finite, up-of
+from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, plain-Joint
+from Rattle.group_motion.specs.Asked use Scaled-by, Of-kind, Held, Sees-by
+from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, plainly
+from Rattle.motion.specs.Seen use Sees-jerk, Sees-plain
+from Rattle.motion.specs use infinity
+from Rattle.group_motion.specs use over, firsts-of, seconds-of, Used, Answer-for, Planned-by, inert, is-placed, ramps, placed, planned, seen, Allows, askings, Beat-from, Common, counted, last, lasting, Proper, Up
+from Rattle.group_motion.types use quick-Asking, quick-Found, AtLeast, Cycles, Fastest, group-Pace
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Words use either, high, mono, nonneg, value-to_bits, zero-word
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity
+from Rattle.motion.specs.Lemmas.Facts use which
+from std.Bool use false≢true, ◌||◌
+from Rattle.pairs.specs use Pair
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, 𝟘, nat, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
+from native.List use get_elem?
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- The pace
+
+pub val-is : (t : Float) → T (F.fits binary64 t) → to_bits t ≤ₙ last → value (to_bits t) ≡ val t
+val-is t held short = value-to_bits t (finite-is t held (short-finite _ short)) held
+
+pub allows-of : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k : ℕ) (t : Float) → Proper pace → Beat-from pace first beat → T (F.fits binary64 t)
+    → to_bits t ≤ₙ last → On-pace beat k t → Allows pace k (to_bits t)
+allows-of Fastest first beat k t ok from held short (inl h) = h.1
+allows-of Fastest first beat k t ok from held short (inr h) = absurd (lin (h.0 & from.6) (reify atom) unfold follows in tt)
+allows-of (AtLeast m) first beat k t ok from held short (inl h) =
+    (h.1, lin (from.2 & h.3 & val-is t held short) (reify atom) unfold follows in tt)
+allows-of (AtLeast m) first beat k t ok from held short (inr h) = absurd (lin (h.0 & from.6) (reify atom) unfold follows in tt)
+allows-of (Cycles (c, m)) first beat k t ok from held short (inl h) = absurd (lin (h.0 & from.6 & ok.1.1) (reify atom) unfold follows in tt)
+allows-of (Cycles (c, m)) first beat k t ok from held short (inr h) =
+    let is : nat k * val beat.cycle ≡ lasting k (to_bits c) = ap (λ z. (k // 1) * z) from.6 in
+    (lin (from.2 & h.1 & is) (reify atom) unfold follows in tt, subst (λ x. Up x (to_bits t)) is (up-of _ t h.2 short))
+
+pub counted-is : (pace : group-Pace) (k t : ℕ) → Allows pace k t → k ≡ counted pace k
+counted-is Fastest k t h = h
+counted-is (AtLeast m) k t h = h.0
+counted-is (Cycles c) k t h = refl
+
+-- ---- What the planner sees of a joint
+
+Sees-state : input-Input → ℚ → one_check-State → one_check-State → Type 0
+Sees-state i r s e = cond (plainly i) (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e)
+
+Limits-of : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-of full i r s e t l = cond (plainly i) (Limits-plain full i r s e t l) (Limits-jerk full i r s e t l)
+
+-- By speed with a jerk limit it is the same request.
+seen-by-speed : (i : input-Input) → placed i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false → (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full (seen i) r t x
+    → (x.mode ≡ 0) × (x.control ≡ 0) × ((l : one_check-Limits) × Held x.current l x.limits × Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+seen-by-speed i moving some full r t x h =
+    let control-is : i.control ≡ Velocity = pick i.control moving in
+    let (m, c, (l, held, (sees, limits))) = subst (λ i. Sees-by full i r t x) (seen-moving i moving) h in
+    (m, c, (l, held, rw control-is sees, rw control-is limits))
+  where
+    pick : (c : input-Control) → is-placed c ≡ false → c ≡ Velocity
+    pick Position e = absurd (false≢true (sym e))
+    pick Velocity e = refl
+
+-- By speed only a joint with a jerk limit is planned.
+pub no-ramp : (i : input-Input) → planned i ≡ true → placed i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false
+no-ramp i p b = elim (which (eqb (to_bits i.limits.j_max) infinity)) [
+    | inr no-jerk ↦ no-jerk
+    | inl free ↦
+      let ramp : ramps i ≡ true = ap (λ e. cond e (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) free ∙ ap (λ b. not b || eqb (to_bits i.limits.a_max) infinity) b in
+      absurd (false≢true (sym (ap (λ x. not (inert i || x)) ramp ∙ or-yes (inert i)) ∙ p))
+  ]
+
+pub sees-seen : (i : input-Input) → planned i ≡ true → (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full (seen i) r t x → Sees-by full i r t x
+sees-seen i p full r t x h = elim (which (placed i)) [
+    | inl b ↦ subst (λ i. Sees-by full i r t x) (seen-placed i b) h
+    | inr b ↦
+      let some : eqb (to_bits i.limits.j_max) infinity ≡ false = no-ramp i p b in
+      let (m, c, (l, held, sees, limits)) = seen-by-speed i b some full r t x h in
+      let plain : plainly i ≡ true = ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) b in
+      (m, c, (l, held, rw plain (sees, limits)))
+  ]
+
+state-seen : (i : input-Input) (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full i r t x → cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
+state-seen i full r t x h = pick (plainly i) h.2.2
+  where
+    pick : {l : one_check-Limits} (b : Bool)
+        → cond b (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
+        → cond b (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
+    pick true h = h.0
+    pick false h = h.0
+
+or-yes-too : (b : Bool) → (b || true) ≡ true
+or-yes-too true = refl
+or-yes-too false = refl
+
+-- The planner has no jerk limit exactly where the joint has none that counts.
+jerk-seen : (i : input-Input) (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full i r t x
+    → (plainly i ≡ true → x.limits.j_max ≡ inf false) × (plainly i ≡ false → x.limits.j_max ≡ inf false → ⊥)
+jerk-seen i full r t x (_, _, (l, held, both)) =
+    let same : x.limits.j_max ≡ l.j_max = elim held [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.2 ] in
+    pick same (plainly i) refl both
+  where
+    pick : x.limits.j_max ≡ l.j_max → (b : Bool) → plainly i ≡ b
+        → cond b (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
+        → (b ≡ true → x.limits.j_max ≡ inf false) × (b ≡ false → x.limits.j_max ≡ inf false → ⊥)
+    pick same true p h = (λ _. same ∙ h.1.0, λ e. absurd (false≢true (sym e)))
+    pick same false p h = (λ e. absurd (false≢true e), λ _ top.
+        let j : i.limits.j_max ≡ inf false = sym h.1.0 ∙ sym same ∙ top in
+        false≢true (sym p ∙ ap (λ j. not (placed i) || eqb (to_bits j) infinity) j ∙ or-yes-too (not (placed i))))
+
+-- Raising the limits by a hair changes neither the states nor whether there is a jerk limit.
+no-more : (m : ℕ) → cond (leb m TOP) m TOP ≤ₙ TOP
+no-more m = elim (which (leb m TOP)) [
+    | inl b ↦ rw b (leb-low m TOP b)
+    | inr b ↦ rw b omega
+  ]
+  where
+    leb-low : (m n : ℕ) → leb m n ≡ true → m ≤ₙ n
+    leb-low m n b = grind_qf
+
+lift-number : (x : Float) → lift x ≡ inf false → ⊥
+lift-number x e =
+    let n = cond (leb (to_bits x + 1024) TOP) (to_bits x + 1024) TOP in
+    let small : n ≤ₙ 4741671816366391295 = no-more (to_bits x + 1024) in
+    let is : n ≡ 9218868437227405312 = sym (to_bits-of_bits binary64 n (omega (small))) ∙ ap to_bits e in
+    absurd (omega (small, is))
+
+wide-jerk : (x : plain-Joint) → (x.limits.j_max ≡ inf false → (wide x).limits.j_max ≡ inf false) × ((wide x).limits.j_max ≡ inf false → x.limits.j_max ≡ inf false)
+wide-jerk x = (λ e. ap lift-jerk e, λ e. pick (which (eqb (to_bits x.limits.j_max) (to_bits (inf false)))) e)
+  where
+    pick : (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ true) ⊎ (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ false) → lift-jerk x.limits.j_max ≡ inf false → x.limits.j_max ≡ inf false
+    pick (inl b) e = ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e
+    pick (inr b) e = absurd (lift-number x.limits.j_max (ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e))
+
+kind-of : (i : input-Input) (m : mixed-Either) (q : Kind) (y : plain-Joint) (d : Float) → Mixed-Wants y q → Mixed-Drives table d q m
+    → (plainly i ≡ true → y.limits.j_max ≡ inf false) × (plainly i ≡ false → y.limits.j_max ≡ inf false → ⊥) → Of-kind i m
+kind-of i (Jerk m) (Jerky q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ absurd (wants.0 (free p)) | inr p ↦ p ]
+kind-of i (Jerk m) (Smooth q) y d wants drives h = absurd drives.lower
+kind-of i (Plain m) (Jerky q) y d wants drives h = absurd drives.lower
+kind-of i (Plain m) (Smooth q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ p | inr p ↦ absurd (some p wants.0) ]
+
+first-at : (fs : List quick-Found) (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → get_elem? (firsts-of fs) n ≡ Some f.asked
+first-at [] n f h = absurd (none-ne-some _ h)
+first-at (x ∷ fs) zero f h = ap (λ f. Some f.asked) (some-injective _ _ h)
+first-at (x ∷ fs) (suc n) f h = first-at fs n f h
+
+second-at : (fs : List quick-Found) (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → get_elem? (seconds-of fs) n ≡ Some f.motion
+second-at [] n f h = absurd (none-ne-some _ h)
+second-at (x ∷ fs) zero f h = ap (λ f. Some f.motion) (some-injective _ _ h)
+second-at (x ∷ fs) (suc n) f h = second-at fs n f h
+
+pub within : {A : Type 0} (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → n <ₙ length xs
+within [] n x h = absurd (none-ne-some _ h)
+within (y ∷ xs) zero x h = omega
+within (y ∷ xs) (suc n) x h = omega (within xs n x h)
+
+-- The states of a request, and whether it has a jerk limit.
+abbrev Alike : plain-Joint → plain-Joint → Type 0
+Alike x y = (y.current ≡ x.current) × (y.target ≡ x.target) × (x.limits.j_max ≡ inf false → y.limits.j_max ≡ inf false) × (y.limits.j_max ≡ inf false → x.limits.j_max ≡ inf false)
+
+used-as : (raised : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List plain-Joint) (T : Float) (n : ℕ) (x y : plain-Joint) → Used raised beat ws xs used T
+    → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Alike x y
+used-as false beat ws xs used T n x y h at-x at-y =
+    subst (Alike x) (some-injective _ _ (sym at-x ∙ sym (ap (λ l. get_elem? l n) h.lower) ∙ at-y)) (refl, refl, λ e. e, λ e. e)
+used-as true beat ws xs used T n x y h at-x at-y = elim (h.3 n x y at-x at-y) [
+    | inl w ↦ subst (Alike x) (sym w.2) (refl, refl, (wide-jerk x).0, (wide-jerk x).1)
+    | inr w ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
+  ]
+
+pub answers : (js : List quick-Asking) (is : List input-Input) (ws : List Pair) (pace : pace-Pace) (t : Float × ℕ × List quick-Found) → js ≡ askings 0 is ws → Planned-by js pace t
+    → (n m : ℕ) (a : quick-Asking) (i : input-Input) (f : quick-Found)
+    → get_elem? js n ≡ Some a → a.place ≡ m → get_elem? is m ≡ Some i → get_elem? t.2 n ≡ Some f → Answer-for i f
+answers js is ws pace (t, k, fs) js-is it n m a i f at place get found =
+    let (unit, r, units, same, _, _, (raised, whole, beat, xs, ws', T, c, _, asks, used, on, _, _)) = it in
+    let few = within js n a at in
+    let (x, at-x) = elem-at xs n (omega (few, asks.0)) in
+    let (w, at-w) = elem-at ws' n (omega (few, asks.1)) in
+    let (m', i', place', get', p, input) = asked-at 0 is ws n a (sym (ap (λ l. get_elem? l n) js-is) ∙ at) in
+    let one : i' ≡ i = some-injective _ _ (sym get' ∙ ap (get_elem? is) (omega (place', place)) ∙ get) in
+    let sees : Sees-by (whole n) i r (val T) x =
+      subst (λ i. Sees-by (whole n) i r (val T) x) one (sees-seen i' p (whole n) r (val T) x (subst (λ i. Sees-by (whole n) i r (val T) x) input (asks.2 n a x w at at-x at-w).0)) in
+    let y = f.asked in
+    let same-as = used-as raised beat ws' xs (firsts-of fs) T n x y used at-x (first-at fs n f found) in
+    let (q, read, drive, _) = on.5 in
+    let (d, _, drives) = drive n f.motion (second-at fs n f found) in
+    let wants = read n y (first-at fs n f found) in
+    let jerk = jerk-seen i (whole n) r (val T) x sees in
+    let state = state-seen i (whole n) r (val T) x sees in
+    (kind-of i f.motion (q n) y d wants drives (λ p. same-as.2 (jerk.0 p), λ p e. jerk.1 p (same-as.3 e)),
+     (r, q n, d, subst (λ u. Scaled-by u r) (sym (same n f found)) units, wants, drives,
+      subst₂ (λ s e. cond (plainly i) (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e)) (sym same-as.0) (sym same-as.1) state))
+
+-- ---- The pace, from what the group is asked
+
+-- The arrival that the pace has after its cycles is the first float from there on.
+first-of : (x : ℚ) (s : ℕ) → 𝟘 ≤ x → Up x s → First-from x (from_bits s)
+first-of x s x0 (short, low, before) =
+    let (N, is) = word-number s short in
+    ((N, of_bits-fits binary64 s), lin (low & is) (reify atom) unfold follows in tt, λ y Y above. lin (is & least y Y above) (reify atom) unfold follows in tt)
+  where
+    least : (y : Float) → Binary64 y → x ≤ val y → value s ≤ val y
+    least y Y above =
+        let n = to_bits y in
+        let y-is : value n ≡ val y = value-to_bits y Y.0 Y.1 in
+        elim before [
+          | inl none ↦ lin (ap value none & zero-word & x0 & above) (reify atom) unfold follows in tt
+          | inr not-yet ↦ elim (either (2 ^ 63) n) [
+              | inl down ↦ absurd (not-yet (lin (high n down & y-is & above & nonneg (s ∸ 1) (omega (short))) (reify atom) unfold follows in tt))
+              | inr up ↦ elim (either s n) [
+                  | inl far ↦ lin (mono s n far up & y-is) (reify atom) unfold follows in tt
+                  | inr near ↦ absurd (not-yet (lin (mono n (s ∸ 1) (omega (near)) (omega (short)) & y-is & above) (reify atom) unfold follows in tt))
+                ]
+            ]
+        ]
+
+none-times : (k : ℕ) (c : ℚ) → c ≡ 𝟘 → (k // 1) * c ≡ 𝟘
+none-times k c e = ap (λ z. (k // 1) * z) e ∙ ring (reify atom) (unfold alike in tt)
+
+-- Neither the least time of the planner's pace nor the end of its cycles is after an arrival that the pace allows and that is late enough for the others.
+pub allowed-late : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k s : ℕ) → s ≤ₙ last → Beat-from pace first beat → Allows pace k s → val first ≤ value s
+    → (val beat.least ≤ value s) × ((k // 1) * val beat.cycle ≤ value s)
+allowed-late Fastest first beat k s short from allows late =
+    (elim from.4 [
+      | inl e ↦ lin (e & nonneg s (omega (short))) (reify atom) unfold follows in tt
+      | inr e ↦ lin (e & late) (reify atom) unfold follows in tt
+    ], lin (none-times k _ from.6 & nonneg s (omega (short))) (reify atom) unfold follows in tt)
+allowed-late (AtLeast m) first beat k s short from allows late =
+    (elim from.4 [
+      | inl e ↦ lin (e & allows.1) (reify atom) unfold follows in tt
+      | inr e ↦ lin (e & late) (reify atom) unfold follows in tt
+    ], lin (none-times k _ from.6 & nonneg s (omega (short))) (reify atom) unfold follows in tt)
+allowed-late (Cycles (c, m)) first beat k s short from allows late =
+    let is : (k // 1) * val beat.cycle ≡ lasting k (to_bits c) = ap (λ z. (k // 1) * z) from.6 in
+    (elim from.4 [
+      | inl e ↦ lin (e & allows.0 & allows.1.1) (reify atom) unfold follows in tt
+      | inr e ↦ lin (e & late) (reify atom) unfold follows in tt
+    ], lin (is & allows.1.1) (reify atom) unfold follows in tt)
+
+-- Such an arrival is one of the planner's pace, if it is late enough when the cycles are over.
+pub on-pace-of : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k s : ℕ) → Proper pace → Beat-from pace first beat → s ≤ₙ last → Allows pace k s → val first ≤ over pace k s
+    → On-pace beat k (from_bits s)
+on-pace-of Fastest first beat k s ok from short allows late =
+    let (N, is) = word-number s short in
+    inl (from.6, allows, (N, of_bits-fits binary64 s), lin (is & (allowed-late Fastest first beat k s short from allows late).0) (reify atom) unfold follows in tt)
+on-pace-of (AtLeast m) first beat k s ok from short allows late =
+    let (N, is) = word-number s short in
+    inl (from.6, allows.0, (N, of_bits-fits binary64 s), lin (is & (allowed-late (AtLeast m) first beat k s short from allows late).0) (reify atom) unfold follows in tt)
+on-pace-of (Cycles (c, m)) first beat k s ok from short allows late =
+    let is : lasting k (to_bits c) ≡ nat k * val beat.cycle = ap (λ z. (k // 1) * z) (sym from.6) in
+    let low : 𝟘 ≤ lasting k (to_bits c) = elim from.4 [
+        | inl e ↦ lin (ok.0.1 & allows.0) (reify atom) unfold follows in tt
+        | inr e ↦ lin (e & from.1 & late) (reify atom) unfold follows in tt
+      ] in
+    inr (lin (from.6 & ok.1.1) (reify atom) unfold follows in tt,
+      elim from.4 [
+        | inl e ↦ lin (e & allows.0 & is) (reify atom) unfold follows in tt
+        | inr e ↦ lin (e & late & is) (reify atom) unfold follows in tt
+      ], subst (λ x. First-from x (from_bits s)) is (first-of _ s low allows.1))

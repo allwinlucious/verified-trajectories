@@ -4,16 +4,16 @@ mod SidedPlan ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.needs use
     plain_sided-accept-counts-2-requires-goal, plain_sided-accept-returns-clause-asked-goal,
-    plain_sided-apart-returns-clause-answers-goal, plain_sided-equal-returns-clause-equal-goal, plain_sided-plan-returns-clause-answers-goal,
-    plain_sided-plan-returns-then-equal-clause-answers-goal, plain_sided-search-returns-in-Some-3-clause-found-goal,
+    plain_sided-apart-returns-clause-answers-goal, plain_sided-equal-returns-clause-differ-goal, plain_sided-equal-returns-clause-equal-goal, plain_sided-plan-returns-clause-answers-goal,
+    plain_sided-search-returns-in-Some-3-clause-found-goal,
     plain_sided-unbeaten-returns-clause-unbeaten-goal, plain_sided-unbeaten-returns-then-under-clause-unbeaten-goal
 from Rattle.fast.crate.proofs.PlainAccept use four, ok_same, six
 from Rattle.fast.crate.proofs.PlainBase use and_true, bits, infinite, most, none, or_true, Word
 from Rattle.fast.crate.proofs.PlainBeaten use by, lift, minus, num, plus
 from Rattle.fast.specs.Clause use Counts, later, Limit
 from Rattle.fast.specs.Plain use Sizes
-from Rattle.fast.specs.PlainSided use Below, Sided-Asks, Sided-Cleared, Sided-NoLater, Sided-Right, Sided-Sane, sided
-from Rattle.fast.types use plain_sided-Sided
+from Rattle.fast.specs.PlainSided use Below, Sided-Answers, Sided-Asks, Sided-Cleared, Sided-NoLater, Sided-Right, Sided-Sane, sided
+from Rattle.fast.types use plain_check-Ramps, plain_sided-Sided
 from Rattle.pairs.specs use part, size
 from Rattle.fast.specs.LeastTime.Contract use real
 use RattleFloats.Ieee as F
@@ -31,8 +31,8 @@ use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, nat, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
-from std.Bool use false≢true
-from std.Logic use inl, inr
+from std.Bool use false≢true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev shrunk : ℚ
@@ -75,8 +75,14 @@ plain_sided-unbeaten-returns-clause-unbeaten k ok x y s path near =
 pub plain_sided-equal-returns-clause-equal {𝓁} : plain_sided-equal-returns-clause-equal-goal {𝓁}
 plain_sided-equal-returns-clause-equal k ok = let (v, a) = and_true _ _ ok in (or_true _ _ v, or_true _ _ a)
 
-pub plain_sided-plan-returns-then-equal-clause-answers {𝓁} : plain_sided-plan-returns-then-equal-clause-answers-goal {𝓁}
-plain_sided-plan-returns-then-equal-clause-answers k r is = inl (k.equal.ensures.equal k.if-equal.is, k.plan.ensures.answers r is)
+pub plain_sided-equal-returns-clause-differ {𝓁} : plain_sided-equal-returns-clause-differ-goal {𝓁}
+plain_sided-equal-returns-clause-differ k off (v, a) = differ _ _ _ _ off v a
+  where
+    differ : (a b c d : Bool) → (a || b) && (c || d) ≡ false → (a ≡ true) ⊎ (b ≡ true) → (c ≡ true) ⊎ (d ≡ true) → ⊥
+    differ a b c d off (inl p) (inl q) = absurd (grind only (off, p, q))
+    differ a b c d off (inl p) (inr q) = absurd (grind only (off, p, q))
+    differ a b c d off (inr p) (inl q) = absurd (grind only (off, p, q))
+    differ a b c d off (inr p) (inr q) = absurd (grind only (off, p, q))
 
 pub plain_sided-plan-returns-clause-answers {𝓁} : plain_sided-plan-returns-clause-answers-goal {𝓁}
 plain_sided-plan-returns-clause-answers k r is = inr (k.apart.ensures.answers r is)
@@ -88,14 +94,19 @@ ok_or (Err _) = ⊥
 pub plain_sided-apart-returns-clause-answers {𝓁} : plain_sided-apart-returns-clause-answers-goal {𝓁}
 unfolding ok_or
 plain_sided-apart-returns-clause-answers k r is = elim k.match-accept.branch [
-  | inl way ↦ (sided way.in-Ok.field-0, (k.accept.ensures.asked way.in-Ok.field-0 way.in-Ok.is).0, way.search.ensures.found r (sym way.value-is ∙ is))
+  | inl way ↦ elim way.match-search.branch [
+      | inl it ↦
+          let right = way.search.ensures.found it.in-Ok-search.field-0 it.in-Ok-search.is in
+          subst (Sided-Answers k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r (sym it.value-is ∙ sym way.value-is ∙ is))
+            (sided way.in-Ok.field-0, (k.accept.ensures.asked way.in-Ok.field-0 way.in-Ok.is).0, right, refl)
+      | inr it ↦ absurd (subst ok_or (sym is ∙ way.value-is ∙ it.value-is) tt)
+    ]
   | inr way ↦ absurd (subst ok_or (sym is ∙ way.value-is) tt)
 ]
 
 pub plain_sided-search-returns-in-Some-3-clause-found {𝓁} : plain_sided-search-returns-in-Some-3-clause-found-goal {𝓁}
 plain_sided-search-returns-in-Some-3-clause-found k r is =
-    (k.in-Some-next-2.field-0,
-     subst (Sided-Right (sided k.args.p.now) k.in-Some-next-2.field-0) (ok_same _ r is) (k.tried-3.ensures.tried k.in-Some-tried-2.field-0 k.in-Some-tried-2.is))
+    subst (λ (r : plain_check-Ramps × Bool). Sided-Right (sided k.args.p.now) r.1 r.0) (ok_same _ r is) (k.tried-3.ensures.tried k.in-Some-tried-2.field-0 k.in-Some-tried-2.is)
 
 -- ---- The request
 
