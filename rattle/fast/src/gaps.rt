@@ -848,24 +848,32 @@ struct Ramps {
     k: f64,
 }
 
-/// Twice the way of a ramp and its hold, and twice the speeds after each of them, from twice the speed `v`: the time of each by the mean of the speeds
-/// at its ends, by Simpson's rule for the ramp.
+/// Four times the way of a ramp and its hold, and twice the speeds after each of them, from twice the speed `v`: the time of each by the mean of the
+/// speeds at its ends, by Simpson's rule for the ramp.
 #[inline(always)]
 #[total]
-fn climbed(v: f64, b: f64, a: f64, x: f64, h: f64) -> (f64, f64, f64) {
-    let u = v + (b + b + x) * x;
-    let w = u + 2.0 * (a * h);
-    (x * (0.5 * (v + u) - 0.16666666666666666 * (x * x)) + h * (0.5 * (u + w)), u, w)
+fn climbed(v: f64, b: f64, a: f64, x: f64, h: f64) -> (f64, f64, f64)
+    requires { specs.Upto 102 v × specs.Upto 40 b × specs.Upto 40 a × specs.Span x × specs.Span h }
+    ensures climbs { specs.Climbs v b a x h result.0 result.1 result.2 }
+{
+    let u = v + (once::double(b) + x) * x;
+    let w = u + once::double(a * h);
+    (x * ((v + u) - 0.3333333333333333 * (x * x)) + h * (u + w), u, w)
 }
 
-/// Twice how far any motion of this time gets past the target, and what the ramps leave of the time. `free`: whatever its end is, else for one that
+/// Four times how far any motion of this time gets past the target, and what the ramps leave of the time. `free`: whatever its end is, else for one that
 /// ends no more than `end` faster.
 #[inline(always)]
 #[total]
-fn bound(q: &Seen, sign: f64, time: f64, r: &Ramps, end: f64, pace: f64, free: bool) -> (f64, f64) {
+fn bound(q: &Seen, sign: f64, time: f64, r: &Ramps, end: f64, pace: f64, free: bool) -> (f64, f64)
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely time × specs.Small-room end × specs.Small-room pace }
+    ensures bound { specs.Bound-of q.now sign time r.now end pace free result.0 result.1 }
+{
     let o = course(q, sign, time);
     let l = (o.span - (r.x + r.h)) - (r.y + r.k);
-    let fits = (r.x >= 0.0) & (r.x <= o.span) & (r.h >= 0.0) & (r.h <= o.span) & (r.y >= 0.0) & (r.y <= o.span) & (r.k >= 0.0) & (r.k <= o.span);
+    // A free end has no ramp of its own.
+    let last = if free { 0.0 } else { o.span };
+    let fits = (r.x >= 0.0) & (r.x <= o.span) & (r.h >= 0.0) & (r.h <= o.span) & (r.y >= 0.0) & (r.y <= last) & (r.k >= 0.0) & (r.k <= last);
     // So there is time for the ramps, and at least half of this is left, whatever the roundings of it are.
     if !(fits & (l >= 1.2e-15 * o.span)) {
         return (1e300, l);
@@ -873,15 +881,15 @@ fn bound(q: &Seen, sign: f64, time: f64, r: &Ramps, end: f64, pace: f64, free: b
     let (one, u, w) = climbed(-o.change, o.b, o.up, r.x, r.h);
     let ll = l * l;
     let (way, more) = if free {
-        (one + l * (w + l * (o.f + 0.6666666666666666 * l)), 3.2 * (ll + o.f.abs() * l) + w.abs())
+        (one + l * (once::double(w) + l * (once::double(o.f) + 1.3333333333333333 * l)), 3.2 * (ll + o.f.abs() * l) + w.abs())
     } else {
-        let (two, y, z) = climbed(o.change + (end + end), -o.f, o.down, r.y, r.k);
-        (one + two + l * (0.5 * (w + z) + 0.16666666666666666 * ll), 2.0 * y.abs() + 1.35 * z.abs() + 3.0 * end)
+        let (two, y, z) = climbed(o.change + once::double(end), -o.f, o.down, r.y, r.k);
+        (one + two + l * ((w + z) + 0.3333333333333333 * ll), 2.0 * y.abs() + 1.35 * z.abs() + 3.0 * end)
     };
     let size = more + (2.3 * o.change.abs() + 2.0 * u.abs() + 1.35 * w.abs() + 1.2 * (o.mean * o.span).abs() + 0.7 * ll + 0.5 * (r.x * r.x + r.y * r.y));
-    let far = sign * left(q, time);
+    let far = once::double(sign * left(q, time));
     // The roundings, counted at their worst, are less than this.
-    ((way - far) + (4.33e-16 * (o.span * size) + 2.4e-16 * far.abs() + 2.0 * pace * o.span + TINY), l)
+    ((way - far) + (8.66e-16 * (o.span * size) + 2.4e-16 * far.abs() + 4.0 * pace * o.span + TINY), l)
 }
 
 /// A hold that is shorter by no more than this, whatever its roundings are.
@@ -891,19 +899,23 @@ fn shrunk(h: f64, by: f64) -> f64 {
     max(h - max(by - 4.5e-16 * h, 0.0), 0.0)
 }
 
-/// By how much the bound may be above its chord between two times that are `by` apart, where the end is free and falls at `falls`; `l` is what is left of
+/// By how much `bound` may be above its chord between two times that are `by` apart, where the end is free and falls at `falls`; `l` is what is left of
 /// the first. With a given end it is convex.
 #[inline(always)]
 #[total]
 fn bent(falls: f64, free: bool, l: f64, by: f64) -> f64 {
-    if free { 1.000001 * max(falls - l, 0.0) * (by * by) } else { 0.0 }
+    if free { 2.000002 * max(falls - l, 0.0) * (by * by) } else { 0.0 }
 }
 
 /// Whether no motion of a time between these two that ends no more than `end` faster than the target gets there. For the same ramps the bound is a
 /// convex function of the time.
 #[inline(always)]
 #[total]
-fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> bool {
+fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end × specs.Small-room pace × specs.Timely from × specs.Timely to }
+    ensures behind { result ≡ true → specs.Stays-behind q.now sign end pace from to }
+{
     let own = sign * q.both.high;
     let falls = -(sign * q.f);
     let mut last = to;
@@ -967,8 +979,8 @@ fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> 
         } else {
             (if free { o.up } else { o.up * part }, if free { r.h } else { min(r.h / part, r.k / other) })
         };
-        let root = (rate * rate - 4.0 * bend * over).sqrt();
-        let step = if rate > 0.0 { if bend > 0.0 { 0.45 * (rate + root) / bend } else { most } } else { -1.8 * over / (root - rate) };
+        let root = (rate * rate - 2.0 * bend * over).sqrt();
+        let step = if rate > 0.0 { if bend > 0.0 { 0.45 * (rate + root) / bend } else { most } } else { -0.9 * over / (root - rate) };
         let mut step = min(step, most);
         let mut done = false;
         for _ in 0..4 {
