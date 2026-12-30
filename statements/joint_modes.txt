@@ -24,8 +24,11 @@ ghost
   { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt,
   Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning }
   ;
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use moment, tick };
 ghost { from Rattle.motion.specs.Quick use Timed };
-ghost { from reals.Rational.Rat use ℚ };
+ghost { from Rattle.pairs.specs use exact };
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌<◌ as ◌≺◌ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 use crate::motion::Motion;
 use::motion::cycles::{ ended_counted as ended_cycle, reading as own_reading, sample_cycle_counted };
@@ -37,7 +40,7 @@ use::motion::ticks::{ ended_tick, instant as set_instant, sample_tick, ticks };
 use ramps::fixed::{ F, at_most, blank, set_constant, set_decode, set_times };
 use ramps::nat::{ D, constant, decode, plus, times };
 use ramps::near::{ self, N };
-use pairs::exact::{ Pair, two_prod };
+use pairs::exact::{ Pair, two_prod, two_sum };
 use pairs::pair::{ above, exactly };
 use shared_motion::jerk as shared;
 use shared_motion::near::state;
@@ -64,6 +67,20 @@ pub const START: Clock =
   ensures size { result.1 ≤ 1074 }
 #[total] pub fn near_time(clock: &Clock, cycle: f64) -> N
   ensures { result ≡ on clock.now cycle }
+#[inline(always)] #[total] pub fn paired(clock: &Clock, cycle: f64) -> Option<Pair>
+  requires { Regular cycle }
+  ensures { Each result λ at. Since (on clock.now cycle) at }
+#[inline(always)] #[total] pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64)>
+  requires { Since (exact at) at }
+  ensures { Each result λ out. Answers m.now (snap whole m.now (exact at)) out }
+#[total] pub fn cycled(m: &Motion, count: u64, cycle: f64) -> Option<State>
+  ensures
+    { Each result λ out. Regular cycle
+  × (qzero ≺ moment count (to_bits cycle))
+  × StateAt m.now (moment count (to_bits cycle)) (Ok out) }
+  ensures bounds
+    { Each result λ out. BoundsAt m.now (moment count (to_bits cycle)) (Ok out)
+  × ArrivesAt m.now (moment count (to_bits cycle)) (Ok out) }
 #[total] pub fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
   requires { Regular cycle }
   ensures { Each result λ out. Answers m.now (instant whole m.now clock.now cycle) out }
@@ -193,6 +210,7 @@ pub mod timing;
 
 == rattle/joint_modes/src/motion.rt
 #![dialect(Rattle)]
+use crate::clock::cycled;
 use group_motion::group::Pace;
 use motion::cycles;
 use motion::input::{ Error, State };
@@ -445,6 +463,8 @@ pub mod HeldLow
 pub mod Costing
 pub mod Lasting
 pub mod RowKept
+pub mod Eased
+pub mod Whole
 pub mod Mingled
 pub mod Throughout
 pub mod Jerky

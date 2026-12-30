@@ -1,4 +1,4 @@
-"""Motion planning over the proved solvers: `plan` one joint, or `plan_axes` several, then `sample`.
+"""Motion planning over a proved planner: `plan` one joint, or `plan_axes` several, then `sample`.
 
     import motion
     trajectory = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=2, j_max=10)
@@ -53,10 +53,10 @@ class InvalidInput(Error):
 
 
 class TrajectoryDuration(Error):
-    """The fastest motion takes more than 7000 s, under the limits that the solver was given.
+    """The request keeps every rule, and no motion of at most 7000 s was found.
 
-    Those are the caller's, or for a current state past one, that limit raised by about a relative
-    1e-12. Or, rarely, no motion was found that passes the library's own check, although there is one.
+    If all limits are given and every motion takes longer, this is always the answer. It can also be the answer although there is one that
+    is short enough: the library checks each motion that it finds, and returns none that does not pass. That is rare.
     """
 
 
@@ -78,7 +78,7 @@ class Unbounded(Error):
 
 
 class LimitRange(Error):
-    """The fastest motion might need 1e9 or more where a limit is math.inf.
+    """The request keeps every rule, and no motion was found that needs only numbers below 1e9 where a limit is math.inf.
 
     Or a limit is zero, and the speed or acceleration that it keeps as it is is not from 1e-6 to below 1e9 in size.
     """
@@ -236,13 +236,13 @@ def _call(name, *arguments):
 
 _ERRORS = {
     1: (InvalidInput, "a value is not finite or outside the accepted range"),
-    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s, or none was found"),
+    2: (TrajectoryDuration, "no motion of at most 7000 s was found"),
     3: (NoLine, "its speeds, accelerations and way are not in one ratio to those of the other joints on the line, or no motion on "
         "the line is within the limits of all"),
     4: (SpeedLimit, "after its own end it would pass v_max before the last joint ends"),
     6: (NoMotion, "a limit is zero, and no motion of any duration keeps to the limits"),
     7: (Unbounded, "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion"),
-    8: (LimitRange, "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
+    8: (LimitRange, "no motion was found that needs only numbers below 1e9 where there is no limit, or a zero limit keeps a speed or an "
         "acceleration that is not from 1e-6 to below 1e9"),
     9: (FloatSettings, "this thread does not round to nearest, or flushes subnormal numbers to zero, as after loading code built "
         "with -ffast-math"),
@@ -897,8 +897,8 @@ def span(motions):
     `motions` is what `plan_joints` or `plan_axes` returned, or any other list of trajectories, at least one, that start together.
     It is read to its end first, so an iterator has to end.
     `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
-    is off or at its target already, which ends at 0. The joints of a moving group have the same duration, as the same number.
-    Those of a group from rest to rest arrive together too, but their durations can differ by rounding: do not ask
+    is off or at its target already, which ends at 0. The joints of a group of `plan_joints` have the same duration, as the same number.
+    Those of `plan_axes` arrive together too, but their durations can differ by rounding: do not ask
     first == last to learn whether joints arrived together. The motions are compared exactly.
     """
     motions = _items("motions", motions)

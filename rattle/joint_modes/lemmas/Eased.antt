@@ -1,0 +1,612 @@
+-- The jerk limit without room, of the joints of a group whose limits were not raised.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Drives, Smooth, Uneven
+from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, plain-Joint
+use Rattle.group_motion.specs as B
+from Rattle.group_motion.specs use
+    All-taken, Arranged-as, Asks, Coasted, Coasts, Evenly, Left, level, Motions, Said-as, Sound, Taken, Together-as, asking, bare, head-or, tail, others, woven, cap, copied, den, facing, firsts, flip, jerky, key, leads, Least, num, part, Share, some-jerky, way, inert, inputs, is-placed, placed, plainly, planned, ramps, seconds, Solved, Unsolved
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.specs use All-exact, Alone, Alone-as, Alones, Besides, Exact-one, Motions-at, crowd, dealt, endless, grouped, member, members, owns, shares
+from Rattle.joint_modes.specs.Lemmas.Lists use crowd-in, crowd-out, some-at, some-inside
+from Rattle.joint_modes.specs.Lemmas.Origin use members-more, more, rows-length
+from Rattle.joint_modes.types use Own, Shared, joints-Joint, joints-Plan, motion-Motion
+from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, Sees, lower-of
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
+from Rattle.motion.specs use Finite, Limit, extended, extended-at, frozen-at, infinity, overflow, served, value, zero?
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.Served use kinds
+from Rattle.motion.specs.Rules use HoldsEven, HoldsFor
+from Rattle.motion.specs.Seen use Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, Holding, Sees-jerk, Sees-plain, Sided-raised, Worded, rate as rate-of, top as top-of
+from Rattle.motion.specs.Lemmas.Calm use served-low
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use mag-pos, mono, negated, nonneg, strict, value-one, zero-of, value-to_bits, zero-word
+from Rattle.motion.specs.Reason use Holds
+from Rattle.motion.specs.Sides use HoldsSided, a-low, sided, v-low
+from Rattle.motion.types use sample-Trajectory, JerkLimit, Position, Velocity, input-Control, input-Input
+from Rattle.pairs.specs use Pair, size as magnitude
+from Rattle.shared_motion.specs use Ends, Formed, Itself, Jerks-shared, Levelled, ONE, Size
+from Rattle.shared_motion.specs.Lemmas.JerkLimit use constant-keeps, followed-keeps, levelled-keeps, own-keeps
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Lift, List, None, Ok, Some, [], cond, eqb, false, length, ltb, min, not, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌, ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-lt
+from RattleSep.Proofs.Ieee.Fits use sub-fits
+from RattleTriples.Tests use T
+from native.List use get_elem?
+from native.Rat use total, ≤_antisymm
+from reals.Rational.Rat use ℚ, computes, nat, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- What is asked of a joint with a jerk limit.
+abbrev pub Eases : input-Input → sample-Shared → Type 0
+Eases i m = eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks-shared m (value (to_bits i.limits.j_max))
+
+-- ---- The limit is a number
+
+abbrev Ranging : ℚ → Type 0
+Ranging x = (Q0 ≼ x) × (x ≼ 1000000000 // 1)
+
+served-range : (l : ℕ) → l < 2 ^ 64 → served l ≡ true → eqb l infinity ≡ false → Ranging (value l)
+served-range l word s some = (served-low l word s, elim (kinds l s) [
+    | inl e ↦ absurd (false≢true (sym some ∙ grind (e)))
+    | inr (inl z) ↦ lin (zero-of l word z) (reify atom) unfold follows in tt
+    | inr (inr h) ↦ total _ _ h.1
+  ])
+
+holds-low : (i : input-Input) → T (fits binary64 i.limits.j_max) → eqb (to_bits i.limits.j_max) infinity ≡ false → Holds i JerkLimit → Ranging (value (to_bits i.limits.j_max))
+holds-low i fit some h = sides (sided i) h
+  where
+    J : ℕ
+    J = to_bits i.limits.j_max
+    even : (e : Bool) → HoldsFor e i JerkLimit → Ranging (value J)
+    even true h = served-range J (to_bits-lt binary64 _ fit) h some
+    even false h = served-range J (to_bits-lt binary64 _ fit) h some
+    sides : (b : Bool) → cond b (HoldsSided i.control i JerkLimit) (HoldsEven i JerkLimit) → Ranging (value J)
+    sides true h = (total _ _ (limit-pos J h), total _ _ h.1)
+    sides false h = even (extended i) h
+
+pub taken-range : (i : input-Input) → T (fits binary64 i.limits.j_max) → eqb (to_bits i.limits.j_max) infinity ≡ false → Taken i → Ranging (value (to_bits i.limits.j_max))
+taken-range i fit some h = go (not (sided i) && inert i) h
+  where
+    J : ℕ
+    J = to_bits i.limits.j_max
+    open-low : (c : input-Control) → extended-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) J ≡ true → served J ≡ true
+    open-low Position h = grind_qf only (h)
+    open-low Velocity h = grind_qf only (h)
+    go : (b : Bool) → cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity)) → Ranging (value J)
+    go true h = served-range J (to_bits-lt binary64 _ fit) (open-low i.control h.0.0.0) some
+    go false h = holds-low i fit some (h.0 JerkLimit)
+
+-- ---- One planned joint
+
+-- What the planner promises of the answer besides its limits.
+abbrev pub Mixes : mixed-Either → Type 0
+Mixes (Jerk q) = (Q0 ≼ val q.mix) × (val q.mix ≼ 1 // 1)
+Mixes (Plain q) = ⊤
+
+abbrev pub Known : (r : ℚ) → input-Input → plain-Joint × mixed-Either → Type 0
+Known r i (x, q) = (full : Bool) × (t : ℚ) × Sees full i r t x × Worded x.limits × Mixes q
+
+served-limit : (l : ℕ) → served l ≡ true → eqb l infinity ≡ false → zero? l ≡ false → Limit l
+served-limit l s some whole = elim (kinds l s) [
+    | inl e ↦ absurd (false≢true (sym some ∙ grind (e)))
+    | inr (inl z) ↦ absurd (false≢true (sym whole ∙ grind_qf only (z)))
+    | inr (inr h) ↦ h
+  ]
+
+planned-limit : (i : input-Input) → planned i ≡ true → eqb (to_bits i.limits.j_max) infinity ≡ false → Taken i → Limit (to_bits i.limits.j_max)
+planned-limit i on some h = sides (sided i) ((subst (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) out h).0 JerkLimit)
+  where
+    J : ℕ
+    J = to_bits i.limits.j_max
+    moves : inert i ≡ false
+    moves = grind_qf only (on)
+    out : (not (sided i) && inert i) ≡ false
+    out = grind_qf only (moves)
+    whole : (c : input-Control) → frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) J ≡ false → zero? J ≡ false
+    whole Position h = grind_qf only (h)
+    whole Velocity h = grind_qf only (h)
+    some-j : zero? J ≡ false
+    some-j = whole i.control (grind_qf only (moves))
+    even : (e : Bool) → HoldsFor e i JerkLimit → Limit J
+    even true h = served-limit J h some some-j
+    even false h = served-limit J h some some-j
+    sides : (b : Bool) → cond b (HoldsSided i.control i JerkLimit) (HoldsEven i JerkLimit) → Limit J
+    sides true h = h
+    sides false h = even (extended i) h
+
+-- The limits that count for the start have the rates of the given ones.
+same-jerk : (i : input-Input) (s : one_check-State) (l m : one_check-Limits) → Holding i s l m ⊎ ((sided i ≡ true) × Sided-raised s l m) → m.j_max ≡ l.j_max
+same-jerk i s l m (inl (inl e)) = ap (λ x. x.j_max) e
+same-jerk i s l m (inl (inr h)) = h.3
+same-jerk i s l m (inr h) = h.1.4
+
+none-is : magnitude Q0 ≡ Q0
+unfolding computes
+none-is = refl
+
+-- Without an acceleration at the start there is nothing to raise.
+same-rate : (i : input-Input) (s : one_check-State) (l m : one_check-Limits) → val s.a ≡ Q0 → Q0 ≼ val l.a_max
+    → Holding i s l m ⊎ ((sided i ≡ true) × Sided-raised s l m) → val m.a_max ≡ val l.a_max
+same-rate i s l m flat low (inl (inl e)) = ap (λ x. val x.a_max) e
+same-rate i s l m flat low (inl (inr (_, _, (up, inl e), _, _, _))) = e
+same-rate i s l m flat low (inl (inr (_, _, (up, inr e), _, _, _))) =
+    let none : val m.a_max ≡ Q0 = e ∙ ap magnitude flat ∙ none-is in
+    let down' : val m.a_max ≼ val l.a_max = subst (λ x. x ≼ val l.a_max) (sym none) low in
+    ≤_antisymm _ _ down' up
+same-rate i s l m flat low (inr (_, (_, _, (up, inl e), _, _))) = e
+same-rate i s l m flat low (inr (_, (_, _, (up, inr e), _, _))) =
+    let down' : val m.a_max ≼ val l.a_max = subst (λ x. x ≼ val l.a_max) (sym (e ∙ flat)) low in
+    ≤_antisymm _ _ down' up
+
+pub said-eases : (u r : ℚ) (i : input-Input) (d : ℕ) (q : plain-Joint × mixed-Either) (m : sample-Shared) → T (fits binary64 i.limits.j_max) → planned i ≡ true → Taken i
+    → Known r i q → Formed m → Said-as u r i d q m → Eases i m
+said-eases u r i d (x, Jerk q) m fit on taken (full, t, (_, _, (l, held, sees)), worded, weight) form (jerky, h) some =
+    let given : Limits-jerk full i r x.current x.target t l =
+          (subst (λ b. cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+              (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)) jerky sees).1 in
+    let j-is : m.j ≡ to_bits i.limits.j_max = h.3 ∙ ap to_bits (same-jerk i x.current l x.limits held ∙ of (sided i) given) in
+    subst (λ w. Jerks-shared m (value w)) j-is
+      (own-keeps m form
+        (λ _. (lin (weight.0 & ap value h.6.0 & h.6.1) (reify atom) unfold follows in tt, lin (weight.1 & ap value h.6.0 & h.6.1) (reify atom) unfold follows in tt))
+        (λ two. absurd (omega (h.0, two))) (h.4.5, h.4.6))
+  where
+    of : (b : Bool) → cond b (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r x.current x.target t l)
+          (Given-jerk full i.limits r x.current x.target t l) → l.j_max ≡ i.limits.j_max
+    of true h = h.0
+    of false h = h.0
+said-eases u r i d (x, Plain q) m fit on taken (full, t, (_, _, (l, held, sees)), worded, weight) form (plain, (z, _, h)) some =
+    let slow : placed i ≡ false = grind_qf only (plain, some) in
+    let given = own plain sees in
+    let J = val i.limits.j_max in
+    let lim = planned-limit i on some taken in
+    let fine : IsFinite i.limits.j_max = finite-is _ fit (limit-finite _ lim) in
+    let is : value (to_bits i.limits.j_max) ≡ J = value-to_bits _ fine fit in
+    let above : Q0 ≺ J = subst (λ x. Q0 ≺ x) is (limit-pos _ lim) in
+    let rate-is : val l.a_max ≡ J = of (sided i) given.1 ∙ ap val (turning slow) in
+    let rates : val x.limits.a_max ≡ J =
+          same-rate i x.current l x.limits given.0.4 (lin (rate-is & total _ _ above) (reify atom) unfold follows in tt) held ∙ rate-is in
+    let level' = levels slow h in
+    let low : Finite (to_bits x.limits.a_max) = subst Finite level'.3 form.2.3 in
+    subst (Jerks-shared m) (value-to_bits _ (finite-is _ worded.1 low) worded.1 ∙ rates ∙ sym is) (levelled-keeps d _ z m level' form)
+  where
+    own : {b : Bool} → b ≡ true
+        → cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
+        → Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l
+    own {b = true} e h = h
+    own {b = false} e h = absurd (false≢true e)
+    of : (b : Bool) → cond b (Given-plain-sides full (top-of i.control i.limits) (lower-of i.control i.limits) (val (rate-of i.control i.limits)) r x.current x.target t l)
+          (Given-plain full (top-of i.control i.limits) (val (rate-of i.control i.limits)) r x.current x.target t l) → val l.a_max ≡ val (rate-of i.control i.limits)
+    of true h = h.2
+    of false h = h.3
+    turning : placed i ≡ false → rate-of i.control i.limits ≡ i.limits.j_max
+    turning e = turn i.control e
+      where
+        turn : (c : input-Control) → is-placed c ≡ false → rate-of c i.limits ≡ i.limits.j_max
+        turn Position e = absurd (false≢true (sym e))
+        turn Velocity e = refl
+    levels : {b : Bool} → b ≡ false
+        → cond b
+            (Levelled 2 d (to_bits x.limits.a_max) z m
+             × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0)
+            (Levelled 1 d (to_bits x.limits.a_max) z m
+             × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a))
+        → Levelled 1 d (to_bits x.limits.a_max) z m
+    levels {b = true} e h = absurd (false≢true (sym e))
+    levels {b = false} e h = h.0
+
+-- ---- The others
+
+plain-line : (i : input-Input) → ramps i ≡ true → eqb (to_bits i.limits.j_max) infinity ≡ false → ⊥
+plain-line i on some = absurd (grind_qf only (on, some))
+
+-- A joint that is not planned goes on as it is, or has no jerk limit.
+other-eases : (i : input-Input) (d : ℕ) (m : sample-Shared) → T (fits binary64 i.limits.j_max) → Taken i → planned i ≡ false → Formed m
+    → cond (inert i) (Coasted i d m) (Evenly i d m) → Eases i m
+other-eases i d m fit taken off form h some = go (inert i) refl h
+  where
+    go : (b : Bool) → inert i ≡ b → cond b (Coasted i d m) (Evenly i d m) → Jerks-shared m (value (to_bits i.limits.j_max))
+    go true e h = constant-keeps _ _ _ _ m _ h.5 h.2 (total _ _ form.9) (taken-range i fit some taken).0
+    go false e h = absurd (plain-line i (grind_qf only (off, e)) some)
+
+abbrev pub Ease-all : List input-Input → List sample-Shared → Type 0
+Ease-all [] ms = ⊤
+Ease-all (i ∷ is) [] = ⊥
+Ease-all (i ∷ is) (m ∷ ms) = Eases i m × Ease-all is ms
+
+abbrev pub Known-all : (r : ℚ) → List (input-Input × Pair) → List (plain-Joint × mixed-Either) → Type 0
+Known-all r js found =
+    (n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? js n ≡ Some a → get_elem? found n ≡ Some q → Known r a.0 q
+
+abbrev pub Fit-all : List input-Input → Type 0
+Fit-all [] = ⊤
+Fit-all (i ∷ is) = T (fits binary64 i.limits.j_max) × Fit-all is
+
+pub row-eases : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (ms : List sample-Shared)
+    → Fit-all is → All-taken is → Known-all r (asking is ws) found → Motions u r t is ws found ms → Ease-all is ms
+row-eases u r t [] ws found ms fit taken known h = tt
+row-eases u r t (i ∷ is) [] found ms fit taken known h = absurd h
+row-eases u r t (i ∷ is) (w ∷ ws) found [] fit taken known h = absurd h
+row-eases u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) fit taken known (d, _, form, h) =
+    step (planned i) refl (λ found. row-eases u r t is ws found ms fit.1 (λ n x at. taken (suc n) x at)) known h
+  where
+    step : (b : Bool) → planned i ≡ b → ((found : List (plain-Joint × mixed-Either)) → Known-all r (asking is ws) found → Motions u r t is ws found ms → Ease-all is ms)
+        → Known-all r (cond b ((i, w) ∷ asking is ws) (asking is ws)) found
+        → cond b
+            ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r i d q m × Motions u r t is ws rest ms)
+            (cond (inert i) (Coasted i d m) (Evenly i d m) × Motions u r t is ws found ms)
+        → Eases i m × Ease-all is ms
+    step true e go known (q, rest, is', said, h) =
+        let known' = subst (Known-all r ((i, w) ∷ asking is ws)) is' known in
+        (said-eases u r i d q m fit.0 e (taken 0 i refl) (known' 0 (i, w) q refl refl) form said, go rest (λ n a x at at'. known' (suc n) a x at at') h)
+    step false e go known (one, h) = (other-eases i d m fit.0 (taken 0 i refl) e form one, go found known h)
+
+-- ---- What the planner promises of each
+
+at-first : (qs : List (plain-Joint × mixed-Either)) (n : ℕ) (q : plain-Joint × mixed-Either) → get_elem? qs n ≡ Some q
+    → (get_elem? (firsts qs) n ≡ Some q.0) × (get_elem? (seconds qs) n ≡ Some q.1)
+at-first [] n q at = absurd (grind (at))
+at-first (x ∷ qs) zero q at = let is = some-injective _ _ at in ((λ n. Some (is n).0), (λ n. Some (is n).1))
+at-first (x ∷ qs) (suc n) q at = at-first qs n q at
+
+mixes : (t : Float) (k : Kind) (q : mixed-Either) → Mixed-Drives table t k q → Mixes q
+mixes t (Jerky k) (Jerk q) h = (h.1.1, h.1.2)
+mixes t (Jerky k) (Plain q) h = absurd h.lower
+mixes t (Smooth k) (Jerk q) h = absurd h.lower
+mixes t (Smooth k) (Plain q) h = tt
+mixes t (Uneven k l) (Jerk q) h = (h.0.1.1, h.0.1.2)
+mixes t (Uneven k l) (Plain q) h = absurd h.lower
+mixes t (Leaning k) (Jerk q) h = absurd h.lower
+mixes t (Leaning k) (Plain q) h = tt
+
+none-asked : (js : List (input-Input × Pair)) (n : ℕ) (a : input-Input × Pair) → length js ≡ 0 → get_elem? js n ≡ Some a → ⊥
+none-asked [] n a len at = absurd (grind (at))
+none-asked (_ ∷ _) n a len at = absurd (omega (len))
+
+solved-known : (is : List input-Input) (ws : List Pair) (pace : group-Pace) (u r : ℚ) (t : ℕ) (found : List (plain-Joint × mixed-Either))
+    → Solved false is ws pace u r t found → Known-all r (asking is ws) found
+solved-known is ws pace u r t found (whole, beat, xs, ws', T, c, _, (_, wl, asks), used, (_, wx, _, _, _, (kinds', _, drives, _)), _, words, _) n a q at at' =
+    let both = at-first found n q at' in
+    let asked : get_elem? xs n ≡ Some q.0 = subst (λ ys. get_elem? ys n ≡ Some q.0) used.lower both.0 in
+    let wait = some-at ws' n (subst (λ k. n < k) (sym wl) (some-inside (asking is ws) n a at)) in
+    let one = drives n q.1 both.1 in
+    (whole n, val T, (asks n a q.0 wait.0 at asked wait.1).0, words n q.0 asked, mixes one.0 (kinds' n) q.1 one.2)
+
+pub together-eases : (is : List input-Input) (ws : List Pair) (pace : group-Pace) (g : group-Plan) → Fit-all is → Together-as false is ws pace g → Ease-all is g.motions
+together-eases is ws pace g fit ((taken, _, _), _, _, _, (u, r, found, _, h, found-by)) =
+    row-eases u r g.duration is ws found g.motions fit taken (go (eqb (length (asking is ws)) 0) refl found-by) h
+  where
+    go : (b : Bool) → eqb (length (asking is ws)) 0 ≡ b
+        → cond {2} b (Lift {0, 1} (false ≡ false) × Unsolved is ws pace g.duration) (Solved false is ws pace u r g.duration found)
+        → Known-all r (asking is ws) found
+    go true e h = λ n a q at at'. absurd (none-asked (asking is ws) n a (grind_qf only (e)) at)
+    go false e h = solved-known is ws pace u r g.duration found h
+
+-- ---- On a line
+
+-- The least limit of the line, and with it what each joint allows.
+abbrev Shared-out : Bool → ℕ → ℕ → input-Input → line-Member → ℕ → Type 0
+Shared-out e k c r m w = (a : ℕ) × Share (cap (facing (num c r m.input) e) k m.input) (num c r m.input) (den c r m.input) a × (w ≤ₙ a)
+
+least-in : (d : Bool) (k c : ℕ) (r : input-Input) (ms : List line-Member) (w : ℕ) → Least d k c r ms w → (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true
+    → Shared-out d k c r m w
+least-in d k c r [] w h n m at on = absurd (grind (at))
+least-in d k c r (x ∷ ms) w h n m at on = go (λ w' l n at. least-in d k c r ms w' l n m at on) x.line refl h n at
+  where
+    go : ((w' : ℕ) → Least d k c r ms w' → (n : ℕ) → get_elem? ms n ≡ Some m → Shared-out d k c r m w') → (b : Bool) → x.line ≡ b
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r x.input) d) k x.input) (num c r x.input) (den c r x.input) a × Least d k c r ms b' × (w ≡ min a b')) (Least d k c r ms w)
+        → (n : ℕ) → get_elem? (x ∷ ms) n ≡ Some m → Shared-out d k c r m w
+    go rec true e (a, b', s, l, is) zero at = subst (λ y. Shared-out d k c r y w) (some-injective _ _ at) (a, s, grind (is))
+    go rec true e (a, b', s, l, is) (suc n) at =
+        let i = rec b' l n at in
+        let up = i.2 in
+        (i.0, i.1, grind (is, up))
+    go rec false e l zero at = absurd (false≢true (sym e ∙ ap (λ y. y.line) (some-injective _ _ at) ∙ on))
+    go rec false e l (suc n) at = rec w l n at
+
+room-enough : 1000000000 // 1 ≼ overflow
+unfolding computes
+room-enough = tt
+
+-- The reference at the speed V' makes this joint at most as fast as its limit l.
+follower-limit : (l n d a w : ℕ) → l ≢ infinity → Q0 ≼ value l → Q0 ≺ value d → Share l n d a → w ≤ₙ a → (Q0 ≼ value w) × (value w ≼ 1000000000 // 1) → value (bare n) ⊠ value w ≼ value d ⊠ value l
+follower-limit l n d a w some' l0 dp (inl (inl e, _)) up lw = absurd (some' e)
+follower-limit l n d a w some' l0 dp (inl (inr z, _)) up lw =
+    let none : value (bare n) ≡ Q0 = ap value z ∙ zero-word in
+    lin (multiple (value w) none & (total _ _ dp ✕ l0)) (reify atom) unfold follows in tt
+follower-limit l n d a w some' l0 dp (inr (_, some, (None, h, e))) up lw =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ l0) (reify atom) unfold follows in tt in
+    let n0 = nonneg (bare n) omega in
+    let is = mag-pos _ q0 in
+    let w1 : value w ≼ overflow = lin (lw.1 & room-enough) (reify atom) unfold follows in tt in
+    lin (h & is & (n0 ✕ w1)) (reify atom) unfold follows in tt
+follower-limit l n d a w some' l0 dp (inr (_, some, (Some x, h, e))) up lw =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ l0) (reify atom) unfold follows in tt in
+    let n0 = nonneg (bare n) omega in
+    let is = mag-pos _ q0 in
+    let word : x ≡ h.0 = elim h.5 [ | inl p ↦ p.1 | inr p ↦ absurd (p.0 q0) ] in
+    let small : h.0 <ₙ 2 ^ 63 = let t = h.1 in omega (t) in
+    let le : w ≤ₙ h.0 = omega (up, e, word) in
+    let w1 = mono w h.0 le small in
+    lin (h.2 & is & (n0 ✕ w1)) (reify atom) unfold follows in tt
+
+-- Some joint on the line has a jerk limit, so the reference has one.
+jerky-on : (ms : List line-Member) (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → jerky m.input ≡ true → some-jerky ms ≡ true
+jerky-on [] k m at on j = absurd (grind (at))
+jerky-on (x ∷ ms) zero m at on j =
+    let own : (x.line && jerky x.input) ≡ true = subst (λ y. (y.line && jerky y.input) ≡ true) (sym (some-injective _ _ at)) (λ n. on n && j n) in
+    λ n. own n || some-jerky ms
+jerky-on (x ∷ ms) (suc k) m at on j = let rest = jerky-on ms k m at on j in grind_qf only (rest)
+
+leader-jerky : (b : Bool) (r : line-Member) → leads b r ≡ true → b ≡ true → jerky r.input ≡ true
+leader-jerky b r h e = grind_qf only (h, e)
+
+-- The ratio of the reference to itself is 1.
+own-ratio : (x : ℕ) → bare (cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) x (flip x))) ≡ cond (eqb (bare x) 0) ONE (bare x)
+own-ratio x = pick (eqb (bare x) 0) (ltb x 9223372036854775808)
+  where
+    pick : (b c : Bool) → bare (cond b ONE (cond c x (flip x))) ≡ cond b ONE (bare x)
+    pick true c = omega
+    pick false true = omega
+    pick false false = omega
+
+past-billion : 1000000001 // 1 ≼ overflow
+unfolding computes
+past-billion = tt
+
+-- What a limit allows a reference with the ratio 1 is a number.
+share-finite : (l n d a : ℕ) → l ≢ infinity → Ranging (value l) → value (bare n) ≡ value d → Q0 ≺ value d → Share l n d a → a <ₙ infinity
+share-finite l n d a some range one dp (inl (inl e, _)) = absurd (some e)
+share-finite l n d a some range one dp (inl (inr z, _)) =
+    let none : value (bare n) ≡ Q0 = ap value z ∙ zero-word in
+    absurd (dp (lin (none & one) (reify atom) unfold follows in tt))
+share-finite l n d a some range one dp (inr (_, _, (None, h, e))) =
+    let d0 = total _ _ dp in
+    let q0 : Q0 ≼ value l ⊠ value d = lin (d0 ✕ range.0) (reify atom) unfold follows in tt in
+    let is = mag-pos _ q0 in
+    absurd (dp (lin (h & is & multiple overflow one & d0 ✕ range.1 & d0 ✕ past-billion) (reify atom) unfold follows in tt))
+share-finite l n d a some range one dp (inr (_, _, (Some x, h, e))) =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ range.0) (reify atom) unfold follows in tt in
+    let word : x ≡ h.0 = elim h.5 [ | inl p ↦ p.1 | inr p ↦ absurd (p.0 q0) ] in
+    let small = h.1 in
+    omega (e, word, small)
+
+size-bare : (n : ℕ) → n <ₙ 2 ^ 64 → Size (value n) (value (bare n))
+size-bare n h =
+    let cases : (n <ₙ 2 ^ 63) ⊎ (2 ^ 63 ≤ₙ n) = omega in
+    elim cases [
+      | inl low ↦
+        let e : bare n ≡ n = omega (low) in
+        let p = nonneg n low in
+        subst (λ x. Size (value n) (value x)) (sym e) (lin p (reify atom) unfold follows in tt, lin p (reify atom) unfold follows in tt)
+      | inr up ↦
+        let small : bare n <ₙ 2 ^ 63 = omega in
+        let e : bare n + 2 ^ 63 ≡ n = omega (h, up) in
+        let is : value n ≡ qneg (value (bare n)) = ap value (sym e) ∙ negated (bare n) small in
+        let p = nonneg (bare n) small in
+        (lin is (reify atom) unfold follows in tt, lin (is & p) (reify atom) unfold follows in tt)
+    ]
+
+-- The words of the numbers of a joint.
+abbrev Words : input-Input → Type 0
+Words i = (to_bits i.current.v < 2 ^ 64) × (to_bits i.target.v < 2 ^ 64) × (to_bits i.current.a < 2 ^ 64) × (to_bits i.target.a < 2 ^ 64) × (way i < 2 ^ 64)
+
+either-way : (b : Bool) (x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → cond b x y < 2 ^ 64
+either-way true x y p q = p
+either-way false x y p q = q
+
+words : (i : input-Input) → Fit i → Words i
+words i fit =
+    (to_bits-lt binary64 _ fit.1, to_bits-lt binary64 _ fit.4, to_bits-lt binary64 _ fit.2, to_bits-lt binary64 _ fit.5,
+     either-way (placed i && is_finite i.target.p && is_finite i.current.p) _ _ (to_bits-lt binary64 _ (sub-fits binary64 i.target.p i.current.p)) omega)
+
+part-word : (c : ℕ) (i : input-Input) → Words i → part c i < 2 ^ 64
+part-word c i h =
+    either-way (eqb c 0) _ _ h.0 (either-way (eqb c 1) _ _ h.1 (either-way (eqb c 2) _ _ h.3
+      (either-way (eqb c 3) _ _ (either-way (eqb (to_bits i.limits.j_max) infinity) _ _ omega h.2)
+        (either-way (eqb c 5) _ _ (either-way (ltb (bare (to_bits i.current.a)) infinity) _ _ h.2 omega) h.4))))
+
+num-word : (c : ℕ) (r i : input-Input) → Words i → num c r i < 2 ^ 64
+num-word c r i h =
+    let p = part-word (key c r i) i h in
+    either-way (eqb (bare (part (key c r i) r)) 0) _ _ omega (either-way (ltb (part (key c r i) r) 9223372036854775808) _ _ p omega)
+
+den-above : (c : ℕ) (r i : input-Input) → Q0 ≺ value (den c r i)
+den-above c r i = go (part (key c r i) r) (eqb (bare (part (key c r i) r)) 0) refl
+  where
+    go : (x : ℕ) (b : Bool) → eqb (bare x) 0 ≡ b → Q0 ≺ value (cond b ONE (bare x))
+    go x true e = subst (λ y. Q0 ≺ y) (sym value-one) (λ no. lin no (reify atom) unfold follows in tt)
+    go x false e = subst (λ y. y ≺ value (bare x)) zero-word (strict 0 (bare x) (grind_qf only (e)) omega)
+
+-- The motion of the reference keeps to a limit within the least one, so its copy keeps to that of the joint.
+copied-eases : (c j k : ℕ) (r i : input-Input) (ms : List line-Member) (m : line-Member) (g : sample-Shared) → Least false 2 c r ms j → get_elem? ms k ≡ Some m → m.line ≡ true
+    → m.input ≡ i → num c r i < 2 ^ 64 → to_bits i.limits.j_max ≢ infinity → Q0 ≼ value (to_bits i.limits.j_max)
+    → (g.num ≡ ONE) × (g.den ≡ ONE) → Ranging (value j) → Jerks-shared g (value j) → Jerks-shared (copied c r i g) (value (to_bits i.limits.j_max))
+copied-eases c j k r i ms m g lj at on it nw some J0 ones range keeps =
+    let dp = den-above c r i in
+    let up = least-in false 2 c r ms j lj k m at on in
+    let share = subst (λ z. Share (to_bits z.limits.j_max) (num c r z) (den c r z) up.0) it up.1 in
+    let less = follower-limit (to_bits i.limits.j_max) (num c r i) (den c r i) up.0 j some J0 dp share up.2 range in
+    followed-keeps g (copied c r i g) (value (bare (num c r i))) (value j) (value (to_bits i.limits.j_max)) (λ l. refl) (refl, refl) ones (size-bare _ nw) less keeps
+
+-- The first motion of a group moves by itself.
+own-one : (u r : ℚ) (t : ℕ) (i : input-Input) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (g : sample-Shared) (gs : List sample-Shared)
+    → Motions u r t (i ∷ is) ws found (g ∷ gs) → Itself g
+own-one u r t i is [] found g gs h = absurd h
+own-one u r t i is (w ∷ ws) found g gs (d, _, _, h) = go (planned i) h
+  where
+    said : (q : plain-Joint × mixed-Either) → Said-as u r i d q g → Itself g
+    said (x, Jerk q) (_, h) = h.4
+    said (x, Plain q) (_, (z, _, h)) = placed-or (placed i) h
+      where
+        placed-or : (b : Bool)
+            → cond b
+                (Levelled 2 d (to_bits x.limits.a_max) z g
+                 × Ends g (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0)
+                (Levelled 1 d (to_bits x.limits.a_max) z g
+                 × Ends g (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a))
+            → Itself g
+        placed-or true h = h.0.5
+        placed-or false h = h.0.5
+    even : Evenly i d g → Itself g
+    even (_, (down, x, _, _, _, _, h)) = placed-or (placed i) h
+      where
+        placed-or : (b : Bool)
+            → cond b
+                (Levelled 4 d ONE (down, x) g × Ends g (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0)
+                (Levelled 3 d ONE (down, x) g × Ends g (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0)
+            → Itself g
+        placed-or true h = h.0.5
+        placed-or false h = h.0.5
+    other : (b : Bool) → cond b (Coasted i d g) (Evenly i d g) → Itself g
+    other true h = h.3.0
+    other false h = even h
+    go : (b : Bool)
+        → cond b
+            ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r i d q g × Motions u r t is ws rest gs)
+            (cond (inert i) (Coasted i d g) (Evenly i d g) × Motions u r t is ws found gs)
+        → Itself g
+    go true (q, _, _, h, _) = said q h
+    go false (h, _) = other (inert i) h
+
+abbrev pub Fit-members : List line-Member → Type 0
+Fit-members ms = (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → Fit m.input
+
+fit-inputs : (ms : List line-Member) → Fit-members ms → Fit-all (inputs ms)
+fit-inputs [] h = tt
+fit-inputs (m ∷ ms) h = ((h 0 m refl).8, fit-inputs ms (λ n x at. h (suc n) x at))
+
+fit-others : (ms : List line-Member) → Fit-members ms → Fit-all (others ms)
+fit-others [] h = tt
+fit-others (m ∷ ms) h = go m.line (fit-others ms (λ n x at. h (suc n) x at))
+  where
+    go : (b : Bool) → Fit-all (others ms) → Fit-all (cond b (others ms) (m.input ∷ others ms))
+    go true k = k
+    go false k = ((h 0 m refl).8, k)
+
+-- The joints on the line follow the reference, and the others have their own motions.
+woven-eases : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (gs : List sample-Shared)
+    → ((k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Eases m.input (copied c r m.input g))
+    → Ease-all (others ms) gs → Ease-all (inputs ms) (woven c r g ms gs)
+woven-eases c r g [] gs on off = tt
+woven-eases c r g (m ∷ ms) gs on off = go m.line refl (λ gs off. woven-eases c r g ms gs (λ k x at. on (suc k) x at) off) gs off
+  where
+    go : (b : Bool) → m.line ≡ b → ((gs : List sample-Shared) → Ease-all (others ms) gs → Ease-all (inputs ms) (woven c r g ms gs)) → (gs : List sample-Shared) → Ease-all (cond b (others ms) (m.input ∷ others ms)) gs
+        → Ease-all (m.input ∷ inputs ms) (cond b (copied c r m.input g ∷ woven c r g ms gs) (head-or g gs ∷ woven c r g ms (tail gs)))
+    go true e rest gs off = (on 0 m refl e, rest gs off)
+    go false e rest [] off = absurd off
+    go false e rest (x ∷ xs) off = (off.0, rest xs off.1)
+
+at-inputs : (ms : List line-Member) (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → get_elem? (inputs ms) k ≡ Some m.input
+at-inputs [] k m at = absurd (grind (at))
+at-inputs (x ∷ ms) zero m at = λ n. Some (some-injective _ _ at n).input
+at-inputs (x ∷ ms) (suc k) m at = at-inputs ms k m at
+
+apart : (x : ℕ) → eqb x infinity ≡ false → x ≢ infinity
+apart x e is = absurd (false≢true (sym e ∙ grind (is)))
+
+-- Without a raise every joint of the group keeps its own jerk limit.
+pub arranged-eases : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (g : group-Plan) → Fit-members ms → Arranged-as false ms ws pace g → Ease-all (inputs ms) g.motions
+arranged-eases ms ws pace g fit (inl (_, h)) = together-eases (inputs ms) ws pace g (fit-inputs ms fit) h
+arranged-eases ms ws pace g fit (inr (c, n, r, is, w, (_, taken, leading, _, (i, limits, is-is)), _, _, (x, xs, whole, same))) =
+    let (v, l, a, b, j, _, _, _, _, lj, i-is) = limits in
+    let at = leading.0.0 in
+    let leads' : leads (some-jerky ms) r ≡ true = leading.0.1 in
+    let on : r.line ≡ true = grind_qf only (leads') in
+    let fits' : T (fits binary64 i.limits.j_max) = subst (λ y. T (fits binary64 y.limits.j_max)) (sym i-is) (of_bits-fits binary64 j) in
+    let whole' = subst (λ ys. Together-as false ys (B.behind w ms ws) pace (record { cycles = g.cycles; duration = g.duration; motions = x ∷ xs })) is-is whole in
+    let all : Ease-all (i ∷ others ms) (x ∷ xs) = together-eases (i ∷ others ms) (B.behind w ms ws) pace (record { cycles = g.cycles; duration = g.duration; motions = x ∷ xs }) (fits', fit-others ms fit) whole' in
+    let (u', r', found, _, moves, _) = whole'.4 in
+    let one = own-one u' r' g.duration i (others ms) (B.behind w ms ws) found x xs moves in
+    subst (Ease-all (inputs ms)) (sym same)
+      (woven-eases c r.input x ms xs
+        (λ k m at' on' some.
+           let range = taken-range m.input (fit k m at').8 some (taken k m.input (at-inputs ms k m at')) in
+           let limited : jerky r.input ≡ true = leader-jerky _ r leads' (jerky-on ms k m at' on' (ap not some)) in
+           let own-some : eqb (to_bits r.input.limits.j_max) infinity ≡ false = grind_qf only (limited) in
+           let own = least-in false 2 c r.input ms j lj n r at on in
+           let j-real : j < infinity =
+                 let top' = share-finite _ _ _ own.0 (apart _ own-some)
+                       (taken-range r.input (fit n r at).8 own-some (taken n r.input (at-inputs ms n r at))) (ap value (own-ratio _)) (den-above c r.input r.input) own.1 in
+                 let le = own.2 in omega (top', le) in
+           let word : to_bits i.limits.j_max ≡ j = ap (λ y. to_bits y.limits.j_max) i-is ∙ word-bits j (omega (j-real)) in
+           let some-i : eqb (to_bits i.limits.j_max) infinity ≡ false = grind (word, j-real) in
+           let range-i = subst (λ y. Ranging (value y)) word (taken-range i fits' some-i (whole'.0.0 0 i refl)) in
+           copied-eases c j k r.input m.input ms m x lj at' on' refl (num-word c r.input m.input (words m.input (fit k m at'))) (apart _ some)
+             range.0 (one.5, one.6) range-i (subst (λ y. Jerks-shared x (value y)) word (all.0 some-i)))
+        all.1)
+
+-- ---- All joints
+
+abbrev pub Fit-joints : List joints-Joint → Type 0
+Fit-joints js = (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → Fit j.input
+
+fit-crowd : (js : List joints-Joint) → Fit-joints js → Fit-members (crowd js)
+fit-crowd [] h = λ n m at. absurd (grind (at))
+fit-crowd (j ∷ js) h = go (grouped j) refl (fit-crowd js (λ n x at. h (suc n) x at))
+  where
+    go : (b : Bool) → grouped j ≡ b → Fit-members (crowd js) → Fit-members (crowd (j ∷ js))
+    go false e rest = subst Fit-members (sym (crowd-out j js e)) rest
+    go true e rest = subst Fit-members (sym (crowd-in j js e)) first
+      where
+        first : Fit-members (member j ∷ crowd js)
+        first zero m at = subst (λ y. Fit y.input) (some-injective _ _ at) (h 0 j refl)
+        first (suc n) m at = rest n m at
+
+alones-exact : (js : List joints-Joint) (ms : List motion-Motion) → Alones js ms → All-exact js ms
+alones-exact [] [] h = tt
+alones-exact [] (_ ∷ _) h = absurd h.lower
+alones-exact (_ ∷ _) [] h = absurd h.lower
+alones-exact (_ ∷ _) (Shared m ∷ ms) h = absurd h.lower
+alones-exact (j ∷ js) (Own tr ∷ ms) h = (tt, alones-exact js ms h.1)
+
+alone-exact : (j : joints-Joint) (m : motion-Motion) → Alone-as j m → Exact-one j.input m
+alone-exact j (Own tr) h = tt
+alone-exact j (Shared m) h = absurd h.lower
+
+rested-exact : (js : List joints-Joint) (own : List motion-Motion) (moved : List sample-Trajectory) → Besides js own → length moved ≡ length (members js) → All-exact js (dealt js own (owns moved))
+rested-exact [] own moved h n = tt
+rested-exact (j ∷ js) [] moved h n = absurd h.lower
+rested-exact (j ∷ js) (m ∷ own) moved h n = go (grouped j) moved (λ xs. rested-exact js own xs h.1) h.0 (n ∙ members-more j js)
+  where
+    go : (b : Bool) (moved : List sample-Trajectory) → ((xs : List sample-Trajectory) → length xs ≡ length (members js) → All-exact js (dealt js own (owns xs)))
+        → cond {2} b (endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr)) (Alone-as j m)
+        → length moved ≡ more b (length (members js))
+        → All-exact (j ∷ js) (cond b (J.head-or m (owns moved)) m ∷ dealt js own (cond b (J.tail (owns moved)) (owns moved)))
+    go true [] rest a n = absurd omega
+    go true (x ∷ xs) rest a n = (tt, rest xs omega)
+    go false moved rest a n = (alone-exact j m a, rest moved n)
+
+shared-exact : (js : List joints-Joint) (own : List motion-Motion) (gs : List sample-Shared) → Besides js own → Ease-all (inputs (crowd js)) gs → All-exact js (dealt js own (shares gs))
+shared-exact [] own gs h k = tt
+shared-exact (j ∷ js) [] gs h k = absurd h.lower
+shared-exact (j ∷ js) (m ∷ own) gs h k = go (grouped j) gs (λ xs. shared-exact js own xs h.1) h.0 k
+  where
+    go : (b : Bool) (gs : List sample-Shared) → ((xs : List sample-Shared) → Ease-all (inputs (crowd js)) xs → All-exact js (dealt js own (shares xs)))
+        → cond {2} b (endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr)) (Alone-as j m)
+        → Ease-all (inputs (cond b [ member j ] [] ++ crowd js)) gs
+        → All-exact (j ∷ js) (cond b (J.head-or m (shares gs)) m ∷ dealt js own (cond b (J.tail (shares gs)) (shares gs)))
+    go true [] rest a k = absurd k
+    go true (x ∷ xs) rest a k = (k.0, rest xs k.1)
+    go false gs rest a k = (alone-exact j m a, rest gs k)
+
+-- The jerk limits without room, or the motions are those of a group whose limits were raised.
+pub motions-exact : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (p : joints-Plan) → Fit-joints js → Motions-at js ws pace p
+    → ◌⊎◌ {0, 1} (All-exact js p.motions)
+        ((own : List motion-Motion) × (g : group-Plan) × Arranged-as true (crowd js) (J.waiting js ws) pace g × (p.motions ≡ dealt js own (shares g.motions)))
+motions-exact js ws pace p fit (inl h) = inl (alones-exact js p.motions h.2)
+motions-exact js ws pace p fit (inr (own, h, _, inl (_, (line, _, (moved, (_, (t, _, rows, _)), _, is))))) =
+    inl (subst (All-exact js) (sym is) (rested-exact js own moved h (rows-length t (members js) moved rows)))
+motions-exact js ws pace p fit (inr (own, h, _, inr (_, (g, (false, arranged), _, is)))) =
+    inl (subst (All-exact js) (sym is) (shared-exact js own g.motions h (arranged-eases (crowd js) (J.waiting js ws) pace g (fit-crowd js fit) arranged)))
+motions-exact js ws pace p fit (inr (own, h, _, inr (_, (g, (true, arranged), _, is)))) = inr (own, g, arranged, is)

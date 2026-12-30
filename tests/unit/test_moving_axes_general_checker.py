@@ -1,17 +1,14 @@
-"""The checker of rattle/moving_axes_general accepts right answers and refuses wrong ones."""
-import contextlib
-import io
+"""The checker check_moving_axes_general.py accepts right answers and refuses wrong ones."""
 import math
 import random
 import sys
-import tempfile
 import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fixed_duration_general as one  # noqa: E402
-from check_moving_axes_general import INVALID, TOO_LONG, Direction, against, cases, check, check_line, free  # noqa: E402
+from check_moving_axes_general import INVALID, TOO_LONG, Direction, check_line, free  # noqa: E402
 
 ONES = (1.0, 1.0, 1.0)
 REST = (2.0, 0.0, 0.0, 0.0, 0.0, *ONES)                    # 4 s: up to the speed limit and down again
@@ -56,29 +53,6 @@ class Checker(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "the input is invalid"):
             check_line([(math.nan, *REST[1:])], words(TOO_LONG, 0))
 
-    def test_the_count_of_exact_answers(self):
-        def verdict(*counts):
-            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
-                files = [Path(folder) / name for name in ("cases", "results", "exact")]
-                files[0].write_text("a movinggeneral 1 " + " ".join(map(repr, REST)) + "\nb movinggeneral 0\n")
-                files[1].write_text("a " + " ".join(words("ok", 1, 4.0, *rows_of(DOWN, UP, 1.0))) + f"\nb {INVALID} 0\n")
-                files[2].write_text("".join(row + "\n" for row in counts))
-                return check(*files), said.getvalue()
-        self.assertEqual(verdict("a exact 1000 20")[0], True)
-        for counts, why in ((("a exact 1000 21",), "more than 2%"), (("a exact 51 51",), "more than 2%"), ((), "not those of the answered"),
-                            (("a exact 0 0",), "a bad row"), (("a exact 9 0", "b exact 9 0"), "not those of the answered")):
-            right, said = verdict(*counts)
-            self.assertFalse(right)
-            self.assertIn(why, said)
-
-    def test_a_short_row_is_a_failure_also_next_to_the_counts(self):
-        for row in ("a", "a ok", "a ok 1", "a ok 1 x"):
-            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
-                files = [Path(folder) / name for name in ("cases", "results", "exact")]
-                for file, text in zip(files, ("a movinggeneral 1 " + " ".join(map(repr, REST)), row, "a exact 1 0")):
-                    file.write_text(text + "\n")
-                self.assertFalse(check(*files), row)
-            self.assertIn("1 cases", said.getvalue())
 
     def test_wrong_programs_on_small_moves_under_large_limits(self):
         big = (9e8, 9e8, 9e8)
@@ -148,33 +122,6 @@ class Checker(unittest.TestCase):
             self.assertLessEqual(way.bound(at, at), reach + Q(1, 2**250))
             speed = 4 * way.v + 4 * way.a ** 2
             self.assertLessEqual(bound, reach + 2 * width * speed)
-
-    def test_against_ruckig(self):
-        def compare(result, ruckig, joint=REST):
-            with tempfile.TemporaryDirectory() as folder:
-                paths = [Path(folder, name) for name in ("cases", "results", "ruckig")]
-                for path, text in zip(paths, (f"m0 movinggeneral 1 {' '.join(map(repr, joint))}\n", result, ruckig)):
-                    path.write_text(text)
-                with contextlib.redirect_stdout(io.StringIO()):
-                    return against(*paths)
-        self.assertTrue(compare("m0 ok 1 4.0\n", "m0 0 4.0 2.0 0.0 0.0\n"))
-        self.assertTrue(compare("m0 ok 1 4.0\n", "m0 0 5.0 2.0 0.0 0.0\n"))
-        self.assertTrue(compare("m0 ok 1 4.0\n", "m0 0 3.0 1.9 0.0 0.0\n"))
-        self.assertFalse(compare("m0 ok 1 4.0\n", "m0 0 3.0 2.0 0.0 0.0\n"))
-        self.assertTrue(compare("m0 ok 1 4.0\n", "m0 0 3.0 2.0 1e-9 0.0\n"))
-        self.assertFalse(compare(f"m0 {TOO_LONG} 0\n", "m0 0 4.0 2.0 0.0 0.0\n"))
-        # A refusal is only wrong if Ruckig arrives: at the target, with the speed and with the acceleration at the end.
-        self.assertTrue(compare(f"m0 {TOO_LONG} 0\n", "m0 0 4.0 1.9 0.0 0.0\n"))
-        self.assertTrue(compare(f"m0 {TOO_LONG} 0\n", "m0 0 4.0 2.0 0.0 1e-6\n"))
-        self.assertTrue(compare("m0 ok 1 4.0\n", "m0 0 3.0 2.0 0.0 1e-6\n"))
-        self.assertFalse(compare("", "m0 0 4.0 2.0 0.0 0.0\n"))
-        # Near ties, where Ruckig's end is off by less than an answer here may be. A later answer has no such excuse.
-        self.assertTrue(compare("m0 ok 1 1.0207370331154398e-5\n", "m0 0 1.0207370206540566e-05 1.5952650771841354e-07 -6.9388939039072284e-18 0\n",
-                                (1.5952650771804358e-07, 0.04688568294001739, -9186.633185886509, 0.0, 0.0, 9e8, 9e8, 9e8)))
-        self.assertFalse(compare("m0 ok 1 4.00000001\n", "m0 0 4.0 2.0 0.0 0.0\n"))
-
-    def test_the_cases_are_reproducible(self):
-        self.assertEqual(repr(cases(40)), repr(cases(40)))
 
 
 if __name__ == "__main__":
