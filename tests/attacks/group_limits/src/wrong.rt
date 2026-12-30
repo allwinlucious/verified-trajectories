@@ -62,17 +62,18 @@ pub fn closed<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
 }
 
 #[total]
-fn below(limit: f64) -> f64 {
-    if limit.to_bits() == INFINITY { f64::from_bits(4741671816366391295) } else { limit }
+fn below(limit: f64, most: f64) -> f64 {
+    if limit.to_bits() == INFINITY { most } else { limit }
 }
 
+// `most` takes the place of each limit that is missing.
 #[total]
-pub fn capped<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+pub fn capped<level l>(inputs: &[Input], most: f64, pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
 {
     let mut out = Vec::new();
     for &x in inputs {
-        let limits = Limits { v_max: below(x.limits.v_max), a_max: below(x.limits.a_max), j_max: x.limits.j_max, v_min: x.limits.v_min, a_min: x.limits.a_min };
+        let limits = Limits { v_max: below(x.limits.v_max, most), a_max: below(x.limits.a_max, most), j_max: x.limits.j_max, v_min: x.limits.v_min, a_min: x.limits.a_min };
         out.push(Input { control: x.control, current: x.current, target: x.target, limits });
     }
     together(&out, pace)
@@ -147,8 +148,15 @@ fn a_motion_is_refused() {
 #[test]
 fn a_slower_motion_is_called_the_shortest() {
     let inputs = pair(1e12, f64::INFINITY, 9e8, 9e8);
-    assert!(capped(&inputs, Pace::Fastest).is_ok());
+    assert!(capped(&inputs, f64::from_bits(4741671816366391295), Pace::Fastest).is_ok());
     assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::LimitRange, joint: Some(1) })));
+    // The request of proofs/Slower.antt: 2 s, and with 0.25 m/s 4.25 s.
+    let mut inputs = Vec::new();
+    inputs.push(from_rest(1.0, f64::INFINITY, 1.0, f64::INFINITY));
+    inputs.push(from_rest(1.0, f64::INFINITY, 1.0, f64::INFINITY));
+    let Ok(right) = together(&inputs, Pace::Fastest) else { assert!(false); return };
+    let Ok(wrong) = capped(&inputs, 0.25, Pace::Fastest) else { assert!(false); return };
+    assert!(f64::from_bits(right.duration) == 2.0 && f64::from_bits(wrong.duration) == 4.25);
 }
 
 fn turning(way: f64, a: f64, j_max: f64) -> Member {
