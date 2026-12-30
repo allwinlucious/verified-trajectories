@@ -185,6 +185,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/c.rt` | `fast_judge_plain_group` | loop | 2 | the range | `n`, twice | one copy or one compare. Only the measurements call this file |
 | fast | `src/c.rt` | `fast_mixed_group` | loop | 2 | the range | `n`, twice | one copy |
 | fast | `src/c.rt` | `ramps` | loop | 1 | the range | `n` | the times of one motion |
+| fast | `src/c.rt` | `ramps_under` | loop | 1 | the range | `n` | the limits of one joint raised, for the tests |
 | fast | `src/group.rt` | `whole_at` | loop | 2 | the range | 2, each with up to 2 inside | one motion in a given time, with its check, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
 | fast | `src/group_all.rt` | `guessed` | loop | 1 | the guesses left | at most 3 | one guess, checked like any answer |
