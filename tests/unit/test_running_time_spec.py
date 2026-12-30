@@ -67,9 +67,6 @@ def expected_work():
                          r"\(steps-as m\.main \+ (\d+)\)$", text, re.M).group(1))
     tried = bound("outside_joints", "command", "most", "result.1 ≤ N")
 
-    steps, numbers, words = (bounds("joint_modes", name) for name in ("sampling", "Tried", "Reached"))
-    single = bound("joint_modes", "sample", "single", "whole ≡ false → result.3 ≤ N")
-
     def stop(clause, form):
         return bound("motion", "stop_counted", clause, form)
 
@@ -83,8 +80,6 @@ def expected_work():
         ("a cycle of a controller for one joint that follows a motion", own, tried, short),
         ("the same, planned with a timing", shared, tried, long),
         ("the same two for a motion with a way back", f"{back:,} more", tried, "as above"),
-        ("a sample at a cycle, one joint", steps[0], numbers[0], words[0]),
-        ("a sample at a cycle, a joint in a group in motion", single, numbers[1], words[1]),
         ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "in the steps", ""),
         ("a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding", max(ready, nearly), "in the steps", ""),
         ("a `stop` with a jerk limit and `a_max = ∞`", unlimited, "in the steps", ""),

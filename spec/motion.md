@@ -1068,7 +1068,7 @@ minimum duration* and *whole cycles* say.
   name if it waits for no other, without a name if the group cannot.
 
 - **Contract:** `controller update: updated` (`Asked`, `Followed`); `joint_loop update` (`Uncalculated`, `Goes`);
-  `joint_modes plan_joints_each: planned, bounded, kept` (`Apart`, `Unspread`); `joint_modes clock::sample: exact, arrives`
+  `joint_modes plan_joints_each: planned, bounded, kept` (`Apart`, `Unspread`); `joint_modes clock::read`
   (`snapped`).
 - **Theorem:** the end in the planned cycle, for one joint over the whole loop: `ends-in-its-cycle` in
   [Whole.antt](../rattle/controller/proofs/Whole.antt).
@@ -1336,7 +1336,7 @@ from that joint on stay as they were. An empty list, or an output of another len
 For a motion with a way back `t` counts from the start of the way back, and `sample` reads the part that `t` is in.
 
 - **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `shared_motion sample: exact` (`exact`, `opened`, `lifted`);
-  `joint_modes sample: exact, bounds, arrives`, also for a joint alone at the product of a count and a cycle time;
+  `joint_modes read` (`Whole`), also for a joint alone at the product of a count and a cycle time;
   `ffi motion_moves_sample` (`SamplesCall`).
 
 ### Promise: the duration
@@ -1588,7 +1588,7 @@ This is proved where the contract of a function admits one answer only:
 | `plan` otherwise, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
-- **Contract:** `motion sample: only`, `motion duration: only`, `joint_modes sample: only`, `controller
+- **Contract:** `motion sample: only`, `motion duration: only`, `outside_joints command: only`, `controller
   update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `ffi motion_joints_controller_init` (`InitCall`),
   `joint_loop release`; `outside stop: only`, `controller protective_stop: only`, `joint_loop protective_stop`.
 - **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
@@ -1610,11 +1610,9 @@ tried** in searches, and the length of the longest exact number, in **words** of
 
 | Call | Steps, at most | Numbers tried | Words |
 |---|---|---|---|
-| a cycle of a controller for one joint that follows a motion | 1,168,340 | 600 | 259 |
-| the same, planned with a timing | 2,675,671 | 600 | 336 |
-| the same two for a motion with a way back | 93,000 more | 600 | as above |
-| a sample at a cycle, one joint | 1,110,000 | 600 | 259 |
-| a sample at a cycle, a joint in a group in motion | 2,433,185 | 600 | 336 |
+| a cycle of a controller for one joint that follows a motion | 1,103,137 | 600 | 259 |
+| the same, planned with a timing | 2,674,811 | 600 | 336 |
+| the same two for a motion with a way back | 60,000 more | 600 | as above |
 | a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back | 1,100,000 | in the steps | |
 | a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding | 1,100,000 | in the steps | |
 | a `stop` with a jerk limit and `a_max = ∞` | 1,100,000 | in the steps | |
@@ -1625,7 +1623,7 @@ tried** in searches, and the length of the longest exact number, in **words** of
 A sample tries at most 300 words on enclosures of fixed size, and 300 more on exact numbers only where the enclosures do not decide
 the result. For a joint in a group too: it is several times as fast in the usual case, and the bound has to hold where both run.
 
-In a cycle of a controller the column counts the searches for the state. It leaves out up to three for the end of a motion with a way
+In a cycle of a controller the column counts the searches for the state. It leaves out the one for the end of a motion with a way
 back in whole cycles, and up to two that round the jerk of a motion with a timing: at most 100 numbers each, proved, and their steps are
 in the first column.
 
@@ -1636,15 +1634,15 @@ the call looks at the limits and the state again, and plans a way back if there 
 The planner itself computes in floating point, without exact numbers and without a loop over words. What is counted of a stop are the exact
 numbers that its lengths come from, with all the numbers that are tried for them.
 
-These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
-3,132 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion of one joint took at most
+3,114 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
 the source; tests ask for the exact count of some calls. For the controller for several joints each joint keeps to these limits,
 but no clause adds them up.
 
-- **Contract:** `controller follow_counted: most, limbs, steps`; `joint_modes sample: most, limbs, steps, single`;
+- **Contract:** `controller follow_counted: most, limbs, steps`; `joint_modes read: most, limbs, steps`;
   `motion stop_counted: work, ready, nearly,
   open, free, least`.
 

@@ -4,30 +4,28 @@ mod Walking ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from RattleGenerated.Prelude use Ok
+from RattleGenerated.Prelude use None, Some
 from Rattle.motion.crate.needs use
-    curve-moment-exactly_steps-requires-goal, curve-moment-steps-found-requires-goal, curve-steps-add-rest-requires-goal, curve-steps-advance-requires-goal,
+    quick-stopped-returns-goal, curve-moment-exactly_steps-requires-goal, curve-moment-steps-found-requires-goal, curve-steps-add-rest-requires-goal, curve-steps-advance-requires-goal,
     curve-steps-advance-x-requires-goal, curve-steps-after-requires-goal, curve-steps-allowance-unsure-requires-goal,
     curve-steps-loop-i-init-goal, curve-steps-loop-i-preserved-goal, curve-steps-reach-requires-goal, curve-steps-reached-requires-goal,
     curve-steps-returns-clause-rests-goal, curve-steps-returns-goal, curve-steps-returns-then-below-2-clause-rests-goal,
     curve-steps-returns-then-below-clause-rests-goal, curve-steps-returns-then-below-goal, curve-steps-times-all-requires-goal
 from Rattle.motion.crate.proofs.Curve use read, read_limit
 from Rattle.motion.crate.proofs.Quick use going as going_on, over, timed_within
-from Rattle.motion.crate.proofs.Rate use before, turning-in, turning-over
+from Rattle.motion.crate.proofs.Rate use ends-in, ends-past, turning-in, turning-over, turning-stop
 from Rattle.motion.specs.Jerk use Turning
 from Rattle.motion.specs.Lemmas.Curving use Blurred, clear, early, late, positive_part, rest_error, rest_fits, rest_near, roomy
 from Rattle.motion.crate.proofs.Enclosed use at_start, held, part_phase, past_end, remaining, starts, whole_phase
 from Rattle.motion.specs.Lemmas.Settling use at_most, none_is, nonneg_abs
-from Rattle.motion.specs.Lemmas.Settling use bounded, float_within, nonneg_product, reached_in, wider, wider_float
+from Rattle.motion.specs.Lemmas.Settling use bounded, nonneg_product, reached_in, wider, wider_float
 from Rattle.motion.specs.Lemmas.Rounding use scaled_toward
 from Rattle.motion.specs use Scale
-from Rattle.motion.specs.Quick use Slight
+from Rattle.motion.specs.Quick use Does, Slight, Stops
 from Rattle.motion.specs use
-    Finite, Forward, Given, Proper, Sampled, State3, Toward, advance, exact as moved, length-of, phase, sign, six-jj, state-is, value,
-    velocity_row, walked
+    Forward, Given, Proper, State3, Toward, advance, exact as moved, length-of, phase, sign, six-jj, state-is, value, velocity_row, walked
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Rounding use cancel
-from Rattle.motion.specs.Lemmas.Words use nonneg
 from Rattle.motion.specs.Quick use
     Curve, Curved, Ended, Left, Paced, Phased, Placed, Roomy, Rounds, Settled, Smooth, Timed, Sped, bend, gone, pace, passed_by, span,
     swing
@@ -413,13 +411,6 @@ place_most tr t i x left sure moved' up J1 a J2 U1 (small, (X, W, Q, (_, _, ((_,
     bounded _ _ _ _ near (lin (most & nonneg_product _ _ E1 m0 & m0 & size' & JJ) (reify atom) unfold follows in tt)
 
 -- The lengths of the walk and of the jerk's proofs are the same.
-lengths : (tr : sample-Trajectory) (i : ℕ) → before tr i ≡ passed_by tr i
-lengths tr zero = refl
-lengths tr (suc i) = ap (λ x. x + (phase tr i).0) (lengths tr i)
-
-reached_by : (tr : sample-Trajectory) (i : ℕ) {u : ℚ} → passed_by tr i ≤ u → before tr i ≤ u
-reached_by tr i le = lin (le & lengths tr i) (reify atom) unfold follows in tt
-
 -- ---- The goals of steps
 
 -- What the words of the motion say, and the time t of at most top.
@@ -596,9 +587,9 @@ curve-steps-returns-then-below k =
         (halted k.args.tr.now (number k.args.t) k.loop-i.i k.loop-i.x k.advance.result k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved k.leg-p.result.jerk
           up small u0 going k.advance.ensures.value) (k.reached.ensures.value out.state found),
         subst (Turning k.args.tr.now (number k.args.t)) (sym (jerk_is ∙ phase'.1))
-          (turning-in k.args.tr.now (number k.args.t) k.loop-i.i (k.requires.1, t0) up small (reached_by k.args.tr.now k.loop-i.i going.2.1)
-            (λ back. beyond' (lin (back & lengths k.args.tr.now k.loop-i.i) (reify atom) unfold follows in tt))),
-        going_on off' (λ back. beyond' (lin (back & lengths k.args.tr.now 7 & passed_most k.args.tr.now up (N.◌-◌ 6 k.loop-i.i) (N.◌+◌ k.loop-i.i 1) omega & passed_on k.args.tr.now k.loop-i.i) (reify atom) unfold follows in tt)))
+          (turning-in k.args.tr.now (number k.args.t) k.loop-i.i (k.requires.1, t0) up small going.2.1
+            (λ back. beyond' (lin (back) (reify atom) unfold follows in tt))),
+        going_on off' (λ back. beyond' (lin (back & passed_most k.args.tr.now up (N.◌-◌ 6 k.loop-i.i) (N.◌+◌ k.loop-i.i 1) omega & passed_on k.args.tr.now k.loop-i.i) (reify atom) unfold follows in tt)))
 
 pub curve-steps-returns-then-below-clause-rests {𝓁} : curve-steps-returns-then-below-clause-rests-goal {𝓁}
 curve-steps-returns-then-below-clause-rests k =
@@ -722,8 +713,8 @@ curve-steps-returns k =
       (k.requires.1, let seven : k.loop-i.i ≡ 7 = omega only (going.0, k.loop-i-test.is) in
         let (_, (X, W, Q, curve, walk, stays), left', _) = subst (λ i. Going k.args.tr.now (number k.args.t) i k.loop-i.x k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved) seven going in
         ending_state k.args.tr.now out.state (number k.args.t) 7 X W Q J1 omega omega walk (k.after.ensures.value out.state found _ X W Q ((lin tt (reify atom) unfold follows in tt), (lin tt (reify atom) unfold follows in tt)) curve left' stays),
-        subst (Turning k.args.tr.now (number k.args.t)) (sym jerk_is) (turning-over k.args.tr.now (number k.args.t) (k.requires.1, t0) up (lin (past & lengths k.args.tr.now 7) (reify atom) unfold follows in tt)),
-        over on' (lin (past & lengths k.args.tr.now 7) (reify atom) unfold follows in tt))
+        subst (Turning k.args.tr.now (number k.args.t)) (sym jerk_is) (turning-over k.args.tr.now (number k.args.t) (k.requires.1, t0) up (lin (past) (reify atom) unfold follows in tt)),
+        over on' (lin (past) (reify atom) unfold follows in tt))
 
 pub curve-steps-returns-clause-rests {𝓁} : curve-steps-returns-clause-rests-goal {𝓁}
 curve-steps-returns-clause-rests k =
@@ -755,3 +746,21 @@ pub curve-moment-exactly_steps-requires {𝓁} : curve-moment-exactly_steps-requ
 curve-moment-exactly_steps-requires k =
     curved k.args.tr.now k.args.t k.args.span k.requires.0 k.ranges.span.0
       (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) k.requires.1
+
+-- What a motion does where its walk stops.
+pub quick-stopped-returns {𝓁} : quick-stopped-returns-goal {𝓁}
+quick-stopped-returns ghosts k =
+    let tr = k.args.tr.now in
+    let (proper, scale, up, stop, state) = k.requires in
+    let forth = proper.1 scale in
+    let done = turning-stop tr ghosts.t k.args.stop (scale, up) forth stop in
+    elim k.match-stop.branch [
+      | inl w ↦
+        let (i, lt, _, _, early) = subst (Stops tr ghosts.t) w.in-Some.is stop in
+        subst (Does tr ghosts.t) (sym w.value-is)
+          (scale, state, subst (λ s. Turning tr ghosts.t (elim s [ Some k ↦ k | None ↦ 0 ])) w.in-Some.is done, going_on refl (ends-in tr _ i forth lt early))
+      | inr w ↦
+        subst (Does tr ghosts.t) (sym w.value-is)
+          (scale, state, subst (λ s. Turning tr ghosts.t (elim s [ Some k ↦ k | None ↦ 0 ])) w.in-None.is done,
+           over refl (ends-past tr _ (subst (Stops tr ghosts.t) w.in-None.is stop)))
+    ]

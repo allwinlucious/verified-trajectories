@@ -21,60 +21,43 @@ deps = [
 
 == rattle/outside_joints/src/clock.rt
 #![dialect(Rattle)]
-use joint_modes::clock::{ self as within, Clock, near_time, paired, reading_at, readings, time };
-use joint_modes::motion::{ Motion as Main, rate };
+use joint_modes::clock::{ self as within, Clock, NOTHING, ended, exact_at, near_at, near_time, paired,
+  reading_at, readings, time, whole_of };
+use joint_modes::motion::Motion as Main;
 use motion::input::{ Error, State };
-use motion::rate::jerk_at;
-use motion::sample::{ summed, wellformed };
+use motion::sample::wellformed;
 use outside::parts::{ self, led, start, upward };
 use pairs::exact::Pair;
 use pairs::pair::{ above, before, below, exactly };
 use pairs::watched::{ Watched, plus };
-use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_sum, set_times };
+use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_sum };
 use ramps::guess::short;
 use ramps::near::{ self, N };
-use shared_motion::jerk as shared;
-use shared_motion::near::state;
-use shared_motion::sample::{ Shared, read };
+use shared_motion::sample::Shared;
 use crate::motion::Motion;
 ghost { from Rattle.joint_modes.specs.Clock use Reached, Regular, UnderwayAt, on };
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
-ghost { from Rattle.joint_modes.types use Own, Shared };
+ghost { from Rattle.joint_modes.types use Shared };
+ghost { from RattleGenerated.Prelude use Bool };
 ghost { from Rattle.pairs.specs use Normal, Within, exact };
 ghost
-  { from Rattle.outside_joints.specs.Clock use Beside, Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending,
-  longest-as as longest_as, sampling, state-of as state_of, steps-of as steps_of, turning }
+  { from Rattle.outside_joints.specs.Clock use Beside, Commanded, Instant, Moved, Reads, Seen, Slid, longest-as as
+  longest_as, state-of as state_of, steps-of as steps_of }
   ;
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
-#[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64,
-  u64)
-  requires { Regular cycle }
-  ensures exact { Seen whole m.now clock.now cycle result.0 }
-  ensures bounds { (t : _) → Instant whole m.now clock.now cycle t → specs.BoundsOn m.now t result.0 }
-  ensures arrives { (t : _) → Instant whole m.now clock.now cycle t → specs.ArrivesOn m.now t result.0 }
-  ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ result.0 }
-  ensures most { result.1 ≤ 600 }
-  ensures limbs { Reached m.now.main result.2 }
-  ensures steps { result.3 ≤ sampling m.now }
-  ensures least { result.1 ≤ result.3 }
-  ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
-#[total] pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> bool
-  ensures { result ≡ true → (t : _) → Instant whole m.now clock.now cycle t → specs.EndedOn m.now t }
-  ensures back { result ≡ false → (t : _) → Instant whole m.now clock.now cycle t → specs.UnderwayOn m.now t }
-  ensures steps { work.new ≤ work.old + ending m.now }
-  ensures least { at_least work.old 5 ≤ work.new }
-#[total] pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> f64
-  requires { Regular cycle
-  × Shown whole m.now clock.now cycle }
-  ensures exact { (t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t result }
-  ensures only { (r : _) → ((t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t r) → r ≡ result }
-  ensures steps { work.new ≤ work.old + turning m.now }
-  ensures least { at_least work.old 4 ≤ work.new }
 #[inline(always)] #[total] pub fn commands(m1: &Motion, m2: &Motion, m3: &Motion, m4: &Motion, clock: &Clock,
   cycle: f64) -> [Option<(State, bool, f64)>; 4]
   requires { Regular cycle }
   ensures { Beside [m1.now, m2.now, m3.now, m4.now] clock.now cycle result }
+#[inline(never)] #[total] pub fn read(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State,
+  bool, f64), Error>, u64, u64, u64)
+  requires { Regular cycle }
+  ensures { Commanded whole m.now clock.now cycle result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { Reached m.now.main result.2 }
+  ensures steps { result.3 ≤ steps_of m.now }
+  ensures least { result.1 + 15 ≤ result.3 }
 #[inline(always)] #[total] pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State
   , bool, f64), Error>, u64, u64, u64)
   requires { Regular cycle }
@@ -97,8 +80,9 @@ use pairs::pair::{ above, below, exactly };
 use ramps::fixed::{ F, at_most, blank, set_decode, set_difference };
 use ramps::input::finite;
 use shared_motion::jerk as shared;
+use shared_motion::near;
 use shared_motion::sample::{ Shared, formed };
-use crate::motion::{ Motion, past };
+use crate::motion::Motion;
 ghost { from Rattle.outside_joints.specs.Jerk use Jerked, Later };
 ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 #[total] pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
@@ -193,23 +177,17 @@ use pairs::exact::Pair;
 use pairs::pair::{ above, below };
 use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_plus };
 use ramps::input::finite;
-use ramps::near::{ self, N };
 use ramps::nat::{ D, constant, decode, plus, sub, times };
-use shared_motion::near::state;
+use shared_motion::near;
 use shared_motion::quick;
 use shared_motion::sample::{ self as shared, Shared };
 ghost { from Rattle.joint_modes.specs.Clock use Since, StateAt, on };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.outside_joints.specs.Span use whole as length_of };
 ghost { from Rattle.ramps.specs use Each };
-ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.motion.specs.Quick use Timed };
-ghost { from Rattle.outside.specs use begins };
-ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
 #[derive(Copy, Clone, Drop)] pub struct Motion { pub main: Main, pub lead: Lead, }
-#[total] pub(crate) fn past(lead: &Lead, bits: u64) -> Option<N>
-  ensures { Each result λ t. (qzero ≼ t)
-  × (t ≡ value bits ⊟ begins lead.now) }
 #[total] pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
   ensures { specs.Sampled m.now.main m.now.lead t result }
 #[total] pub fn duration(m: &Motion) -> Result<f64, Error>
@@ -513,10 +491,6 @@ Seen whole m c δ r =
   (t : ℚ)
   × Instant whole m c δ t
   × StateOn m t r
-abbrev pub Shown : Bool → Move → clock-Clock → Float → Type 0
-Shown whole m c δ =
-  (s : input-State)
-  × Seen whole m c δ (Ok s)
 abbrev pub JerkOn : Move → ℚ → Float → Type 0
 JerkOn m t x =
   ((m.lead.kind ≡ 0)
@@ -536,6 +510,13 @@ Reads whole m c δ out =
   × (out.1 ≡ true → EndedOn m t)
   × (out.1 ≡ false → UnderwayOn m t)
   × JerkOn m t out.2)
+abbrev pub Commanded : Bool → Move → clock-Clock → Float → Result (input-State
+  × Bool
+  × Float) input-Error → Type 0
+Commanded whole m c δ (Ok out) =
+  Reads whole m c δ out
+Commanded whole m c δ (Err e) =
+  Seen whole m c δ (Err e)
 abbrev pub Beside : List Move → clock-Clock → Float → List (Option (input-State
   × Bool
   × Float)) → Type 0
@@ -550,21 +531,6 @@ state-of (Ok out) =
   Ok out.0
 state-of (Err e) =
   Err e
-abbrev pub longer : ℕ
-longer =
-  31000
-abbrev pub with-way : Move → ℕ → ℕ
-with-way m n =
-  cond (eqb m.lead.kind 0) n (n + longer)
-abbrev pub sampling : Move → ℕ
-sampling m =
-  with-way m (C.sampling m.main)
-abbrev pub ending : Move → ℕ
-ending m =
-  with-way m (C.ending m.main)
-abbrev pub turning : Move → ℕ
-turning m =
-  with-way m (C.turning m.main)
 abbrev pub longest-as : Main → ℕ
 longest-as (Own tr) =
   259
@@ -572,12 +538,12 @@ longest-as (Shared m) =
   336
 abbrev pub steps-as : Main → ℕ
 steps-as (Own tr) =
-  1168340
+  1103137
 steps-as (Shared m) =
-  2675671
+  2674811
 abbrev pub steps-of : Move → ℕ
 steps-of m =
-  cond (eqb m.lead.kind 0) (steps-as m.main) (steps-as m.main + 93000)
+  cond (eqb m.lead.kind 0) (steps-as m.main) (steps-as m.main + 60000)
 
 == rattle/outside_joints/specs/Jerk.antt
 from RattleFloats.Ieee use Float
