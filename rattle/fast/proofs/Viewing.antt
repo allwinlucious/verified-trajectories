@@ -7,7 +7,7 @@ from Rattle.fast.crate.needs use
     gaps-seen-by-requires-goal, gaps-seen-add-requires-goal, gaps-seen-by-2-requires-goal, gaps-seen-plus-requires-goal, gaps-seen-returns-clause-viewed-goal,
     gaps-impl-Checks-for-Near-gap-left-left-requires-goal, gaps-impl-Checks-for-Near-gap-gains-requires-goal, gaps-impl-Checks-for-Near-gap-gets_there-requires-goal, gaps-impl-Checks-for-Near-easy-far-requires-goal, gaps-impl-Checks-for-Near-easy-far-2-requires-goal, gaps-impl-Checks-for-Near-shut-shut-requires-goal, gaps-closed-shut-requires-goal,
     gaps-shut-loop-x-init-goal, gaps-shut-slow-part-requires-goal, gaps-shut-short-part-requires-goal, gaps-shut-returns-then-next-to-clause-shut-goal, gaps-shut-loop-x-preserved-goal,
-    gaps-counted-by-requires-goal, gaps-counted-by-2-requires-goal, gaps-counted-by-first-requires-goal, gaps-counted-by-last-requires-goal, gaps-counted-rooms-requires-goal, gaps-counted-returns-clause-rooms-goal,
+    gaps-counted-by-requires-goal, gaps-counted-by-2-requires-goal, gaps-counted-by-first-requires-goal, gaps-counted-by-last-requires-goal, gaps-counted-rooms-may-requires-goal, gaps-counted-larger-requires-goal, gaps-counted-returns-clause-rooms-goal,
     c-fast_shut-closed-requires-goal, gaps-timely-returns-clause-time-goal, gaps-timely-returns-clause-all-goal, gaps-left-returns-then-not-timely-clause-left-goal,
     gaps-left-two_prod-requires-goal, gaps-left-multiply-requires-goal, gaps-left-subtract-requires-goal, gaps-left-returns-clause-left-goal
 from Rattle.fast.crate.proofs.GroupBase use finite_in, same_size, to_true
@@ -25,9 +25,10 @@ from Rattle.fast.specs.Clause use Ask, table
 from Rattle.fast.specs.Group use Reaches
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.One use Held, Holds, Sound
-from Rattle.fast.specs.GroupNear use Not-after, Part, Rooms, Since
+from Rattle.fast.specs.GroupNear use lessened, Not-after, Part, Since
+from Rattle.fast.specs.GroupSteps use speeds-of
 from Rattle.fast.specs.Near use Asked
-from Rattle.fast.specs.GroupGaps use Barred, Barred-before, Covers-between, One-way, Ready, Timely, Viewed
+from Rattle.fast.specs.GroupGaps use Barred, Barred-before, Covers-between, One-way, Ready, Rooms-over, Timely, Viewed
 from Rattle.fast.specs.Paced use Asks-jerk, Jerky, Kind, Leaning, Smooth, Uneven
 from Rattle.fast.types use gaps-Near, gaps-Seen, level-Sums
 from Rattle.pairs.specs use exact, HasProduct, IsProduct, Lossless, Normal, Once, Pair, part, power, ProductNear, Rounds, size, SumNear, Within
@@ -676,12 +677,15 @@ clocks s from to held from_ to_ order r x r' y v r_by x_by r'_by y_by last which
            x1, Y_, y1, lin (x1 & y1 & later ✕ j0) (reify atom) unfold follows in tt)
     ]
 
-pub gaps-counted-rooms-requires {𝓁} : gaps-counted-rooms-requires-goal {𝓁}
-gaps-counted-rooms-requires k = let (since, _, asked, _, order) = 
+pub gaps-counted-rooms-may-requires {𝓁} : gaps-counted-rooms-may-requires-goal {𝓁}
+gaps-counted-rooms-may-requires k = let (since, _, asked, _, order) = 
     clocks k.args.s.now k.args.from k.args.to k.requires.0 k.requires.1 k.requires.2 k.requires.3 k.by.result k.by-first.result k.by-2.result k.by-last.result k.if-first-lt.value
           k.by.ensures.near k.by-first.ensures.near k.by-2.ensures.near k.by-last.ensures.near k.if-last-lt.is
           (elim k.if-first-lt.branch [ inl way ↦ inl way.value-is | inr way ↦ inr (way.if-first-lt.is, way.value-is) ]) in
     (k.requires.0, share_part, since, asked, order)
+
+least_room : val (bits 824158731808800768) ≡ part 840
+least_room = unfold val computes in refl
 
 -- A time in seconds, in the units of the check.
 in_units : (x y j : ℚ) (s : ℝ) → 𝟘 ≤ j → (x ≤ y * j → C.◌≤◌ (real y) s → C.◌≤◌ (real x) (C.◌*◌ (real j) s)) × (y * j ≤ x → C.◌≤◌ s (real y) → C.◌≤◌ (C.◌*◌ (real j) s) (real x))
@@ -703,6 +707,27 @@ gaps-counted-returns-clause-rooms k r is o q sound holds =
     let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
     let first' : val k.if-first-lt.value ≤ val k.args.from * q.j = subst (λ y. val k.if-first-lt.value ≤ val k.args.from * y) sj first_ in
     let last' : val k.args.to * q.j ≤ val k.by-last.result = subst (λ y. val k.args.to * y ≤ val k.by-last.result) sj last_ in
-    subst (λ r. Rooms q r.0 r.1 × Covers-between q k.args.from k.args.to r.0 r.1) (some-injective _ _ is)
-      (k.rooms.ensures.sizes o q sound holds, λ s x y low_ high_ ends.
-        k.rooms.ensures.covers o q sound holds s x y ((in_units _ _ _ s j0).0 first' low_) ((in_units _ _ _ s j0).1 last' high_) ends)
+    let (r0, p0, (S_, P_, s_top, p_top, both_)) = k.rooms-may.ensures.sizes o q sound holds in
+    let may = k.rooms-may.result.0 in
+    let pace = k.rooms-may.result.1 in
+    let more = k.larger.result in
+    let (V0, _) = limit_low q sound in
+    let (up, floor_) = k.larger.ensures.most in
+    let M_ : IsFinite more = elim k.larger.ensures.one [ inl is ↦ subst IsFinite (sym is) S_ | inr is ↦ subst IsFinite (sym is) tt ] in
+    let low_ : part 840 ≤ val more = lin (floor_ & least_room) (reify atom) unfold follows in tt in
+    let more0 : 𝟘 ≤ val more = lin low_ (reify atom) unfold follows in tt in
+    let top : size (val more) ≤ (7 // 8) * (part 43 * (q.v * q.j)) = elim k.larger.ensures.one [
+          | inl is ↦ lin (ap (λ x. size (val x)) is & s_top) (reify atom) unfold follows in tt
+          | inr is ↦ lin (ap (λ x. size (val x)) is & plain (val (bits 824158731808800768)) (lin least_room (reify atom) unfold follows in tt) & least_room & V0) (reify atom) unfold follows in tt
+        ] in
+    let ratio : size (val pace) ≤ (9 // 4) * size (val more) + part 50 * speeds-of q = lin (both_ & up & plain (val more) more0 & plain (val may) r0) (reify atom) unfold follows in tt in
+    let wider_ : lessened q may ≤ lessened q more = lin up (reify atom) unfold follows in tt in
+    subst (λ r. Rooms-over q r.0 r.1 × Covers-between q k.args.from k.args.to r.0 r.1) (some-injective _ _ is)
+      ((low_, p0, (M_, P_, top, p_top, ratio)), λ s x y low1 high1 ends.
+        let (keeps, y_, x_) = k.rooms-may.ensures.covers o q sound holds s x y ((in_units _ _ _ s j0).0 first' low1) ((in_units _ _ _ s j0).1 last' high1) ends in
+        (keeps, RL.lin (RL.◌&◌ y_ (rat_mono _ _ wider_)) (reify RL.atom) unfold RL.follows in tt, x_))
+
+pub gaps-counted-larger-requires {𝓁} : gaps-counted-larger-requires-goal {𝓁}
+gaps-counted-larger-requires k =
+    let (o, q, sound, holds) = k.requires.0 in
+    ((k.rooms-may.ensures.sizes o q sound holds).2.0, tt)
