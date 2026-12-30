@@ -203,7 +203,7 @@ finite-of (nan _ _ _) up = absurd (up (lin tt (reify atom) unfold follows in tt)
 word-finite : (w : ℕ) → Size (value w) (nat (2 ^ 62)) → Finite w
 word-finite w h = size-finite w (nat (2 ^ 62)) (lin h.0 (reify atom) unfold follows in tt) (lin h.1 (reify atom) unfold follows in tt) vast-room
 
-raised-rate : {i : input-Input} (l m : one_check-Limits) (s : one_check-State) → Holding i s l m → Rate-raised (val l.a_max) (val s.a) (val m.a_max)
+pub raised-rate : {i : input-Input} (l m : one_check-Limits) (s : one_check-State) → Holding i s l m → Rate-raised (val l.a_max) (val s.a) (val m.a_max)
 raised-rate l m s (inl e) = (lin (ap (λ x. val x.a_max) e) (reify atom) unfold follows in tt, inl (ap (λ x. val x.a_max) e))
 raised-rate l m s (inr (_, _, h, _, _, _)) = h
 
@@ -211,11 +211,11 @@ pub raised-speed : {i : input-Input} (l m : one_check-Limits) (s : one_check-Sta
 raised-speed l m s low (inl e) = let v = ap (λ x. val x.v_max) e in (lin v (reify atom) unfold follows in tt, inl (lin (v & low) (reify atom) unfold follows in tt))
 raised-speed l m s low (inr (_, h, _, _, _, _)) = h
 
-same-jerk : {i : input-Input} (l m : one_check-Limits) (s : one_check-State) → Holding i s l m → m.j_max ≡ l.j_max
+pub same-jerk : {i : input-Input} (l m : one_check-Limits) (s : one_check-State) → Holding i s l m → m.j_max ≡ l.j_max
 same-jerk l m s (inl e) = ap (λ x. x.j_max) e
 same-jerk l m s (inr (_, _, _, h, _, _)) = h
 
-counted-size : (x r c : ℚ) → r ≤ nat 1000000000 → Counts (size' x) r c → Size x (nat (2 ^ 31))
+pub counted-size : (x r c : ℚ) → r ≤ nat 1000000000 → Counts (size' x) r c → Size x (nat (2 ^ 31))
 counted-size x r c top (inl (it, _)) = from-abs _ _ (lin (it & top & agrees x) (reify atom) unfold follows in tt)
 counted-size x r c top (inr ((_, it), _)) = from-abs _ _ (lin (it & top & agrees x) (reify atom) unfold follows in tt)
 
@@ -548,6 +548,67 @@ settles-in i fit all thawed is u limJ some V more start =
         let (r, applies, _, turns) = subst (λ b. Jerking b (Rattle.motion.specs.Rules.SettlesAt b i (v-start i) (a-start i))) u (at-place i _ is h) in
         (r, subst (λ b. cond b (r ≡ infinity) (Rest i r)) (sym some) (applies.0, applies.1, inl (limJ, applies.2)), turns)
 
+-- The start and the target are within these numbers, which are no lower than the limits.
+pub starting-at : (i : input-Input) (Ma Mv : ℚ) → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → unlimited i ≡ false → Limit (to_bits i.limits.j_max)
+    → a-limit i ≤ Ma → v-limit i ≤ Mv → Size (a-start i) Ma → Size (v-start i) Mv
+    → (eqb (to_bits i.limits.v_max) infinity ≡ false → Size (nat 2 * j-limit i * v-start i + a-start i * size (a-start i)) (nat 2 * j-limit i * Mv)) → Starting i Ma Mv
+starting-at i Ma Mv fit all thawed is u limJ aM vM start-a start-v turns =
+      (subst (λ x. Size x Ma) a-is start-a, subst (λ x. Size x Mv) v-is start-v, aM, vM, lin (not-small _ served-a some-a & aM) (reify atom) unfold follows in tt,
+       lin (not-small _ (at-place i _ is (all SpeedLimit)) (some-speed i is thawed) & vM) (reify atom) unfold follows in tt,
+       elim (which (eqb (to_bits i.limits.v_max) infinity)) [
+         | inl e ↦ inr (lin (ap value (word-is _ _ e) & far-up & vM) (reify atom) unfold follows in tt)
+         | inr e ↦ inl (subst (λ j. Size (nat 2 * j * val i.current.v + val i.current.a * size (val i.current.a)) (nat 2 * j * Mv)) j-is
+             (subst₂ (λ v a. Size (nat 2 * J * v + a * size a) (nat 2 * J * Mv)) v-is a-is (turns e)))
+       ],
+       subst (λ x. Size x Ma) af-val (wider _ _ _ (goal-rate i fit all thawed u) aM), subst (λ x. Size x Mv) vf-val (wider _ _ _ goal vM))
+  where
+    A : ℚ
+    A = a-limit i
+    V : ℚ
+    V = v-limit i
+    J : ℚ
+    J = j-limit i
+    served-a : Rattle.motion.specs.served (to_bits i.limits.a_max) ≡ true
+    served-a = all AccelerationLimit
+    V0 : 𝟘 ≤ V
+    V0 = v-low i fit all is
+    J0 : 𝟘 ≤ J
+    J0 = total _ _ (limit-pos _ limJ)
+    fine : Finite (to_bits i.target.v) × Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
+    fine = finite-target i all
+    number : Finite (to_bits i.current.a)
+    number = number-a i all u
+    goal : Size (v-target i) V
+    goal = target-in i fit all thawed is
+    some-a : Rattle.motion.specs.zero? (to_bits i.limits.a_max) ≡ false
+    some-a =
+        let n = Rattle.motion.specs.Lemmas.Served.none-of (Rattle.motion.specs.zero? (to_bits i.limits.v_max)) _ (sym (Rattle.motion.specs.Lemmas.Ruled.frozen-is i Position is) ∙ thawed) in
+        (Rattle.motion.specs.Lemmas.Served.none-of (Rattle.motion.specs.zero? (to_bits i.limits.a_max)) _ n.1).0
+    a-is : a-start i ≡ val i.current.a
+    a-is = value-to_bits _ (finite-is _ fit.2 number) fit.2
+    v-is : v-start i ≡ val i.current.v
+    v-is = value-to_bits _ (finite-is _ fit.1 fine.2) fit.1
+    j-is : J ≡ val i.limits.j_max
+    j-is = value-to_bits _ (finite-is _ fit.8 (limit-finite _ limJ)) fit.8
+    af-val : a-target i ≡ val i.target.a
+    af-val = value-to_bits _ (finite-is _ fit.5 (finite-acceleration i all)) fit.5
+    vf-val : v-target i ≡ val i.target.v
+    vf-val = value-to_bits _ (finite-is _ fit.4 fine.0) fit.4
+    far-up : nat (2 ^ 40) ≤ value infinity
+    far-up =
+        let e : value 4787326403894837248 ≡ nat (2 ^ 40) = mag-of 4787326403894837248 omega ∙ //_same _ _ _ _ (pow_pos 12) (pow_pos 0) omega in
+        lin (mono 4787326403894837248 infinity omega omega & e) (reify atom) unfold follows in tt
+
+-- Up to the room that a start has.
+pub starting : (i : input-Input) → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → unlimited i ≡ false → Limit (to_bits i.limits.j_max)
+    → Starting i (over 1 (10 ^ 12) (a-limit i)) (over 12 (10 ^ 13) (v-limit i))
+starting i fit all thawed is u limJ =
+    let A0 : 𝟘 ≤ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
+    let V0 : 𝟘 ≤ v-limit i = v-low i fit all is in
+    let start = wider _ _ (over 12 (10 ^ 13) (v-limit i)) (near-speed i fit all thawed is) (lin V0 (reify atom) unfold follows in tt) in
+    starting-at i (over 1 (10 ^ 12) (a-limit i)) (over 12 (10 ^ 13) (v-limit i)) fit all thawed is u limJ (lin A0 (reify atom) unfold follows in tt) (lin V0 (reify atom) unfold follows in tt)
+      (near-rate i fit all thawed u) start (λ some. settles-in i fit all thawed is u limJ some (over 12 (10 ^ 13) (v-limit i)) (lin tt (reify atom) unfold follows in tt) start)
+
 pub jerk-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → unlimited i ≡ false
     → Limit (to_bits i.limits.j_max) → Smooth i tr → Safe i (Ok tr)
 jerk-safe i tr even fit all thawed is u limJ p =
@@ -587,40 +648,12 @@ jerk-safe i tr even fit all thawed is u limJ p =
     number = number-a i all u
     goal : Size (v-target i) V
     goal = target-in i fit all thawed is
-    some-a : Rattle.motion.specs.zero? (to_bits i.limits.a_max) ≡ false
-    some-a =
-        let n = Rattle.motion.specs.Lemmas.Served.none-of (Rattle.motion.specs.zero? (to_bits i.limits.v_max)) _ (sym (Rattle.motion.specs.Lemmas.Ruled.frozen-is i Position is) ∙ thawed) in
-        (Rattle.motion.specs.Lemmas.Served.none-of (Rattle.motion.specs.zero? (to_bits i.limits.a_max)) _ n.1).0
-    a-is : a-start i ≡ val i.current.a
-    a-is = value-to_bits _ (finite-is _ fit.2 number) fit.2
-    v-is : v-start i ≡ val i.current.v
-    v-is = value-to_bits _ (finite-is _ fit.1 fine.2) fit.1
-    j-is : J ≡ val i.limits.j_max
-    j-is = value-to_bits _ (finite-is _ fit.8 (limit-finite _ limJ)) fit.8
-    af-val : a-target i ≡ val i.target.a
-    af-val = value-to_bits _ (finite-is _ fit.5 (finite-acceleration i all)) fit.5
-    vf-val : v-target i ≡ val i.target.v
-    vf-val = value-to_bits _ (finite-is _ fit.4 fine.0) fit.4
-    far-up : nat (2 ^ 40) ≤ value infinity
-    far-up =
-        let e : value 4787326403894837248 ≡ nat (2 ^ 40) = mag-of 4787326403894837248 omega ∙ //_same _ _ _ _ (pow_pos 12) (pow_pos 0) omega in
-        lin (mono 4787326403894837248 infinity omega omega & e) (reify atom) unfold follows in tt
     at : (Ma Mv : ℚ) → A ≤ Ma → V ≤ Mv → Size (a-start i) Ma → Size (v-start i) Mv
         → (eqb (to_bits i.limits.v_max) infinity ≡ false → Size (nat 2 * J * v-start i + a-start i * size (a-start i)) (nat 2 * J * Mv)) → Smooth-kept i tr Ma Mv J
     at Ma Mv aM vM start-a start-v turns =
-        smooth-kept i tr Ma Mv fit all is u limJ
-          (subst (λ x. Size x Ma) a-is start-a, subst (λ x. Size x Mv) v-is start-v, aM, vM, lin (not-small _ served-a some-a & aM) (reify atom) unfold follows in tt,
-           lin (not-small _ (at-place i _ is (all SpeedLimit)) (some-speed i is thawed) & vM) (reify atom) unfold follows in tt,
-           elim (which (eqb (to_bits i.limits.v_max) infinity)) [
-             | inl e ↦ inr (lin (ap value (word-is _ _ e) & far-up & vM) (reify atom) unfold follows in tt)
-             | inr e ↦ inl (subst (λ j. Size (nat 2 * j * val i.current.v + val i.current.a * size (val i.current.a)) (nat 2 * j * Mv)) j-is
-                 (subst₂ (λ v a. Size (nat 2 * J * v + a * size a) (nat 2 * J * Mv)) v-is a-is (turns e)))
-           ],
-           subst (λ x. Size x Ma) af-val (wider _ _ _ (goal-rate i fit all thawed u) aM), subst (λ x. Size x Mv) vf-val (wider _ _ _ goal vM)) p
+        smooth-kept i tr Ma Mv fit all is u limJ (starting-at i Ma Mv fit all thawed is u limJ aM vM start-a start-v turns) p
     all-kept : Smooth-kept i tr M1 M2 J
-    all-kept =
-        let start = wider _ _ _ (near-speed i fit all thawed is) (lin V0 (reify atom) unfold follows in tt) in
-        at M1 M2 (lin A0 (reify atom) unfold follows in tt) (lin V0 (reify atom) unfold follows in tt) (near-rate i fit all thawed u) start (λ some. settles-in i fit all thawed is u limJ some M2 (lin tt (reify atom) unfold follows in tt) start)
+    all-kept = smooth-kept i tr M1 M2 fit all is u limJ (starting i fit all thawed is u limJ) p
     acc : Accelerates tr (over-by M1)
     acc = all-kept.0
     fast : Speeds tr (over-by M2)
