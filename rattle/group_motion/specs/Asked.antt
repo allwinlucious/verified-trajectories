@@ -5,7 +5,7 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use ◌-◌ as ◌⊖◌, Bool, not, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌+◌, ◌++◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, Limit, table
-from Rattle.fast.specs.Group use kind, Binary64, Is-time, Widened
+from Rattle.fast.specs.Group use kind, Binary64, Is-time, Liftable, Widened
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Paced use ended, First-from, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, after-wait, Last-until, less-wait, Mixed-Wants, On-pace, Raised-joint, unwaited
 from Rattle.fast.types use level-Row, group_check-Move, Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
@@ -14,7 +14,7 @@ from Rattle.group_motion.specs.Pace use Allows, Counts, counted, cycle-of, last,
 from Rattle.group_motion.specs.Seen use All-limits, All-worded, asking, Solved, Unsolved, Evens, Limits-jerk, Limits-plain, planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
 from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found as Done, quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
-from Rattle.pairs.specs use part
+from Rattle.pairs.specs use nat, part
 from Rattle.motion.specs use Finite as Finite-word, Size, infinity, mag, value
 from Rattle.motion.specs.Rules use unlimited
 from Rattle.motion.specs.Seen use facing, Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
@@ -202,11 +202,18 @@ Answered w kind xs out wide t =
 abbrev pub two : (v_min : Float) → Bool
 two v_min = not (eq v_min (from_bits 0))
 
+-- The planner can read the joint: its limits are in range, and its states are numbers as far as they are read, and not far past the limits.
+abbrev pub Readable : plain-Joint → Type 0
+Readable x =
+    Liftable x.limits × ((Q0 ⊟ val x.limits.v_min ≼ nat 1000000000) × (Q0 ⊟ val x.limits.a_min ≼ nat 1000000000))
+    × IsFinite x.target.p × (Ordinary x.current.v × Ordinary x.target.v)
+    × (¬ (x.limits.j_max ≡ inf false) → Ordinary-ends x.current x.target × (Finite x.current × Finite x.target))
+
 -- The joint x under the limits that its start needs, or as it is.
 abbrev pub Held-as : plain-Joint → plain-Joint → Type 0
 Held-as x y =
     (y.mode ≡ x.mode) × (y.control ≡ x.control) × (y.current ≡ x.current) × (y.target ≡ x.target) 
-    × ((q : Kind) → Mixed-Wants y q → (two x.limits.v_min ≡ true → All-limits x.limits) → Held (two x.limits.v_min) x.current x.limits y.limits)
+    × (Readable y → (two x.limits.v_min ≡ true → All-limits x.limits) → Held (two x.limits.v_min) x.current x.limits y.limits)
 
 abbrev pub All-held : List plain-Joint → List plain-Joint → Type 0
 All-held xs ys = (length ys ≡ length xs) × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? ys n ≡ Some y → Held-as x y)

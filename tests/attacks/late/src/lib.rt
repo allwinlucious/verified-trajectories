@@ -4,11 +4,15 @@
 // Planners that raise the limits next to a jump, and do it wrongly: by another number than 1024, from rest, where too little is saved, and for a
 // start acceleration that is not read. The library's rule is in spec/motion.md, "a start next to a jump".
 
+pub mod hasty;
 pub mod wrong;
 
 #[cfg(test)]
 mod tests {
+    use super::hasty::{group_hasty, hasty};
     use super::wrong::{above, group_above, group_heeds, group_needless, group_vain, heeds, needless, vain};
+    use fast::{group_all, group_check, one, one_check, pace};
+    use fast::plain::Joint;
     use group_motion::group::{Pace, Plan};
     use group_motion::line::{Error as Refusal, Fault, Member};
     use group_motion::line;
@@ -64,6 +68,26 @@ mod tests {
         let members = [Member { input: direct(), line: false }];
         assert_eq!(first(&arrange(&members, Pace::Fastest)).0, JERK);
         assert_eq!(first(&group_vain(&members, &WAITS[..members.len()], Pace::Fastest)).0, JERK + 1024);
+    }
+
+    // The planner's own word on it, for the same request: nothing was saved, though `hasty` says so.
+    #[test]
+    fn a_saving_that_is_none() {
+        let start = one_check::State { p: 0.0, v: 0.5, a: 0.5 };
+        let target = one_check::State { p: 1.0, v: 0.25, a: 0.0 };
+        let limits = one_check::Limits { v_max: 2.0, a_max: 4.0, j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 };
+        let mut tries = 9;
+        let own = one::plan_raised(&start, &target, &limits, &mut tries).ok();
+        assert!(tries < 2);
+        let (p, said) = hasty(&start, &target, &limits).unwrap();
+        assert_eq!((p.jerk.to_bits(), said), (JERK + 1024, 2));
+        assert!(own.is_some_and(|q| q.time - p.time < q.time / 1024.0));
+        let joints = [Joint { mode: 0, control: 0, current: start, target, limits }];
+        let (mut out, mut cycles) = ([group_check::NO_MOVE; 1], 0.0);
+        assert_eq!(group_all::plan_paced(&joints, &pace::SOON, &mut out, &mut cycles, &mut tries), 0);
+        assert!(tries < 2);
+        assert_eq!(group_hasty(&joints, &pace::SOON, &mut out, &mut cycles, &mut tries), 0);
+        assert_eq!(tries, 2);
     }
 
     #[test]

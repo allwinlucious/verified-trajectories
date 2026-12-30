@@ -15,7 +15,8 @@ from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, Ok, false, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs use Is-time, Plain-Planned, Plain-Planned-raised, Sided-Planned
+from Rattle.fast.specs.Lemmas.Raised use any-plain-tries, never-jerky, plain-under
+from Rattle.fast.specs use Is-time, Plain-Planned, Plain-Planned-found, Sided-Planned
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.PlainClause use lasted, Words
 from Rattle.fast.specs.Lemmas.Floats use both, operand, plain, product, settled, sizes, wide
@@ -73,10 +74,9 @@ plain-sound : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) �
 unfolding Sound
 plain-sound s e l q ((_, asks, ((keeps, _), _)), time, rate) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
 
-pub sound : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-raised s e l q → Sound q
+pub sound : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-found s e l q → Sound q
 unfolding Sound
-sound s e l q (inl ((_, asks, ((keeps, _), _)), time, rate)) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
-sound s e l q (inr (_, _, _, _, _, _, ((_, asks, ((keeps, _), _)), time, rate), _)) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
+sound s e l q found = let (m, planned) = plain-under s e l q found in plain-sound s e m q planned
 
 -- A time in units, as a word: exact in units of 2 s, and else as `product-word`.
 said : (r : ℚ) (x unit y : Float) → In-units unit r → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 y) → IsFinite x → 𝟘 ≤ val x → val x ≤ nat 7000
@@ -137,15 +137,17 @@ checked-ramped-returns known r k s e l units halved planned =
      ])
 
 -- The start, and the limits that count for it.
-pub asked-plain : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-raised s e l q → IsFinite s.v × Limit l.v_max × (l.j_max ≡ inf false)
-asked-plain s e l q (inl ((_, asks, _), _, _)) = (asks.0.1, asks.1.0, asks.1.2)
-asked-plain s e l q (inr (_, _, ((_, asks, _), _, _), _, _, _, _, _)) = (asks.0.1, asks.1.0, asks.1.2)
+pub asked-plain : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-found s e l q → IsFinite s.v × Limit l.v_max × (l.j_max ≡ inf false)
+asked-plain s e l q (inl (inl ((_, asks, _), _, _))) = (asks.0.1, asks.1.0, asks.1.2)
+asked-plain s e l q (inl (inr (_, _, ((_, asks, _), _, _), _, _, _, _, _))) = (asks.0.1, asks.1.0, asks.1.2)
+asked-plain s e l q (inr (_, (V, _, inl none), _, _, _, ((_, asks, _), _, _))) = (asks.0.1, V, none)
+asked-plain s e l q (inr (w, (V, _, inr some), _, _, widened, ((_, asks, _), _, _))) = absurd (never-jerky _ w widened some asks.1.2)
 
 pub checked-ramps_in-returns-clause-found {𝓁} : checked-ramps_in-returns-clause-found-goal {𝓁}
 unfolding Sound
 checked-ramps_in-returns-clause-found known r k o units halved is =
     let q = known.in_ok-q.field-0 in
-    let planned = known.plan_raised-q.ensures.answers q known.in_ok-q.is in
+    let planned = any-plain-tries _ _ _ _ q (known.plan_raised-q.ensures.answers q known.in_ok-q.is) in
     let (((_, _, T1, T2, T3), t1, t2, t3), long, _, _) = sound _ _ _ q planned in
     let time = val known.args.by.time in
     let last0 : 𝟘 ≤ lasted q.ramps = lin (t1 & t2 & t3) (reify atom) unfold follows in tt in
@@ -159,7 +161,7 @@ checked-ramps_in-returns-clause-found known r k o units halved is =
             lin (it & word _ (T1, f.q-ramps-t1.0) & word _ (T2, f.q-ramps-t2.0) & word _ (T3, f.q-ramps-t3.0) & multiple (lasted q.ramps) two) (reify atom) unfold follows in tt
         ]
       ] in
-    subst (λ (o : _). (q : plain-Plan) × (o.1 ≡ q.ramps.time) × Plain-Planned-raised known.args.start.now known.args.target.now known.args.limits.now q
+    subst (λ (o : _). (q : plain-Plan) × (o.1 ≡ q.ramps.time) × Plain-Planned-found known.args.start.now known.args.target.now known.args.limits.now q
               × (time * lasted q.ramps ≤ nat 7000) × Words-plain known.args.input.now time (nat (2 ^ k)) q o.0) (ok-injective _ _ _ refl is)
       (q, refl, planned, short, known.ramped.ensures.value r k _ _ _ units halved (inl planned))
   where

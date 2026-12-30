@@ -1,0 +1,82 @@
+-- What the planner takes it can read, and what it can read under limits raised by a hair it can read under those given.
+from RattleGenerated.Prelude use ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.specs.Clause use Finite, Limit
+from Rattle.fast.specs.Group use even, Liftable, Widened
+from Rattle.fast.specs.Lemmas.Raised use wide-jerk
+from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Wants, One-number, Raised-joint, Smooth, Uneven
+from Rattle.fast.specs.PlainSided use Below
+from Rattle.fast.types use one_check-Limits, plain-Joint
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Standing use ordinary
+from Rattle.group_motion.crate.proofs.Times use same-val
+from Rattle.group_motion.specs.Asked use Readable
+from Rattle.group_motion.specs.Seen use Wants-either
+from Rattle.motion.specs.Lemmas.Allowing use opposite
+from RattleFloats.Ieee use Float, inf
+use RattleFloats.Ieee as F
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use true, ◌≡◌, ◌⊎◌
+from native.Rat use total
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌-◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+none : (x : ℚ) → x ≡ 𝟘 → 𝟘 - x ≤ nat 1000000000
+none x e = lin e (reify atom) unfold follows in tt
+
+less : {x : Float} → Limit x → val x ≤ nat 1000000000
+less L = total _ _ L.2
+
+low : {lo hi : Float} {x : ℚ} → Limit hi → Below lo hi x → 𝟘 - val lo ≤ nat 1000000000
+low L (_, inl (e, _)) = lin e (reify atom) unfold follows in tt
+low L (_, inr (is, _, top)) = lin (is & top) (reify atom) unfold follows in tt
+
+-- The limit down is not given, or is the one up.
+side : (low high : Float) → (F.eq low (from_bits 0) ≡ true) ⊎ (F.eq low (F.neg high) ≡ true) → val high ≤ nat 1000000000 → 𝟘 - val low ≤ nat 1000000000
+side low high (inl is) top = none _ (same-val _ _ is ∙ zero-float)
+side low high (inr is) top = lin (same-val low (F.neg high) is & opposite high & top) (reify atom) unfold follows in tt
+
+down : (m : one_check-Limits) → One-number m → Limit m.v_max → Limit m.a_max → (𝟘 - val m.v_min ≤ nat 1000000000) × (𝟘 - val m.a_min ≤ nat 1000000000)
+down m (inl (v, a)) V A = (side m.v_min m.v_max v (less V), side m.a_min m.a_max a (less A))
+down m (inr (v, a)) V A = (none _ v, none _ a)
+
+pub readable : (x : plain-Joint) (q : Kind) → Mixed-Wants x q → Readable x
+readable x (Jerky q) wants =
+    let (_, (_, _, asks), one) = wants in
+    let (speeds, ends) = ordinary x (Jerky q) wants in
+    ((asks.2, asks.3, inr asks.4), down x.limits one asks.2 asks.3, asks.1.0, speeds, λ some. (ends some, (asks.0, asks.1)))
+readable x (Uneven q l) wants =
+    let (_, _, _, asks, _) = wants in
+    let (S, E, V, A, J) = asks.2 in
+    let (speeds, ends) = ordinary x (Uneven q l) wants in
+    ((V, A, inr J), (low V asks.3, low A asks.4), E.0, speeds, λ some. (ends some, (S, E)))
+readable x (Smooth q) wants =
+    let (free, (_, _, asks), one) = wants in
+    let (speeds, ends) = ordinary x (Smooth q) wants in
+    ((asks.1.0, asks.1.1, inl free), down x.limits one asks.1.0 asks.1.1, asks.0.2, speeds, λ some. absurd (some free))
+readable x (Leaning q) wants =
+    let (free, _, _, asks, _, _) = wants in
+    let (speeds, ends) = ordinary x (Leaning q) wants in
+    ((asks.1.0, asks.1.1, inl free), (low asks.1.0 asks.5.1, low asks.1.1 asks.2), asks.0.2, speeds, λ some. absurd (some free))
+
+-- From the raised limits back to those given. The lower ones are not raised.
+unwidened : (x y : plain-Joint) → Widened x y → One-number x.limits → Readable y → Readable x
+unwidened x y (inr (_, is)) one read = subst Readable is read
+unwidened x y (inl (_, (lifts, _), is)) one read =
+    let (_, _, place, speeds, ends) = subst Readable is read in
+    (lifts, down x.limits one lifts.0 lifts.1, place, speeds, λ some. ends (λ none. some ((wide-jerk x).1 none)))
+
+pub raised-readable : (x y : plain-Joint) → Raised-joint x y → Readable y → Readable x
+raised-readable x y (inl (inl (wider, same))) read =
+    let (lifts, _, place, speeds, ends) = unwidened (even x) y wider (inr (zero-float, zero-float)) read in
+    (lifts, down x.limits (inl same) lifts.0 lifts.1, place, speeds, ends)
+raised-readable x y (inl (inr (wider, v, a))) read = unwidened x y wider (inr (v, a)) read
+raised-readable x y (inr (_, is)) read = subst Readable is read
+
+pub either-readable : (x : plain-Joint) (q : Kind) → Wants-either x q → Readable x
+either-readable x q (y, inl is, wants) = subst Readable is (readable y q wants)
+either-readable x q (y, inr raised, wants) = raised-readable x y raised (readable y q wants)

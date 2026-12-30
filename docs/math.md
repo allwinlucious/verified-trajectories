@@ -215,8 +215,9 @@ last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak 
 
 [`rest.rt`](../rattle/fast/src/rest.rt) of `fast` calculates the peak acceleration `p = k r` and the times multiplied by
 `J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
-that are nearly the given ones. Where `p` is held at `A`, `x = A + J h` solves `x (x + A) = q` for `q = D J²/A`. It is
-calculated as `x = 2 q / (A + √(A² + 4 q))`, in which nothing cancels.
+that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
+far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`.
 
 <div align="center">
 <picture>
@@ -637,7 +638,8 @@ Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
 [specification](../spec/motion.md#promise-a-start-next-to-a-jump). The planner tries once more under raised limits only where its search met such a jump, and keeps that
-answer if it is shorter by a factor of `1 + 2⁻¹⁰`.
+answer if it is shorter by a factor of `1 + 2⁻¹⁰`, or where it found nothing under the limits as given: there a rounded state on the way can leave
+no motion that ends within the errors.
 
 That the short motion is found wherever it is allowed is tested.
 
@@ -671,6 +673,16 @@ a little of the change of speed, which is less than the end may miss.
 
 The hold is computed as if the first ramp had reached `p` exactly. So its rounding cannot make the stop longer, and it costs the end no more than
 the other roundings do, also where that ramp starts far on the other side of 0.
+
+**Any other change of the speed to one that is held is the same formula** with `v0 − vf` for `v0`: `D = vf − v0` and still `c = 0`. The program for the
+stop answers it too, so no search is left there. Rounding down has a price where the acceleration alone nearly gives the change: with `w` next to 0
+the peak is `√(j·|w|)`, so a rounding `δ` of the speed can cost the time `2·√(δ/j)`. With `δ = 16u·|a0|²/j` that is `8·√u` of `|a0|/j`, less than
+`10⁻⁷`. It counts only against motions that end beside the target.
+
+**A guess and two signs give each of these numbers.** Division and square root in floating point give a word that is at most a step beside the one asked
+for. The word `w` is the right one for a length `m/d` if `m − w·d ≥ 0` and `m − w'·d < 0` for the next word `w'`, and for `√q` if `q − w² ≥ 0` and
+`q − w'² < 0`. Pairs of floats tell these signs with a bound of their error, and where the bound does not suffice, as at most ties, the exact numbers do.
+Both give the same words, since there is only one that fits.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`.

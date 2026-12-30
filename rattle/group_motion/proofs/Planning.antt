@@ -22,7 +22,7 @@ from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.motion.specs.Lemmas.Allowing use opposite
 from Rattle.motion.specs.Sides use sided
 from Rattle.group_motion.specs.Seen use All-limits
-from Rattle.group_motion.specs.Asked use Found, two, Asks-by, Held, Sees-by, Shrunk-by, Waits-for
+from Rattle.group_motion.specs.Asked use Found, two, Asks-by, Held, Readable, Sees-by, Shrunk-by, Waits-for
 from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, Spoken, Used, Wait-in
 from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, quick-Answers, quick-Asking, quick-Kind, quick-When
 from Rattle.pairs.specs use part
@@ -130,12 +130,6 @@ firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (in
       (mode, control, instead-of-all a.input (nat (2 ^ k)) l y.limits small (limited all n l at-l) is, small, sees))
 
 -- The state at the ends is finite, as far as the planner reads it.
-read-ends : (x : plain-Joint) (q : Kind) → Mixed-Wants x q → IsFinite x.current.v × IsFinite x.target.p × IsFinite x.target.v × (¬ (x.limits.j_max ≡ inf false) → Finite x.current × Finite x.target)
-read-ends x (Jerky q) (_, wants, _) = let asks = wants.2 in (asks.0.1, asks.1.0, asks.1.1, λ _. (asks.0, asks.1))
-read-ends x (Uneven q l) (_, _, _, asks, _) = let (S, E, _, _, _) = asks.2 in (S.1, E.0, E.1, λ _. (S, E))
-read-ends x (Leaning q) (none, _, _, asks, _, _) = (asks.0.1, asks.0.2, asks.0.3, λ some. absurd (some none))
-read-ends x (Smooth q) (none, wants, _) = let asks = wants.2 in (asks.0.1, asks.0.2, asks.0.3, λ some. absurd (some none))
-
 -- What the limits l of the joint i in units and the numbers m for them have in common.
 two-as : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Stands-for l m → (two m.v_min ≡ sided i) × (two m.v_min ≡ true → All-limits m)
 two-as i r l m (inl (differ, _, _, _, _)) (inl (_, two-m, _, all)) = (two-m ∙ sym differ, λ _. all)
@@ -165,12 +159,16 @@ joined i r full s e t m = pick (plainly i)
     pick true a b = (a, b)
     pick false a b = (a, b)
 
-pub asks-by : (js : List quick-Asking) (pace : pace-Pace) (k : ℕ) (w : quick-When) (kind : quick-Kind) (ls : List input-Limits) (ys xs : List plain-Joint) (ws : List Pair) (q : ℕ → Kind)
+-- The planner can read each of them.
+abbrev pub Each-readable : List plain-Joint → Type 0
+Each-readable xs = (n : ℕ) (x : plain-Joint) → get_elem? xs n ≡ Some x → Readable x
+
+pub asks-by : (js : List quick-Asking) (pace : pace-Pace) (k : ℕ) (w : quick-When) (kind : quick-Kind) (ls : List input-Limits) (ys xs : List plain-Joint) (ws : List Pair)
     (whole : ℕ → Bool) (t : Float)
-    → All-ready js → When-in js pace (nat (2 ^ k)) w → Waits-fit w kind (length js) → Waits-for w ws → length ls ≡ length js → Firsts js (nat (2 ^ k)) ls ys → All-held ys xs → Read Mixed-Wants xs q → Is-time t
+    → All-ready js → When-in js pace (nat (2 ^ k)) w → Waits-fit w kind (length js) → Waits-for w ws → length ls ≡ length js → Firsts js (nat (2 ^ k)) ls ys → All-held ys xs → Each-readable xs → Is-time t
     → ((n : ℕ) (y : plain-Joint) (l : input-Limits) → get_elem? ys n ≡ Some y → get_elem? ls n ≡ Some l → Serves (whole n) y l t)
     → Asks-by whole js (nat (2 ^ k)) (val t) xs ws
-asks-by js pace k w kind ls ys xs ws q whole t ready (many-w, _, _, _, _, waits) fit for many-l (many-y, first) (many-x, held) reads time serves =
+asks-by js pace k w kind ls ys xs ws whole t ready (many-w, _, _, _, _, waits) fit for many-l (many-y, first) (many-x, held) reads time serves =
     (many-x ∙ many-y, waits-long w ws for ∙ many-w, λ n a x u at-a at-x at-u.
       let short = within js n a at-a in
       let (l, at-l) = elem-at ls n (subst (λ m. n <ₙ m) (sym many-l) short) in
@@ -178,11 +176,10 @@ asks-by js pace k w kind ls ys xs ws q whole t ready (many-w, _, _, _, _, waits)
       let (v, at-v) = elem-at w.waits n (subst (λ m. n <ₙ m) (sym many-w) short) in
       let (mode, control, stood, small, sees) = first n a l y at-a at-l at-y in
       let (mode', control', from, to, limits) = held n y x at-y at-x in
-      let wants = reads n x at-x in
-      let (speeds, ends) = ordinary x (q n) wants in
-      let (F1, F2, F3, F4) = read-ends x (q n) wants in
+      let read = reads n x at-x in
+      let (_, _, F2, speeds, ends) = read in
       let (sided-is, all) = two-as a.input (nat (2 ^ k)) l y.limits small stood in
-      let holds = limits (q n) wants all in
+      let holds = limits read all in
       let same-j = kept-j (two y.limits.v_min) y.current y.limits x.limits holds in
       let some : ¬ (l.j_max ≡ inf false) → ¬ (x.limits.j_max ≡ inf false) = λ no-inf e. no-inf (sym (same-j ∙ jerk-stands l y.limits stood) ∙ e) in
       let one = one-more k in
@@ -193,10 +190,10 @@ asks-by js pace k w kind ls ys xs ws q whole t ready (many-w, _, _, _, _, waits)
          joined a.input (nat (2 ^ k)) (whole n) x.current x.target (val t) y.limits
            (seen a.input l x (ready n a at-a) (kinds-of a.input (nat (2 ^ k)) l small)
              (subst₂ (λ s e. cond (plainly a.input) (IsFinite s.v → IsFinite e.p → IsFinite e.v → Sees-plain a.input (nat (2 ^ k)) (1 // 1) s e) (Finite s → Finite e → Sees-jerk a.input (nat (2 ^ k)) s e))
-               (sym from) (sym to) sees) (F1, F2, F3) (λ j. F4 (some j)))
+               (sym from) (sym to) sees) (speeds.0.0, F2, speeds.1.0) (λ j. (ends (some j)).1))
            (subst₂ (λ s e. cond (plainly a.input) (Limits-plain (whole n) a.input (nat (2 ^ k)) s e (val t) y.limits) (Limits-jerk (whole n) a.input (nat (2 ^ k)) s e (val t) y.limits)) (sym from) (sym to)
              (limits-as (whole n) a.input (nat (2 ^ k)) l y t (ready n a at-a) one small (serves n y l at-y at-l)
-               (subst₂ (λ s e. Ordinary s.v × Ordinary e.v) from to speeds) (λ j. subst₂ Ordinary-ends from to (ends (some j))) time stood)))),
+               (subst₂ (λ s e. Ordinary s.v × Ordinary e.v) from to speeds) (λ j. subst₂ Ordinary-ends from to (ends (some j)).0) time stood)))),
        (lin (waited.0 & u-is) (reify atom) unfold follows in tt, lin (waited.1 & u-is) (reify atom) unfold follows in tt)))
   where
     seen : (i : input-Input) (l : input-Limits) (x : plain-Joint) → Ready i → Shrinks-by i (nat (2 ^ k)) i.limits l
@@ -266,12 +263,12 @@ one-raise x y y' (inr some) _ (inl (inr (_, none, _))) = absurd (some none)
 
 used-many : (wide : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List plain-Joint) (t : Float) → Used wide beat ws xs used t → length used ≡ length xs
 used-many true beat ws xs used t u = u.2
-used-many false beat ws xs used t u = ap length u.lower
+used-many false beat ws xs used t u = ap length u
 
 used-as : (wide : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List plain-Joint) (t : Float) → Used wide beat ws xs used t
     → (n : ℕ) (x y z : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Told-apart x → Wide-as wide x z → z ≡ y
 used-as true beat ws xs used t u n x y z at-x at-y told wide = one-raise x z y told wide (u.3 n x y at-x at-y)
-used-as false beat ws xs used t u n x y z at-x at-y told same = same ∙ some-injective _ _ (sym at-x ∙ ap (λ xs. get_elem? xs n) (sym u.lower) ∙ at-y)
+used-as false beat ws xs used t u n x y z at-x at-y told same = same ∙ some-injective _ _ (sym at-x ∙ ap (λ xs. get_elem? xs n) (sym u) ∙ at-y)
 
 pub found-is : (kind : quick-Kind) (out : quick-Answers) (wide : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List plain-Joint) (ms : List mixed-Either) (t unit : Float) (fs : List Found)
     → Used wide beat ws xs used t → length ms ≡ length used → ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m)
@@ -287,9 +284,9 @@ found-is kind out wide beat ws xs used ms t unit fs u many places told many-f fi
        sym f-is ∙ (finds n x f at-x at-f).1 m (places n m at-m)))
 
 -- The joints xs that the planner is asked for in the end are told apart.
-pub apart-all : (js : List quick-Asking) (k : ℕ) (ls : List input-Limits) (ys xs : List plain-Joint) (q : ℕ → Kind) → length ls ≡ length js → Firsts js (nat (2 ^ k)) ls ys → All-held ys xs
-    → Read Mixed-Wants xs q → (n : ℕ) (x : plain-Joint) → get_elem? xs n ≡ Some x → Told-apart x
-apart-all js k ls ys xs q many-l (many-y, first) (many-x, held) reads n x at-x =
+pub apart-all : (js : List quick-Asking) (k : ℕ) (ls : List input-Limits) (ys xs : List plain-Joint) → length ls ≡ length js → Firsts js (nat (2 ^ k)) ls ys → All-held ys xs
+    → Each-readable xs → (n : ℕ) (x : plain-Joint) → get_elem? xs n ≡ Some x → Told-apart x
+apart-all js k ls ys xs many-l (many-y, first) (many-x, held) reads n x at-x =
     let (y, at-y) = elem-at ys n (subst (λ m. n <ₙ m) many-x (within xs n x at-x)) in
     let short = subst (λ m. n <ₙ m) many-y (within ys n y at-y) in
     let (a, at-a) = elem-at js n short in
@@ -297,7 +294,7 @@ apart-all js k ls ys xs q many-l (many-y, first) (many-x, held) reads n x at-x =
     let (_, _, stood, small, _) = first n a l y at-a at-l at-y in
     let (_, _, _, _, limits) = held n y x at-y at-x in
     let (_, all) = two-as a.input (nat (2 ^ k)) l y.limits small stood in
-    told l y x stood (limits (q n) (reads n x at-x) all)
+    told l y x stood (limits (reads n x at-x) all)
   where
     zero-both : (v h : Float) → v ≡ from_bits 0 → F.eq v (from_bits 0) ≡ true
     zero-both v h e = ap (λ v. F.eq v (from_bits 0)) e

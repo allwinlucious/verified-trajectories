@@ -6,7 +6,9 @@ from RattleGenerated.Prelude use Bool, eqb, Err, false, Lift, Ok, Result, true, 
 from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use displacement, extended, frozen, frozen-at, infinity, Limit, sign-bit, v-start, value, zero?
-from Rattle.motion.specs.Answer use Planned, Planned-even, ramping, Searched, special
+from Rattle.motion.specs.Answer use Planned, Planned-even, ramping, Searched, Sought, special
+from Rattle.motion.specs.Lemmas.Aims use by-position, refused-as, served-jerk, sought-of
+from Rattle.motion.specs.Lemmas.Halting use finite-word
 from Rattle.motion.specs.Apart use Sided
 from Rattle.motion.specs.Lemmas.Facts use differ, leb_no
 from Rattle.motion.specs.Lemmas.Limits use limit-pos
@@ -23,13 +25,13 @@ no-error : (tr : sample-Trajectory) (e : input-Error) → ◌≡◌ {A = Result 
 no-error tr e h = grind_qf only h
 
 -- The answer to limits that are the same in both directions.
-evenly : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Planned i r → Planned-even i r
+evenly : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Sought i r → Planned-even i r
 evenly i r even h = subst (λ b. cond b (Sided i r) (Planned-even i r)) even h
 
 -- ---- `closed`: an input that keeps the rules is not refused as invalid, whatever its limits are.
 
 pub closed-refused : (i : input-Input) → sided i ≡ false → Keeps-rules i → Planned i (Err InvalidInput) → ⊥
-closed-refused i even keeps plan = by (special i) (ramping i.control i) (evenly i _ even plan)
+closed-refused i even keeps plan = by (special i) (ramping i.control i) (evenly i _ even (refused-as i plan))
   where
     open' : (b : Bool) → cond b (Held i (Err InvalidInput)) (Leapt i (Err InvalidInput)) → ⊥
     open' true h = h
@@ -45,12 +47,13 @@ closed-refused i even keeps plan = by (special i) (ramping i.control i) (evenly 
 abbrev pub Jumping : input-Input → Type 0
 Jumping i = (sided i ≡ false) × (extended i ≡ true) × (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity)
 
-opened : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → special i ≡ true → Planned i r → Opened i r
+opened : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → special i ≡ true → Sought i r → Opened i r
 opened i r even apart plan =
     (subst (λ b. cond b (Lift (Opened i r)) (cond (ramping i.control i) (Lift (Ramped i r)) (Searched i r))) apart (evenly i r even plan)).lower
 
 jumps : (i : input-Input) (r : Result sample-Trajectory input-Error) → Jumping i → Planned i r → Opened i r
-jumps i r (even, open', a, j) = opened i r even (λ n. open' n && any (frozen i) n)
+jumps i r (even, open', a, j) plan = opened i r even (λ n. open' n && any (frozen i) n)
+      (sought-of i r plan (λ _ h. false≢true (sym (finite-word _ (served-jerk i.current i.limits h)) ∙ ap (λ w. eqb w infinity) j)))
   where
     any : (b : Bool) → cond b true (eqb (to_bits i.limits.j_max) infinity && eqb (to_bits i.limits.a_max) infinity) ≡ true
     any true = λ _. true
@@ -98,7 +101,7 @@ crawls-refused i tr jumping free place far still plan = elim (jumps i (Ok tr) ju
 
 pub stays-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → extended i ≡ true → i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true
     → ¬ (displacement i ≡ 𝟘) → Planned i (Ok tr) → ⊥
-stays-refused i tr even open' place none far plan = elim (opened i (Ok tr) even (λ n. open' n && ap (λ b. cond b true (eqb (to_bits i.limits.j_max) infinity && eqb (to_bits i.limits.a_max) infinity)) cold n) plan) [
+stays-refused i tr even open' place none far plan = elim (opened i (Ok tr) even (λ n. open' n && ap (λ b. cond b true (eqb (to_bits i.limits.j_max) infinity && eqb (to_bits i.limits.a_max) infinity)) cold n) (by-position i _ place plan)) [
     | inl (_, bad) ↦ no-error tr _ bad
     | inr (_, h) ↦
       let (T, ((_, _, _, _, way, stopped), _), _, _) = subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) cold h in

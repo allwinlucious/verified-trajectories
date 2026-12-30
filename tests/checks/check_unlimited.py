@@ -54,9 +54,11 @@ def check_steady(numbers, exact):
 
 
 class Rate:
-    """From x0 to x1 and from the rate b to c, with the limit m on the rate and s on its change."""
+    """From x0 to x1 and from the rate b to c, with the limit m on the rate and s on its change. By its formula, only the shortest motion itself decides
+    whether it needs too much."""
 
-    def __init__(self, x0, x1, b, c, m, s):
+    def __init__(self, x0, x1, b, c, m, s, formula=False):
+        self.formula = formula
         self.d, self.size = Q(x1) - Q(x0), abs(Q(x0)) + abs(Q(x1))
         self.b, self.c, self.m, self.s = Q(b), Q(c), m, s
 
@@ -84,17 +86,23 @@ class Rate:
             return INVALID
         if self.s == math.inf:
             return STILL if self.d == 0 and self.b == self.c else OPEN
+        if self.formula and self.m == math.inf:
+            # The shortest motion itself says whether it needs too much: its peak is the root of half the square of b and what is left to do.
+            up = 2*Q(self.s)*self.d - self.b*abs(self.b) >= 0
+            if not usual(self.s) or abs(self.b) > HIGH or self.b**2/2 + Q(self.s)*(self.d if up else -self.d) >= Q(HIGH)**2:
+                return RANGE
+            return TOO_LONG if self.compare(T_HI, self.real_limit()) < 0 else "ok"
         if not (usual(stand_in(self.m)) and usual(self.s)) or max(abs(self.b), abs(self.c)) > stand_in(self.m):
             return RANGE
         return TOO_LONG if self.compare(T_HI, self.real_limit()) < 0 else "ok"
 
     def ample(self, t):
         """Whether no motion of a time up to t passes the stand-in."""
-        return self.m < HIGH or abs(self.b) + abs(self.c) + Q(self.s) * t <= 2 * Q(INSTEAD)
+        return self.m < HIGH or self.formula or abs(self.b) + abs(self.c) + Q(self.s) * t <= 2 * Q(INSTEAD)
 
     def out_of_range(self):
         """Whether the check fails for the least time under the stand-in, give or take its rounding."""
-        if self.m < HIGH or self.s == 0:
+        if self.m < HIGH or self.s == 0 or self.formula:
             return False
         c = Q(INSTEAD)
         if self.compare(T_HI, c) < 0:
@@ -212,7 +220,7 @@ def problem(kind, x):
         u, b, w, f, a, j = x
         if not (all(map(math.isfinite, x[:4])) and legal(a) and legal(j)):
             return INVALID
-        return WITHOUT if j == math.inf else Rate(u, w, b, f, a, j)
+        return WITHOUT if j == math.inf else Rate(u, w, b, f, a, j, formula=f == 0)
     p0, pf, u, b, w, f, v, a, j = x
     ends = (p0, pf, u, w, f) if j == math.inf else x[:6]   # without a jerk limit the acceleration may jump
     if not (all(map(math.isfinite, ends)) and all(map(legal, (v, a, j)))):
@@ -226,7 +234,7 @@ def due(asked, answered):
     """The status that is right for a motion that is asked for. An answer past 7000 s stands only next to a jump of the least time, which `check` decides."""
     right = asked.expected()
     limits = (asked.m, asked.s) if isinstance(asked, Rate) else (asked.v, asked.a, asked.j)
-    return "ok" if answered and right == TOO_LONG and 0 not in limits else right
+    return "ok" if answered and right == TOO_LONG and 0 not in limits and not getattr(asked, "formula", False) else right
 
 
 def check_line(kind, x, tokens):

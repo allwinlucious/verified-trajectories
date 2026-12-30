@@ -4,14 +4,15 @@ mod Soonest ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.fast.specs.Clause use later, table
-from Rattle.fast.specs.Group use Is-time, Read, Saves
-from Rattle.fast.specs.Paced use Kind, Last-until, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, unwaited
+from Rattle.fast.specs.Group use Is-time, Read
+from Rattle.fast.specs.Paced use Kind, Last-until, Left-for, Mixed-Reaches, On-pace, unwaited
 from Rattle.fast.types use plain-Joint
 from Rattle.group_motion.crate.proofs.Arriving use lift, same-wait
 from Rattle.group_motion.crate.proofs.Found use elem-at
 from Rattle.group_motion.crate.proofs.Straight use within
 from Rattle.group_motion.specs use Answered, chosen, Waits-fit
 from Rattle.group_motion.specs.Asked use Waits-for
+from Rattle.group_motion.specs.Seen use Wants-either
 from Rattle.group_motion.types use quick-Answers, quick-Kind, quick-When
 from Rattle.pairs.specs use exact, Pair
 from RattleFloats.Ieee use Float
@@ -39,14 +40,15 @@ Not-before w ws n q t =
 
 -- What an answer says of earlier arrivals.
 pub not-before : (w : quick-When) (kind : quick-Kind) (xs : List plain-Joint) (out : quick-Answers) (wide : Bool) (t : Float) → (it : Answered w kind xs out wide t)
-    → (q : ℕ → Kind) × Read Mixed-Wants xs q × Not-before w it.0 (length xs) q t
+    → (q : ℕ → Kind) × Read Wants-either xs q × Not-before w it.0 (length xs) q t
 not-before w kind xs out false t (ws, for, (used, ms, places, same, good)) =
     let (_, _, _, _, _, (q, reads, _, last)) = good in
-    subst (λ xs. (q : ℕ → Kind) × Read Mixed-Wants xs q × Not-before w ws (length xs) q t) same.lower (q, reads, last)
-not-before w kind xs out true t (ws, for, (used, ms, places, (_, _, _, _, (first, t1, c, good, saves)), better)) =
-    let (_, _, _, time, _, (q, reads, _, last)) = good in
-    let (_, _, _, time', _, _) = better in
-    (q, reads, λ s k s-time s-on all. R.≤_trans _ _ _ (rat_mono _ _ (lin (saves & time'.1) (reify atom) unfold follows in tt)) (last s k s-time s-on all))
+    subst (λ xs. (q : ℕ → Kind) × Read Wants-either xs q × Not-before w ws (length xs) q t) same (q, (λ n x at. (x, inl refl, reads n x at)), last)
+not-before w kind xs out true t (ws, for, (used, ms, places, (_, _, many, each), good)) =
+    let (_, _, _, _, _, (q, reads, _, last)) = good in
+    (q,
+     (λ n x at. let (y, at-y) = elem-at used n (subst (λ m. n <ₙ m) (sym many) (within xs n x at)) in (y, inr (each n x y at at-y), reads n y at-y)),
+     subst (λ m. Not-before w ws m q t) many last)
 
 -- ---- Some of the joints
 
@@ -112,8 +114,8 @@ waits-long w ws (inr (_, is)) = ap length is ∙ as-long (length w.waits)
 -- The answer for the chosen joints alone counts for all.
 pub alone-counts : (w w' : quick-When) (kind : quick-Kind) (xs : List plain-Joint) (bs : List Bool) (out : quick-Answers) (wide : Bool) (t : Float) (ws : List Pair) (q0 : ℕ → Kind)
     → Waits-fit w kind (length xs) → Waits-for w ws → (w'.beat ≡ w.beat) → (w'.waits ≡ chosen bs w.waits) → Waits-fit w' kind (length (chosen bs xs))
-    → Read Mixed-Wants xs q0 → Answered w' kind (chosen bs xs) out wide t
-    → (q : ℕ → Kind) × Read Mixed-Wants xs q
+    → Read Wants-either xs q0 → Answered w' kind (chosen bs xs) out wide t
+    → (q : ℕ → Kind) × Read Wants-either xs q
       × ((s : Float) (k : ℕ) → Is-time s → On-pace w.beat k s
          → ((n : ℕ) → n <ₙ length xs → flag bs n ≡ true → (d : Float) × Lift {0, 1} (Left-for ws n s d) × Mixed-Reaches table (real (val d)) (q n)) → real (val t) ≤ℝ later (real (val s)))
 alone-counts w w' kind xs bs out wide t ws q0 fit for beat-is waits-is fit' reads0 answer =
@@ -135,6 +137,6 @@ alone-counts w w' kind xs bs out wide t ws q0 fit for beat-is waits-is fit' read
        (d, lift (u', at-u', subst (λ e. Last-until (val s - e) d) (u-is ∙ sym u'-is) until),
         subst (λ q. Mixed-Reaches table (real (val d)) q) (ap (λ b. cond b (q' (rank bs n)) (q0 n)) up ∙ ap q' rank-is) reach)))
   where
-    pick : {n : ℕ} {x : plain-Joint} {q1 q2 : Kind} → (flag bs n ≡ true → Mixed-Wants x q1) → Mixed-Wants x q2 → (b : Bool) → flag bs n ≡ b → Mixed-Wants x (cond b q1 q2)
+    pick : {n : ℕ} {x : plain-Joint} {q1 q2 : Kind} → (flag bs n ≡ true → Wants-either x q1) → Wants-either x q2 → (b : Bool) → flag bs n ≡ b → Wants-either x (cond b q1 q2)
     pick a b true h = a h
     pick a b false h = b

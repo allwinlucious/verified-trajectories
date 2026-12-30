@@ -1,12 +1,14 @@
 -- When and how far the limits were raised: what the wrong answers of src/wrong.rt show of it, and what the contracts allow.
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, ltb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
 from std.Bool use not
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs use Planned as Row-Planned
 from Rattle.fast.specs.Group use Saves, TOP
-from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Paced use Group-on, unwaited
+from Rattle.fast.types use group_check-Move, one-Plan, one_check-Limits, one_check-State, pace-Pace, plain-Joint
 from Rattle.group_motion.specs use inputs, lines, Together-as
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
 from Rattle.motion.specs use infinity
@@ -46,12 +48,26 @@ Unjerked i = (i.control ≡ Position) × (Low i.limits.v_max × Low i.limits.a_m
 abbrev pub Rests : input-Input → input-State → Type 0
 Rests i s = (val s.v ≡ Q0) × ((val s.a ≡ Q0) ⊎ ((i.control ≡ Position) × (to_bits i.limits.j_max ≡ infinity)))
 
--- An answer that the contract allows under raised limits: it is shorter by a 2⁻¹⁰th than an answer under the limits as given.
-abbrev pub Saving : input-Input → sample-Trajectory → Type 1
-Saving i tr =
-    (u r : ℚ) × (s e : one_check-State) × (l m : one_check-Limits) × (first q : one-Plan)
-    × (Unit u r × (u ≼ nat 1)) × Sees-jerk i r s e × (l.j_max ≡ i.limits.j_max) × Row-Planned s e l first × Row-Planned s e m q
-    × Saves first.time q.time × (tr.j ≡ to_bits q.jerk)
+-- An answer that the contract allows under raised limits. The planner says apart from it whether there was one under the limits as given.
+abbrev pub Raising : input-Input → sample-Trajectory → Type 1
+Raising i tr =
+    (u r : ℚ) × (s e : one_check-State) × (l m : one_check-Limits) × (q : one-Plan)
+    × (Unit u r × (u ≼ nat 1)) × Sees-jerk i r s e × (l.j_max ≡ i.limits.j_max) × Row-Planned s e m q × (tr.j ≡ to_bits q.jerk)
+
+-- ---- At the planner
+
+-- The limits k numbers higher, all three.
+abbrev pub higher : ℕ → one_check-Limits → one_check-Limits
+higher k l = record { v_max = up k l.v_max; a_max = up k l.a_max; j_max = up k l.j_max; v_min = l.v_min; a_min = l.a_min; }
+
+-- A motion under the limits as given takes longer than p by a 2⁻¹⁰th.
+abbrev pub Shortens : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Shortens s e l p = (first : one-Plan) × Row-Planned s e l first × Saves first.time p.time
+
+abbrev pub Shortens-all : pace-Pace → List plain-Joint → (c : Float) → List group_check-Move → Type 1
+Shortens-all pace xs c moves =
+    (first : List group_check-Move) × (t t' c' : Float) × Group-on table pace (unwaited (length xs)) xs first t c'
+    × (raised : List plain-Joint) × Group-on table pace (unwaited (length xs)) raised moves t' c × Saves t t'
 
 -- The field of the start acceleration holds something, whether it is read or not.
 abbrev pub pulls : input-Input → Bool

@@ -6,7 +6,8 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, leb, List, None, Ok, Err, Option, Some, [], Lift, cond, eqb, drop, ◌&&◌, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use table
-from Rattle.fast.specs.Group use Binary64, lift, lift-jerk, TOP, wide
+from Rattle.fast.specs.Group use Binary64, wide
+from Rattle.fast.specs.Lemmas.Raised use wide-jerk
 from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Drives, Mixed-Wants, Smooth, Uneven, First-from, On-pace
 from Rattle.fast.types use pace-Pace
 from Rattle.group_motion.crate.proofs.Found use asked-at, by-speed, elem-at, all-asked, or-yes, seen-moving, seen-placed
@@ -157,29 +158,6 @@ jerk-seen i full r t x (_, _, (l, held, both)) =
         false≢true (sym p ∙ ap (λ j. not (placed i) || eqb (to_bits j) infinity) j ∙ or-yes-too (not (placed i))))
 
 -- Raising the limits by a hair changes neither the states nor whether there is a jerk limit.
-no-more : (m : ℕ) → cond (leb m TOP) m TOP ≤ₙ TOP
-no-more m = elim (which (leb m TOP)) [
-    | inl b ↦ rw b (leb-low m TOP b)
-    | inr b ↦ rw b omega
-  ]
-  where
-    leb-low : (m n : ℕ) → leb m n ≡ true → m ≤ₙ n
-    leb-low m n b = grind_qf
-
-lift-number : (x : Float) → lift x ≡ inf false → ⊥
-lift-number x e =
-    let n = cond (leb (to_bits x + 1024) TOP) (to_bits x + 1024) TOP in
-    let small : n ≤ₙ 4741671816366391295 = no-more (to_bits x + 1024) in
-    let is : n ≡ 9218868437227405312 = sym (to_bits-of_bits binary64 n (omega (small))) ∙ ap to_bits e in
-    absurd (omega (small, is))
-
-wide-jerk : (x : plain-Joint) → (x.limits.j_max ≡ inf false → (wide x).limits.j_max ≡ inf false) × ((wide x).limits.j_max ≡ inf false → x.limits.j_max ≡ inf false)
-wide-jerk x = (λ e. ap lift-jerk e, λ e. pick (which (eqb (to_bits x.limits.j_max) (to_bits (inf false)))) e)
-  where
-    pick : (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ true) ⊎ (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ false) → lift-jerk x.limits.j_max ≡ inf false → x.limits.j_max ≡ inf false
-    pick (inl b) e = ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e
-    pick (inr b) e = absurd (lift-number x.limits.j_max (ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e))
-
 kind-of : (i : input-Input) (m : mixed-Either) (q : Kind) (y : plain-Joint) (d : Float) → Mixed-Wants y q → Mixed-Drives table d q m
     → (plainly i ≡ true → y.limits.j_max ≡ inf false) × (plainly i ≡ false → y.limits.j_max ≡ inf false → ⊥) → Of-kind i m
 kind-of i (Jerk m) (Jerky q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ absurd (wants.0 (free p)) | inr p ↦ p ]
@@ -213,7 +191,7 @@ Alike x y = (y.current ≡ x.current) × (y.target ≡ x.target) × (x.limits.j_
 used-as : (raised : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List plain-Joint) (T : Float) (n : ℕ) (x y : plain-Joint) → Used raised beat ws xs used T
     → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Alike x y
 used-as false beat ws xs used T n x y h at-x at-y =
-    subst (Alike x) (some-injective _ _ (sym at-x ∙ sym (ap (λ l. get_elem? l n) h.lower) ∙ at-y)) (refl, refl, λ e. e, λ e. e)
+    subst (Alike x) (some-injective _ _ (sym at-x ∙ sym (ap (λ l. get_elem? l n) h) ∙ at-y)) (refl, refl, λ e. e, λ e. e)
 used-as true beat ws xs used T n x y h at-x at-y = elim (h.3 n x y at-x at-y) [
     | inl (inl (inl w, _)) ↦ subst (Alike x) (sym w.2) (refl, refl, (wide-jerk x).0, (wide-jerk x).1)
     | inl (inl (inr w, _)) ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
