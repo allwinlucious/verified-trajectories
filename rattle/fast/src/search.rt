@@ -83,8 +83,8 @@ struct Step {
     reason: Reason,
     from: f64,
     to: f64,
-    /// Whether that is proved already.
-    sure: bool,
+    /// Until when that is proved already: at least as far as an answer at its end asks for. Before `from` if it is not.
+    sure: f64,
 }
 
 /// The first time up to `until` that all joints can take and the pace allows, with its cycles and their motions.
@@ -181,9 +181,12 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
                     to
                 };
                 let from = lasts(from, waits[top]).ok_or(why::CHECK)?;
-                let sure = all[top].shut(&reason, from, to);
+                let asked = reach(next);
+                let far = min(to, if asked > 0.0 { lasts(asked, waits[top]).unwrap_or(to) } else { to });
+                // A step that is shorter than what an answer may miss has nothing to prove yet.
+                let sure = if far < from { from } else if all[top].shut(&reason, from, far) { far } else { -1.0 };
                 best = Some((Step { joint: top, reason, from, to, sure }, next, k));
-                if sure {
+                if sure >= from {
                     break;
                 }
             }
@@ -211,10 +214,11 @@ fn passed<level l, A: Checks>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, 
     if (x.joint >= all.len()) | (x.joint >= waits.len()) {
         return None;
     }
-    if x.sure {
+    let joint = &all[x.joint];
+    let from = max(x.from, x.sure);
+    if ((from > x.from) & (from >= x.to)) || joint.shut(&x.reason, from, x.to) {
         return Some(time);
     }
-    let joint = &all[x.joint];
     if !(time > 1e-60) | (pace.cycle > 0.0) {
         return None;
     }
@@ -222,7 +226,7 @@ fn passed<level l, A: Checks>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, 
     while less <= 32768 {
         let at = f64::from_bits(time.to_bits() - less);
         let to = min(x.to, lasts(at, waits[x.joint])?);
-        if (to >= x.from) && joint.shut(&x.reason, x.from, to) {
+        if (to >= from) && joint.shut(&x.reason, from, to) {
             return Some(at);
         }
         less *= 8;
@@ -239,7 +243,7 @@ fn last<level l, A: Checks>(all: &[A], waits: &[Pair], step: &Option<Step>, time
         return true;
     };
     let last = reach(time);
-    if x.sure | (last <= 0.0) {
+    if last <= 0.0 {
         return true;
     }
     if (x.joint >= all.len()) | (x.joint >= waits.len()) {
@@ -248,7 +252,7 @@ fn last<level l, A: Checks>(all: &[A], waits: &[Pair], step: &Option<Step>, time
     match lasts(last, waits[x.joint]) {
         // Such an arrival is before the end of the wait.
         None => true,
-        Some(own) => (own < x.from) || all[x.joint].shut(&x.reason, x.from, min(x.to, own)),
+        Some(own) => (own < x.from) | (min(x.to, own) <= x.sure) || all[x.joint].shut(&x.reason, max(x.from, x.sure), min(x.to, own)),
     }
 }
 
