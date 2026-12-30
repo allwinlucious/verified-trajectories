@@ -11,7 +11,7 @@ from Rattle.fast.specs.GroupSteps use Fair
 from Rattle.fast.specs.Plain use Plain-Time
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Fits, Sided-Motion, Slight, Slight-by
-from Rattle.fast.types use gaps-Course, gaps-Past, gaps-Seen, level-Sums, sided-Sided
+from Rattle.fast.types use gaps-Course, gaps-Level, gaps-Past, gaps-Seen, level-Sums, sided-Sided
 from Rattle.pairs.specs use exact, Normal, part, power, size, Upto
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.LeastTime.Motion use Motion
@@ -25,6 +25,10 @@ from reals.Rational.Rat use leb, nat, ℚ, ◌<◌ as ◌≺◌, ◌//◌, ◌*�
 
 abbrev pub Off-by : ℕ → ℚ → ℚ → ℚ → Type 0
 Off-by n s y x = size (x ⊟ y) ≼ part n ⊠ s
+
+-- x stands for what a limit leaves, next to speeds whose sizes add up to s: but for a rounding of its own and one of the pairs.
+abbrev pub Spares : ℚ → ℚ → ℚ → Type 0
+Spares s y x = size (x ⊟ y) ≼ (9 // 8) ⊠ part 52 ⊠ size y ⊞ part 98 ⊠ s ⊞ part 900
 
 abbrev pub zero : Float
 zero = of_bits binary64 0
@@ -51,7 +55,7 @@ Looks-at v q l =
     (IsFinite v.b × (val v.b ≡ q.b)) × (IsFinite v.f × (val v.f ≡ q.f)) × (IsFinite v.cap × (val v.cap ≡ q.a)) × (IsFinite v.jerk × (val v.jerk ≡ q.j))
     × (Normal v.d2 × Off-by 98 (size d2) d2 (exact v.d2)) × (Normal v.both × Off-by 98 (size U ⊞ size W) (U ⊞ W) (exact v.both))
     × (IsFinite v.change × (size (val v.change ⊟ (W ⊟ U)) ≼ part 52 ⊠ size (W ⊟ U) ⊞ (9 // 8) ⊠ part 100 ⊠ (size U ⊞ size W))) × (IsFinite v.speed × Off-by 52 V V (val v.speed))
-    × (IsFinite v.above × Off-by 50 V (l.up ⊠ q.j ⊟ half) (val v.above)) × (IsFinite v.under × Off-by 50 V (l.down ⊠ q.j ⊞ half) (val v.under))
+    × (IsFinite v.above × Spares (size U ⊞ size W) (l.up ⊠ q.j ⊟ half) (val v.above)) × (IsFinite v.under × Spares (size U ⊞ size W) (l.down ⊠ q.j ⊞ half) (val v.under))
     × (IsFinite v.ends × Off-by 50 (size U ⊞ size W) (size U ⊞ size W) (val v.ends))
     × (IsFinite v.rise × (val v.rise ≡ l.rise)) × (IsFinite v.fall × (val v.fall ≡ l.fall))
 
@@ -294,3 +298,78 @@ Past-of v s t x p h end r =
     (z k : ℚ) × Last-peak x p h z k × (IsFinite r.z × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
     × (IsFinite r.over × (way-past x p h e ⊞ part 53 ⊠ spared x p h e ≼ val r.over ⊞ (D ⊟ own ⊠ T) ⊞ slack ⊠ T))
     × (IsFinite r.more × IsFinite r.less × IsFinite r.size × IsFinite r.wide)
+
+-- ---- A motion at the limit of the speed
+
+abbrev pub A-cap : Float → Type 0
+A-cap cap = IsFinite cap × (part 20 ≼ val cap) × (val cap ≼ power 30)
+
+-- A change of the speed by x may have a peak that is not below `least`.
+abbrev pub Within-change : (x cap : Float) → ℚ → Type 0
+Within-change x cap least = (least ≼ val cap) × (Q.𝟘 ≼ least → least ⊠ least ≼ (nat 1 ⊞ part 52) ⊠ val x)
+
+-- r is the time of the peak p, held for h, that changes the speed by no more than x, but for roundings.
+abbrev pub Takes-up : (x cap : Float) → ℚ → Float → Type 0
+Takes-up x cap least r =
+    Upto 92 r × ((val r ≡ Q.𝟘) ⊎ (part 540 ≼ val r))
+    × ((p h : ℚ) × (least ≼ p) × (Q.𝟘 ≼ p) × (p ≼ val cap) × (Q.𝟘 ≼ h) × ((h ≡ Q.𝟘) ⊎ (p ≡ val cap)) × (p ⊠ (p ⊞ h) ≼ (nat 1 ⊞ part 50) ⊠ val x)
+      × (p ⊞ p ⊞ h ≼ (nat 1 ⊞ (7 // 8) ⊠ part 51) ⊠ val r) × (val r ≼ (nat 1 ⊞ part 50) ⊠ (p ⊞ p ⊞ h)))
+
+-- How much faster than its first and than its target speed a joint may get in the direction s.
+abbrev pub room-up : Ask → Bounds → Float → ℚ
+room-up q l s = top-speed s l ⊠ q.j ⊟ faced s (q.u ⊠ q.j)
+
+abbrev pub room-down : Ask → Bounds → Float → ℚ
+room-down q l s = top-speed s l ⊠ q.j ⊟ faced s (q.w ⊠ q.j)
+
+-- What the roundings of a level are worth.
+abbrev pub level-off : Ask → Bounds → Float → ℚ
+level-off q l s =
+    part 50 ⊠ (room-up q l s ⊞ room-down q l s) ⊞ part 51 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f) ⊞ part 96 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 890
+
+-- What a motion that ends with a falling acceleration has still to lose of its speed.
+abbrev pub falling : ℚ → ℚ
+falling f = cond (leb Q.𝟘 f) Q.𝟘 ((1 // 2) ⊠ (f ⊠ f))
+
+-- The change up to the limit, and that from it to an end that is `end` faster than the target, or as much as leaves room for the last acceleration.
+abbrev pub Level-of : gaps-Seen → (s end : Float) → gaps-Level → Type 0
+Level-of v s end x =
+    (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
+    let P = room-up q l s in
+    let R = room-down q l s in
+    let b = faced s q.b in
+    let f = faced s q.f in
+    let m = level-off q l s in
+    (IsFinite x.one × (Q.𝟘 ≼ val x.one) × ((Q.𝟘 ≼ b → b ⊠ b ≼ P ⊞ (1 // 2) ⊠ (b ⊠ b)) → val x.one ≼ P ⊞ (1 // 2) ⊠ (b ⊠ b) ⊞ m))
+    × (IsFinite x.end × (val x.end ≼ val end) × (val x.end ≼ R ⊟ falling f ⊞ m) × ((val end ≼ val x.end) ⊎ (R ⊟ falling f ≼ val x.end ⊞ m)))
+    × (IsFinite x.two × (Q.𝟘 ≼ val x.two) × (val x.two ≼ R ⊟ val x.end ⊞ (1 // 2) ⊠ (f ⊠ f) ⊞ m))
+    × ((cap : Float) × (val cap ≡ first-cap s l) × Takes-up x.one cap b x.first) × ((cap : Float) × (val cap ≡ last-cap s l) × Takes-up x.two cap (Q.neg f) x.last)
+
+abbrev pub Some-time : Float → Type 0
+Some-time r = Upto 92 r × (Q.𝟘 ≼ val r)
+
+-- From the time r on both changes fit in, with a little to spare.
+abbrev pub At-level : gaps-Seen → Float → gaps-Level → Float → Type 0
+At-level v s x r =
+    (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (t : Float) → IsFinite t → Q.𝟘 ≼ val t → val r ≼ val t
+    → (nat 1 ⊞ part 51) ⊠ (val x.first ⊞ val x.last) ≼ val t ⊠ q.j ⊞ faced s q.b ⊟ faced s q.f ⊞ part 900
+
+-- Twice how far the motion at the limit gets in the time T, but for twice the way that the first and the target speed make in it.
+abbrev pub level-way : Ask → Bounds → Float → gaps-Level → ℚ → ℚ
+level-way q l s x T =
+    let P = room-up q l s in
+    let R = room-down q l s in
+    let b = faced s q.b in
+    let f = faced s q.f in
+    (P ⊞ R) ⊠ (T ⊞ b ⊟ f) ⊟ val x.one ⊠ val x.first ⊟ val x.two ⊠ val x.last ⊞ (P ⊟ R) ⊠ b ⊞ (P ⊟ R ⊞ (2 // 1) ⊠ val x.end) ⊠ f
+    ⊞ (2 // 3) ⊠ (b ⊠ b ⊠ b ⊟ f ⊠ f ⊠ f)
+
+-- r is no less than how far it gets past the target, with something to spare, if the accelerations and both changes are no larger than the time allows.
+abbrev pub Over-level : gaps-Seen → (s t : Float) → gaps-Level → Float → Type 0
+Over-level v s t x r =
+    IsFinite r × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
+    let T = val t ⊠ q.j in
+    let speeds = size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) in
+    size q.b ≼ T → size q.f ≼ T → val x.first ⊞ val x.last ≼ (5 // 2) ⊠ T →
+    level-way q l s x T ⊞ T ⊠ (part 45 ⊠ (room-up q l s ⊞ room-down q l s) ⊞ part 46 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)) ⊞ part 700
+    ≼ val r ⊞ faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊟ (faced s (q.u ⊠ q.j) ⊞ faced s (q.w ⊠ q.j)) ⊠ T ⊞ (3 // 4) ⊠ part 88 ⊠ speeds ⊠ T)
