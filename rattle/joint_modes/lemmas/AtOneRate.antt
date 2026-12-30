@@ -1,0 +1,81 @@
+-- A joint without a limit on what changes its rate goes at one rate, which is below its limit.
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use change, Enough, Evenly, level, placed
+from Rattle.joint_modes.specs use Accelerates, Speeds
+from Rattle.joint_modes.specs.Lemmas.Throughout use rates-throughout, speeds-throughout
+from Rattle.joint_modes.types use Shared
+from Rattle.motion.specs use mag, over, signed, Size, Toward, value
+from Rattle.motion.specs.Lemmas.Rounding use toward-within
+from Rattle.motion.specs.Lemmas.Words use mag-nonneg, zero-word
+from Rattle.motion.types use input-Input
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌≡◌, ◌⊎◌
+from native.Rat use total, ≤_antisymm, ≤_dec
+from reals.Rational.Rat use neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The rate in the words is within the limit.
+slow : (i : input-Input) (d x : ℕ) → 𝟘 ≤ value d → 𝟘 ≤ value (level i) → Enough i d → (𝟘 < value d → Toward x (value d) (mag (change i))) → (value d ≡ 𝟘 → x ≡ 0)
+    → Size (value x) (value (level i))
+slow i d x d0 L0 enough goes stays = elim (≤_dec (value d) 𝟘) [
+    | inl none ↦
+      let is : value x ≡ 𝟘 = ap value (stays (≤_antisymm _ _ none d0)) ∙ zero-word in
+      (lin (is & L0) (reify atom) unfold follows in tt, lin (is & L0) (reify atom) unfold follows in tt)
+    | inr some ↦
+      let g0 = mag-nonneg (change i) in
+      toward-within x (value d) (mag (change i)) (value (level i)) (goes some) some
+        (lin (g0 & d0 ✕ L0) (reify atom) unfold follows in tt, lin enough (reify atom) unfold follows in tt)
+  ]
+
+facing : (down : Bool) (x A : ℚ) → Size x A → Size (signed down x) A
+facing true x A h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
+facing false x A h = h
+
+nought : (w : ℕ) (A : ℚ) → w ≡ 0 → 𝟘 ≤ A → Size (value w) A
+nought w A e A0 = subst (λ w. Size (value w) A) (sym e) (lin (zero-word & A0) (reify atom) unfold follows in tt, lin (zero-word & A0) (reify atom) unfold follows in tt)
+
+-- In velocity control the rate is the acceleration.
+pub ramp-rates : (i : input-Input) (d : ℕ) (m : sample-Shared) → placed i ≡ false → 𝟘 ≤ value d → 𝟘 ≤ value (to_bits i.limits.a_max) → S.Formed m → Evenly i d m
+    → Accelerates (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))
+ramp-rates i d m free d0 A0 formed (enough, (down, x, _, _, goes, stays, how)) =
+    let ((kind-is, down-is, _, _, l0-is, itself, _), ends) = subst (λ b. cond b
+          (S.Levelled 4 d S.ONE (down, x) m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0)
+          (S.Levelled 3 d S.ONE (down, x) m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0)) free how in
+    let level-is : level i ≡ to_bits i.limits.a_max = ap (λ b. cond b (to_bits i.limits.v_max) (to_bits i.limits.a_max)) free in
+    let L0 : 𝟘 ≤ value (level i) = subst (λ w. 𝟘 ≤ value w) (sym level-is) A0 in
+    let h = subst (λ w. Size (value x) (value w)) level-is (slow i d x d0 L0 enough goes stays) in
+    let h' : Size (value m.l0) (value (to_bits i.limits.a_max)) = subst (λ w. Size (value w) (value (to_bits i.limits.a_max))) (sym l0-is) h in
+    let k = facing (S.is-down m) _ _ h' in
+    let kind-of = λ (k : ℕ) (σ : ℚ). cond (eqb k 0) (S.blended m σ) (cond (eqb k 1) (S.levelled m σ) (cond (eqb k 2) (S.sped m σ) (cond (eqb k 3) (S.pulled m σ) (S.gliding m σ)))) in
+    rates-throughout m _ formed itself (nought m.af _ ends.5 (lin A0 (reify atom) unfold follows in tt))
+      (λ σ s0 s1. subst (λ x. Size x.0 (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) (sym (ap (λ k. kind-of k σ) kind-is))
+        (lin (k.0 & A0) (reify atom) unfold follows in tt, lin (k.1 & A0) (reify atom) unfold follows in tt))
+
+-- In position control it is the speed, and there is no acceleration.
+pub glide-rates : (i : input-Input) (d : ℕ) (m : sample-Shared) → placed i ≡ true → 𝟘 ≤ value d → 𝟘 ≤ value (to_bits i.limits.a_max) → 𝟘 ≤ value (to_bits i.limits.v_max)
+    → Size (value (to_bits i.target.v)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max))) → S.Formed m → Evenly i d m
+    → Accelerates (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max))) × Speeds (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))
+glide-rates i d m at d0 A0 V0 goal formed (enough, (down, x, _, _, goes, stays, how)) =
+    let ((kind-is, down-is, _, _, l0-is, itself, _), ends) = subst (λ b. cond b
+          (S.Levelled 4 d S.ONE (down, x) m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0)
+          (S.Levelled 3 d S.ONE (down, x) m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0)) at how in
+    let level-is : level i ≡ to_bits i.limits.v_max = ap (λ b. cond b (to_bits i.limits.v_max) (to_bits i.limits.a_max)) at in
+    let L0 : 𝟘 ≤ value (level i) = subst (λ w. 𝟘 ≤ value w) (sym level-is) V0 in
+    let h = subst (λ w. Size (value x) (value w)) level-is (slow i d x d0 L0 enough goes stays) in
+    let h' : Size (value m.l0) (value (to_bits i.limits.v_max)) = subst (λ w. Size (value w) (value (to_bits i.limits.v_max))) (sym l0-is) h in
+    let k = facing (S.is-down m) _ _ h' in
+    let j0 : 𝟘 ≤ value m.j = total _ _ formed.8 in
+    let kind-of = λ (k : ℕ) (σ : ℚ). cond (eqb k 0) (S.blended m σ) (cond (eqb k 1) (S.levelled m σ) (cond (eqb k 2) (S.sped m σ) (cond (eqb k 3) (S.pulled m σ) (S.gliding m σ)))) in
+    (rates-throughout m _ formed itself (nought m.af _ ends.5 (lin A0 (reify atom) unfold follows in tt))
+       (λ σ s0 s1. subst (λ x. Size x.0 (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) (sym (ap (λ k. kind-of k σ) kind-is))
+         (lin A0 (reify atom) unfold follows in tt, lin A0 (reify atom) unfold follows in tt)),
+     speeds-throughout m _ formed itself (subst (λ w. Size (value w) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))) (sym ends.4) goal)
+       (λ σ s0 s1. subst (λ x. Size x.1 (value m.j * over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))) (sym (ap (λ k. kind-of k σ) kind-is))
+         (lin (j0 ✕ gap k.0 & j0 ✕ V0) (reify atom) unfold follows in tt, lin (j0 ✕ gap k.1 & j0 ✕ V0) (reify atom) unfold follows in tt)))
+  where
+    gap : {x y : ℚ} → x ≤ y → 𝟘 ≤ y - x
+    gap h = lin h (reify atom) unfold follows in tt
