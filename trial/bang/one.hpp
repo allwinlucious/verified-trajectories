@@ -34,9 +34,9 @@ struct Shape { double p, z, w, t1, t, over; bool falls; };  // t1: the time up t
 
 inline double tau(double x, double A, double e) { return x >= A * A * e ? x / A + A * e : 2 * std::sqrt(std::fmax(x, 0) * e); }
 
-inline Side side(const Ask &q, double g, double r, double c) {
+inline Side side(const Ask &q, double g, double r, double c, double k) {
     double a = g * q.a0, b = g * q.af, v = g * q.v0, f = g * q.vf, e = q.e;
-    return {v - a * a * e / 2, f - b * b * e / 2, g * (q.pf - q.p0) + (v * a - f * b) * e + (b * b * b - a * a * a) * e * e / 3, (a - b) * e - q.lead, g > 0 ? q.V : q.low, g > 0 ? q.A : q.down, g > 0 ? q.down : q.A, e, r, c, a, b};
+    return {v - a * a * e / 2, f + k - b * b * e / 2, g * (q.pf - q.p0) + (v * a - f * b) * e + (b * b * b - a * a * a) * e * e / 3, (a - b) * e - q.lead, g > 0 ? q.V : q.low, g > 0 ? q.A : q.down, g > 0 ? q.down : q.A, e, r, c, a, b};
 }
 
 inline Shape furthest(const Side &q, double T) {
@@ -75,29 +75,31 @@ inline Shape furthest(const Side &q, double T) {
 inline double rate(const Side &q, const Shape &m) { return m.w + (q.e > 0 ? m.p * m.z * q.e / 2 : 0) + q.r; }
 
 // The least time in which the speed and the acceleration change, a problem one derivative lower.
-inline double soonest(const Ask &q, double k = 0) {  // k: a change of the speed that counts as none
+inline double soonest(const Ask &q, double k = 0) {  // k: by which the speed at the end may miss
     double D = q.vf - q.v0, sum = q.a0 + q.af, direct = std::fabs(q.af - q.a0) * q.e;
     // Next to the change that the ramp from a0 to af makes by itself both directions count, and the one that needs no more than that ramp is the faster.
     double g = 2 * D - sum * direct >= (sum < 0 ? 2 * k : -2 * k) ? 1 : -1;
     if (q.e == 0 && !(q.A < INFINITY)) return 0;
-    const double x = g * D + (q.a0 * q.a0 + q.af * q.af) / 2 * q.e;
-    return std::fmax(tau(q.e > 0 && x < k ? 0 : x, g > 0 ? q.A : q.down, q.e) - g * sum * q.e, direct);
+    const double x = g * D + (q.a0 * q.a0 + q.af * q.af) / 2 * q.e - k;
+    return std::fmax(tau(std::fmax(x, 0), g > 0 ? q.A : q.down, q.e) - g * sum * q.e, direct);
 }
 
-struct One { Side side[2]; double from[2], to[2], first, grain, lead; bool speed; };  // from, to: the times in which the speed cannot be gained
+struct One { Side side[2]; double from[2], to[2], first, grain, lead, k; bool speed; };  // from, to: the times in which the speed cannot be gained
 
 // `room`: the share of the speeds at the ends, with what their accelerations add, by which the end may miss the target for each second.
-// With a jerk limit also the rounding of the places as they are given, c.
+// With a jerk limit the speed at the end may miss by that share too, which is another speed there, and the place by c, as the places are given rounded.
 inline One read(const Ask &q, double room) {
     const double s = std::fabs(q.v0) + std::fabs(q.vf) + (q.a0 * q.a0 + q.af * q.af) * q.e;
-    const double c = q.e > 0 ? U * (std::fabs(q.p0) + std::fabs(q.pf)) : 0;
-    One o{{side(q, 1, room * s, c), side(q, -1, room * s, c)}, {0, 0}, {0, 0}, q.lead + soonest(q, 16 * U * s) * (1 + 4 * U), 16 * U * s, q.lead, q.speed};
+    const double k = q.e > 0 ? room * s : 0;
+    const double c = q.e > 0 && (s > 0) ? std::fmin(0x1.8p-50 * (std::fabs(q.p0) + std::fabs(q.pf)), 0x1.8p-11 * std::fabs(q.pf - q.p0)) : 0;
+    One o{{side(q, 1, room * s, c, k), side(q, -1, room * s, c, k)}, {0, 0}, {0, 0}, q.lead + soonest(q, k) * (1 + 4 * U), 16 * U * s, q.lead, k, q.speed};
     if (q.a0 * q.af * q.e > 0) {  // a derivative lower: the acceleration limit is that of the speed, 1 / e that of the acceleration
-        bang::Joint j = bang::read({q.v0, q.a0, q.vf, q.af, q.A, 1 / q.e});
-        const double k = bang::AIM * std::fmax(std::fabs(j.hi), std::fabs(j.lo));
-        j.V = q.down, bang::block(j, j.lo, j.m, k, 0);
-        j.V = q.A, bang::block(j, -j.hi, -j.m, k, 1);
-        for (int i = 0; i < 2; i++) o.from[i] = q.lead + j.from[i], o.to[i] = q.lead + j.to[i];
+        for (int i = 0; i < 2; i++) {
+            bang::Joint j = bang::read({q.v0, q.a0, i ? q.vf - k : q.vf + k, q.af, i ? q.A : q.down, 1 / q.e});
+            const double r = bang::AIM * std::fmax(std::fabs(j.hi), std::fabs(j.lo));
+            i ? bang::block(j, -j.hi, -j.m, r, 1) : bang::block(j, j.lo, j.m, r, 0);
+            o.from[i] = q.lead + j.from[i], o.to[i] = q.lead + j.to[i];
+        }
     }
     return o;
 }

@@ -111,16 +111,16 @@ static motion_joint told(const Ask &q) {
 
 // The furthest motion through its phases, in 113 bits: end position, end speed, the greatest speed and acceleration, and the shortest phase.
 struct End { Q p, v, fast, steep, least; };
-static End follow(const Ask &q, const one::Shape &m, double g, double T) {
+static End follow(const Ask &q, const one::Shape &m, double g, double T, double k) {  // k: by which the speed at the end goes past the target's
     Q e = q.e, a0 = g * q.a0, af = g * q.af, A = g > 0 ? q.A : q.down, B = g > 0 ? q.down : q.A, up = m.p, down = m.z, t = 0, p = 0, v = (Q)g * q.v0;
     End r{0, 0, 0, 0, 1};
     // How long p and -z are held follows from the end speed and the time. If the speed limit is reached, a hold at that speed is between them.
     const Q V = g > 0 ? q.V : q.low;
     bool level = m.w >= V * (1 - (Q)1e-15) && m.p >= 0 && m.z >= 0;
-    Q h1, h2, c = 0, ramps = ((up - a0) + (up + down) + (af + down)) * e, D = (Q)g * (q.vf - (Q)q.v0) - (up * up - down * down + (af * af - a0 * a0) / 2) * e;
+    Q h1, h2, c = 0, ramps = ((up - a0) + (up + down) + (af + down)) * e, D = (Q)g * (q.vf - (Q)q.v0) + k - (up * up - down * down + (af * af - a0 * a0) / 2) * e;
     if (level) {
         h1 = up > 0 ? (V - v - (up * up - a0 * a0 / 2) * e) / up : 0;
-        h2 = down > 0 ? (V - (Q)g * q.vf - (down * down - af * af / 2) * e) / down : 0;
+        h2 = down > 0 ? (V - (Q)g * q.vf - k - (down * down - af * af / 2) * e) / down : 0;
         c = T - ramps - h1 - h2;
     } else {
         Q hold = T - ramps;
@@ -138,7 +138,7 @@ static End follow(const Ask &q, const one::Shape &m, double g, double T) {
         r.fast = fmaxq(r.fast, fmaxq(v / V, -v / (g > 0 ? q.low : q.V))), r.steep = fmaxq(r.steep, fmaxq(a / A, -a / B));
     };
     go((up - a0) * e, J), a = up, go(h1, 0);
-    if (up > 0 && down > 0) go(up * e, -J), a = 0, go(c, 0), go(down * e, -J);
+    if (level || (up > 0 && down > 0)) go(up * e, -J), a = 0, go(c, 0), go(down * e, -J);
     else go((up + down) * e, -J);  // one ramp that does not pass 0
     a = -down, go(h2, 0), go((af + down) * e, J);
     r.p = p * g, r.v = v * g;
@@ -166,7 +166,7 @@ template <size_t N> static int run(const std::string &what, const std::string &k
                 if (!plan_one(&in, &t) && !duration(&t, &T) && !sample(&t, T * draw.in(0, 1), &now)) q.p0 = now.p, q.v0 = now.v, q.a0 = now.a;
             }
             all.push_back(q), joints.push_back(told(q));
-            inputs.push_back({MOTION_POSITION, joints.back().current, joints.back().target, joints.back().limits});
+            inputs.push_back({joints.back().control, joints.back().current, joints.back().target, joints.back().limits});
             x.current_position[k] = q.p0, x.current_velocity[k] = q.v0, x.current_acceleration[k] = q.a0;
             x.target_position[k] = q.pf, x.target_velocity[k] = q.vf, x.target_acceleration[k] = q.af;
             x.max_velocity[k] = q.V, x.max_acceleration[k] = q.A, x.max_jerk[k] = joints.back().limits.j_max;
@@ -243,15 +243,19 @@ template <size_t N> static int run(const std::string &what, const std::string &k
             for (size_t k = 0; k < N; ++k) {
                 const double t = F - q[k].lead;
                 if (q[k].speed || !(t > 0) || (q[k].e == 0 && !(q[k].A < INFINITY))) continue;
-                End a = follow(q[k], shapes[k][0], 1, t), b = follow(q[k], shapes[k][1], -1, t);
+                End a = follow(q[k], shapes[k][0], 1, t, room[k].k), b = follow(q[k], shapes[k][1], -1, t, room[k].k);
                 Q x = share[k], p = x * a.p + (1 - x) * b.p, v = x * a.v + (1 - x) * b.v;
                 const double ends = std::fabs(q[k].v0) + std::fabs(q[k].vf) + (q[k].a0 * q[k].a0 + q[k].af * q[k].af) * q[k].e, far = std::fmax(ends, 2 * std::fabs(q[k].pf - q[k].p0) / t);
-                double m = (double)(fmaxq(fabsq(p - ((Q)q[k].pf - q[k].p0)) - 0x1p-53 * (std::fabs(q[k].p0) + std::fabs(q[k].pf)), 0) / (far * t)), w = (double)(fabsq(v - q[k].vf) / far);
+                double m = (double)(fmaxq(fabsq(p - ((Q)q[k].pf - q[k].p0)) - room[k].side[0].c, 0) / (far * t)), w = (double)(fabsq(v - q[k].vf) / far);
                 if (a.least < -1e-6 * t || b.least < -1e-6 * t) ++odd;
                 miss = std::max({miss, m, w}), fast = std::max(fast, (double)(fmaxq(a.fast, b.fast) - 1)), steep = std::max(steep, (double)(fmaxq(a.steep, b.steep) - 1));
                 if (what == "show" && (a.least < -1e-9 || b.least < -1e-9))
                     std::printf("phase %.3g %.3g share %.3g T %.17g L %.17g p %.6g z %.6g w %.6g | %.6g %.6g %.6g\n   {%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g}\n", (double)a.least, (double)b.least, share[k], F, L, shapes[k][0].p, shapes[k][0].z, shapes[k][0].w,
                                 shapes[k][1].p, shapes[k][1].z, shapes[k][1].w, q[k].p0, q[k].v0, q[k].a0, q[k].pf, q[k].vf, q[k].af, q[k].V, q[k].A, q[k].e, q[k].low, q[k].down);
+                if (what == "show" && (m > 1e-11 || w > 1e-11)) {
+                    std::printf("miss %.3g %.3g share %.3g T %.17g L %.17g least %.3g %.3g | p %.6g z %.6g w %.6g over %.3g | p %.6g z %.6g w %.6g over %.3g\n", m, w, share[k], F, L, (double)a.least, (double)b.least, shapes[k][0].p, shapes[k][0].z, shapes[k][0].w, shapes[k][0].over, shapes[k][1].p, shapes[k][1].z, shapes[k][1].w, shapes[k][1].over);
+                    tell(q);
+                }
                 back = std::max(back, (double)-fminq(a.least, b.least)), bad += m > 1e-11 || w > 1e-11;
             }
         if (L < 0 || F < 0) {
