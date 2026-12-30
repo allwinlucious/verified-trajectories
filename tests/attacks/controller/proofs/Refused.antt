@@ -14,7 +14,7 @@ from Rattle.joint_modes.specs.Jerk use JerkAt
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared, timing-Timing
 from Rattle.motion.specs use served, ticks-of, value, Limit
-from Rattle.outside.specs use Out, Reached, Recovered, begins, none
+from Rattle.outside.specs use Out, Reached, Caught, begins, none
 from Rattle.outside.specs.Lemmas.Halting use not-out
 from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
 from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Moved, Slid
@@ -304,27 +304,27 @@ stop-refuses-only-unfound old new l e moving is within (_, inr (_, inl (h, _))) 
 
     by : (e : input-Error) → Stops old.expected.current l (Err e) → e ≡ TrajectoryDuration
     by e (inl (unfair, _)) = absurd (unfair fair)
-    by e (inr (_, inl (_, late))) = late.0
+    by e (inr (_, inl (_, inl (late, _)))) = late
+    by e (inr (_, inl (_, inr (_, never, _)))) = absurd (false≢true never)
     by e (inr (_, inr (not, _))) = absurd (not (inside-stoppable old.expected.current l is within))
 
 -- An accepted stop is followed from its start on, and from a state within the limits it keeps them exactly and ends at rest.
 pub stop-brakes : (old new : control-Controller) (l : input-Limits) (u : ⊤) → even l ≡ true → Inside old.expected.current l → Stopped old l new (Ok u)
     → (new.mode ≡ Stopping) × (new.clock ≡ record { count = 0; passed = 0; })
       × ((tr : sample-Trajectory) × (new.motion ≡ record { main = Own tr; lead = none }) × Exactly old.expected.current l tr)
-stop-brakes old new l u same' within (_, (m, inr (_, out, _, _), is)) = absurd (not-out old.expected.current l within out.lower.1)
+stop-brakes old new l u same' within (_, (m, inr (_, out, _), is)) = absurd (not-out old.expected.current l within out.lower.1)
 stop-brakes old new l u same' within (_, (m, inl (lead, _, halts), is)) =
     (ap (λ c. c.mode) is, ap (λ c. c.clock) is,
      (m.main, ap (λ c. c.motion) is ∙ ap (λ x. record { main = Own m.main; lead = x }) lead.lower, halts.lower.1 same' within))
 
--- From a state outside the limits a stop is refused as invalid only if the way back or the motion after it is: that the state is outside
+-- From a state outside the limits a stop is refused as invalid only if the way back or the stop after it is: that the state is outside
 -- is no reason. The controller as it was before starts outside were taken gave that answer.
 pub stop-from-outside : (old new : control-Controller) (l : input-Limits) → old.mode ≢ Idle → even l ≡ true → served (to_bits l.v_max) ≡ true
-    → Out (halt old.expected.current l) → Stopped old l new (Err InvalidInput) → Recovered (halt old.expected.current l) (Err InvalidInput)
+    → Out (halt old.expected.current l) → Stopped old l new (Err InvalidInput) → Caught old.expected.current l (Err InvalidInput)
 stop-from-outside old new l moving is fast out (_, inl (idle, _)) = absurd (moving idle)
 stop-from-outside old new l moving is fast out (_, inr (_, inl (_, reason))) =
     absurd (elim reason.lower [ | inl other ↦ other refl | inr rest ↦ elim rest [ | inl slow ↦ slow (allowed-of l is fast) | inr inside ↦ inside out ] ])
-stop-from-outside old new l moving is fast out (_, inr (_, inr (_, _, inl (_, h)))) = absurd (h.lower refl out)
-stop-from-outside old new l moving is fast out (_, inr (_, inr (_, _, inr (_, h)))) = h
+stop-from-outside old new l moving is fast out (_, inr (_, inr (_, _, h))) = h
 
 -- ---- What a new controller holds.
 

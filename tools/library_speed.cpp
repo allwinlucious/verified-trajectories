@@ -6,9 +6,9 @@
 //     library_speed RUNS REPS < cases       a case: KIND CONTROL p v a  p v a  v_max a_max j_max
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
-//     library_speed (plan | sample | follow | replan) JOINTS (rest | moving | through) (jerk | nojerk) ROUNDS CASES SEED
+//     library_speed (plan | sample | follow | replan) JOINTS (rest | moving | through | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
 // is the only call of a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
-// the time per call in each round and a digest of each answer. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
+// the time per call in each round and a digest of each answer. `short` and `short-moving` are loops with a short cycle, from rest and from a start in motion. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -103,6 +103,8 @@ template <size_t N> struct Controlled {
 const double CYCLE = 0.005;  // of the control loops, in seconds
 
 #ifdef WITHOUT_RUCKIG
+const double SHORT_CYCLE = 0.00005;  // of those that stay in the first millisecond of a motion
+
 template <size_t N> struct Versions : Moves<N> {
     std::vector<uint64_t> digests;  // of the bits of every answer
     size_t refused = 0, calls = 0;
@@ -182,9 +184,9 @@ template <size_t N> struct Versions : Moves<N> {
 
     // From rest: the first cycle, which plans, and the 20 that follow it. In motion: the cycles of the loop next to Ruckig, a new target after
     // every 20 that follow.
-    void loop(bool replan, bool moving, bool jerk, bool last, size_t cases) {
+    void loop(bool replan, bool moving, const std::string &start, bool jerk, double cycle, bool last, size_t cases) {
         for (size_t i = 0; i < cases; ++i) {
-            Controlled<N> loop(this->joints("rest", jerk), CYCLE);
+            Controlled<N> loop(this->joints(start, jerk), cycle);
             if (last) digests.push_back(0);
             auto cycles = [&](bool wanted, int count) {
                 std::array<motion_state, 20> states;
@@ -225,7 +227,8 @@ template <size_t N> struct Versions : Moves<N> {
                 plan_or_sample(what == "sample", start, jerk, last, cases);
             } else {
                 this->random.seed(seed);
-                loop(what == "replan", start != "rest", jerk, last, cases);
+                loop(what == "replan", start == "moving", start == "short-moving" ? "moving" : "rest", jerk,
+                     start.rfind("short", 0) == 0 ? SHORT_CYCLE : CYCLE, last, cases);
             }
             rounds = asked;
             if (round >= 0 && rounds) means.push_back(ns / calls);

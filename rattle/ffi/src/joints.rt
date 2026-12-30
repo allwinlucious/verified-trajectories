@@ -9,11 +9,12 @@ use joint_modes::joints::{Error, Fault, Joint, Mode};
 use joint_modes::motion::Motion as Main;
 use joint_modes::settle::settle;
 use motion::input::{Control, Input, Limits, State};
-use motion::sample::Trajectory;
+use motion::sample::{self as alone, Trajectory};
 use outside::parts::Lead;
 use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{Motion, duration, recovery, sample};
-use shared_motion::sample::Shared;
+use shared_motion::sample::{self as shared, Shared};
+use switches::{moment, own};
 
 use crate::words::{good_main, tidy};
 use crate::settings::default_settings;
@@ -22,7 +23,7 @@ use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, code as code_of};
 ghost { from Rattle.joint_loop.specs.Places use mapped };
 ghost { from Rattle.motion_ffi.specs.Online use Read };
 ghost { from Rattle.motion_ffi.specs.Axes use no-main as no_own };
-ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, is-no-group as is_no_group, is-no-own as is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
+ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, Soon, Unfound, is-no-group as is_no_group, is-no-own as is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
 
 /// `motion_joint`: `mode` is one of MOTION_TIME to MOTION_ALL_IF_MOVING, and `control` as in `motion_input`.
 #[derive(Copy, Clone, Drop)]
@@ -372,6 +373,36 @@ pub extern "C" fn motion_plan_joints<level l>(
     status
 }
 
+// The state on a motion without a way back, asked before the motion is copied out of the caller's words. A motion that has a state is a good one.
+#[inline(always)]
+#[total]
+fn soon(one: &Move, t: f64) -> Option<State>
+    ensures { elim result [ Some state ↦ Soon (unpack one.now) t state | None ↦ Unfound (unpack one.now) t ] }
+{
+    if one.lead.kind != 0 || !tidy(&one.lead) {
+        return None;
+    }
+    if one.shared == 0 {
+        if let Some(state) = own::quick(&one.own, t) {
+            return Some(state);
+        }
+        return match alone::sample(&one.own, t) {
+            Ok(state) => Some(state),
+            Err(_) => None,
+        };
+    }
+    if one.shared != 1 {
+        return None;
+    }
+    if let Some((state, _)) = moment::quick(&one.group, t) {
+        return Some(state);
+    }
+    match shared::sample(&one.group, t) {
+        Ok(state) => Some(state),
+        Err(_) => None,
+    }
+}
+
 #[total]
 #[unsafe(no_mangle)]
 pub extern "C" fn motion_move_sample(one: Option<&Move>, t: f64, out: Option<&mut MaybeUninit<State>>) -> u32
@@ -391,19 +422,25 @@ pub extern "C" fn motion_move_sample(one: Option<&Move>, t: f64, out: Option<&mu
     let (Some(one), Some(out)) = (one, out) else {
         return INVALID_INPUT;
     };
+    if let Some(state) = soon(one, t) {
+        *out = MaybeUninit::new(state);
+        return OK;
+    }
     let Some(motion) = unpacked(one) else {
         return INVALID_INPUT;
     };
-    let read = if let Main::Shared(_) = motion.main { motion.lead.kind == 0 } else { false };
-    if !read && !good_main(&motion.main) {
+    if !good_main(&motion.main) {
         return INVALID_INPUT;
+    }
+    if motion.lead.kind == 0 {
+        return INVALID_INPUT; // The walk above has refused the time.
     }
     match sample(&motion, t) {
         Ok(state) => {
             *out = MaybeUninit::new(state);
             OK
         }
-        Err(error) => if !read || good_main(&motion.main) { code_of(error) } else { INVALID_INPUT },
+        Err(error) => code_of(error),
     }
 }
 

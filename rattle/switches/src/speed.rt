@@ -1,0 +1,184 @@
+#![dialect(Rattle)]
+
+//! Joints of a group without a jerk limit, strictly between the start and the end. The speed goes to a level and to its end, at the largest
+//! acceleration, so there are two switches: the length `first` after the start and that of the last phase before the end.
+
+use std::simd::prelude::*;
+
+use motion::input::State;
+use pairs::exact::Pair;
+use shared_motion::sample::Shared;
+
+use crate::group::same;
+use crate::lanes::{Pair4, all, choose, exactly, less, more, negated, past, plus, scaled, times, toward_zero, two_prod, two_sum};
+use crate::masks::{below, both, differ, either, equal, pick, product, size, sum, turned, unless};
+use crate::parts::{Start, begun, inverse, off, timed};
+use crate::shared::{Four, four, part, words};
+use crate::start::{gained, soon};
+
+ghost { from Rattle.pairs.specs use exact };
+ghost { from Rattle.shared_motion.specs use value };
+ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on, opposite };
+ghost { from Rattle.switches.specs.Shared use Answers, Finds, Small, Taken, Timely, nth };
+ghost { from Rattle.switches.specs.Speed use Early, Ends, Paces, Reaches_to, Sharpens };
+ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
+
+/// `-x` where the mask is set.
+#[inline(always)]
+#[total]
+fn turn(mask: mask64x4, x: Pair4) -> Pair4
+    ensures { Each λ i. lane result i ≡ cond (on mask i) (opposite (lane x i)) (lane x i) }
+{
+    choose(mask, negated(x), x)
+}
+
+/// The length s of the time t, without an error where the time is a float.
+#[inline(always)]
+#[total]
+fn sharpened(j: f64x4, t: Pair, s: Pair4) -> (Pair4, mask64x4)
+    ensures { Each λ i. Sharpens (at j i) t (lane s i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let sharp = equal(all(t.low), all(0.0));
+    (choose(sharp, two_prod(j, all(t.high)), s), sharp)
+}
+
+/// The last phase: how long it is, whether the speed falls there and whether that is `clear`, the sum `sizes` of the sizes of the
+/// speeds and of the first length, and `blur`, more than what the lengths are off by. `told` says that the phases fit into the whole.
+#[derive(Copy, Clone, Drop)]
+pub struct Last {
+    pub length: Pair4,
+    pub falls: mask64x4,
+    pub clear: mask64x4,
+    pub sizes: f64x4,
+    pub blur: f64x4,
+    pub told: mask64x4,
+}
+
+#[inline(always)]
+#[total]
+fn last(down: mask64x4, first: f64x4, u: f64x4, w: f64x4, most: f64x4, blur: f64x4) -> Last
+    requires { Wide down }
+    ensures { Each λ i. Ends (on down i) (at first i) (at u i) (at w i) (at most i) (at blur i) (lane result.length i) (on result.falls i) (on result.clear i) (at result.sizes i) (at result.blur i) (on result.told i) }
+    ensures wide { Wide result.falls × Wide result.clear × Wide result.told }
+{
+    let gap = more(more(exactly(pick(down, turned(u), u)), first), pick(down, w, turned(w)));
+    let whole = sum(gap.high, gap.low);
+    let over = below(all(0.0), whole);
+    let sizes = sum(sum(size(u), size(w)), size(first));
+    let blur = sum(blur, off(sizes));
+    let reach = sum(sum(first, size(gap.high)), product(sizes, all(5.684341886080802e-14)));
+    Last {
+        length: choose(over, gap, negated(gap)),
+        falls: differ(over, down),
+        clear: below(blur, size(whole)),
+        sizes,
+        blur,
+        told: both(unless(below(first, all(0.0))), below(reach, most)),
+    }
+}
+
+/// The speed, whether it is known without an error, the acceleration, and 2 j times what the place gains but for the way at the first speed.
+/// `fresh` says that the time is before the first switch.
+#[derive(Copy, Clone, Drop)]
+pub struct Pace {
+    pub speed: Pair4,
+    pub known: mask64x4,
+    pub a: f64x4,
+    pub square: Pair4,
+    pub told: mask64x4,
+    pub fresh: mask64x4,
+}
+
+#[inline(always)]
+#[total]
+fn pace(down: mask64x4, first: f64x4, u: f64x4, j: f64x4, x: Start, sharp: mask64x4, l: Last) -> Pace
+    requires { Wide sharp × Wide down × Wide l.falls × Wide l.clear }
+    ensures { Each λ i. Paces (on down i) (at first i) (at u i) (at j i) (lane x.s i) (on sharp i) (lane x.rest i) (lane l.length i) (on l.falls i) (on l.clear i) (at l.blur i) (lane result.speed i) (on result.known i) (at result.a i) (lane result.square i) (on result.told i) (on result.fresh i) }
+    ensures wide { Wide result.told × Wide result.fresh }
+{
+    let front = past(less(x.s, exactly(first)), l.blur);
+    let over = less(l.length, x.rest);
+    let end = past(over, l.blur);
+    let level = two_sum(u, pick(down, turned(first), first));
+    let still = equal(u, all(0.0));
+    let gained = turn(down, x.s);
+    let rising = choose(still, gained, more(gained, u));
+    let falling = plus(level, turn(l.falls, over));
+    let back = turned(j);
+    Pace {
+        speed: choose(end.gone, falling, choose(front.gone, level, rising)),
+        known: both(either(front.gone, both(still, sharp)), unless(end.gone)),
+        a: pick(end.gone, pick(l.falls, back, j), pick(front.gone, all(0.0), pick(down, back, j))),
+        square: plus(turn(down, less(times(x.s, x.s), front.square)), turn(l.falls, end.square)),
+        told: both(both(front.sure, end.sure), either(unless(end.gone), l.clear)),
+        fresh: unless(either(front.gone, end.gone)),
+    }
+}
+
+/// The place, and more than what it is off by.
+#[inline(always)]
+#[total]
+fn reached(square: Pair4, sizes: f64x4, j: f64x4, end: f64x4, u: f64x4, p0: f64x4, t: Pair) -> (Pair4, f64x4)
+    ensures { Each λ i. Reaches_to (lane square i) (at sizes i) (at j i) (at end i) (at u i) (at p0 i) t (lane result.0 i) (at result.1 i) }
+{
+    let r = inverse(j);
+    let place = more(plus(timed(u, t), scaled(times(square, r), all(0.5))), p0);
+    let long = sum(end, end);
+    let all_sizes = sum(sizes, product(j, long));
+    let far = sum(product(all_sizes, long), product(product(all_sizes, all_sizes), r.high));
+    (place, off(sum(size(p0), far)))
+}
+
+/// The same before the first switch, off by a part of what the place is by then: on a ramp of the speed the place is what the speed is on one of
+/// the acceleration.
+#[inline(always)]
+#[total]
+fn early(down: mask64x4, j: f64x4, u: f64x4, p0: f64x4, t: Pair) -> (Pair4, f64x4)
+    requires { Wide down }
+    ensures { Each λ i. Early (on down i) (at j i) (at u i) (at p0 i) t (lane result.0 i) (at result.1 i) }
+{
+    let one = all(1.0);
+    let (gain, sure) = gained(exactly(pick(down, turned(one), one)), equal(one, one), j, t);
+    let way = soon(gain, sure, j, u, p0, all(0.0), t);
+    (way.speed, off(way.most.fast))
+}
+
+/// The states and jerks of four joints without a jerk limit at the time t. The rest is left to `shared_motion`.
+#[inline(never)]
+#[total]
+pub fn states(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> Four
+    ensures { Timely t → Each λ i. let m = nth m1.now m2.now m3.now m4.now i in Taken m → m.kind ≡ 2 → Small m.l0 → exact t ≺ value m.t → on result.told i ≡ true → Finds m t (at result.p i) (at result.v i) (at result.a i) (at result.jerk i) }
+    ensures wide { Wide result.told }
+{
+    let zero = all(0.0);
+    let (j, end) = (four(m1.j, m2.j, m3.j, m4.j), four(m1.t, m2.t, m3.t, m4.t));
+    let (u, w) = (four(m1.rv, m2.rv, m3.rv, m4.rv), four(m1.rvf, m2.rvf, m3.rvf, m4.rvf));
+    let (first, p0) = (four(m1.l0, m2.l0, m3.l0, m4.l0), four(m1.p0, m2.p0, m3.p0, m4.p0));
+    let down = same(words(m1.down as u64, m2.down as u64, m3.down as u64, m4.down as u64), 1);
+    let x = begun(j, end, t);
+    let (s, sharp) = sharpened(j, t, x.s);
+    let l = last(down, first, u, w, x.most, x.blur);
+    let g = pace(down, first, u, j, Start { s, rest: x.rest, most: x.most, blur: x.blur, edge: x.edge }, sharp, l);
+    let (far, far_off) = reached(g.square, l.sizes, j, end, u, p0, t);
+    let (place, wide) = if g.fresh.any() {
+        let (near, near_off) = early(down, j, u, p0, t);
+        (choose(g.fresh, near, far), pick(g.fresh, near_off, far_off))
+    } else {
+        (far, far_off)
+    };
+    let (v, v_told) = toward_zero(g.speed, pick(g.known, zero, l.blur));
+    let (p, p_told) = toward_zero(place, wide);
+    let (a, a_told) = toward_zero(exactly(g.a), zero);
+    Four { p, v, a, jerk: zero, told: both(both(l.told, g.told), both(both(v_told, p_told), a_told)) }
+}
+
+/// The state and the jerk of one joint.
+#[inline(always)]
+#[total]
+pub fn one(m: &Shared, t: Pair) -> Option<(State, f64)>
+    requires { Taken m.now × (m.now.kind ≡ 2) × Small m.now.l0 × Timely t × (exact t ≺ value m.now.t) }
+    ensures { Answers m.now t result }
+{
+    part(&states(m, m, m, m, t), 0)
+}

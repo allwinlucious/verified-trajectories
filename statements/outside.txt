@@ -331,15 +331,14 @@ use motion::input::{ Error, Limits, State };
 use motion::sides::speed_allowed;
 use motion::stop::halt;
 use crate::parts::{ Motion, none };
-use crate::plan::{ outside, plan };
-ghost { from Rattle.motion.specs.Stop use Stoppable, Stops, halt as halted };
-ghost { from Rattle.motion.types use InvalidInput };
+use crate::plan::{ back, outside };
+ghost { from Rattle.motion.specs.Stop use halt as halted };
 #[total] pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Motion, Error>
   where l >= 1, logic l
   ensures { specs.Stopped state.now limits.now result }
   ensures kept { specs.Keeps result }
   ensures safe { specs.Safe (halted state.now limits.now) result }
-  ensures only { Stoppable state.now limits.now → (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
+  ensures only { (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
 
 == rattle/outside/specs/Cycling.antt
 from RattleGenerated.Prelude use Ok, Option, Result, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
@@ -394,7 +393,8 @@ pub mod OneStop
 pub mod Lemmas
 pub mod Cycling
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use ⊤, Bool, Err, None, Ok, Option, Result, Some, eqb, false, leb, ltb, true, ℕ, ⊤
   , ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
@@ -408,7 +408,8 @@ from Rattle.motion.specs.Answer use Always, Jerk-on, Planned as Planned-main, Sa
 from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main,
   unlimited as free
-from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Stop use Halts, Stoppable, Stops, halt, still
+from Rattle.motion.specs.Braking use Soonest as Least
 from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position,
@@ -1165,6 +1166,26 @@ Jerks m t r =
   × Jerked (led m.lead) t r
   × Bounded (led m.lead) t r
   × Still (led m.lead) t r)))))
+abbrev pub Fit-state : input-State → Type 0
+Fit-state s =
+  T (fits binary64 s.p)
+  × T (fits binary64 s.v)
+  × T (fits binary64 s.a)
+abbrev pub Caught : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Caught s l (Ok m) =
+  (s' : input-State)
+  × Returned (halt s l) (Ok (m.lead, s'))
+  × Lift { 0, 1 } (Fit-state s')
+  × Stops s' l (Ok m.main)
+  × Lift { 0, 1 } (Halts s' l (Ok m.main))
+  × (Stoppable s' l → Least s' still l (Ok m.main))
+Caught s l (Err e) =
+  ◌⊎◌ { 1, 1 } (Returned (halt s l) (Err e)) ((w : parts-Lead
+  × input-State)
+  × Returned (halt s l) (Ok w)
+  × Lift { 0, 1 } (Fit-state w.1)
+  × Stops w.1 l (Err e)
+  × (Stoppable w.1 l → Least w.1 still l (Err e)))
 abbrev pub Stopped : input-State → input-Limits → Result parts-Motion input-Error → Type 1
 Stopped s l (Ok m) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (m.lead ≡ none)
@@ -1172,8 +1193,7 @@ Stopped s l (Ok m) =
   × Lift { 0, 1 } (Halts s l (Ok m.main))) (Stops s l (Err InvalidInput)
   × Lift { 0, 1 } (Speed-allowed l
   × Out (halt s l))
-  × Planned (halt s l) (Ok m)
-  × Lift { 0, 1 } (Safe (halt s l) (Ok m)))
+  × Caught s l (Ok m))
 Stopped s l (Err e) =
   ◌⊎◌ { 1, 1 } (Stops s l (Err e)
   × Lift { 0, 1 } (((e ≡ InvalidInput) → ⊥)
@@ -1181,7 +1201,7 @@ Stopped s l (Err e) =
   ⊎ (¬ (Out (halt s l)))))) (Stops s l (Err InvalidInput)
   × Lift { 0, 1 } (Speed-allowed l
   × Out (halt s l))
-  × Planned (halt s l) (Err e))
+  × Caught s l (Err e))
 abbrev pub On-way : Bool → parts-Motion → ℕ → Float → input-State → Type 0
 On-way free held k δ s =
   (k ≤ 2 ^ 53)

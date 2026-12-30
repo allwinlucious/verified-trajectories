@@ -1,0 +1,260 @@
+-- The operations on pairs in rationals: what the rounding of each step adds to what a pair is off by.
+from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊛◌, ◌≤◌ as ◌≦◌
+from Rattle.pairs.specs use Pair, IsSum, exact, part, power, val
+from Rattle.pairs.specs.Lemmas.Floats use Gives, fl64
+from Rattle.pairs.specs.Lemmas.Sizes use both, eta, off_units, sizes, times, u, units_sum
+from Rattle.switches.specs use Adds, Few, Several, Near, Multiplies, Products, Stands, Sums, single
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Value use IsFinite
+from RattleIntegers.Integer use pos
+from std.Bool use false
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, nat-add, nat-mul, nat_mono, ≤_trans
+use reals.Solver.Order as O
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub few : (n : ℕ) → Few n → nat n ≤ power 16
+few n it = nat_mono _ _ it
+
+pub several : (n : ℕ) → Several n → nat n ≤ power 20
+several n it = nat_mono _ _ it
+
+pub nonneg : (n : ℕ) → 𝟘 ≤ nat n
+nonneg n = nat_mono 0 n omega
+
+pub high_size : (l e : ℕ) (p : Pair) (X s : ℚ) → Stands l e p X s → (abs (val p.0) ≤ (nat 1 + part 32) * s) × (𝟘 ≤ s)
+high_size l e p X s (_, _, size, low, error, L, E) =
+    let S : 𝟘 ≤ s = lin (size & sizes X) (reify atom) unfold follows in tt in
+    let a = few l L ✕ S in
+    let b = several e E ✕ S in
+    let c = sizes (exact p - X) in
+    let d = sizes (val p.1) in
+    let f = sizes X in
+    (both _ _ (lin (a & b & c & d & f & size & low & error & S) (reify atom) unfold follows in tt)
+      (lin (a & b & c & d & f & size & low & error & S) (reify atom) unfold follows in tt), S)
+
+-- The rounding of a sum, whose terms are at most a and b.
+rounds : (x y a b : ℚ) → abs x ≤ a → abs y ≤ b → abs (x + y) ≤ a + b
+rounds x y a b p q = lin (O.abs-add ℚ_algebra x y & p & q) (reify atom) unfold follows in tt
+
+pub low_size : (l e : ℕ) (p : Pair) (X s : ℚ) → Stands l e p X s → abs (val p.1) ≤ part 30 * s
+low_size l e p X s it =
+    let S = (high_size l e p X s it).1 in
+    let (_, _, size, low, error, L, E) = it in
+    lin (few l L ✕ S & low & S) (reify atom) unfold follows in tt
+
+abbrev pub Close : ℚ → ℚ → ℚ → Type 0
+Close f x e = (f - x ≤ e) × (x - f ≤ e)
+
+-- What rounding loses, from a bound on the number.
+pub loses : (x f b : ℚ) → abs (f - x) ≤ u * abs x → abs x ≤ b → Close f x (u * b)
+loses x f b F B =
+    let c = sizes (f - x) in
+    (lin (F & B & c) (reify atom) unfold follows in tt, lin (F & B & c) (reify atom) unfold follows in tt)
+
+abbrev pub Inside : ℚ → ℚ → Type 0
+Inside x e = (x ≤ e) × (neg x ≤ e)
+
+pub inside : (x e : ℚ) → abs x ≤ e → Inside x e
+inside x e p = (≤_trans _ _ _ (sizes x).0 p, ≤_trans _ _ _ (sizes x).1 p)
+
+-- The first floats a and b with their sum h + r, the second ones c and d, and c + d and the last sum with what they lose.
+plus-core : (n m : ℚ) (s t a b h r c d f g : ℚ)
+    → 𝟘 ≤ n * s → 𝟘 ≤ m * t → 𝟘 ≤ m * s → 𝟘 ≤ n * t → 𝟘 ≤ s → 𝟘 ≤ t
+    → n * s ≤ power 16 * s → m * t ≤ power 16 * t
+    → abs a ≤ (nat 1 + part 32) * s → abs b ≤ (nat 1 + part 32) * t
+    → abs c ≤ n * part 50 * s → abs d ≤ m * part 50 * t
+    → h + r ≡ a + b → abs (h - (a + b)) ≤ u * abs (a + b)
+    → abs (f - (c + d)) ≤ u * abs (c + d) → abs (g - (r + f)) ≤ u * abs (r + f)
+    → (abs g ≤ (n + m + nat 2) * part 50 * (s + t)) × (abs (h + g - (a + b + (c + d))) ≤ (n + m + nat 1) * part 100 * (s + t))
+plus-core n m s t a b h r c d f g ns mt ms nt S T ns' mt' A B C D whole H F G =
+    let sum = (nat 1 + part 32) * s + (nat 1 + part 32) * t in
+    let rest = n * part 50 * s + m * part 50 * t in
+    let first = loses (a + b) h sum H (rounds a b _ _ A B) in
+    let two = rounds c d _ _ C D in
+    let second = loses (c + d) f rest F two in
+    let two' = inside _ _ two in
+    let known = first & second & two' & whole & S & T & ns & mt & ms & nt & ns' & mt' in
+    let third : abs (r + f) ≤ u * sum + (nat 1 + u) * rest =
+      both _ _ (lin known (reify atom) unfold follows in tt) (lin known (reify atom) unfold follows in tt) in
+    let last = loses (r + f) g _ G third in
+    let third' = inside _ _ third in
+    let all = last & third' & known in
+    (both _ _ (lin all (reify atom) unfold follows in tt) (lin all (reify atom) unfold follows in tt),
+      both _ _ (lin all (reify atom) unfold follows in tt) (lin all (reify atom) unfold follows in tt))
+
+-- The numbers of units.
+nats2 : (l m : ℕ) → nat (l ⊕ m ⊕ 2) ≡ nat l + nat m + nat 2
+nats2 l m = nat-add _ 2 ∙ ap (λ z. z + nat 2) (nat-add l m)
+
+nats5 : (e f l m : ℕ) → nat (e ⊕ f ⊕ l ⊕ m ⊕ 1) ≡ nat e + nat f + nat l + nat m + nat 1
+nats5 e f l m =
+    nat-add _ 1 ∙ ap (λ z. z + nat 1) (nat-add _ m ∙ ap (λ z. z + nat m) (nat-add _ l ∙ ap (λ z. z + nat l) (nat-add e f)))
+
+pub plus_stands : (x y : Pair) (h r f g : Float) → IsFinite h → IsFinite g → val h + val r ≡ val x.0 + val y.0
+    → abs (val h - (val x.0 + val y.0)) ≤ u * abs (val x.0 + val y.0)
+    → abs (val f - (val x.1 + val y.1)) ≤ u * abs (val x.1 + val y.1)
+    → abs (val g - (val r + val f)) ≤ u * abs (val r + val f)
+    → Sums x y (h, g)
+plus_stands x y h r f g HF GF whole H F G l e m k X Y s t small L E sx sy =
+    let (xh, S) = high_size l e x X s sx in
+    let (yh, T) = high_size m k y Y t sy in
+    let (_, _, xs, xl, xe, Ll, Le) = sx in
+    let (_, _, ys, yl, ye, Lm, Lk) = sy in
+    let (low, error) = plus-core (nat l) (nat m) s t (val x.0) (val y.0) (val h) (val r) (val x.1) (val y.1) (val f) (val g)
+        (lin (nonneg l ✕ S) (reify atom) unfold follows in tt) (lin (nonneg m ✕ T) (reify atom) unfold follows in tt)
+        (lin (nonneg m ✕ S) (reify atom) unfold follows in tt) (lin (nonneg l ✕ T) (reify atom) unfold follows in tt) S T
+        (lin (few l Ll ✕ S) (reify atom) unfold follows in tt) (lin (few m Lm ✕ T) (reify atom) unfold follows in tt)
+        xh yh xl yl whole H F G in
+    let known = inside _ _ error & inside _ _ xe & inside _ _ ye & (nonneg e ✕ T) & (nonneg k ✕ S) in
+    (HF, GF, rounds X Y s t xs ys, rw (nats2 l m) low,
+      rw (nats5 e k l m) (both _ _ (lin known (reify atom) unfold follows in tt) (lin known (reify atom) unfold follows in tt)), L, E)
+
+-- ---- Products
+
+pub loses_ : (x f b : ℚ) → abs (f - x) ≤ u * abs x + eta → abs x ≤ b → Close f x (u * b + eta)
+loses_ x f b F B =
+    let c = sizes (f - x) in
+    (lin (F & B & c) (reify atom) unfold follows in tt, lin (F & B & c) (reify atom) unfold follows in tt)
+
+-- What the product of two approximations is off by.
+around : (e k : ℚ) (s t x y X Y : ℚ) → 𝟘 ≤ e → 𝟘 ≤ k → e ≤ power 20 → k ≤ power 20 → 𝟘 ≤ s → 𝟘 ≤ t
+    → abs X ≤ s → abs Y ≤ t → abs (x - X) ≤ e * part 100 * s → abs (y - Y) ≤ k * part 100 * t
+    → abs (x * y - X * Y) ≤ (e + k + part 10) * part 100 * (s * t)
+around e k s t x y X Y E K E' K' S T xs ys xe ye =
+    let one = inside _ _ (times (x - X) Y _ _ xe ys) in
+    let two = inside _ _ (times X (y - Y) _ _ xs ye) in
+    let three = inside _ _ (times (x - X) (y - Y) _ _ xe ye) in
+    let st : 𝟘 ≤ s * t = lin (S ✕ T) (reify atom) unfold follows in tt in
+    let ek : e * k ≤ power 20 * power 20 = O.mul_mono₂ ℚ_algebra _ _ _ _ E K E' K' in
+    let known = one & two & three & (ek ✕ st) & st in
+    both _ _ (lin known (reify atom) unfold follows in tt) (lin known (reify atom) unfold follows in tt)
+
+-- The first floats a and b with their product h + r, the second ones c and d, and a d + r and c b + f with what they lose.
+times-core : (n k : ℚ) (s t a b c d h r f g : ℚ) → 𝟘 ≤ n → 𝟘 ≤ k → n ≤ power 16 → k ≤ power 16 → 𝟘 ≤ s → 𝟘 ≤ t → part 800 ≤ s * t
+    → abs a ≤ (nat 1 + part 32) * s → abs b ≤ (nat 1 + part 32) * t
+    → abs c ≤ n * part 50 * s → abs d ≤ k * part 50 * t
+    → abs (h - a * b) ≤ part 52 * abs (a * b) + part 1070 → abs (h + r - a * b) ≤ part 1070
+    → abs (f - (a * d + r)) ≤ u * abs (a * d + r) + eta → abs (g - (c * b + f)) ≤ u * abs (c * b + f) + eta
+    → (abs g ≤ (n + k + nat 2) * part 50 * (s * t)) × (abs (h + g - (a + c) * (b + d)) ≤ (n * k + n + k + nat 2) * part 100 * (s * t))
+times-core n k s t a b c d h r f g N K N' K' S T least A B C D H R F G =
+    let st : 𝟘 ≤ s * t = lin (S ✕ T) (reify atom) unfold follows in tt in
+    let nm = N ✕ st in
+    let km = K ✕ st in
+    let nm' = N' ✕ st in
+    let km' = K' ✕ st in
+    let nk = (N ✕ K) ✕ st in
+    let ab = times a b _ _ A B in
+    let ad = inside _ _ (times a d _ _ A D) in
+    let cb = inside _ _ (times c b _ _ C B) in
+    let cd = inside _ _ (times c d _ _ C D) in
+    let known = ab & ad & cb & inside _ _ H & inside _ _ R & st & nm & km & nm' & km' & least in
+    let sum : abs (a * d + r) ≤ (k + nat 1 + part 10) * part 50 * (s * t) =
+      both _ _ (lin known (reify atom) unfold follows in tt) (lin known (reify atom) unfold follows in tt) in
+    let first = loses_ _ f _ F sum in
+    let more = first & inside _ _ sum & cb & st & nm & km & nm' & km' & least in
+    let next : abs (c * b + f) ≤ (n + k + nat 1 + part 5) * part 50 * (s * t) =
+      both _ _ (lin more (reify atom) unfold follows in tt) (lin more (reify atom) unfold follows in tt) in
+    let second = loses_ _ g _ G next in
+    let low = second & inside _ _ next & st & nm & km & nm' & km' & least in
+    let all = first & second & cd & inside _ _ R & st & nm & km & least in
+    (both _ _ (lin low (reify atom) unfold follows in tt) (lin low (reify atom) unfold follows in tt),
+      both _ _ (lin all (reify atom) unfold follows in tt) (lin all (reify atom) unfold follows in tt))
+
+nats6 : (e f l m : ℕ) → nat (e ⊕ f ⊕ l ⊛ m ⊕ l ⊕ m ⊕ 3) ≡ nat e + nat f + nat l * nat m + nat l + nat m + nat 3
+nats6 e f l m =
+    nat-add _ 3 ∙ ap (λ z. z + nat 3) (nat-add _ m ∙ ap (λ z. z + nat m) (nat-add _ l
+      ∙ ap (λ z. z + nat l) (nat-add _ (l ⊛ m) ∙ ap₂ ◌+◌ (nat-add e f) (nat-mul l m))))
+
+pub times_stands : (x y : Pair) (h r f g : Float) → IsFinite h → IsFinite g
+    → abs (val h - val x.0 * val y.0) ≤ part 52 * abs (val x.0 * val y.0) + part 1070
+    → abs (val h + val r - val x.0 * val y.0) ≤ part 1070
+    → abs (val f - (val x.0 * val y.1 + val r)) ≤ u * abs (val x.0 * val y.1 + val r) + eta
+    → abs (val g - (val x.1 * val y.0 + val f)) ≤ u * abs (val x.1 * val y.0 + val f) + eta
+    → Products x y (h, g)
+times_stands x y h r f g HF GF H R F G l e m k X Y s t least small L E sx sy =
+    let (xh, S) = high_size l e x X s sx in
+    let (yh, T) = high_size m k y Y t sy in
+    let (_, _, xs, xl, xe, Ll, Le) = sx in
+    let (_, _, ys, yl, ye, Lm, Lk) = sy in
+    let (low, error) = times-core (nat l) (nat m) s t (val x.0) (val y.0) (val x.1) (val y.1) (val h) (val r) (val f) (val g)
+        (nonneg l) (nonneg m) (few l Ll) (few m Lm) S T least xh yh xl yl H R F G in
+    let near = around (nat e) (nat k) s t (exact x) (exact y) X Y (nonneg e) (nonneg k) (several e Le) (several k Lk) S T xs ys xe ye in
+    let known = inside _ _ error & inside _ _ near & (S ✕ T) in
+    (HF, GF, times X Y s t xs ys, rw (nats2 l m) low,
+      rw (nats6 e k l m) (both _ _ (lin known (reify atom) unfold follows in tt) (lin known (reify atom) unfold follows in tt)), L, E)
+
+-- ---- Bounds that say less
+
+pub weaken : (l e m f : ℕ) (p : Pair) (X s t : ℚ) → l ≦ m → e ≦ f → Few m → Several f → s ≤ t → Stands l e p X s → Stands m f p X t
+weaken l e m f p X s t lm ef M F more it =
+    let S = (high_size l e p X s it).1 in
+    let (a, b, size, low, error, _, _) = it in
+    let low' : nat l * s ≤ nat m * t = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg l) S (nat_mono _ _ lm) more in
+    let error' : nat e * s ≤ nat f * t = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg e) S (nat_mono _ _ ef) more in
+    (a, b, ≤_trans _ _ _ size more, lin (low & low') (reify atom) unfold follows in tt, lin (error & error') (reify atom) unfold follows in tt, M, F)
+
+-- A float, and the sum of two without an error.
+pub float_stands : (l e : ℕ) (b : Float) (s : ℚ) → Few l → Several e → IsFinite b → abs (val b) ≤ s → Stands l e (single b) (val b) s
+float_stands l e b s L E finite size =
+    let S : 𝟘 ≤ s = ≤_trans _ _ _ (sizes (val b)).2 size in
+    let z = val-zero false (pos 0) in
+    let one = nonneg l ✕ S in
+    let two = nonneg e ✕ S in
+    (finite, tt, size, both _ _ (lin (one & z) (reify atom) unfold follows in tt) (lin (one & z) (reify atom) unfold follows in tt),
+      both _ _ (lin (two & z) (reify atom) unfold follows in tt) (lin (two & z) (reify atom) unfold follows in tt), L, E)
+
+pub sum_stands : (a b : Float) (r : Pair) (s t : ℚ) → Good a → Good b → IsSum a b r → abs (val a) ≤ s → abs (val b) ≤ t
+    → Stands 1 0 r (val a + val b) (s + t)
+sum_stands a b r s t A B ((H, L, normal), whole) sa bt =
+    let size = rounds (val a) (val b) s t sa bt in
+    let lost = off_units (val a + val b) (units_sum _ _ A B) in
+    let hs : abs (val r.0 - (val a + val b)) ≤ u * abs (val a + val b) = rw (normal ∙ ap fl64 whole) lost in
+    let near = inside _ _ hs in
+    let S = sizes (val a + val b) in
+    (H, L, size, both _ _ (lin (near & whole & size & S) (reify atom) unfold follows in tt) (lin (near & whole & size & S) (reify atom) unfold follows in tt),
+      both _ _ (lin (whole & size & S) (reify atom) unfold follows in tt) (lin (whole & size & S) (reify atom) unfold follows in tt), omega, omega)
+
+-- With the size of the sum itself.
+pub sum_tight : (a b : Float) (r : Pair) → Good a → Good b → IsSum a b r → Stands 1 0 r (val a + val b) (abs (val a + val b))
+sum_tight a b r A B ((H, L, normal), whole) =
+    let lost = off_units (val a + val b) (units_sum _ _ A B) in
+    let hs : abs (val r.0 - (val a + val b)) ≤ u * abs (val a + val b) = rw (normal ∙ ap fl64 whole) lost in
+    let near = inside _ _ hs in
+    let S = sizes (val a + val b) in
+    (H, L, lin tt (reify atom) unfold follows in tt, both _ _ (lin (near & whole & S) (reify atom) unfold follows in tt) (lin (near & whole & S) (reify atom) unfold follows in tt),
+      both _ _ (lin (whole & S) (reify atom) unfold follows in tt) (lin (whole & S) (reify atom) unfold follows in tt), omega, omega)
+
+-- A pair whose floats are summed once more: the second one is small against the number.
+pub settled : (l e : ℕ) (p r : Pair) (X s : ℚ) → Good p.0 → Good p.1 → s ≤ power 800 → Stands l e p X s → Adds p.0 p.1 r → Stands 1 e r X s
+settled l e p r X s A B top st add =
+    let (h, s0) = high_size l e p X s st in
+    let low = low_size l e p X s st in
+    let edge : power 800 * nat 2 ≤ power 1000 = (lin (tt) (reify atom) unfold follows in tt) in
+    let ((H, L, normal), whole) = add (A.0, (lin (h & s0 & top & edge) (reify atom) unfold follows in tt)) (B.0, (lin (low & s0 & top & edge) (reify atom) unfold follows in tt)) in
+    let q = val p.0 + val p.1 in
+    let lost = off_units q (units_sum _ _ A B) in
+    let near = inside _ _ (let it : abs (val r.0 - q) ≤ u * abs q = rw (normal ∙ ap fl64 whole) lost in it) in
+    let same : exact p ≡ q = λ _. q in
+    let few = several e st.6 in
+    let error = inside _ _ st.4 in
+    let mild : nat e * s ≤ power 20 * s = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg e) s0 few (O.≤_refl ℚ_algebra s) in
+    let size = inside _ _ st.2 in
+    let all : abs q ≤ nat 2 * s = (both _ _ (lin (same & error & mild & size & s0) (reify atom) unfold follows in tt) (lin (same & error & mild & size & s0) (reify atom) unfold follows in tt)) in
+    (H, L, st.2, (both _ _ (lin (near & whole & all & s0) (reify atom) unfold follows in tt) (lin (near & whole & all & s0) (reify atom) unfold follows in tt)), subst (λ x. abs (x - X) ≤ nat e * part 100 * s) (sym whole) st.4, omega, st.6)
+
+pub sum_near : (a b : Float) (r : Pair) → Good a → Good b → IsSum a b r → Near r.0 (val a + val b)
+sum_near a b r A B ((H, _, normal), whole) =
+    (H, rw (normal ∙ ap fl64 whole) (off_units (val a + val b) (units_sum _ _ A B)))
+
+-- The same number with a smaller size.
+pub tighter : (k l e m f : ℕ) (p : Pair) (X s : ℚ) → k ⊛ l ≦ m → k ⊛ e ≦ f → Few m → Several f → abs X ≤ s → Stands l e p X (nat k * s) → Stands m f p X s
+tighter k l e m f p X s lm ef M F size (a, b, _, low, error, _, _) =
+    let S : 𝟘 ≤ s = ≤_trans _ _ _ (sizes X).2 size in
+    let low' : nat (k ⊛ l) * s ≤ nat m * s = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg _) S (nat_mono _ _ lm) (O.≤_refl ℚ_algebra s) in
+    let error' : nat (k ⊛ e) * s ≤ nat f * s = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg _) S (nat_mono _ _ ef) (O.≤_refl ℚ_algebra s) in
+    (a, b, size, lin (low & low' & ap (λ q. q * s) (nat-mul k l)) (reify atom) unfold follows in tt,
+      lin (error & error' & ap (λ q. q * s) (nat-mul k e)) (reify atom) unfold follows in tt, M, F)

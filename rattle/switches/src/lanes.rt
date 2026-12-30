@@ -1,0 +1,163 @@
+#![dialect(Rattle)]
+
+//! Pairs of floats, four side by side. What is lost in a step is kept in the second float, and what is lost there is what they are off by.
+
+use std::marker::Model;
+use std::simd::StdFloat;
+use std::simd::prelude::*;
+
+use crate::masks::{below, both, differ, either, equal, pick, product, size, sum};
+
+ghost { from Rattle.switches.specs use Adds, Cuts, Doubles, Each, Multiplies, Products, Rounds, Sums, at, lane, on, opposite, single, Wide };
+
+#[derive(Copy, Clone, Drop)]
+pub struct Pair4 {
+    pub high: f64x4,
+    pub low: f64x4,
+}
+
+impl Model for Pair4 {
+    ghost Value = { specs.Pair4 };
+    ghost Pair4 = { λ high low. (high, low) };
+}
+
+#[inline(always)]
+#[total]
+pub fn two_sum(a: f64x4, b: f64x4) -> Pair4
+    ensures { Each λ i. Adds (at a i) (at b i) (lane result i) }
+{
+    let high = a + b;
+    let t = high - a;
+    Pair4 { high, low: (a - (high - t)) + (b - t) }
+}
+
+#[inline(always)]
+#[total]
+pub fn two_prod(a: f64x4, b: f64x4) -> Pair4
+    ensures { Each λ i. Multiplies (at a i) (at b i) (lane result i) }
+    ensures doubles { Each λ i. Doubles (at a i) (at b i) (lane result i) }
+{
+    let high = a * b;
+    Pair4 { high, low: a.mul_add(b, -high) }
+}
+
+#[inline(always)]
+#[total]
+pub fn all(x: f64) -> f64x4
+    ensures { Each λ i. at result i ≡ x }
+{
+    f64x4::splat(x)
+}
+
+#[inline(always)]
+#[total]
+pub fn plus(x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. Sums (lane x i) (lane y i) (lane result i) }
+{
+    let s = two_sum(x.high, y.high);
+    Pair4 { high: s.high, low: s.low + (x.low + y.low) }
+}
+
+#[inline(always)]
+#[total]
+pub fn negated(x: Pair4) -> Pair4
+    ensures { Each λ i. lane result i ≡ opposite (lane x i) }
+{
+    Pair4 { high: -x.high, low: -x.low }
+}
+
+#[inline(always)]
+#[total]
+pub fn less(x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. Sums (lane x i) (opposite (lane y i)) (lane result i) }
+{
+    plus(x, negated(y))
+}
+
+/// `x + b` for floats `b`.
+#[inline(always)]
+#[total]
+pub fn more(x: Pair4, b: f64x4) -> Pair4
+    ensures { Each λ i. Sums (lane x i) (single (at b i)) (lane result i) }
+{
+    let s = two_sum(x.high, b);
+    Pair4 { high: s.high, low: s.low + x.low }
+}
+
+#[inline(always)]
+#[total]
+pub fn times(x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. Products (lane x i) (lane y i) (lane result i) }
+{
+    let p = two_prod(x.high, y.high);
+    Pair4 { high: p.high, low: x.low.mul_add(y.high, x.high.mul_add(y.low, p.low)) }
+}
+
+/// `x * b` for floats `b`.
+#[inline(always)]
+#[total]
+pub fn scaled(x: Pair4, b: f64x4) -> Pair4
+    ensures { Each λ i. Products (lane x i) (single (at b i)) (lane result i) }
+{
+    let p = two_prod(x.high, b);
+    Pair4 { high: p.high, low: x.low.mul_add(b, p.low) }
+}
+
+/// `x` where the mask is set, and else `y`.
+#[inline(always)]
+#[total]
+pub fn choose(mask: mask64x4, x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. lane result i ≡ cond (on mask i) (lane x i) (lane y i) }
+{
+    Pair4 { high: mask.select(x.high, y.high), low: mask.select(x.low, y.low) }
+}
+
+#[inline(always)]
+#[total]
+pub fn exactly(b: f64x4) -> Pair4
+    ensures { Each λ i. lane result i ≡ single (at b i) }
+{
+    Pair4 { high: b, low: all(0.0) }
+}
+
+/// The length since a switch, with its square and its cube: all 0 before the switch.
+#[derive(Copy, Clone, Drop)]
+pub struct Past {
+    /// Whether the switch is past, and whether that is told.
+    pub gone: mask64x4,
+    pub sure: mask64x4,
+    pub square: Pair4,
+    pub cube: Pair4,
+}
+
+/// `blur` is more than what `x` is off by.
+#[inline(always)]
+#[total]
+pub fn past(x: Pair4, blur: f64x4) -> Past
+    ensures { Each λ i. Cuts (lane x i) (at blur i) (on result.gone i) (on result.sure i) (lane result.square i) (lane result.cube i) }
+    ensures wide { Wide result.gone × Wide result.sure }
+{
+    let whole = sum(x.high, x.low);
+    let gone = below(all(0.0), whole);
+    let since = choose(gone, x, exactly(all(0.0)));
+    let square = times(since, since);
+    Past { gone, sure: below(blur, size(whole)), square, cube: times(square, since) }
+}
+
+/// The number rounded toward zero, and where that is told. `off` is what the pair is off by at most, and an `off` of 0 says that it is the number.
+#[inline(always)]
+#[total]
+pub fn toward_zero(x: Pair4, off: f64x4) -> (f64x4, mask64x4)
+    ensures { Each λ i. on result.1 i ≡ true → Rounds (lane x i) (at off i) (at result.0 i) }
+    ensures wide { Wide result.1 }
+{
+    let zero = all(0.0);
+    let x = two_sum(x.high, x.low);
+    let back = differ(below(x.high, zero), below(x.low, zero));
+    let none = equal(x.low, zero);
+    // Times this a float is the next one toward 0.
+    let near = product(x.high, all(0.9999999999999999));
+    let first = pick(equal(x.high, zero), zero, x.high);
+    let told = both(below(off, size(x.low)), below(all(1e-280), size(x.high)));
+    (pick(none, first, pick(back, near, x.high)), either(told, both(none, equal(off, zero))))
+}

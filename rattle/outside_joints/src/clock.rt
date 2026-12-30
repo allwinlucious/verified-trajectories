@@ -3,7 +3,7 @@
 // One motion in two parts at the time on a loop's clock: chapters 4 and 6 of spec/motion.md. Without a way back every function
 // here is that of joint_modes::clock. A cycle that follows calls the allocator nowhere here.
 
-use joint_modes::clock::{self as within, Clock, near_time, paired, reading_at, time};
+use joint_modes::clock::{self as within, Clock, near_time, paired, reading_at, readings, time};
 use joint_modes::motion::{Motion as Main, rate};
 use motion::input::{Error, State};
 use motion::rate::jerk_at;
@@ -33,7 +33,7 @@ ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from Rattle.joint_modes.types use Own, Shared };
 ghost { from Rattle.pairs.specs use Normal, Within, exact };
-ghost { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending, sampling, state-of as state_of, turning };
+ghost { from Rattle.outside_joints.specs.Clock use Beside, Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending, sampling, state-of as state_of, turning };
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 // Whether the time `at` lies between the end of the whole and the binary64 number before that end rounded up. `from` is the start of
@@ -409,8 +409,26 @@ fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State,
     within::reading(&m.main, clock, cycle, whole)
 }
 
+/// What `command` gives for four motions side by side at one time on the clock, without `whole`, where the pairs tell: for motions of one
+/// sort without a way back.
+#[inline(always)]
+#[total]
+pub fn commands(m1: &Motion, m2: &Motion, m3: &Motion, m4: &Motion, clock: &Clock, cycle: f64) -> [Option<(State, bool, f64)>; 4]
+    requires { Regular cycle }
+    ensures { Beside [ m1.now, m2.now, m3.now, m4.now ] clock.now cycle result }
+{
+    if m1.lead.kind != 0 || m2.lead.kind != 0 || m3.lead.kind != 0 || m4.lead.kind != 0 {
+        return [None; 4];
+    }
+    let Some(at) = paired(clock, cycle) else {
+        return [None; 4];
+    };
+    readings(&m1.main, &m2.main, &m3.main, &m4.main, at)
+}
+
 /// What a loop commands at the time on the clock: the state, whether the motion has ended, and the jerk, each as `sample`, `ended` and
 /// `jerk` give it. The other results are those of `sample`, with the steps of all three.
+#[inline(always)]
 #[total]
 pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<(State, bool, f64), Error>, u64, u64, u64)
     requires { Regular cycle }

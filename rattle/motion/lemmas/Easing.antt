@@ -1,0 +1,183 @@
+-- The formula serves every stop that `plan` accepts, under the limits that are eased for its start.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, leb, ltb, max, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from Rattle.core.specs.Numbers.F64 use to_bits
+from reals.Rational.Rat use ◌<◌ as ◌≺◌
+from Rattle.motion.specs use Finite, Limit, Relaxed, Tolerated, value, Within, infinity, sign-bit, zero?
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, which
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos, limit-rate
+from Rattle.motion.specs.Lemmas.Halting use halt-starts
+from Rattle.motion.specs.Lemmas.Raise use matches-low
+from Rattle.motion.specs.Lemmas.Served use endless-not, limit-mod
+from Rattle.motion.specs.Lemmas.Sides use eased-is, low-value
+from Rattle.motion.specs.Lemmas.Uneven use largest, side-low, side-top
+from RattleFloats.Support.Numbers use pow_pos
+from Rattle.motion.specs.Lemmas.Words use mag-of, mono, nonneg
+from Rattle.motion.specs.Sides use a-low, Among, eased, larger, low, lower, matches, Nearly, rates, upper
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.specs.Stop use Boundless, halt, nearby, Nearly-stoppable, Stoppable, vast, Within-vast
+from Rattle.motion.specs.Braking use Rate, Slowable
+from Rattle.motion.types use input-Limits, input-State
+from native.Rat use total
+from reals.Rational.Rat use leb as leq, neg, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, subst₂, sym, ◌∙◌
+
+-- ---- The words of the eased limits
+
+word-up : (w : ℕ) → Limit w → to_bits (RattleFloats.Ieee.of_bits binary64 w) ≡ w
+word-up w h = to_bits-of_bits binary64 w (let low = limit-low w h in let end = limit-finite w h in omega)
+
+word-down : (w : ℕ) → Limit w → to_bits (RattleFloats.Ieee.of_bits binary64 (w + sign-bit)) ≡ w + sign-bit
+word-down w h = to_bits-of_bits binary64 (w + sign-bit) (let low = limit-low w h in let end = limit-finite w h in omega)
+
+low-word : (hi w : ℕ) → Limit w → low hi (w + sign-bit) ≡ w
+low-word hi w h = let small = limit-low w h in let some = limit-mod w h in grind_qf
+
+pub nearby-low : (s : input-State) (l : input-Limits) → Limit (rates (halt s l)).0 → a-low (nearby s l) ≡ (rates (halt s l)).0
+nearby-low s l h = ap (low (to_bits (nearby s l).a_max)) (word-down _ h) ∙ low-word (to_bits (nearby s l).a_max) (rates (halt s l)).0 h
+
+pub nearby-high : (s : input-State) (l : input-Limits) → Limit (rates (halt s l)).1 → to_bits (nearby s l).a_max ≡ (rates (halt s l)).1
+nearby-high s l h = word-up _ h
+
+-- The number that stands in for no limit.
+abbrev pub top : ℕ
+top = 4741671816366391296
+
+pub top-is : value top ≡ 1000000000 // 1
+top-is = mag-of top omega ∙ //_same _ _ _ _ (pow_pos 23) omega omega
+
+pub vast-low : (l : input-Limits) → a-low (vast l) ≡ top
+vast-low l = grind_qf only (ap (low (to_bits (vast l).a_max)) (to_bits-of_bits binary64 (top + sign-bit) omega))
+
+pub vast-high : (l : input-Limits) → to_bits (vast l).a_max ≡ top
+vast-high l = to_bits-of_bits binary64 top omega
+
+top-rate : Rate top
+top-rate = (lin top-is (reify atom) unfold follows in tt, lin top-is (reify atom) unfold follows in tt)
+
+pub vast-slows : (s : input-State) (l : input-Limits) → Boundless s l → Within-vast (to_bits s.a) → Slowable s (vast l)
+vast-slows s l (_, _, lj, _, fv, fa) (below, above) =
+    ((fv, fa), (subst Rate (sym (vast-low l)) top-rate, subst Rate (sym (vast-high l)) top-rate, lj),
+     (subst (λ w. neg (value w) ≼ value (to_bits s.a)) (sym (vast-low l)) (lin (below & top-is) (reify atom) unfold follows in tt),
+      subst (λ w. value (to_bits s.a) ≼ value w) (sym (vast-high l)) (lin (above & top-is) (reify atom) unfold follows in tt)))
+
+pub vast-within : (s : input-State) (l : input-Limits) → Slowable s (vast l) → Within-vast (to_bits s.a)
+vast-within s l (_, _, (below, above)) =
+    (lin (subst (λ w. neg (value w) ≼ value (to_bits s.a)) (vast-low l) below & top-is) (reify atom) unfold follows in tt,
+     lin (subst (λ w. value (to_bits s.a) ≼ value w) (vast-high l) above & top-is) (reify atom) unfold follows in tt)
+
+-- The eased limits are not below the given ones, and past them by at most 10⁻¹² of the larger one.
+eased-from : (x a m : ℕ) → a ≤ eased x a m
+eased-from x a m = elim (eased-is x a m) [ | inl is ↦ omega only is | inr h ↦ omega only (h.0, h.1) ]
+
+upper-from : (x h m : ℕ) → h ≤ upper x h m
+upper-from x h m = by (ltb x sign-bit)
+  where
+    by : (b : Bool) → h ≤ cond b (eased x h m) h
+    by true = eased-from x h m
+    by false = omega only tt
+
+lower-from : (x l m : ℕ) → l ≤ lower x l m
+lower-from x l m = by (ltb x sign-bit)
+  where
+    by : (b : Bool) → l ≤ cond b l (eased (x - sign-bit) l m)
+    by true = omega only tt
+    by false = eased-from (x - sign-bit) l m
+
+pub eased-room : (x l h : ℕ) → Limit (lower x l (max h l)) → Limit (upper x h (max h l))
+    → (𝟘 ≼ value l) × (𝟘 ≼ value h) × (value (lower x l (max h l)) ≼ value l ⊞ (1 // (10 ^ 12)) * larger (value h) (value l)) × (value (upper x h (max h l)) ≼ value h ⊞ (1 // (10 ^ 12)) * larger (value h) (value l))
+eased-room x l h least most =
+    let l-small : l < 2 ^ 63 = omega only (lower-from x l (max h l), limit-low _ least) in
+    let h-small : h < 2 ^ 63 = omega only (upper-from x h (max h l), limit-low _ most) in
+    let l0 = nonneg l l-small in
+    let h0 = nonneg h h-small in
+    let (m0, m-most) = largest h l h0 l0 in
+    (l0, h0, lin (side-low (ltb x sign-bit) (x - sign-bit) l (max h l) m0 & m-most) (reify atom) unfold follows in tt, lin (side-top (ltb x sign-bit) x h (max h l) m0 & m-most) (reify atom) unfold follows in tt)
+
+-- ---- From what is asked of the start
+
+pub nearly-stops : (s : input-State) (l : input-Limits) → Nearly-stoppable s l → Stoppable s (nearby s l)
+nearly-stops s l (fp, fv, (_, _, lj), (least, most, (above, under, fa))) =
+    ((fp, subst Limit (sym (nearby-low s l least)) least, subst Limit (sym (nearby-high s l most)) most),
+     ((fv, fa), (subst Rate (sym (nearby-low s l least)) (limit-rate _ least), subst Rate (sym (nearby-high s l most)) (limit-rate _ most), lj),
+      (subst (λ w. neg (value w) ≼ value (to_bits s.a)) (sym (nearby-low s l least)) above, subst (λ w. value (to_bits s.a) ≼ value w) (sym (nearby-high s l most)) under)))
+
+own-max : (h : ℕ) → max h h ≡ h
+own-max h = grind_qf
+
+abbrev Slightly : (y h : ℕ) → Type 0
+Slightly y h = (value y ≼ value h) ⊎ ((value y * (1000000000000 // (2 ^ 0)) ≼ value h * (1000000000001 // (2 ^ 0))) × Limit y)
+
+-- A size y that is at most a rounding past the limit h.
+one-side : (y h : ℕ) → y < 2 ^ 63 → Limit h → Slightly y h → Limit (eased y h h) × (value y ≼ value (eased y h h))
+one-side y h small lh near = elim (which (leb y h)) [
+    | inl under ↦
+      let is : eased y h h ≡ h = ap (λ b. cond b h (cond near' y h)) under in
+      (subst Limit (sym is) lh, subst (λ w. value y ≼ value w) (sym is) (mono y h (grind_qf only (under)) (limit-low h lh)))
+    | inr over ↦
+      let is : eased y h h ≡ y = ap (λ b. cond b h (cond near' y h)) over ∙ ap (λ b. cond b y h) (leb_yes _ _ (close near)) in
+      let low' : value h ≼ value y = mono h y (grind_qf only (over)) small in
+      (subst Limit (sym is) (lin (low' & lh.0) (reify atom) unfold follows in tt, below near), subst (λ w. value y ≼ value w) (sym is) (lin tt (reify atom) unfold follows in tt))
+  ]
+  where
+    near' : Bool
+    near' = leq (value y * (1000000000000 // (2 ^ 0))) (value h * (1000000000000 // (2 ^ 0)) ⊞ value h)
+    close : Slightly y h → value y * (1000000000000 // (2 ^ 0)) ≼ value h * (1000000000000 // (2 ^ 0)) ⊞ value h
+    close (inl le) = lin (le & total _ _ (limit-pos h lh)) (reify atom) unfold follows in tt
+    close (inr (le, _)) = lin le (reify atom) unfold follows in tt
+    below : Slightly y h → value y ≺ 1000000000 // 1
+    below (inl le) = λ no'. lh.1 (lin (no' & le) (reify atom) unfold follows in tt)
+    below (inr (_, h')) = h'.1
+
+-- For limits that are the same in both directions.
+pub relaxed-nearly : (x h r : ℕ) → x < 2 ^ 64 → Finite x → Limit h → Relaxed x h r → Limit r → Within x r → Nearly x h h
+relaxed-nearly x h r range fx lh relaxed lr in' =
+    subst (λ m. Limit (lower x h m) × Limit (upper x h m) × Among x (lower x h m) (upper x h m)) (sym (own-max h)) (elim (which (ltb x sign-bit)) [
+      | inl up ↦
+        let small : x < 2 ^ 63 = grind_qf only (up) in
+        let low-is : lower x h h ≡ h = ap (λ b. cond b h (eased (x - sign-bit) h h)) up in
+        let high-is : upper x h h ≡ eased x h h = ap (λ b. cond b (eased x h h) h) up in
+        let e = one-side x h small lh (above small relaxed) in
+        (subst Limit (sym low-is) lh, subst Limit (sym high-is) e.0,
+          (subst (λ w. neg (value w) ≼ value x) (sym low-is) (lin (total _ _ (limit-pos h lh) & nonneg x small) (reify atom) unfold follows in tt),
+           subst (λ w. value x ≼ value w) (sym high-is) e.1, fx))
+      | inr down ↦
+        let large : 2 ^ 63 ≤ x = grind_qf only (down) in
+        let y = x - sign-bit in
+        let small : y < 2 ^ 63 = omega only (range, large) in
+        let split : x ≡ y + sign-bit = omega only large in
+        let turned : value x ≡ neg (value y) = ap value split ∙ low-value y small in
+        let low-is : lower x h h ≡ eased y h h = ap (λ b. cond b h (eased y h h)) down in
+        let high-is : upper x h h ≡ h = ap (λ b. cond b (eased x h h) h) down in
+        let e = one-side y h small lh (beneath y turned (omega only (large, range)) relaxed) in
+        (subst Limit (sym low-is) e.0, subst Limit (sym high-is) lh,
+          (subst (λ w. neg (value w) ≼ value x) (sym low-is) (lin (e.1 & turned) (reify atom) unfold follows in tt),
+           subst (λ w. value x ≼ value w) (sym high-is) (lin (total _ _ (limit-pos h lh) & nonneg y small & turned) (reify atom) unfold follows in tt), fx))
+    ])
+  where
+    above : x < 2 ^ 63 → Relaxed x h r → Slightly x h
+    above small (inl (w, _)) = inl w.1
+    above small (inr (inl (_, near, is))) = inr (near.1, subst Limit (is ∙ (omega only small)) lr)
+    above small (inr (inr (_, _, is))) = inl (subst (Within x) is in').1
+    beneath : (y : ℕ) → value x ≡ neg (value y) → x % 9223372036854775808 ≡ y → Relaxed x h r → Slightly y h
+    beneath y turned size (inl (w, _)) = inl (lin (w.0 & turned) (reify atom) unfold follows in tt)
+    beneath y turned size (inr (inl (_, near, is))) = inr (lin (near.0 & turned) (reify atom) unfold follows in tt, subst Limit (is ∙ size) lr)
+    beneath y turned size (inr (inr (_, _, is))) = inl (lin ((subst (Within x) is in').0 & turned) (reify atom) unfold follows in tt)
+
+-- ---- From the rules
+
+pub even-stops : (s : input-State) (l : input-Limits) → to_bits s.a < 2 ^ 64 → matches (to_bits l.a_max) (to_bits l.a_min) ≡ true → Limit (to_bits l.a_max) → Limit (to_bits l.j_max) → Keeps-rules (halt s l)
+    → Nearly-stoppable s l
+even-stops s l range same la lj all =
+    let (fp, fv, fa, (r, relaxed, lr, in')) = halt-starts s l la lj all in
+    let one = matches-low (to_bits l.a_max) (to_bits l.a_min) same in
+    (fp, fv, (la, subst Limit (sym one) la, lj), subst (λ w. Nearly (to_bits s.a) w (to_bits l.a_max)) (sym one) (relaxed-nearly _ _ r range fa la relaxed lr in'))
+
+pub never-near : (s : input-State) (l : input-Limits) → Boundless s l → Nearly-stoppable s l → ⊥
+never-near s l (_, free, _, _, _, _) (_, _, (la, _, _), _) = endless-not (subst Limit free la)

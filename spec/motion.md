@@ -1187,19 +1187,31 @@ joint that still speeds up reaches at least `|v| + a²/(2·j_max)` on any stop.
 
 ### Promise: the shortest stop
 
-If `a_max` and `j_max` are finite and above 0 and the acceleration is within its limit, **no stop is shorter**, to the last bit.
+**No stop is shorter**, to the last bit, and from every state there is one answer. What that means goes by the limits and the
+acceleration `a0`:
+
+| Limits and start | The stop |
+|---|---|
+| `a_max` and `j_max` finite and above 0, `a0` within its limit | the shortest of all |
+| the same, `a0` past its limit by at most `10⁻¹²` of the larger of the two limits | the shortest of all under the limit `\|a0\|` on that side. No limit goes up to `10⁹`, so an `\|a0\|` of that size counts as farther past |
+| the same, `a0` farther past its limit, and that limit is the same in both directions | the acceleration goes back to the limit at the rate `j_max`, which nothing does faster (chapter 4); then the shortest stop from there |
+| `a0` farther past its limit, and the two limits differ | none: `InvalidInput` ([chapter 9](#promise-a-stop-under-limits-per-direction)) |
+| `a_max = ∞` | the shortest of all, under any limit of the acceleration. It holds no peak |
+| no jerk limit, `a_max` above 0 | one ramp at `a_max`, in `\|v0\|/a_max`, rounded down |
+| `a_max = 0` or `j_max = 0` | only a joint with `v0 = 0`, and with a jerk limit `a0 = 0` too, has a stop: it stands already, and the stop takes 0 s |
+| neither `a_max` nor `j_max` | the same for `v0 = 0`, whatever `a0` is. From any other speed there is no shortest stop |
+
 From a state within the limits the duration is at most
 
     v_max/a_max + 2·a_max/j_max.
 
-Both bounds are exact. The stop has a formula: a ramp of the acceleration to a peak, a hold and a ramp to 0. The library takes the
-three lengths from exact numbers and rounds each of them down, so the stop can neither take longer nor pass a limit by its rounding.
-What it misses instead is the end, by the rows of the next promise.
-
-Every other stop has the least time of velocity control, as in chapter 3, after a way back if there is one.
+This bound is exact. With a jerk limit the stop has a formula: a ramp of the acceleration to a peak, a hold and a ramp to 0. The library
+takes the three lengths from exact numbers and rounds each of them down, so the stop can neither take longer nor pass a limit by its
+rounding. What it misses instead is the end, by the rows of the next promise.
 
 - **Lean:** `Brake.optimal_stop`; for limits per direction the bound on the duration in `Recovery.exists_stop`.
-- **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Exactly`), `motion stop: soonest` (`Soonest`).
+- **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Exactly`), `motion stop: soonest, near, endless`
+  (`Soonest`, `Nearly-soonest`, `Freely-soonest`); `outside stop` (`Stopped`: `Caught`), `outside stop: only`.
 
 ### Promise: at rest at the end
 
@@ -1225,11 +1237,11 @@ names the first that cannot.
 | Error | When |
 |---|---|
 | `InvalidInput` | nothing has been commanded yet; a limit that is not accepted, `v_max` included; with a jerk limit, an acceleration that is about `2³²` times `a_max` or more, or a way back that ends at a number too large for binary64 (chapter 4); another number of limits than joints; for `stop`, a state that is not finite (without a jerk limit `a0` is not read) |
-| `TrajectoryDuration` | every stop takes more than 7000 s. From an acceleration past its limit, and with a jerk limit but `a_max = ∞`, it says only that no stop of at most 7000 s was found |
+| `TrajectoryDuration` | every stop takes more than 7000 s. If there is a way back: that or every stop from where it ends does |
 | `FloatSettings` | the settings of the thread are changed (chapter 2) |
 | `NoMotion` | the joint is not at rest, and `a_max = 0` or `j_max = 0` |
 | `Unbounded` | the joint is not at rest, and neither acceleration nor jerk is limited, so no stop is the shortest |
-| `LimitRange` | `a_max` is missing, and the stop might need `10⁹` or more |
+| `LimitRange` | `a_max` is missing, and `\|a0\|` is more than `10⁹`, or the peak of the shortest stop is `10⁹` or more, whatever time that takes |
 
 `v_max` may be `∞` or 0 too: a stop may pass it.
 
@@ -1500,10 +1512,7 @@ From a state from which a stop within all the limits exists, `stop` and `protect
 7000 s, and the speed keeps to `v_min` and `v_max` exactly. From any other state within the limits of the acceleration the stop is the
 fastest change to rest in velocity control, which does not bound the speed. The acceleration has the bound above in both.
 
-No stop is shorter, but in one case. The joint begins with a ramp of the acceleration towards the limit against its speed. If it starts
-farther from 0 on the other side than that limit `A` is, so with `|a0| > A`, the stop can be longer than the least one, by at most
-`2⁻⁵⁰·|a0|/A` of it. The reason is the rounding of that ramp, which counts more the smaller `A` is. For limits up to 4,000 times apart
-that is no more than the `2⁻³⁸` of every plan.
+No stop is shorter, however far apart the limits are.
 
 If the two limits of the acceleration differ, an acceleration past one of them by more than the small room above is refused as
 `InvalidInput`, and a refused stop does not stop.
@@ -1537,13 +1546,13 @@ This is proved where the contract of a function admits one answer only:
 | `jerk` | proved for the number, also with a way back: theorem; the sign of a jerk of 0 is open for one joint |
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
 | `controller`, `release`, `set_cycle`, an `update` that follows a motion (one joint) | proved: contract |
-| `stop`, and `protective_stop` | proved from an acceleration within its limits, if `a_max` and `j_max` are finite and above 0: contract; else tested; a stop depends on the state commanded last and these limits, on nothing else |
+| `stop`, and `protective_stop` | proved from every state, also for a refusal: contract; a stop depends on the state commanded last and these limits, on nothing else |
 | `plan`, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
 - **Contract:** `motion sample: only`, `motion duration: only`, `motion sample_cycle: only`, `controller
   update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `joint_loop controller` (`Makes`),
-  `joint_loop release`.
+  `joint_loop release`; `outside stop: only`, `controller protective_stop: only`, `joint_loop protective_stop`.
 - **Theorem:** `sample-one`, `cycle-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/proofs/Samples.antt),
   for a joint in a group or alone; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
@@ -1568,7 +1577,8 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | a sample at a cycle, one joint | 1,110,000 | 600 | 259 |
 | a sample at a cycle, a joint in a group in motion | 2,433,185 | 600 | 336 |
 | a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back | 1,100,000 | in the steps | |
-| a `stop` under limits per direction, from an acceleration within them | 1,100,000 | in the steps | |
+| a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding | 1,100,000 | in the steps | |
+| a `stop` with a jerk limit and `a_max = ∞` | 1,100,000 | in the steps | |
 | a `stop` without a jerk limit, under equal limits where `a_max` is neither `∞` nor 0 | 185,000 | 100 | |
 | any other `stop` without a way back | none | none | |
 | a `stop` with a way back, and every call that plans | none | none | |
@@ -1596,7 +1606,8 @@ the source; tests ask for the exact count of some calls. For the controller for 
 but no clause adds them up.
 
 - **Contract:** `controller follow_counted: most, limbs, steps`; `motion sample_cycle_counted: most, limbs, steps`;
-  `shared_motion sample_cycle_counted: most, limbs, steps`; `motion stop_counted: work, ready, free, least`.
+  `shared_motion sample_cycle_counted: most, limbs, steps`; `motion stop_counted: work, ready, nearly,
+  open, free, least`.
 
 ### Promise: no memory while following
 
@@ -1659,6 +1670,7 @@ has the bound.
 | who is **on a line**: each number, next to the reference times the ratio | – | – | – | `10⁻¹²·\|a\|` | `10⁻¹²·\|v\|` | `10⁻¹⁰` of the way and `2⁻⁵⁰` of the positions |
 | **A stop** from within the limits | 0 | 0 | `ε` | `22u·a_max + 2η·max(1, a_max)` | `75u·v_max + 2η·max(1, v_max)` | – |
 | the same, next to its own size | – | – | – | `12u·(\|a0\| + \|a₁\|) + 2η·j_max` | `75u·(\|v0\| + a0²/(2·j_max)) + 2η` | – |
+| the same, with a jerk limit and `a_max = ∞` | – | – | `ε` | `4u·(\|a0\| + \|a₁\| + 2·10⁻⁶)` | `8u·(\|a0\| + \|a₁\| + 2·10⁻⁶)·T` | – |
 | **`pf` counts as reached at the end**, for `first_time_at`: `plan_axes` | – | – | – | – | – | `25u·D + 2⁻¹⁰³⁴`; if `T = 0`, `25u·D` |
 | at one speed `v`, without a jerk limit and with `a_max` infinite or 0 | – | – | – | – | – | `\|v\|·(8u·T + 2⁻¹⁰⁰⁰)` |
 | otherwise, without a jerk limit | – | – | – | – | – | `8u·s·T` |
@@ -1704,7 +1716,8 @@ p0|` and `Δv = |vf − v0|`, exactly.
   in the letters count in that unit.
 - What is below `10⁻⁶⁰` and counts as 0 (chapter 2).
 - For a line, a number may also be off by what the reference does in `10⁻¹² s`, times the ratio.
-- The rows of a stop are for equal limits. Under limits per direction it has the last row, *one joint, by velocity*, for its end.
+- The rows of a stop are for equal limits. Under limits per direction it has the last row, *one joint, by velocity*, for its end. An
+  acceleration that is past its limit by at most `10⁻¹²` of the larger of the two counts as the limit there.
 - A stop from outside the limits it is given has the rows of velocity control, and of the way back.
 - A sample, a duration and each answer to a question is the exact number, rounded once. The direction is in chapter 8.
 

@@ -40,7 +40,7 @@ def contract(crate, function):
 def bound(crate, function, clause, form):
     """The number at the place of N in the text of a clause."""
     body = re.search(rf"ensures {clause}\s*\{{(.*?)\}}\s*(?=ensures|$)", contract(crate, function), re.S)
-    pattern = r"\s+".join(map(re.escape, form.split())).replace("N", r"(\d+)")
+    pattern = re.sub(r"\bN\b", r"(\\d+)", r"\s+".join(map(re.escape, form.split())))
     found = body and re.fullmatch(pattern, body.group(1).strip())
     if not found:
         raise AssertionError(f"{crate} {function}: {clause} is not {form}")
@@ -76,6 +76,8 @@ def expected_work():
 
     ordinary = stop("work", "Ordinary limits.now → work.new ≤ work.old + N")
     ready = stop("ready", "Stoppable state.now limits.now → work.new ≤ work.old + N")
+    nearly = stop("nearly", "Nearly_stoppable state.now limits.now → work.new ≤ work.old + N")
+    unlimited = stop("open", "Boundless state.now limits.now → work.new ≤ work.old + N")
     unjerked = stop("free", "even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) "
                             "→ to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + N")
     rows = [
@@ -85,7 +87,8 @@ def expected_work():
         ("a sample at a cycle, one joint", *sample("motion")),
         ("a sample at a cycle, a joint in a group in motion", *sample("shared_motion")),
         ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "in the steps", ""),
-        ("a `stop` under limits per direction, from an acceleration within them", ready, "in the steps", ""),
+        ("a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding", max(ready, nearly), "in the steps", ""),
+        ("a `stop` with a jerk limit and `a_max = ∞`", unlimited, "in the steps", ""),
         ("a `stop` without a jerk limit, under equal limits where `a_max` is neither `∞` nor 0", unjerked, 100, ""),
         ("any other `stop` without a way back", "none", "none", ""),
         ("a `stop` with a way back, and every call that plans", "none", "none", ""),

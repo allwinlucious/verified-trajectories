@@ -3,13 +3,14 @@
 // The motion of one joint among several: the way back into the limits, if there is one, and the main part, which is of either kind of
 // `joint_modes`. The main part begins at d1 + d2 exactly.
 
-use joint_modes::clock::{Clock, since};
+use joint_modes::clock::{Clock, since, state_at};
 use joint_modes::joints::{Joint, drifts, outruns};
 use joint_modes::motion::{self as main, Motion as Main, rate, span};
 use motion::input::{Error, State};
 use motion::sample;
 use outside::parts::{self, Lead, led, start};
-use pairs::pair::below;
+use pairs::exact::Pair;
+use pairs::pair::{above, below};
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference, set_plus};
 use ramps::input::finite;
 use ramps::near::{self, N};
@@ -18,10 +19,12 @@ use shared_motion::near::state;
 use shared_motion::quick;
 use shared_motion::sample::{self as shared, Shared};
 
-ghost { from Rattle.joint_modes.specs.Clock use on };
+ghost { from Rattle.joint_modes.specs.Clock use Since, StateAt, on };
+ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.outside_joints.specs.Span use whole as length_of };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from Rattle.motion.specs use value };
+ghost { from Rattle.motion.specs.Quick use Timed };
 ghost { from Rattle.outside.specs use begins };
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 
@@ -55,17 +58,39 @@ pub(crate) fn past(lead: &Lead, bits: u64) -> Option<N>
     if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }
 }
 
+// The state of the main part, not inlined: the switches need a larger stack frame, which every sample would pay for.
+#[inline(never)]
+#[total]
+fn main_at(m: &Main, at: Pair) -> Option<State>
+    requires { Since (exact at) at }
+    ensures { Each result λ out. StateAt m.now (exact at) (Ok out) }
+{
+    state_at(m, at)
+}
+
+// The same where the main part starts, which is not strictly inside it. Not inlined for the same reason.
+#[inline(never)]
+#[total]
+fn start_at(m: &Main, at: Pair, span: f64) -> Option<State>
+    requires { Timed 1000 at span }
+    ensures { Each result λ out. StateAt m.now (exact at) (Ok out) }
+{
+    match m {
+        Main::Own(_) => None,
+        Main::Shared(group) => Some(quick::moment(group, at, span)?.state),
+    }
+}
+
 /// The position, velocity and acceleration at the time t ≥ 0, each rounded toward zero.
 #[total]
 pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
     ensures { specs.Sampled m.now.main m.now.lead t result }
 {
-    let group = match m.main {
-        Main::Own(main) => return parts::sample(&parts::Motion { main, lead: m.lead }, t),
-        Main::Shared(group) => group,
-    };
     if m.lead.kind == 0 {
-        return shared::sample(&group, t);
+        return match &m.main {
+            Main::Own(main) => sample::sample(main, t),
+            Main::Shared(group) => shared::sample(group, t),
+        };
     }
     let bits = t.to_bits();
     if !finite(bits) || !parts::formed(&m.lead) {
@@ -75,10 +100,15 @@ pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
         if below(time, 0.0) {
             return sample::sample(&led(&m.lead), t);
         }
-        if let Some(found) = quick::moment(&group, time, t) {
-            return Ok(found.state);
+        let found = if above(time, 0.0) { main_at(&m.main, time) } else { start_at(&m.main, time, t) };
+        if let Some(state) = found {
+            return Ok(state);
         }
     }
+    let group = match m.main {
+        Main::Own(main) => return parts::sample(&parts::Motion { main, lead: m.lead }, t),
+        Main::Shared(group) => group,
+    };
     if let Some(time) = past(&m.lead, bits) {
         if let Some(found) = state(&group, &time).0 {
             return Ok(found);

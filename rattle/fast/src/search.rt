@@ -153,6 +153,20 @@ fn step_to<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, x: &Guess
     Some(Step { joint: x.joint, reason: x.reason, from, to, sure })
 }
 
+/// Whether nothing but the waits is before `time`: no joint has any time of its own.
+#[total]
+fn idle(waits: &[Pair], time: f64) -> bool {
+    let mut i = 0;
+    while i < waits.len() {
+        match lasts(time, waits[i]) {
+            Some(own) if own == 0.0 => {}
+            _ => return false,
+        }
+        i += 1;
+    }
+    true
+}
+
 /// The first time up to `until` that all joints can take and the pace allows, with its cycles and their motions.
 #[inline(never)]
 #[total]
@@ -175,10 +189,11 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
         start = max(start, ends(all[i].least(), waits[i]));
     }
     // Whether each arrival before `time` is shown not to count, or is in the last step. If that is not sure, an answer has to be so short that it
-    // need not be. No motion is shorter than 1e-60 s but one that takes no time, so an arrival before that is not looked at.
+    // need not be. No motion is shorter than 1e-60 s but one that takes no time, so an arrival before that is not looked at, unless each joint
+    // only waits until then.
     let (mut time, mut cycles) = pace.from(start);
     let mut whole = (time == 0.0) | (time >= 1e-60);
-    if !whole {
+    if !whole && !idle(waits, time) {
         (time, cycles) = pace.from(1e-60);
     }
     let mut step = None;

@@ -1,13 +1,143 @@
--- From an acceleration within its limits the contract admits one stop, with no way back.
-from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌≡◌
+-- Every state has one stop, also with a way back.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Err, Lift, None, true, Ok, Result, Some, ⊤, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Scale, value, six-jj
+from Rattle.motion.specs.Lemmas.Once use one-word, six-jj-pos
 from Rattle.motion.specs.Lemmas.OneStop use one-answer
+from Rattle.motion.specs.Lemmas.Words use mono
 from Rattle.motion.specs.Sides use Speed-allowed
-from Rattle.motion.specs.Stop use Stoppable, Stops
-from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
-from Rattle.outside.specs use Stopped
-from Rattle.outside.types use parts-Motion
+from Rattle.motion.specs.Stop use Stops, halt
+from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
+from Rattle.outside.specs use Caught, Clamped, Ends-at, Fit-state, Landed, One, Out, Returned, Shed, Stopped, falls, led, none, stood, a-word, acceleration-word, j-word, p-word, speed-word
+from Rattle.outside.types use parts-Lead, parts-Motion
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌-◌ as ◌⊟◌
 from std.Logic use inl, inr
-from std.Path use ap, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- The way back
+
+abbrev Pieces : ℕ → ℕ → ℕ → ℚ → Type 0
+Pieces d top r x = (d < top) × (value d ⊠ value r ≼ x) × (x ≺ value (d + 1) ⊠ value r)
+
+fewer : (d e r : ℕ) (x : ℚ) → d < e → Pieces d 9218868437227405312 r x → Pieces e 9218868437227405312 r x → ⊥
+fewer d e r x far (_, low, high) (top, low', _) =
+    let step : value d ≼ value (d + 1) = mono d (d + 1) omega (omega only (far, top)) in
+    let more : value (d + 1) ≼ value e = mono (d + 1) e (omega only far) (omega only top) in
+    let rate : 𝟘 ≺ value r = λ bad. high (lin (low & bad ✕ step) (reify atom) unfold follows in tt) in
+    high (lin (low' & more ✕ total _ _ rate) (reify atom) unfold follows in tt)
+
+one-shed : (x l r d e : ℕ) → Shed x l r (Some d) → Shed x l r (Some e) → d ≡ e
+one-shed x l r d e (_, top, low, high) (_, top', low', high') = elim (which-less d e) [
+    | inl is ↦ is
+    | inr (inl far) ↦ absurd (fewer d e r _ far (top, low, high) (top', low', high'))
+    | inr (inr far) ↦ absurd (fewer e d r _ far (top', low', high') (top, low, high))
+  ]
+  where
+    which-less : (m n : ℕ) → (m ≡ n) ⊎ ((m < n) ⊎ (n < m))
+    which-less m n = grind_qf
+
+one-clamped : (x l r s : ℕ) → Clamped x l r → Clamped x l s → r ≡ s
+one-clamped x l r s (inl (_, is)) (inl (_, is')) = is ∙ sym is'
+one-clamped x l r s (inl (in', _)) (inr (not_, _)) = absurd (not_ in')
+one-clamped x l r s (inr (not_, _)) (inl (in', _)) = absurd (not_ in')
+one-clamped x l r s (inr (_, is)) (inr (_, is')) = is ∙ sym is'
+
+one-lead : (i : input-Input) (l l' : parts-Lead) → One i true (Ok l) → One i true (Ok l') → l ≡ l'
+one-lead i l l' (d, shed, _, is) (d', shed', _, is') =
+    is.lower ∙ (λ n. record {
+      kind = 1; down = falls (acceleration-word i); p0 = p-word i; v0 = speed-word i; a0 = acceleration-word i; rate = j-word i;
+      d1 = one-shed _ _ _ d d' shed.lower shed'.lower n; d2 = 0 }) ∙ sym is'.lower
+
+one-end : (tr : sample-Trajectory) (e e' : ℕ × ℕ × ℕ) → Scale tr → Ends-at tr (Some e) → Ends-at tr (Some e') → (e.0 ≡ e'.0) × (e.1 ≡ e'.1) × (e.2 ≡ e'.2)
+one-end tr e e' pos (p, v, a) (p', v', a') =
+    (one-word e.0 e'.0 _ _ (six-jj-pos tr pos) p p', one-word e.1 e'.1 _ _ pos v v', one-word e.2 e'.2 _ _ (λ back. lin back (reify atom) unfold follows in tt) a a')
+
+one-float : (x y : Float) → T (fits binary64 x) → T (fits binary64 y) → to_bits x ≡ to_bits y → x ≡ y
+one-float x y fx fy same = sym (of_bits-to_bits binary64 x fx) ∙ ap from_bits same ∙ of_bits-to_bits binary64 y fy
+
+-- What is asked of the way back of a stop: in velocity control the acceleration alone comes back.
+abbrev asked : input-State → input-Limits → input-Input
+asked s l = stood (halt s l)
+
+turning-scale : (i : input-Input) (l : parts-Lead) → One i true (Ok l) → Scale (led l)
+turning-scale i l (d, shed, _, is) =
+    subst (λ l. Scale (led l)) (sym is.lower) (λ bad.
+      let (_, top, low, high) = shed.lower in
+      let step : value d ≼ value (d + 1) = mono d (d + 1) omega (omega only top) in
+      high (lin (low & bad ✕ step) (reify atom) unfold follows in tt))
+
+one-landed : (s : input-State) (l : input-Limits) (w : parts-Lead) (acc acc' : ℕ) (x x' : input-State) → acc ≡ acc' → Scale (led w) → Fit-state x → Fit-state x'
+    → Landed (asked s l) w acc (Ok x) → Landed (asked s l) w acc' (Ok x') → x ≡ x'
+one-landed s l w acc acc' x x' same pos (fp, fv, fa) (fp', fv', fa') (_, _, (e, ends, p, (v, a))) (_, _, (e', ends', p', (v', a'))) =
+    let (e0, e1, e2) = one-end (led w) e e' pos ends ends' in
+    let P = one-float x.p x'.p fp fp' (p ∙ e0 ∙ sym p') in
+    let V = one-float x.v x'.v fv fv' (v ∙ e1 ∙ sym v') in
+    let A = one-float x.a x'.a fa fa' (one-clamped e'.2 acc' _ _ (subst₂ (λ n m. Clamped n m (to_bits x.a)) e2 same a) a') in
+    λ n. record { p = P n; v = V n; a = A n; }
+
+-- What a way back is: the ramp and the state after it, or why there is none.
+abbrev Way-ok : input-State → input-Limits → parts-Lead × input-State → Type 1
+Way-ok s l w = Returned (halt s l) (Ok w) × Lift {0, 1} (Fit-state w.1)
+
+one-way : (s : input-State) (l : input-Limits) (w w' : parts-Lead × input-State) → Way-ok s l w → Way-ok s l w' → w ≡ w'
+one-way s l w w' ((acc, (one, at), land), fits') ((acc', (one', at'), land'), fits'') =
+    let lead = one-lead (asked s l) w.0 w'.0 one one' in
+    let state = one-landed s l w'.0 acc acc' w.1 w'.1 (at.lower ∙ sym at'.lower) (turning-scale (asked s l) w'.0 one') fits'.lower fits''.lower
+          (subst (λ v. Landed (asked s l) v acc (Ok w.1)) lead land.lower) land'.lower in
+    λ n. (lead n, state n)
+
+no-way : (s : input-State) (l : input-Limits) (w : parts-Lead × input-State) (e : input-Error) → Returned (halt s l) (Ok w) → Returned (halt s l) (Err e) → ⊥
+no-way s l w e (acc, (one, _), _) (inl (_, (long, _))) = none e long
+  where
+    none : (e : input-Error) → One (asked s l) true (Err e) → ⊥
+    none TrajectoryDuration (long, _) = long.lower one.1.lower.0
+    none InvalidInput h = h.lower
+    none NoMotion h = h.lower
+    none Unbounded h = h.lower
+    none LimitRange h = h.lower
+no-way s l w e (acc, (one, at), land) (inr (acc', v, (one', at'), bad)) = none e bad.lower
+  where
+    lead : w.0 ≡ v
+    lead = one-lead (asked s l) w.0 v one one'
+    there : Landed (asked s l) v acc' (Ok w.1)
+    there = subst₂ (λ v a. Landed (asked s l) v a (Ok w.1)) lead (at.lower ∙ sym at'.lower) land.lower
+    none : (e : input-Error) → Landed (asked s l) v acc' (Err e) → ⊥
+    none InvalidInput (inr rough) = rough there.1
+    none InvalidInput (inl far) = let (e, (p, v, a), _, _) = there.2 in elim far [ | inl h ↦ a.4 h | inr h ↦ elim h [ | inl h ↦ v.4 h | inr h ↦ p.4 h ] ]
+    none TrajectoryDuration h = h
+    none NoMotion h = h
+    none Unbounded h = h
+    none LimitRange h = h
+
+abbrev Why : input-State → input-Limits → input-Error → Type 1
+Why s l e = ((e ≡ TrajectoryDuration) × One (asked s l) true (Err TrajectoryDuration))
+    ⊎ ((e ≡ InvalidInput) × ((v : parts-Lead) × One (asked s l) true (Ok v)))
+
+why : (s : input-State) (l : input-Limits) (e : input-Error) → Returned (halt s l) (Err e) → Why s l e
+why s l TrajectoryDuration (inl (_, (long, _))) = inl (refl, long)
+why s l InvalidInput (inl (_, (h, _))) = absurd h.lower
+why s l NoMotion (inl (_, (h, _))) = absurd h.lower
+why s l Unbounded (inl (_, (h, _))) = absurd h.lower
+why s l LimitRange (inl (_, (h, _))) = absurd h.lower
+why s l InvalidInput (inr (_, v, (one, _), _)) = inr (refl, (v, one))
+why s l TrajectoryDuration (inr (_, _, _, h)) = absurd h.lower
+why s l NoMotion (inr (_, _, _, h)) = absurd h.lower
+why s l Unbounded (inr (_, _, _, h)) = absurd h.lower
+why s l LimitRange (inr (_, _, _, h)) = absurd h.lower
+
+one-why : (s : input-State) (l : input-Limits) (e e' : input-Error) → Why s l e → Why s l e' → e ≡ e'
+one-why s l e e' (inl (is, _)) (inl (is', _)) = is ∙ sym is'
+one-why s l e e' (inr (is, _)) (inr (is', _)) = is ∙ sym is'
+one-why s l e e' (inl (_, (long, _))) (inr (_, (_, one))) = absurd (long.lower one.1.lower.0)
+one-why s l e e' (inr (_, (_, one))) (inl (_, (long, _))) = absurd (long.lower one.1.lower.0)
+
+-- ---- The answer
 
 abbrev ok-or : {A : Type 0} → A → Result A input-Error → A
 ok-or a (Ok b) = b
@@ -21,25 +151,67 @@ abbrev is-ok : {A : Type 0} → Result A input-Error → Type 0
 is-ok (Ok _) = ⊤
 is-ok (Err _) = ⊥
 
-abbrev is-long : input-Error → Type 0
-is-long TrajectoryDuration = ⊤
-is-long _ = ⊥
+-- What is caught after a way back: the stop from the state w.1.
+abbrev After : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+After s l r =
+    ((w : parts-Lead × input-State) × Way-ok s l w
+     × (((m : sample-Trajectory) × Stops w.1 l (Ok m) × Lift {0, 1} (r ≡ Ok (record { main = m; lead = w.0 }))) ⊎ ((e : input-Error) × Stops w.1 l (Err e) × Lift {0, 1} (r ≡ Err e))))
+    ⊎ ((e : input-Error) × Returned (halt s l) (Err e) × Lift {0, 1} (r ≡ Err e))
 
--- Such a stop is refused as invalid only for its speed limits.
-never-invalid : (s : input-State) (l : input-Limits) → Stoppable s l → Speed-allowed l → Stops s l (Err InvalidInput) → ⊥
-never-invalid s l from_ fair (inl (not_, _)) = not_ fair
-never-invalid s l from_ fair (inr (_, inl (_, (long, _)))) = subst is-long (sym long) tt
-never-invalid s l from_ fair (inr (_, inr (not_, _))) = not_ from_
+after : (s : input-State) (l : input-Limits) (r : Result parts-Motion input-Error) → Caught s l r → After s l r
+after s l (Ok m) (x, way, fit, stops, _, _) = inl ((m.lead, x), (way, fit), inl (m.main, stops, record { lower = refl }))
+after s l (Err e) (inl none) = inr (e, none, record { lower = refl })
+after s l (Err e) (inr (w, way, fit, stops, _)) = inl (w, (way, fit), inr (e, stops, record { lower = refl }))
 
-pub one-stopped : (s : input-State) (l : input-Limits) (r r' : Result parts-Motion input-Error) → Stoppable s l → Stopped s l r → Stopped s l r' → r ≡ r'
-one-stopped s l (Ok m) (Ok m') from_ (inl (lead, h, _)) (inl (lead', h', _)) =
-    λ n. Ok (record { main = ap (ok-or m.main) (one-answer s l (Ok m.main) (Ok m'.main) from_ h h') n; lead = (lead.lower ∙ sym lead'.lower) n })
-one-stopped s l (Ok m) (Err e) from_ (inl (_, h, _)) (inl (h', _)) = absurd (subst is-ok (one-answer s l (Ok m.main) (Err e) from_ h h') tt)
-one-stopped s l (Err e) (Ok m) from_ (inl (h, _)) (inl (_, h', _)) = absurd (subst is-ok (one-answer s l (Ok m.main) (Err e) from_ h' h) tt)
-one-stopped s l (Err e) (Err e') from_ (inl (h, _)) (inl (h', _)) = ap Err (ap (err-or e) (one-answer s l (Err e) (Err e') from_ h h'))
-one-stopped s l (Ok m) r' from_ (inr (h, out, _, _)) h' = absurd (never-invalid s l from_ out.lower.0 h)
-one-stopped s l (Err e) r' from_ (inr (h, out, _)) h' = absurd (never-invalid s l from_ out.lower.0 h)
-one-stopped s l (Ok m) (Ok m') from_ (inl _) (inr (h, out, _, _)) = absurd (never-invalid s l from_ out.lower.0 h)
-one-stopped s l (Ok m) (Err e) from_ (inl _) (inr (h, out, _)) = absurd (never-invalid s l from_ out.lower.0 h)
-one-stopped s l (Err e) (Ok m) from_ (inl _) (inr (h, out, _, _)) = absurd (never-invalid s l from_ out.lower.0 h)
-one-stopped s l (Err e) (Err e') from_ (inl _) (inr (h, out, _)) = absurd (never-invalid s l from_ out.lower.0 h)
+one-after : (s : input-State) (l : input-Limits) (r r' : Result parts-Motion input-Error) → After s l r → After s l r' → r ≡ r'
+one-after s l r r' (inr (e, none, is)) (inr (e', none', is')) = is.lower ∙ ap Err (one-why s l e e' (why s l e none) (why s l e' none')) ∙ sym is'.lower
+one-after s l r r' (inr (e, none, _)) (inl (w, (way, _), _)) = absurd (no-way s l w e way none)
+one-after s l r r' (inl (w, (way, _), _)) (inr (e, none, _)) = absurd (no-way s l w e way none)
+one-after s l r r' (inl (w, way, h)) (inl (w', way', h')) = by h h'
+  where
+    same : w ≡ w'
+    same = one-way s l w w' way way'
+    one : (a b : Result sample-Trajectory input-Error) → Stops w.1 l a → Stops w'.1 l b → a ≡ b
+    one a b x y = one-answer w'.1 l a b (to_bits-lt binary64 w'.1.a way'.1.lower.2) (subst (λ w. Stops w.1 l a) same x) y
+    by : (((m : sample-Trajectory) × Stops w.1 l (Ok m) × Lift {0, 1} (r ≡ Ok (record { main = m; lead = w.0 }))) ⊎ ((e : input-Error) × Stops w.1 l (Err e) × Lift {0, 1} (r ≡ Err e)))
+       → (((m : sample-Trajectory) × Stops w'.1 l (Ok m) × Lift {0, 1} (r' ≡ Ok (record { main = m; lead = w'.0 }))) ⊎ ((e : input-Error) × Stops w'.1 l (Err e) × Lift {0, 1} (r' ≡ Err e))) → r ≡ r'
+    by (inl (m, x, is)) (inl (m', y, is')) =
+        is.lower ∙ (λ n. Ok (record { main = ap (ok-or m) (one (Ok m) (Ok m') x y) n; lead = (same n).0 })) ∙ sym is'.lower
+    by (inl (m, x, _)) (inr (e, y, _)) = absurd (subst is-ok (one (Ok m) (Err e) x y) tt)
+    by (inr (e, x, _)) (inl (m, y, _)) = absurd (subst is-ok (sym (one (Err e) (Ok m) x y)) tt)
+    by (inr (e, x, is)) (inr (e', y, is')) = is.lower ∙ ap Err (ap (err-or e) (one (Err e) (Err e') x y)) ∙ sym is'.lower
+
+-- The two kinds of answer: that of motion itself, or one after a way back.
+abbrev Direct : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Direct s l r =
+    ((m : sample-Trajectory) × Stops s l (Ok m) × Lift {0, 1} (r ≡ Ok (record { main = m; lead = none })))
+    ⊎ ((e : input-Error) × Stops s l (Err e) × Lift {0, 1} ((e ≡ InvalidInput → ⊥) ⊎ ((¬ Speed-allowed l) ⊎ (¬ (Out (halt s l))))) × Lift {0, 1} (r ≡ Err e))
+
+abbrev Indirect : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Indirect s l r = Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × After s l r
+
+kinds : (s : input-State) (l : input-Limits) (r : Result parts-Motion input-Error) → Stopped s l r → ◌⊎◌ {1, 1} (Direct s l r) (Indirect s l r)
+kinds s l (Ok m) (inl (lead, h, _)) = inl (inl (m.main, h, record { lower = λ n. Ok (record { main = m.main; lead = lead.lower n }) }))
+kinds s l (Ok m) (inr (bad, out, h)) = inr (bad, out, after s l (Ok m) h)
+kinds s l (Err e) (inl (h, not_)) = inl (inr (e, h, not_, record { lower = refl }))
+kinds s l (Err e) (inr (bad, out, h)) = inr (bad, out, after s l (Err e) h)
+
+pub one-stopped : (s : input-State) (l : input-Limits) (r r' : Result parts-Motion input-Error) → T (fits binary64 s.a) → Stopped s l r → Stopped s l r' → r ≡ r'
+one-stopped s l r r' fa h h' = elim (kinds s l r h) [
+    | inl d ↦ elim (kinds s l r' h') [ | inl d' ↦ direct d d' | inr i ↦ absurd (never r' i r d) ]
+    | inr i ↦ elim (kinds s l r' h') [ | inl d' ↦ absurd (never r i r' d') | inr i' ↦ one-after s l r r' i.2 i'.2 ]
+  ]
+  where
+    one : (a b : Result sample-Trajectory input-Error) → Stops s l a → Stops s l b → a ≡ b
+    one a b = one-answer s l a b (to_bits-lt binary64 s.a fa)
+    never : (q : Result parts-Motion input-Error) → Indirect s l q → (p : Result parts-Motion input-Error) → Direct s l p → ⊥
+    never q (bad, _, _) p (inl (m, h, _)) = subst is-ok (one (Ok m) (Err InvalidInput) h bad) tt
+    never q (bad, out, _) p (inr (e, h, why', _)) = elim why'.lower [
+        | inl other ↦ other (ap (err-or e) (one (Err e) (Err InvalidInput) h bad))
+        | inr w ↦ elim w [ | inl slow ↦ slow out.lower.0 | inr inside ↦ inside out.lower.1 ]
+      ]
+    direct : Direct s l r → Direct s l r' → r ≡ r'
+    direct (inl (m, x, is)) (inl (m', y, is')) = is.lower ∙ (λ n. Ok (record { main = ap (ok-or m) (one (Ok m) (Ok m') x y) n; lead = none })) ∙ sym is'.lower
+    direct (inl (m, x, _)) (inr (e, y, _, _)) = absurd (subst is-ok (one (Ok m) (Err e) x y) tt)
+    direct (inr (e, x, _, _)) (inl (m, y, _)) = absurd (subst is-ok (sym (one (Err e) (Ok m) x y)) tt)
+    direct (inr (e, x, _, is)) (inr (e', y, _, is')) = is.lower ∙ ap Err (ap (err-or e) (one (Err e) (Err e') x y)) ∙ sym is'.lower
