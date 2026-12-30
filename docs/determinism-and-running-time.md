@@ -231,6 +231,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/search.rt` | `before` | loop | 1 | the range | `n` | one `gap`: what a joint says of a time, in floats |
 | fast | `src/search.rt` | `beside` | loop | 1 | the joints left | `n`, or up to the first joint without a motion | one motion in a given time, with its check, in floats |
 | fast | `src/search.rt` | `easy` | loop | 1 | the range | `n` | one furthest motion in each direction, in floats |
+| fast | `src/search.rt` | `idle` | loop | 1 | `waits.len() - i` | `n`, or up to the first joint with a time of its own | one difference of floats and one compare |
 | fast | `src/search.rt` | `led` | loop | 3 | the joints left, the rounds left and the range | `n`, then at most 3 rounds with up to `n` inside | one compare, and one joint planned alone with one `beside` |
 | fast | `src/search.rt` | `meet` | loop | 4 | the rounds left, and the ranges | at most 2048 steps to the first common time, each with `n` joints asked and up to `n` steps tried | one `gap`, and one `shut` for each step that is tried, in floats |
 | fast | `src/search.rt` | `moves` | loop | 1 | the range | `n` | one motion of a given time with its check, in floats |

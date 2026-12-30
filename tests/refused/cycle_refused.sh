@@ -1,7 +1,8 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the searches and the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
-# of rattle/shared_motion, the start of the main part in rattle/outside, and the first ramp in rattle/switches.
+# of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, and a place without a motion in
+# rattle/joint_loop.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -369,4 +370,4 @@ refused "a place without a motion that names a joint" "several-serve-returns-the
                 return Err(Fault { error: Error::InvalidInput, joint: Some(0) });"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 58 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 60 ]
