@@ -410,6 +410,20 @@ class CInterface(unittest.TestCase):
             self.assertAlmostEqual(found, seconds, delta=1e-9)
             model.check_case(self.library, case, rng, 10)
 
+    def test_an_ordinary_request_keeps_the_limits_as_given(self):
+        """Limits may be raised by a hair where none was found under those given (chapter 3). Far from a jump that must not happen: the jerk of an answer
+        is then past the one that was given."""
+        rng = random.Random(11)
+        cases = [((0, 1, 0), (10, 1, 0), 2, 2, 2)]
+        for _ in range(1000):
+            v, a, j = rng.uniform(.5, 3), rng.uniform(.5, 5), rng.uniform(1, 50)
+            cases.append(((0, rng.uniform(-.9, .9) * v, 0), (rng.choice((-1, 1)) * rng.uniform(5, 50), rng.uniform(-.9, .9) * v, 0), v, a, j))
+        for current, target, v, a, j in cases:
+            joint = motion.Joint(current, target, v, a, j)
+            with self.subTest(joint=joint):
+                for found in (motion.plan(current, target, v, a, j), *motion.plan_joints([joint, joint])):
+                    self.assertLessEqual(max(abs(found.jerk(k * found.duration / 16)) for k in range(16)), j)
+
     def late(self, **limits):
         """A state sampled 0.42 s before the end of a motion. Under the limits as given the target takes 1.45 s from there."""
         word = lambda x: struct.unpack("d", struct.pack("Q", x))[0]
