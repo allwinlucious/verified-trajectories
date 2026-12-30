@@ -6,6 +6,8 @@
 
 use pairs::exact::Pair;
 use pairs::exact::two_prod;
+use pairs::once;
+use pairs::once::twofold;
 use pairs::pair::{add, multiply, subtract};
 
 use crate::group::{Known, arrives_in, certify, join, known_of, lands, roughly, spanned};
@@ -40,7 +42,7 @@ fn seen(s: &Sums) -> Seen
     ensures viewed { specs.Viewed s.now result }
 {
     let both = add(s.u, s.w);
-    let half = Pair { high: 0.5 * both.high, low: 0.5 * both.low };
+    let limits = twofold(s.speed);
     Seen {
         both,
         d2: s.d2,
@@ -49,9 +51,9 @@ fn seen(s: &Sums) -> Seen
         f: s.af,
         cap: s.cap,
         speed: s.speed.high,
-        above: subtract(s.speed, half).high,
-        under: add(s.speed, half).high,
-        ends: s.u.high.abs() + s.w.high.abs(),
+        above: once::by(0.5, subtract(limits, both).high),
+        under: once::by(0.5, add(limits, both).high),
+        ends: once::plus(once::size(s.u.high), once::size(s.w.high)),
         jerk: s.jerk,
     }
 }
@@ -82,10 +84,27 @@ fn windows(q: &Seen, span: f64, left: f64) -> (f64, f64) {
     (1.1368683772161603e-13 * min(count * span, q.speed), min(2.2737367544323206e-13 * count * span + 8.881784197001252e-16 * q.ends, 2.2737367544323206e-13 * q.speed))
 }
 
+/// Whether nothing underflows or overflows at this time.
+#[inline(always)]
+#[total]
+fn timely(time: f64) -> bool
+    ensures time { result ≡ true → specs.Timely time }
+    ensures all { specs.Timely time → result ≡ true }
+{
+    // 2^-200.
+    (time == 0.0) | ((time >= 6.223015277861142e-61) & (time <= 8000.0))
+}
+
 /// Twice the way that the two speeds leave after this time.
 #[inline(always)]
 #[total]
-fn left(q: &Seen, time: f64) -> f64 {
+fn left(q: &Seen, time: f64) -> f64
+    requires { specs.Ready q.now }
+    ensures left { specs.Timely time → specs.Left-at q.now time result }
+{
+    if !timely(time) {
+        return f64::NAN;
+    }
     subtract(q.d2, multiply(q.both, two_prod(time, q.jerk))).high
 }
 
