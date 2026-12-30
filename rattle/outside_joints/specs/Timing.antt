@@ -5,7 +5,7 @@ from Rattle.motion.types use input-Input
 from Rattle.joint_modes.specs use free
 from Rattle.joint_modes.specs.Timing use by-itself, single, Each as Each-within
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main, Time, SpeedLimit
-from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Keeps, Leaves-at, None-strays, Planned, Some-strays, Went, unled
+from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Keeps, Leaves-at, None-strays, One-strays, Planned, Some-strays, Went, unled
 from Rattle.outside_joints.types use joints-Plan as Whole, motion-Motion as Move
 from native.List use get_elem?
 
@@ -50,19 +50,23 @@ Scattered js pace (Err f) =
       (◌⊎◌ {1, 1} ((p : Whole) × Gone js pace p × Unspread js pace f)
         ((n : ℕ) × (ms : List Move) × Spread js pace ms × Lift {0, 1} (First-leaves js ms (Some n) × (f ≡ record { error = SpeedLimit; joint = Some n }))))
 
--- What a loop asks for. Without a timing it is what plan_joints answers. With one it is what joint_modes answers, and only if that
--- refuses and a joint starts outside, that joint gets back first.
+-- A joint starts outside, or joint_modes refuses for another reason.
+abbrev pub Unplanned-within : List joints-Joint → group-Pace → Type 1
+Unplanned-within js pace = ◌⊎◌ {0, 1} (One-strays js) ((f : joints-Fault) × Each-within js pace (Err f))
+
+-- What a loop asks for. Without a timing it is what plan_joints answers. With one it is what joint_modes answers, or the motions after the
+-- ways back.
 abbrev pub Each : List joints-Joint → group-Pace → Result (List Move) joints-Fault → Type 1
 Each js pace (Ok ms) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (free pace ≡ true) × ((k : ℕ) × Planned js pace (Ok (record { cycles = k; motions = ms }))))
       (Lift {0, 1} (free pace ≡ false)
        × ◌⊎◌ {1, 1} ((ns : List Main) × Each-within js pace (Ok ns) × Lift {0, 1} (ms ≡ unled ns))
-           (Lift {0, 1} (Some-strays js) × ((f : joints-Fault) × Each-within js pace (Err f)) × Scattered js pace (Ok ms)))
+           (Lift {0, 1} (Some-strays js) × Unplanned-within js pace × Scattered js pace (Ok ms)))
 Each js pace (Err f) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (free pace ≡ true) × Planned js pace (Err f))
       (Lift {0, 1} (free pace ≡ false)
        × ◌⊎◌ {1, 1} (Lift {0, 1} (None-strays js) × Each-within js pace (Err f))
-           (Lift {0, 1} (Some-strays js) × ((g : joints-Fault) × Each-within js pace (Err g)) × Scattered js pace (Err f)))
+           (Lift {0, 1} (Some-strays js) × Unplanned-within js pace × Scattered js pace (Err f)))
 
 abbrev pub Each-bounded : List joints-Joint → Result (List Move) joints-Fault → Type 0
 Each-bounded js (Ok ms) = All-slow js ms

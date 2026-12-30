@@ -115,9 +115,12 @@ use joint_modes::joints::{ self as within, Error, Fault, Joint, Mode, crowd, gro
 use joint_modes::motion::Motion as Main;
 use motion::input::{ Error as Refusal, Input };
 use outside::parts::{ Lead, none };
+use outside::plain::surely;
 use outside::plan::{ back, outside };
 use pairs::exact::{ Pair, two_sum };
 #[derive(Drop)] pub struct Plan { pub cycles: u64, pub motions: Vec<Motion>, }
+#[total] pub fn surely_strays(joints: &[Joint]) -> bool
+  ensures { result ≡ true → specs.One-strays joints.now }
 #[total] pub fn some_strays(joints: &[Joint]) -> bool
   ensures { result ≡ true → specs.Some-strays joints.now }
   ensures back { result ≡ false → specs.None-strays joints.now }
@@ -244,7 +247,7 @@ ghost
   { from Rattle.outside_joints.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept,
   Scattered, Timed, Unspread, Single-keeps as Single_keeps }
   ;
-use crate::joints::{ first_leaves, gone, plan_joints_at, some_strays, unled };
+use crate::joints::{ first_leaves, gone, plan_joints_at, some_strays, surely_strays, unled };
 use crate::motion::Motion;
 use group_motion::group::Pace;
 use joint_modes::joints::{ Error, Fault, Joint, Mode, free };
@@ -994,6 +997,10 @@ Recovered js pace (Err f) =
   × (f ≡ record { error =
   SpeedLimit; joint =
   Some n })))
+abbrev pub Unplanned : List joints-Joint → group-Pace → Type 1
+Unplanned js pace =
+  ◌⊎◌ { 0, 1 } (One-strays js) ((f : joints-Fault)
+  × J.Planned js pace (Err f))
 abbrev pub Planned : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
 Planned js pace (Ok p) =
   ◌⊎◌ { 1, 1 } ((ms : List motion-Motion)
@@ -1001,14 +1008,12 @@ Planned js pace (Ok p) =
   p.cycles; motions =
   ms }))
   × Lift { 0, 1 } (p.motions ≡ unled ms)) (Lift { 0, 1 } (Some-strays js)
-  × ((f : joints-Fault)
-  × J.Planned js pace (Err f))
+  × Unplanned js pace
   × Recovered js pace (Ok p))
 Planned js pace (Err f) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (None-strays js)
   × J.Planned js pace (Err f)) (Lift { 0, 1 } (Some-strays js)
-  × ((g : joints-Fault)
-  × J.Planned js pace (Err g))
+  × Unplanned js pace
   × Recovered js pace (Err f))
 abbrev pub Slow-until : input-Input → Move → Move → Type 0
 Slow-until i m last =
@@ -1152,7 +1157,7 @@ from Rattle.joint_modes.specs.Timing use by-itself, single, Each as Each-within
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main, Time,
   SpeedLimit
 from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Keeps, Leaves-at, None-strays,
-  Planned, Some-strays, Went, unled
+  One-strays, Planned, Some-strays, Went, unled
 from Rattle.outside_joints.types use joints-Plan as Whole, motion-Motion as Move
 from native.List use get_elem?
 abbrev pub Timed : input-Input → group-Pace → Result Move joints-Error → Type 1
@@ -1220,6 +1225,10 @@ Scattered js pace (Err f) =
   × (f ≡ record { error =
   SpeedLimit; joint =
   Some n }))))
+abbrev pub Unplanned-within : List joints-Joint → group-Pace → Type 1
+Unplanned-within js pace =
+  ◌⊎◌ { 0, 1 } (One-strays js) ((f : joints-Fault)
+  × Each-within js pace (Err f))
 abbrev pub Each : List joints-Joint → group-Pace → Result (List Move) joints-Fault → Type 1
 Each js pace (Ok ms) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (free pace ≡ true)
@@ -1230,16 +1239,14 @@ Each js pace (Ok ms) =
   × ◌⊎◌ { 1, 1 } ((ns : List Main)
   × Each-within js pace (Ok ns)
   × Lift { 0, 1 } (ms ≡ unled ns)) (Lift { 0, 1 } (Some-strays js)
-  × ((f : joints-Fault)
-  × Each-within js pace (Err f))
+  × Unplanned-within js pace
   × Scattered js pace (Ok ms)))
 Each js pace (Err f) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (free pace ≡ true)
   × Planned js pace (Err f)) (Lift { 0, 1 } (free pace ≡ false)
   × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (None-strays js)
   × Each-within js pace (Err f)) (Lift { 0, 1 } (Some-strays js)
-  × ((g : joints-Fault)
-  × Each-within js pace (Err g))
+  × Unplanned-within js pace
   × Scattered js pace (Err f)))
 abbrev pub Each-bounded : List joints-Joint → Result (List Move) joints-Fault → Type 0
 Each-bounded js (Ok ms) =

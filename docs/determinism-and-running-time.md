@@ -329,6 +329,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
 | outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
+| outside_joints | `src/joints.rt` | `surely_strays` | loop | 1 | the joints left | `n`, or up to the first joint that doubles tell is outside | a few doubles |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |
 | outside_joints | `src/joints.rt` | `joined` | loop | 1 | the joints left | `n` | one copy |
 | outside_joints | `src/joints.rt` | `unled` | loop | 1 | the motions left | `n` | one copy |
