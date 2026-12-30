@@ -1160,14 +1160,19 @@ use pairs::exact::Pair;
 use pairs::pair::exactly;
 use crate::one_check::{ LASTS, Limits, State };
 use crate::plain_answer::words;
-use crate::plain_check::{ KEEPS, LATEST, Plain, Ramps, accept, faults, lasting, least };
+use crate::plain_check::{ KEEPS, LATEST, Peak, Plain, Ramps, accept, faults, lasting, least, range, sized };
 use crate::plain_near::{ any, right, unbeaten };
 use crate::raise;
+use crate::twice::{ max, min };
 pub const MOST: usize =
   16;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Joint { pub mode: u32, pub control: u32, pub current: State
   , pub target: State, pub limits: Limits, }
 #[derive(Copy, Clone, Drop)] pub struct Plan { pub ramps: Ramps, pub down: bool, pub rate: f64, }
+#[inline(always)] #[total] pub fn resting<level l>(start: &State, target: &State, limits: &Limits) -> Option<
+  Plan>
+  where l >= 1, logic l
+  ensures answers { (r : _) → result ≡ Some r → specs.Plain-Planned start.now target.now limits.now r }
 #[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
   , u32>
   where l >= 1, logic l
@@ -1190,12 +1195,16 @@ pub const EMPTY: Plain =
 == rattle/fast/src/plain_answer.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_prod, two_sum };
+use pairs::once::{ by, fused, minus, plus as sum };
 use pairs::pair::{ add, multiply, sqrt, subtract };
+use crate::group_check::inverse;
 use crate::plain_check::{ Peak, Plain, Ramps };
-use crate::plain_near::{ added as sum, joined };
 use crate::twice::{ max, min, neg, scale };
 #[inline(always)] #[total] pub fn guess(p: &Plain) -> f64
 #[inline(always)] #[total] pub fn words(p: &Plain, q: &Peak) -> Ramps
+  requires { specs.Sane p.now
+  × specs.Plain-Pairs q.now }
+  ensures written { specs.Plain-Written p.now q.now result }
 #[inline(always)] #[total] pub fn speed_as_is(p: &Plain, time: f64) -> f64
   requires { specs.Sane p.now
   × specs.Lasts time }
@@ -1208,8 +1217,8 @@ use crate::twice::{ max, min, neg, scale };
 == rattle/fast/src/plain_check.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_prod, two_sum };
-use pairs::once::{ by, double, fused, halve, larger, minus, more, opposite, over, plus as sum, size, smaller,
-  times, twofold };
+use pairs::once::{ by, double, fused, halve, larger, minus, more, opposite, over, over_once, plus as sum, size
+  , smaller, times, twofold };
 use pairs::pair::{ add, exactly, sqrt, subtract };
 use crate::one_check::{ Limits, State };
 pub use crate::plain::cover;
@@ -1244,6 +1253,8 @@ pub const LATEST: f64 =
   where l >= 1, logic l
   requires { specs.Sane p.now }
   ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+  ensures shaped { (k : _) → result ≡ Ok k → specs.Plain-Shaped p.now k }
+  ensures pairs { (k : _) → result ≡ Ok k → specs.Plain-Pairs k }
 pub const LASTS: u32 =
   1;
 pub const JOINS: u32 =
@@ -27638,7 +27649,8 @@ pub from Rattle.fast.specs.Plain use Changed, CountsFor, Guarded, Lags, Lasts, L
   Plain-Good, Plain-Hair, Plain-Limit, Plain-Moderate, Plain-Modest, Plain-Planned, Plain-Planned-raised,
   Plain-Planned-late, Plain-Planned-found, Plain-Planned-after, Plain-Ramped, Plain-Reach, Plain-Rooms,
   Plain-Sides, Plain-Small, Plain-Speeds, Plain-Time, Plain-Timed, Plain-Turns, Plain-Under, Plain-Way,
-  Plain-Whole, request, Sane, Plain-Away, Sizes, Terms
+  Plain-Whole, request, Sane, Plain-Away, Backwards, Far, Plain-Far, Plain-First, Plain-Last, Plain-Pairs,
+  Plain-Rest, Plain-Shaped, Plain-Written, Rated, Reciprocal, Sizes, Terms
 pub mod Group
 pub mod GroupSteps
 pub mod GroupRow
@@ -29426,16 +29438,62 @@ Ramp q r =
   × (r ≡ x))
   ⊎ ((q.w ≤ q.u)
   × (r ≡ 𝟘 - x))
-abbrev pub Past : Plain-Ask → Bool → Type 0
-Past q up =
+abbrev pub Gap : ℚ → Plain-Ask → Bool → Type 0
+Gap n q up =
   let ad =
   q.a * q.d in
   let least =
-  part 72 * (half q + size ad) in
+  n * (half q + size ad) in
   (r : ℚ) → Ramp q r → cond up (least < ad - r) (least < r - ad)
+abbrev pub Past : Plain-Ask → Bool → Type 0
+Past =
+  Gap (part 72)
+abbrev pub Backwards : Plain-Ask → Bool → Type 0
+Backwards q up =
+  (q.u ≡ q.w)
+  × cond up ((𝟘 < q.a * q.d)
+  × (q.u ≤ 𝟘)) ((q.a * q.d < 𝟘)
+  × (𝟘 ≤ q.u))
 abbrev pub Plain-Sides : plain_check-Plain → plain_check-Side → Type 0
 Plain-Sides p s =
   s.direct ≡ false → s.why ≡ 0 → Past (request p) s.up
+  ⊎ Backwards (request p) s.up
+abbrev pub Far : Plain-Ask → Bool → Type 0
+Far q up =
+  Gap ((15 // 16) * part 40) q up
+  ⊎ Backwards q up
+abbrev pub Plain-Far : plain_check-Plain → plain_check-Side → Type 0
+Plain-Far p s =
+  s.direct ≡ false → s.near ≡ false → Far (request p) s.up
+abbrev pub spread : (b c w : ℚ) → ℚ
+spread b c w =
+  w + size b + size c
+pub record Peaked (b c w v g P : ℚ) : Type 0 where pub w0 : 𝟘 ≤ w pub w_top : w ≤ (nat 1 + part 80) * v pub
+  b_top : size b ≤ v pub c_top : size c ≤ v pub b_up : b ≤ w pub c_up : c ≤ w pub long : (9 // 8) * part 42 *
+  spread b c w ≤ P - b - c pub line : size (P * w - (g + w * w)) ≤ part 97 * (w * (P - b - c) + nat 4 * (
+  spread b c w * spread b c w))
+pub record Plain-Shape (b c d w v a t : ℚ) : Type 0 where pub P : ℚ pub twice : ℚ pub peaked : Peaked b c w v (
+  (1 // 2) * (b * b + c * c) + a * d) P pub kind : (P ≡ w + w)
+  ⊎ (w ≡ v) pub low : part 202 ≤ w pub apart : ((c ≤ b)
+  × (b * b + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d))
+  ⊎ (((b ≤ c)
+  × (c * c + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d))
+  ⊎ ((b ≡ c)
+  × (b ≤ 𝟘)
+  × (𝟘 < a * d))) pub time : size (a * t - (P - b - c)) ≤ (4 // 5) * part 98 * (P - b - c + spread b c w) pub
+  least : ((twice ≤ 𝟘)
+  ⊎ (twice * twice ≤ nat 4 * ((1 // 2) * (b * b + c * c) + a * d)))
+  ⊎ ((v * v ≤ (1 // 2) * (b * b + c * c) + a * d)
+  × (twice * v ≤ (1 // 2) * (b * b + c * c) + a * d + v * v)) pub half_of : w + w ≤ (nat 1 + part 30) * twice
+  pub close : P ≤ twice + part 57 * (P - b - c)
+abbrev pub Plain-Shaped : plain_check-Plain → plain_check-Peak → Type 0
+Plain-Shaped p k =
+  let q =
+  request p in
+  let turn : ℚ → ℚ =
+  λ x. cond k.down (neg x) x in
+  k.direct ≡ false → k.near ≡ false → Normal k.w
+  × Plain-Shape (turn q.u) (turn q.w) (turn q.d) (turn (exact k.w)) q.v q.a (exact k.time)
 abbrev pub Plain-Timed : plain_check-Plain → plain_check-Peak → Type 1
 Plain-Timed p k =
   let q =
@@ -29445,6 +29503,76 @@ Plain-Timed p k =
   × (Plain-Fastest q T
   ⊎ Plain-Soonest q T)
   × About (part 57) T (exact k.time))
+abbrev pub Rated : Float → Type 0
+Rated a =
+  IsFinite a
+  × Ranged (val a)
+abbrev pub Reciprocal : Float → Float → Type 0
+Reciprocal a r =
+  IsFinite r
+  × (size (val r * val a - nat 1) ≤ part 52)
+abbrev pub Plain-Pairs : plain_check-Peak → Type 0
+Plain-Pairs k =
+  Within 520 k.time
+  × Within 205 k.w
+abbrev pub Cut : (e r t : ℚ) → Type 0
+Cut e r t =
+  (𝟘 ≤ r)
+  × ((size (r - t) ≤ e)
+  ⊎ ((r ≡ 𝟘)
+  × (t ≤ e)))
+abbrev pub Plain-First : Pair → Float → Float → Float → Type 0
+Plain-First change more a r =
+  let t =
+  exact change + val more in
+  IsFinite r
+  × Cut (part 53 * size t + part 101 * size (exact change) + nat 5 * part 53 * size (val more) + part 1000) (
+  val a * val r) t
+abbrev pub Plain-Last : Float → Pair → Float → Float → Type 0
+Plain-Last t1 change a r =
+  let t =
+  val a * val t1 - exact change in
+  IsFinite r
+  × Cut ((nat 1 + part 40) * part 53 * size t + part 101 * size (exact change) + part 1000) (val a * val r) t
+abbrev pub Plain-Rest : Pair → Pair → Float → Type 0
+Plain-Rest time ramps r =
+  let t =
+  exact time - exact ramps in
+  IsFinite r
+  × Cut ((nat 1 + part 40) * part 53 * size t + part 101 * (size (exact time) + size (exact ramps))) (val r) t
+abbrev pub Plain-Written : plain_check-Plain → plain_check-Peak → plain_check-Ramps → Type 0
+Plain-Written p k r =
+  let q =
+  request p in
+  let turn : ℚ → ℚ =
+  λ x. cond k.down (neg x) x in
+  let b =
+  turn q.u in
+  let c =
+  turn q.w in
+  let w =
+  turn (exact k.w) in
+  let all =
+  size w + size b + size c in
+  let x =
+  q.a * val r.t1 in
+  let left =
+  exact k.time - val r.t1 - val r.t3 in
+  (IsFinite r.time
+  × IsFinite r.w
+  × IsFinite r.t1
+  × IsFinite r.t2
+  × IsFinite r.t3)
+  × (val r.w ≡ val k.w.0)
+  × Cut (part 53 * size (w - b) + (5 // 8) * part 100 * all + part 1000) x (w - b)
+  × Cut ((nat 1 + part 40) * part 53 * size (x - (c - b)) + (5 // 8) * part 100 * all + part 1000) (q.a * val
+  r.t3) (x - (c - b))
+  × (size (lasted r - val r.time) ≤ (nat 1 + part 20) * part 53 * lasted r)
+  × (((val r.t2 ≡ 𝟘)
+  × (turn (val k.w.0) < q.v))
+  ⊎ ((q.v ≤ turn (val k.w.0))
+  × Cut ((nat 1 + part 40) * part 53 * size left + part 101 * (size (exact k.time) + val r.t1 + val r.t3)) (
+  val r.t2) left))
 abbrev pub Changed : Float → Float → Pair → Type 0
 Changed w v p =
   Normal p
