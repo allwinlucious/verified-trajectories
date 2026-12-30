@@ -1,36 +1,25 @@
-"""Cases and an exact checker for rattle/unlimited (spec/motion.md, "a missing limit is no limit" and "a zero limit holds still").
-
-    python tests/checks/check_unlimited.py cases [N [SEED]] > build/unlimited.txt
-    python tests/checks/check_unlimited.py check CASES RESULTS
-    python tests/checks/check_unlimited.py against CASES RESULTS RUCKIG      RUCKIG: the output of tests/ruckig on CASES
+"""Cases with missing and zero limits, and their least times on fractions (spec/motion.md, "a missing limit is no limit" and "a zero limit
+holds still"). check_library_limits.py asks the library for them.
 
 A case is `anyposition p0 pf v0 a0 vf af v a j` or `anyvelocity v0 a0 vf af a j`; `inf` is a limit that is not there.
 
 The least time under the real limits is computed here from the inputs alone, on fractions: a missing limit becomes one
-that no motion of up to 7000 s can reach, whatever the program used in its place. So the check does not rest on the
-program's argument that its stand-in was large enough. With a zero limit the answer is decided exactly.
-
-Ruckig's results are compared by their duration and by where they end; whether they keep to the limits on the way is not
-looked at. The comparison fails if a result of Ruckig that reaches the target contradicts an answer: it is shorter, there is
-said to be no motion, or none of up to 7000 s. It also fails if Ruckig reaches the target in fewer than half of the
-answered cases, because then it shows too little.
+that no motion of up to 7000 s can reach, whatever the library uses in its place. So the check does not rest on an
+argument that a stand-in was large enough. With a zero limit the answer is decided exactly.
 """
 import itertools
 import math
 import random
-from collections import Counter
 from fractions import Fraction as Q
 
-import rowcheck
 from check import replay, rounded_down_tolerances
 from common import (
     ETA, INVALID, L_LO, T_HI, TOO_LONG, check_least, compare_position_state_time, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_pace,
-    pjgeneral_replay, pjgeneral_within, position_state_tolerances, ramp_side, rows,
+    pjgeneral_replay, pjgeneral_within, position_state_tolerances, ramp_side,
 )
 
 RANGE, STUCK, OPEN, WITHOUT = "ErrorLimitRange", "ErrorNoMotion", "ErrorUnbounded", "ErrorWithoutJerk"
 STILL, STEADY = "still", "steady"
-WIDTH = {"anyposition": 9, "anyvelocity": 6}
 HIGH = 10 ** 9
 INSTEAD = math.nextafter(1e9, 0.0)                         # what a solver gets for a limit that is not there
 ROUND = Q(1, 2 ** 50)                                      # more than a returned duration is off the exact one
@@ -370,125 +359,3 @@ def cases(n=4000, seed=1):
         start = sided(log(-3, 3)) if rng.random() < 0.5 else 0.0
         out.append(("anyposition", (start, start + d, u, b, w, f, *limits)))
     return out
-
-
-# --- files ----------------------------------------------------------------------------------------------
-
-def read_case(words):
-    kind, *numbers = words
-    assert len(numbers) == WIDTH[kind], "bad case"
-    return kind, tuple(map(float, numbers))
-
-
-def read_cases(path):
-    return rowcheck.read_cases(path, read_case)
-
-
-def check_row(case, tokens):
-    return f"{case[0]} {check_line(*case, tokens)}"
-
-
-def check(case_path, result_path):
-    return rowcheck.check(read_cases(case_path), result_path, check_row, width=56, processes=True)
-
-
-def write_cases(*args):
-    for index, (kind, x) in enumerate(cases(*map(int, args))):
-        print(f"u{index} {kind} {' '.join(map(repr, x))}")
-
-
-# --- against Ruckig ---------------------------------------------------------------------------------------
-
-def length(answer, kind, x):
-    """The duration of an answer, or None for an error."""
-    if answer == ["ok", STILL]:
-        return Q(0)
-    if answer[0] != "ok":
-        return None
-    numbers = list(map(Q, map(float, answer[2:])))
-    if answer[1] == STEADY:
-        return numbers[0]
-    if answer[1] == "rate":
-        return sum(numbers[1:4])
-    sign, p, z, h, k, c = numbers[:6]
-    return ((p - sign * Q(x[3])) + h + (p + z) + c + k + (z + sign * Q(x[5]))) / Q(x[8])
-
-
-def off(x, start, end, size):
-    """Whether x misses the end by more than 1e-9 of the motion and eight rounding steps of the numbers themselves."""
-    return abs(x - end) > size / 10 ** 9 + max(abs(start), abs(end)) / 2 ** 50
-
-
-COMPARED = "the same duration to 1e-9", "shorter here", "shorter from Ruckig"
-
-
-def versus(kind, x, answer, code, duration, *ends):
-    """(what one result of Ruckig is next to the answer here, whether that needs a look)."""
-    limits = {"anyposition": "v a j", "anyvelocity": "a j"}[kind].split()
-    group = " ".join(f"{name}={'0' if l == 0 else 'inf' if l == math.inf else 'large' if l >= HIGH else 'usual'}"
-                     for name, l in zip(limits, x[-len(limits):]))
-    here = length(answer, kind, x)
-    said = answer[0] if here is None else "answered"
-    if int(code) < 0:
-        return f"{group}: {said} here, Ruckig: error {code}", False
-    theirs, reached = float(duration), list(map(float, ends))
-    if not all(map(math.isfinite, (theirs, *reached))):
-        return f"{group}: {said} here, Ruckig: a result that is not finite", False
-    p, v, a = map(Q, reached)
-    if kind == "anyposition":
-        p0, pf, u, b, w, f = map(Q, x[:6])
-        cover = max(abs(u), abs(w), abs(pf - p0) / Q(theirs) if theirs else 0)
-        miss = off(p, p0, pf, abs(pf - p0)) or off(v, u, w, cover) or theirs == 0 and (p != pf or v != w)
-    else:
-        u, b, w, f = map(Q, x[:4])
-        cover = abs(w - u)
-        miss = off(v, u, w, cover) or theirs == 0 and v != w
-    if x[-1] < math.inf:                                   # else the acceleration jumps at the end too
-        size = max(abs(b), abs(f), cover / Q(theirs) if theirs else 0)
-        miss = miss or off(a, b, f, size) or theirs == 0 and a != f
-    if miss:
-        return f"{group}: {said} here, Ruckig misses the target by more than 1e-9 of the motion", False
-    if said == TOO_LONG:
-        within = Q(theirs) <= T_HI * (1 - Q(1, 10 ** 9))
-        return f"{group}: {said} here, Ruckig: a duration{' of at most 7000 s' if within else ''}", within
-    if said == STUCK:
-        # The motion with a zero limit is decided without rounding, so an end next to the target contradicts it only if
-        # the target can be reached; one that is on the line only by Ruckig's rounding cannot.
-        if (p, v, a) == (pf, w, f) if kind == "anyposition" else (v, a) == (w, f):
-            return f"{group}: {said} here, Ruckig: exactly at the target", True
-        possible = problem(kind, x).expected() != STUCK
-        return f"{group}: {said} here, Ruckig: a duration to {'the target' if possible else 'an end next to the target'}", possible
-    if here is None:
-        return f"{group}: {said} here, Ruckig: a duration", False
-    if abs(here - Q(theirs)) <= Q(1, 10 ** 9) * max(here, Q(theirs)):
-        return f"{group}: {COMPARED[0]}", False
-    if here < theirs:
-        return f"{group}: {COMPARED[1]}", False
-    return f"{group}: {COMPARED[2]}", True
-
-
-def against(case_path, result_path, ruckig_path):
-    answers = {case_id: tokens for _, (case_id, *tokens) in rows(result_path)}
-    ruckig = {case_id: tokens for _, (case_id, *tokens) in rows(ruckig_path)}
-    tally, look, answered, compared = Counter(), [], 0, 0
-    for case_id, (kind, x) in read_cases(case_path).items():
-        if isinstance(problem(kind, x), str):
-            continue
-        assert case_id in answers and case_id in ruckig, f"{case_id}: a result is missing"
-        what, odd = versus(kind, x, answers[case_id], *ruckig[case_id])
-        tally[kind, what] += 1
-        if answers[case_id][0] == "ok":
-            answered += 1
-            compared += what.endswith(COMPARED)
-        if odd:
-            look.append(f"{case_id}: {what}: {' '.join(answers[case_id])} against {' '.join(ruckig[case_id])}")
-    for (kind, what), count in sorted(tally.items()):
-        print(f"{kind:12} {count:6} {what}")
-    print(f"{len(look)} to look at")
-    print("\n".join(look[:20]))
-    print(f"Ruckig reaches the target in {compared} of {answered} answered cases")
-    return 0 < answered <= 2 * compared and not look
-
-
-if __name__ == "__main__":
-    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (check, 2, 2), "against": (against, 3, 3)})

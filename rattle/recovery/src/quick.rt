@@ -2,12 +2,13 @@
 
 // What solve.rt decides, on pairs of floats with a bound. Where the bound does not tell, there is no answer.
 
-use crate::close::{Close, at_most, longest, minus, parts, plus, sub, times, word, zero};
+use crate::close::{Close, about, at_most, longest, minus, parts, plus, sub, times, word, zero};
 use crate::guess::{quotient, rooted};
+use crate::plain::{moderate, ordered, plainly_falls, roomy, soon_over, well_below};
 use crate::solve::Error;
 
 ghost { from Rattle.ramps.specs use Each };
-ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use neg, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
 
 // Whether the word t is below the bound of a search, where pairs tell.
 #[total]
@@ -60,6 +61,49 @@ fn soon_falls(v: &Close, a: &Close, hi: &Close, n: &Close, p: &Close, j: &Close)
     Some(!up)
 }
 
+// Whether x ≤ y, where their first words tell.
+#[total]
+#[inline(always)]
+fn no_more(x: &Close, y: &Close) -> Option<bool>
+    ensures { result ≡ Some true → x.now ≼ y.now }
+    ensures back { result ≡ Some false → y.now ≺ x.now }
+{
+    match ordered(about(x), about(y)) {
+        Some(is) => Some(is),
+        None => at_most(x, y),
+    }
+}
+
+// Whether x is at most 7000 y, for y > 0: well below that their first words tell.
+#[total]
+#[inline(always)]
+fn brief(x: &Close, y: &Close) -> Option<bool>
+    ensures { result ≡ Some true → x.now ≼ (7000 // 1) ⊠ y.now }
+    ensures back { result ≡ Some false → (7000 // 1) ⊠ y.now ≺ x.now }
+{
+    if well_below(about(x), about(y)) {
+        return Some(true);
+    }
+    at_most(x, &times(&longest(), y))
+}
+
+// Whether the ramp from a, whose square of the speed is w, takes at most 7000 s.
+#[total]
+#[inline(always)]
+fn short_enough(a: &Close, w: &Close, j: &Close) -> Option<bool>
+    ensures { result ≡ Some true → specs.Brief-ramp a.now w.now j.now }
+    ensures back { result ≡ Some false → specs.Long-ramp a.now w.now j.now }
+{
+    if soon_over(about(a), about(w), about(j)) {
+        return Some(true);
+    }
+    let room = sub(&times(&longest(), j), a);
+    if !at_most(&zero(), &room)? {
+        return Some(false);
+    }
+    at_most(w, &times(&room, &room))
+}
+
 // `descend`, where pairs tell.
 #[total]
 #[inline(always)]
@@ -72,10 +116,10 @@ fn soon(v: &Close, a: &Close, lo: &Close, hi: &Close, n: &Close, p: &Close, j: &
     let w = plus(&times(&jj, &sub(v, hi)), &aa);
     if !at_most(a, p)? {
         let u = sub(&plus(&times(&jj, &sub(v, lo)), &aa), &times(p, p));
-        if at_most(&u, &none)? {
+        if no_more(&u, &none)? {
             let jp = times(&jj, p);
             let total = sub(&times(&plus(p, p), &sub(a, p)), &u);
-            if !at_most(&total, &times(&longest(), &jp))? {
+            if !brief(&total, &jp)? {
                 return Some(None);
             }
             let rest = minus(&u);
@@ -83,21 +127,17 @@ fn soon(v: &Close, a: &Close, lo: &Close, hi: &Close, n: &Close, p: &Close, j: &
             let hold = placed(&none, &jp, &rest, false, quotient(parts(&rest), parts(&jp)))?;
             return Some(Some((ramp, hold)));
         }
-        if at_most(&w, &none)? {
+        if no_more(&w, &none)? {
             let gap = sub(a, p);
-            if !at_most(&gap, &times(&longest(), j))? {
+            if !brief(&gap, j)? {
                 return Some(None);
             }
             return Some(Some((placed(p, j, a, false, quotient(parts(&gap), parts(j)))?, 0)));
         }
     }
     let nn = times(n, n);
-    if at_most(&w, &nn)? {
-        let room = sub(&times(&longest(), j), a);
-        if !at_most(&none, &room)? {
-            return Some(None);
-        }
-        if !at_most(&w, &times(&room, &room))? {
+    if no_more(&w, &nn)? {
+        if !short_enough(a, &w, j)? {
             return Some(None);
         }
         let guess = rooted(parts(a).0, parts(&w), parts(j).0);
@@ -108,12 +148,70 @@ fn soon(v: &Close, a: &Close, lo: &Close, hi: &Close, n: &Close, p: &Close, j: &
     let rest = sub(&w, &nn);
     let gap = sub(a, n);
     let total = plus(&times(&plus(&m, &m), &gap), &rest);
-    if !at_most(&total, &times(&longest(), &jm))? {
+    if !brief(&total, &jm)? {
         return Some(None);
     }
     let ramp = placed(n, j, a, false, quotient(parts(&gap), parts(j)))?;
     let hold = placed(&none, &jm, &rest, false, quotient(parts(&rest), parts(&jm)))?;
     Some(Some((ramp, hold)))
+}
+
+// Whether the limits of the acceleration can be reached and left between those of the speed.
+#[total]
+#[inline(always)]
+fn wide(v_min: u64, v_max: u64, a_min: u64, a_max: u64, j: u64) -> Option<bool>
+    ensures { result ≡ Some true → specs.Wide v_min v_max a_min a_max j }
+    ensures back { result ≡ Some false → ¬ (specs.Wide v_min v_max a_min a_max j) }
+{
+    if moderate(v_min) && moderate(v_max) && moderate(a_min) && moderate(a_max) && moderate(j)
+        && roomy(f64::from_bits(v_min), f64::from_bits(v_max), f64::from_bits(a_min), f64::from_bits(a_max), f64::from_bits(j)) {
+        return Some(true);
+    }
+    let (n, p, jerk) = (word(a_min), word(a_max), word(j));
+    let room = times(&plus(&jerk, &jerk), &sub(&word(v_max), &word(v_min)));
+    if !at_most(&times(&p, &p), &room)? {
+        return Some(false);
+    }
+    at_most(&times(&n, &n), &room)
+}
+
+// `soon_falls` for words.
+#[total]
+#[inline(always)]
+fn falls(v0: u64, a0: u64, v_max: u64, a_min: u64, a_max: u64, j: u64) -> Option<bool>
+    ensures { result ≡ Some true → specs.Falls (specs.value v0) (specs.value a0) (specs.value v_max) (specs.value a_min) (specs.value a_max) (specs.value j) }
+    ensures back { result ≡ Some false → specs.Stays (specs.value v0) (specs.value a0) (specs.value v_max) (specs.value a_min) (specs.value a_max) (specs.value j) }
+{
+    if moderate(v0) && moderate(a0) && moderate(v_max) && moderate(a_min) && moderate(a_max) && moderate(j) {
+        let known = plainly_falls(f64::from_bits(v0), f64::from_bits(a0), f64::from_bits(v_max), f64::from_bits(a_min), f64::from_bits(a_max), f64::from_bits(j));
+        if known.is_some() {
+            return known;
+        }
+    }
+    soon_falls(&word(v0), &word(a0), &word(v_max), &word(a_min), &word(a_max), &word(j))
+}
+
+// `falls` for the mirror image: the state and the limits with the other sign.
+#[total]
+#[inline(always)]
+fn rises(v0: u64, a0: u64, v_min: u64, a_min: u64, a_max: u64, j: u64) -> Option<bool>
+    ensures {
+        result ≡ Some true
+        → specs.Falls (neg (specs.value v0)) (neg (specs.value a0)) (neg (specs.value v_min)) (neg (specs.value a_max)) (neg (specs.value a_min)) (specs.value j)
+    }
+    ensures back {
+        result ≡ Some false
+        → specs.Stays (neg (specs.value v0)) (neg (specs.value a0)) (neg (specs.value v_min)) (neg (specs.value a_max)) (neg (specs.value a_min)) (specs.value j)
+    }
+{
+    if moderate(v0) && moderate(a0) && moderate(v_min) && moderate(a_min) && moderate(a_max) && moderate(j) {
+        let known =
+            plainly_falls(-f64::from_bits(v0), -f64::from_bits(a0), -f64::from_bits(v_min), -f64::from_bits(a_max), -f64::from_bits(a_min), f64::from_bits(j));
+        if known.is_some() {
+            return known;
+        }
+    }
+    soon_falls(&minus(&word(v0)), &minus(&word(a0)), &minus(&word(v_min)), &minus(&word(a_max)), &minus(&word(a_min)), &word(j))
 }
 
 // What `recover` answers for limits that are ones, where pairs tell.
@@ -128,27 +226,17 @@ pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j
     let n = word(a_min);
     let p = word(a_max);
     let jerk = word(j);
-    let room = times(&plus(&jerk, &jerk), &sub(&hi, &lo));
-    if !at_most(&times(&p, &p), &room)? {
+    if !wide(v_min, v_max, a_min, a_max, j)? {
         return Some(Err(Error::VelocityRange));
     }
-    if !at_most(&times(&n, &n), &room)? {
-        return Some(Err(Error::VelocityRange));
-    }
-    if soon_falls(&v, &a, &hi, &n, &p, &jerk)? {
+    if falls(v0, a0, v_max, a_min, a_max, j)? {
         return match soon(&v, &a, &lo, &hi, &n, &p, &jerk)? {
             Some(q) => Some(Ok((q.0, q.1, false))),
             None => Some(Err(Error::TrajectoryDuration)),
         };
     }
-    let mv = minus(&v);
-    let ma = minus(&a);
-    let mlo = minus(&hi);
-    let mhi = minus(&lo);
-    let mn = minus(&p);
-    let mp = minus(&n);
-    if soon_falls(&mv, &ma, &mhi, &mn, &mp, &jerk)? {
-        return match soon(&mv, &ma, &mlo, &mhi, &mn, &mp, &jerk)? {
+    if rises(v0, a0, v_min, a_min, a_max, j)? {
+        return match soon(&minus(&v), &minus(&a), &minus(&hi), &minus(&lo), &minus(&p), &minus(&n), &jerk)? {
             Some(q) => Some(Ok((q.0, q.1, true))),
             None => Some(Err(Error::TrajectoryDuration)),
         };

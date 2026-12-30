@@ -9,7 +9,7 @@ Main result, `fastest_isLeast`: `tStar` is the least `T` for which some such `u`
 The proof works on the velocity itself. `Path` says that a velocity `v` changes between any two times by at
 least `aMin` and at most `aMax` times the time between them, which needs no integral and no derivative.
 `exists_reaches_iff_path` shows that both models allow the same durations. `path_isLeast` is the theorem
-that the Rattle crate states (`rattle/velocity/specs/Motion.antt`).
+for such paths.
 
 About integrals: Mathlib gives a function that isn't integrable the integral 0. The theorems below
 need no measurability hypothesis, and they still hold for such a `u`, so they are only stronger for it.
@@ -107,14 +107,14 @@ theorem exists_reaches_iff_path (hmin : aMin < 0) (hmax : 0 < aMax) :
     rw [intervalIntegral.integral_const, sub_zero, smul_eq_mul, mul_div_cancel₀ _ hpos.ne']
     ring
 
-/-- `fastest_isLeast` for velocity paths: the statement of `rattle/velocity/specs/Motion.antt`. -/
+/-- `fastest_isLeast` for velocity paths. -/
 theorem path_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
     IsLeast {T | ∃ v, Path v0 vf aMax aMin T v} (tStar v0 vf aMax aMin) := by
   simpa only [exists_reaches_iff_path hmin hmax] using
     fastest_isLeast (v0 := v0) (vf := vf) hmin hmax
 
 /-- `path_isLeast` with the path written out, and the fastest time and its acceleration given by
-equations, as `rattle/velocity/proofs/Motion.antt` takes them: the acceleration `a` is the limit in the
+equations: the acceleration `a` is the limit in the
 direction of the move, and `best * a = vf - v0`, which says `best = tStar` without a division. -/
 theorem path_isLeast_of_eq {a best : ℝ} (hmin : aMin < 0) (hmax : 0 < aMax)
     (hdir : (v0 ≤ vf ∧ a = aMax) ∨ (vf ≤ v0 ∧ a = aMin)) (hbest : best * a = vf - v0) :
@@ -157,7 +157,7 @@ across. Read `add x (neg y)` as `x - y`, `¬ le x zero` as `0 < x` and `¬ le ze
 
 The first part of the conclusion says that the velocity `t ↦ v0 + a t` reaches `vf` in the time `best`
 within the limits. The second says that no velocity within the limits reaches it sooner. Together they
-are `IsLeast` of `rattle/velocity/specs/Motion.antt`, with `R` AnTT's reals. -/
+are `IsLeast`, for any reals `R` such as AnTT's. -/
 theorem model.{u} (R : Type u) (zero one : R) (add mul : R → R → R) (neg : R → R) (le : R → R → Prop)
     (add_assoc : ∀ x y z, add (add x y) z = add x (add y z)) (add_comm : ∀ x y, add x y = add y x)
     (add_zero : ∀ x, add x zero = x) (add_neg : ∀ x, add x (neg x) = zero)

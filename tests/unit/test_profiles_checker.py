@@ -129,7 +129,7 @@ class VelocityFiles(unittest.TestCase):
 
 class PositionMargin(unittest.TestCase):
     def test_the_position_cases_reach_past_the_margin_where_the_answer_is_none(self):
-        """The contract of rattle/position: `none` must hold when D > (1 + 8 u) C. Without rows just above that, a program that
+        """The contract of a requested duration: `none` must hold when D > (1 + 8 u) C. Without rows just above that, a program that
         accepts up to (1 + 2^-30) C passes."""
         past = []
         for d, v, a, _, t in cases.position_profile_cases():

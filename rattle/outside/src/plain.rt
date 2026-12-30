@@ -1,0 +1,114 @@
+#![dialect(Rust)]
+
+//! What doubles tell of a way back, with more to spare than their sums lose. Where they do not, pairs or exact numbers are asked.
+
+use motion::input::{Control, Input};
+
+use crate::parts::Lead;
+
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌//◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+
+const INFINITY: u64 = 9218868437227405312;
+const LEAST: f64 = 1.4932217896051502e-300; // 2^-996
+const SHARE: f64 = 9.094947017729282e-13; // 2^-40
+
+// Whether this is a limit from 1e-6 to below 1e9.
+#[total]
+#[inline(always)]
+fn usual(l: f64) -> bool
+    ensures { result ≡ true → IsFinite l × ((1 // (2 ^ 20)) ≼ val l) × (val l ≼ whole (2 ^ 30)) }
+{
+    l >= 0.000001 && l < 1000000000.0
+}
+
+/// Whether a² is below 4 j v, so that the acceleration a can be reached and left between -v and v.
+#[total]
+#[inline(always)]
+pub fn reachable(a: u64, v: u64, j: u64) -> bool
+    requires { specs.Limit a × specs.Limit v × specs.Limit j }
+    ensures { result ≡ true → specs.Usable a v j a }
+{
+    let (limit, most) = (f64::from_bits(a), 4.0 * f64::from_bits(j) * f64::from_bits(v));
+    // By more than these products lose.
+    limit * limit <= most - most * SHARE
+}
+
+// A number from 0 to 2^40, as the rates and the durations of a way back are.
+#[total]
+#[inline(always)]
+fn ranged(x: f64) -> bool
+    ensures { result ≡ true → IsFinite x × (𝟘 ≼ val x) × (val x ≼ whole (2 ^ 40)) }
+{
+    x >= 0.0 && x <= 1099511627776.0
+}
+
+// An error of the duration d, 2^-52 of it. It is above 0, so nothing that counts is lost where d is tiny.
+#[total]
+#[inline(always)]
+fn gap(d: f64) -> f64
+    requires { IsFinite d × (𝟘 ≼ val d) × (val d ≼ whole (2 ^ 40)) }
+    ensures { IsFinite result × ((1 // (2 ^ 997)) ≼ val result) × (val result ≼ whole 1) × (val d ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)) ≼ (9 // 8) ⊠ val result) }
+{
+    d * 2.220446049250313e-16 + LEAST
+}
+
+// Half of what an error may be of the limit l: 2^-21 of it.
+#[total]
+#[inline(always)]
+fn share(l: f64) -> f64
+    requires { IsFinite l × ((1 // (2 ^ 20)) ≼ val l) × (val l ≼ whole (2 ^ 30)) }
+    ensures { IsFinite result × (val result ≼ (9 // 8) ⊠ (val l ⊠ (1 // (2 ^ 21)))) }
+{
+    l * 4.76837158203125e-7
+}
+
+// Whether an error of the duration d1 at this rate is small against the limit. The numbers are ranged.
+#[total]
+#[inline(always)]
+fn slipped(rate: f64, d: f64, limit: f64) -> bool
+    requires rate { IsFinite rate × (𝟘 ≼ val rate) × (val rate ≼ whole (2 ^ 40)) }
+    requires d { IsFinite d × (𝟘 ≼ val d) × (val d ≼ whole (2 ^ 40)) }
+    requires limit { IsFinite limit × ((1 // (2 ^ 20)) ≼ val limit) × (val limit ≼ whole (2 ^ 30)) }
+    ensures { result ≡ true → val rate ⊠ (val d ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074))) ≼ val limit ⊠ (1 // (2 ^ 20)) }
+{
+    rate * gap(d) <= share(limit)
+}
+
+// The same for what such errors make of the speed.
+#[total]
+#[inline(always)]
+fn blurred(rate: f64, d1: f64, d2: f64, most: f64, limit: f64) -> bool
+    requires rate { IsFinite rate × (𝟘 ≼ val rate) × (val rate ≼ whole (2 ^ 40)) }
+    requires first { IsFinite d1 × (𝟘 ≼ val d1) × (val d1 ≼ whole (2 ^ 40)) }
+    requires second { IsFinite d2 × (𝟘 ≼ val d2) × (val d2 ≼ whole (2 ^ 40)) }
+    requires most { IsFinite most × ((1 // (2 ^ 20)) ≼ val most) × (val most ≼ whole (2 ^ 30)) }
+    requires limit { IsFinite limit × ((1 // (2 ^ 20)) ≼ val limit) × (val limit ≼ whole (2 ^ 30)) }
+    ensures {
+        result ≡ true → (g1 g2 s : _) → g1 ≡ val d1 ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)) → g2 ≡ val d2 ⊠ (1 // (2 ^ 52)) ⊞ (1 // (2 ^ 1074)) → s ≡ val rate ⊠ g1
+            → (val most ⊞ s ⊞ s) ⊠ (g1 ⊞ g1 ⊞ g2) ⊞ s ⊠ val d2 ≼ val limit ⊠ (1 // (2 ^ 20))
+    }
+{
+    let (first, second) = (gap(d1), gap(d2));
+    let slip = rate * first;
+    (most + 2.0 * slip) * (2.0 * first + second) + slip * d2 <= share(limit)
+}
+
+/// `fine` in doubles, which tell it nearly always: no term is negative, and half of what is allowed is more than their sums lose.
+#[total]
+#[inline(always)]
+pub fn roughly_fine(input: &Input, lead: &Lead, acc: u64) -> bool
+    ensures { result ≡ true → specs.Fine input.now acc lead.now }
+{
+    let Control::Position = input.control else {
+        return false;
+    };
+    let (rate, d1, d2, most) = (f64::from_bits(lead.rate), f64::from_bits(lead.d1), f64::from_bits(lead.d2), f64::from_bits(acc));
+    if !(ranged(rate) && ranged(d1) && ranged(d2) && usual(input.limits.v_max) && usual(most)) {
+        return false;
+    }
+    if input.limits.j_max.to_bits() == INFINITY {
+        return slipped(rate, d2, input.limits.v_max);
+    }
+    slipped(rate, d1, most) && blurred(rate, d1, d2, most, input.limits.v_max)
+}

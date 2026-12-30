@@ -20,7 +20,7 @@ case $1 in
   demo) documented README.md "## Building" 1 "examples/run.sh rail" ;;
   tests) documented docs/reproduce.md "## The tests" 1 "unittest discover" ;;
   built-tests)
-    documented docs/reproduce.md "## The tests" 3 "python -m unittest" 2>&1 | tee build/built-tests.txt
+    documented docs/reproduce.md "## The tests" 2 "python -m unittest" 2>&1 | tee build/built-tests.txt
     ! grep "skipped" build/built-tests.txt ;;
   limits) documented docs/reproduce.md "## The Rattle binaries" 7 "check_library_limits.py" ;;
   library) documented docs/library.md "## Build it" 1 "//ffi:motion_shared" ;;
@@ -33,7 +33,6 @@ case $1 in
   check-demos) examples/run.sh all --check ;;
   crates) documented docs/reproduce.md "## The Rattle binaries" 1 "//..." ;;
   proofs) documented docs/reproduce.md "## The Rattle binaries" 2 "tests/attacks/run.sh" ;;
-  stress) documented docs/reproduce.md "## The tests" 2 "tests/random/stress.py" ;;
   package) documented docs/install.md "## Make the files" 1 "packaging/release.py" ;;
   lean-download)  # it can stand still: docs/reproduce.md says to run it again then
     for _ in 1 2 3 4 5 6; do

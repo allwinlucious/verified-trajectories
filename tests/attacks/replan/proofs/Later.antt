@@ -2,23 +2,24 @@
 -- since less is left then. And the sample of a motion at a time has one position.
 from Prim.Native.Nat use ◌^◌
 from Rattle.attack_replan.specs use Earlier
-from Rattle.attack_routes.specs.Lemmas.Words use mono, nonneg
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    extended, OpenedAt, PlannedAt, PlannedFor, Sampled, Scale, Toward, exact, infinity, length-of, mag, one, six-jj, value
-from Rattle.motion.specs.Lemmas.Raise use placed-direct, still-limited
-from Rattle.motion.specs.Answer use Planned, Planned-even, lifted
-from Rattle.motion.specs.Sides use Sided, Sided-at, sided
-from Rattle.motion.specs.Lemmas.Facts use which
+    frozen, Sampled, Scale, Toward, exact, infinity, length-of, mag, one, six-jj, value
+from Rattle.motion.specs.Answer use Found-at, Planned, Planned-even, ramping, Searched, special, without
+from Rattle.motion.specs.Apart use Sided
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Special use Held, Leapt, Opened, Ramped
+from Rattle.motion.specs.Seen use Ramp-words
 from Rattle.motion.specs.Lemmas.Limits use limit-finite
+from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Replan use NoBetter, NotShorter, Pace, Replanned, elapsed, here, unlimited
-from Rattle.unlimited.types use Still, Steady, Moving, InvalidInput, WithoutJerk, NoMotion, Unbounded, LimitRange, TrajectoryDuration
 from Rattle.motion.types use
-    Position, Velocity, input-Control, input-Error, input-Input, input-State, replan-Held, sample-Trajectory
+    Position, Velocity, input-Control, input-Error, input-Input, input-State, replan-Held, sample-Trajectory, JerkLimit
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from RattleGenerated.Prelude use
-    Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    Lift, Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from native.Rat use mul-pos, total
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false≢true
@@ -30,54 +31,43 @@ none-only None h = refl
 none-only (Some x) h = absurd (false≢true h)
 
 -- Without a jerk limit the scale of every planned motion in position control is 1.
-scale-one : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → c ≡ Position → free ≡ true
-    → PlannedAt c free i (Ok tr) → tr.j ≡ one
-scale-one Position true i tr _ _ (inl h) = h.2.7.8
-scale-one Position true i tr _ _ (inr (inl h)) = h.4.5.8
-scale-one Position true i tr _ _ (inr (inr h)) = h.2.5.8
-scale-one Position false i tr _ free h = absurd (false≢true free)
-scale-one Velocity free i tr place _ h = grind_qf
+scale-opened : (i : input-Input) (tr : sample-Trajectory) → Opened i (Ok tr) → tr.j ≡ one
+scale-opened i tr (inl bad) = grind_qf only (bad.1)
+scale-opened i tr (inr (_, h)) = elim (which (frozen i)) [
+    | inl at-zero ↦ let (_, _, _, (_, _, _, is)) = subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) at-zero h in ap (λ x. x.j) is
+    | inr free ↦ elim (subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) free h) [
+      | inl (_, is) ↦ ap (λ x. x.j) is
+      | inr (_, _, (_, _, _, (_, _, is))) ↦ ap (λ x. x.j) is
+    ]
+  ]
 
-scale-open : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → c ≡ Position → free ≡ true
-    → OpenedAt c free i (Ok tr) → tr.j ≡ one
-scale-open Position true i tr _ _ (_, _, (Ok Still, _, h)) = h.lower.8
-scale-open Position true i tr _ _ (_, _, (Ok (Steady T), _, h)) = h.lower.8
-scale-open Position true i tr _ _ (_, _, (Ok (Moving ((_, _, _, _), _)), _, h)) = h.lower.8
-scale-open Position true i tr _ _ (_, _, (Err Unbounded, _, (_, (b, T, _, h)))) = h.8
-scale-open Position true i tr _ _ (_, _, (Err InvalidInput, _, h)) = absurd h.lower
-scale-open Position true i tr _ _ (_, _, (Err WithoutJerk, _, h)) = absurd h.lower
-scale-open Position true i tr _ _ (_, _, (Err NoMotion, _, h)) = absurd h.lower
-scale-open Position true i tr _ _ (_, _, (Err LimitRange, _, h)) = absurd h.lower
-scale-open Position true i tr _ _ (_, _, (Err TrajectoryDuration, _, h)) = absurd h.lower
-scale-open Position false i tr _ free h = absurd (false≢true free)
-scale-open Velocity free i tr place _ h = grind_qf
+scale-found : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → c ≡ Position → free ≡ true
+    → Found-at c free i tr → tr.j ≡ one
+scale-found Position true i tr at _ _ (_, _, _, _, _, _, _, q, _, _, _, _, (_, _, _, _, _, (w0, w1, w2, w, _, _, _, _, _, worded))) =
+    (subst (λ c. Ramp-words c i w w0 w1 w2 tr q.down) at worded).8
+scale-found Position false i tr _ _ free h = absurd (false≢true free)
+scale-found Velocity free i tr _ place _ h = grind_qf
 
-scale-for : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ true
-    → PlannedFor b i (Ok tr) → tr.j ≡ one
-scale-for false i tr place free h = scale-one i.control _ i tr place free h
-scale-for true i tr place free (inl bad) = grind_qf only (bad.lower.1)
-scale-for true i tr place free (inr (inl bad)) = grind_qf only (bad.lower.2)
-scale-for true i tr place free (inr (inr (_, h))) = scale-open i.control _ i tr place free h
-
--- Nor is it another one after a raise, which leaves ∞ as it is.
-scale-raised : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ true
+scale-planned : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ true
     → Planned i (Ok tr) → tr.j ≡ one
-scale-raised i tr place free planned = elim (which (sided i)) [
+scale-planned i tr place free planned = elim (which (sided i)) [
     | inl uneven ↦
-      let ranged = (subst (λ c. Sided-at c i (Ok tr)) place (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) uneven planned)).0 in
-      let none = limit-finite _ ranged.2.2 in
-      absurd (omega only (eqb-eq free, none))
-    | inr even ↦ evenly (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) even planned)
+      let it = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) uneven planned in
+      let none = limit-finite _ (it.0 JerkLimit) in
+      absurd (omega only (endless, none))
+    | inr even ↦
+      let it = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) even planned in
+      elim (which (special i)) [
+        | inl odd ↦ scale-opened i tr (subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) odd it).lower
+        | inr usual ↦
+          let rest = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) usual it in
+          let found = subst (λ c. cond (ramping c i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) place rest in
+          scale-found i.control (without i) i tr refl place free found.1
+      ]
   ]
   where
-    eqb-eq : eqb (to_bits i.limits.j_max) infinity ≡ true → to_bits i.limits.j_max ≡ infinity
-    eqb-eq h = grind_qf only (h)
-    evenly : Planned-even i (Ok tr) → tr.j ≡ one
-    evenly (inl h) = scale-for (extended i) i tr place free (placed-direct i _ place h)
-    evenly (inr h) =
-        let k = h.1.2 in
-        let same = still-limited k.0 i.limits.j_max in
-        scale-for (extended (lifted k.0 i)) (lifted k.0 i) tr place (same ∙ free) (placed-direct (lifted k.0 i) _ place k.3)
+    endless : to_bits i.limits.j_max ≡ infinity
+    endless = grind_qf only (free)
 
 less-left : (held fresh : sample-Trajectory) (k k' δ δ' : ℕ) → Scale held → Q0 ≼ value fresh.j → elapsed k δ ≼ elapsed k' δ'
     → NotShorter fresh held k δ → NotShorter fresh held k' δ'
@@ -99,7 +89,7 @@ later-still expected now held k k' δ δ' place free pace later state h =
         | inr (fresh, planned, longer) ↦
           let short : one < 2 ^ 63 = omega in
           let some : Q0 ≼ value fresh.j =
-              subst (λ w. Q0 ≼ value w) (sym (scale-raised now fresh place free planned)) (nonneg one short) in
+              subst (λ w. Q0 ≼ value w) (sym (scale-planned now fresh place free planned)) (nonneg one short) in
           inr (fresh, planned, less-left held fresh k k' (to_bits δ) (to_bits δ') may.2 some later longer)
       ] in
     (pace, ((may.0, state), may.1.0, may.2), better)

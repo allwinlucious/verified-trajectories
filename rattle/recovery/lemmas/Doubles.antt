@@ -1,0 +1,75 @@
+-- One operation on doubles and one comparison of them, as numbers.
+use RattleFloats.Ieee as F
+from RattleGenerated.Prelude use Bool, false, true, inl, inr, ◌≡◌
+from native.Rat use stable
+from Rattle.fast.specs.Lemmas.Floats use Rounds, added, both, eta, multiplied, plain, sizes, subtracted, times, triangle, u
+from Rattle.motion.specs.Lemmas.Facts use of_path, to_path
+from Rattle.pairs.specs use power
+from RattleFloats.Ieee use Float, binary64, canonicalize, of_bits, rounded
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub none_is : val (of_bits binary64 0) ≡ 𝟘
+none_is = val-zero _ _
+
+pub zero-good : Good (of_bits binary64 0)
+zero-good = (tt, of_bits-fits binary64 0)
+
+-- ---- Comparisons
+
+pub is-less : (x y : Float) → Good x → Good y → F.lt x y ≡ true → val x < val y
+is-less x y X Y is = (lt_iff _ _ X.0 Y.0).0 (of_path _ is)
+
+pub not-less : (x y : Float) → Good x → Good y → F.lt x y ≡ false → val y ≤ val x
+not-less x y X Y is = stable _ _ (λ less. false≢true (sym is ∙ to_path _ ((lt_iff _ _ X.0 Y.0).1 less)))
+
+-- ---- One rounding
+
+-- What is off by e is at most as far to either side.
+pub sides : (r q e : ℚ) → abs (r - q) ≤ e → (r ≤ q + e) × (q ≤ r + e)
+sides r q e h =
+    let (a, b, _) = sizes (r - q) in
+    (lin (a & h) (reify atom) unfold follows in tt, lin (b & h) (reify atom) unfold follows in tt)
+
+-- A float times a power of two.
+pub scaled-up : (c x q : ℚ) → 𝟘 ≤ c → 𝟘 ≤ x → abs (q - c * x) ≤ u * abs (c * x) + eta → q ≤ (nat 1 + u) * (c * x) + eta
+scaled-up c x q c0 x0 near =
+    let up : 𝟘 ≤ c * x = lin (c0 ✕ x0) (reify atom) unfold follows in tt in
+    lin ((sides q (c * x) _ near).0 & plain (c * x) up) (reify atom) unfold follows in tt
+
+-- ---- One operation, with the size of what it gives
+
+mod _ (x y r : Float) (X : Good x) (Y : Good y) (A B : ℚ) (a : abs (val x) ≤ A) (b : abs (val y) ≤ B) where
+  grown : (q e S : ℚ) → abs (val r - q) ≤ u * abs q + eta → abs q ≤ S → abs (val r) ≤ nat 2 * S + eta
+  grown q e S near most =
+      let (up, down) = sides (val r) q _ near in
+      both _ _ (lin (up & sizes q & most) (reify atom) unfold follows in tt) (lin (down & sizes q & most) (reify atom) unfold follows in tt)
+
+  pub product-of : canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y) → A * B ≤ power 1000
+      → Rounds r (val x * val y) × (abs (val r) ≤ nat 2 * (A * B) + eta)
+  product-of is room =
+      let small = times _ _ _ _ a b in
+      let it = multiplied x y X Y r is (lin (small & room) (reify atom) unfold follows in tt) in
+      (it, grown _ 𝟘 _ it.1 small)
+
+  pub sum-of : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → A + B ≤ power 1000
+      → Rounds r (val x + val y) × (abs (val r) ≤ nat 2 * (A + B) + eta)
+  sum-of is room =
+      let small : abs (val x + val y) ≤ A + B = lin (triangle (val x) (val y) & a & b) (reify atom) unfold follows in tt in
+      let it = added x y X Y r is (lin (small & room) (reify atom) unfold follows in tt) in
+      (it, grown _ 𝟘 _ it.1 small)
+
+  pub gap-of : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → A + B ≤ power 1000
+      → Rounds r (val x - val y) × (abs (val r) ≤ nat 2 * (A + B) + eta)
+  gap-of is room =
+      let small : abs (val x - val y) ≤ A + B =
+            both _ _ (lin (sizes (val x) & sizes (val y) & a & b) (reify atom) unfold follows in tt) (lin (sizes (val x) & sizes (val y) & a & b) (reify atom) unfold follows in tt) in
+      let it = subtracted x y X Y r is (lin (small & room) (reify atom) unfold follows in tt) in
+      (it, grown _ 𝟘 _ it.1 small)

@@ -3,12 +3,15 @@
 // One motion in two parts at the time on a loop's clock: chapters 4 and 6 of spec/motion.md. Without a way back every function
 // here is that of joint_modes::clock. A cycle that follows calls the allocator nowhere here.
 
-use joint_modes::clock::{self as within, Clock, near_time, time};
+use joint_modes::clock::{self as within, Clock, near_time, paired, reading_at, time};
 use joint_modes::motion::{Motion as Main, rate};
 use motion::input::{Error, State};
 use motion::rate::jerk_at;
-use motion::sample::summed;
+use motion::sample::{summed, wellformed};
 use outside::parts::{self, led, start, upward};
+use pairs::exact::Pair;
+use pairs::pair::{above, before, below, exactly};
+use pairs::watched::{Watched, plus};
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference, set_sum, set_times};
 use ramps::guess::short;
 use ramps::near::{self, N};
@@ -21,12 +24,17 @@ use crate::motion::Motion;
 // The bits of the infinity.
 const INFINITY: u64 = 9218868437227405312;
 
-ghost { from Rattle.joint_modes.specs.Clock use Reached, Regular, on };
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
+const SIGN: u64 = 9223372036854775808;
+
+ghost { from Rattle.joint_modes.specs.Clock use Reached, Regular, UnderwayAt, on };
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from Rattle.joint_modes.types use Own, Shared };
-ghost { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Reads, Seen, Shown, Slid, ending, sampling, state-of as state_of, turning };
-ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+ghost { from Rattle.pairs.specs use Normal, Within, exact };
+ghost { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending, sampling, state-of as state_of, turning };
+ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 // Whether the time `at` lies between the end of the whole and the binary64 number before that end rounded up. `from` is the start of
 // the main part.
@@ -318,14 +326,85 @@ pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) 
     jerk_exact(m, clock, cycle, whole, work)
 }
 
-// The same from pairs of floats, for a motion without a way back.
+// Moves a time that `slides` to the end. `past` is the time `at` less `from`.
+#[inline(always)]
+#[total]
+fn landed(past: Pair, at: Pair, from: Watched, x: &Shared) -> Option<Pair>
+    requires { Normal past × Normal at × (qzero ≺ exact at) × Within 101 from.at × (exact past ≡ exact at ⊟ exact from.at) }
+    ensures { Each result λ out. Normal out × Moved true (Shared x.now) (exact from.at) (exact at) (exact out ⊞ exact from.at) }
+{
+    if x.t > TOP {
+        return None;
+    }
+    let length = f64::from_bits(x.t);
+    let end = plus(from, length);
+    let word = end.at.high.to_bits();
+    if !end.sure || word == 0 || word > TOP {
+        return None;
+    }
+    if before(end.at, at) {
+        return Some(past);
+    }
+    // The number before the end rounded up.
+    let last = f64::from_bits(if above(end.at, end.at.high) { word } else { word - 1 });
+    if above(at, last) { Some(exactly(length)) } else { Some(past) }
+}
+
+// The time since the main part began, at the instant whose state a loop commands: negative before.
+#[inline(always)]
+#[total]
+fn passed(m: &Motion, at: Pair, from: Watched, whole: bool) -> Option<Pair>
+    requires { Normal at × (qzero ≺ exact at) × Within 101 from.at }
+    ensures { Each result λ out. Normal out × Moved whole m.now.main (exact from.at) (exact at) (exact out ⊞ exact from.at) }
+{
+    let past = parts::since(at, from)?;
+    if whole {
+        if let Main::Shared(x) = &m.main {
+            return landed(past, at, from, x);
+        }
+    }
+    Some(past)
+}
+
+// Whether the motion has not ended before it begins. Words of a motion that was planned never have.
+#[inline(always)]
+#[total]
+fn forward(m: &Main) -> bool
+    ensures { result ≡ true → (t : _) → t ≺ qzero → UnderwayAt m.now t }
+{
+    match m {
+        Main::Own(x) => 0 < x.j && x.j < SIGN && wellformed(x),
+        Main::Shared(x) => x.t < SIGN,
+    }
+}
+
+// The same from pairs of floats, for a motion with a way back.
+#[inline(never)]
+#[total]
+fn reading_led(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
+    requires { Regular cycle × (m.now.lead.kind ≢ 0) }
+    ensures { Each result λ out. Reads whole m.now clock.now cycle out }
+{
+    let at = paired(clock, cycle)?;
+    let past = passed(m, at, parts::paired(&m.lead)?, whole)?;
+    if above(past, 0.0) {
+        return reading_at(&m.main, past, false);
+    }
+    if !below(past, 0.0) || !forward(&m.main) {
+        return None;
+    }
+    let back = reading_at(&Main::Own(led(&m.lead)), at, false)?;
+    Some((back.0, false, back.2))
+}
+
+// The same from pairs of floats.
 #[total]
 fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
     requires { Regular cycle }
     ensures { Each result λ out. Reads whole m.now clock.now cycle out }
 {
     if m.lead.kind != 0 {
-        return None;
+        return reading_led(m, clock, cycle, whole);
     }
     within::reading(&m.main, clock, cycle, whole)
 }

@@ -456,9 +456,12 @@ use ramps::guess::Lead;
 
 == rattle/motion/src/jerk.rt
 #![dialect(Rattle)]
+use pairs::pair::exactly;
 use ramps::input::finite;
 use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times };
 use crate::input::Error;
+use crate::quick;
+use crate::rate::signed;
 use crate::sample::{ Trajectory, phase, wellformed };
 ghost { from Rattle.motion.specs.Jerk use Bounded, Jerked, Later, Over, Still, Turning, Under };
 ghost { from Rattle.motion.specs use sign };
@@ -1059,23 +1062,23 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 == rattle/motion/src/stop.rt
 #![dialect(Rattle)]
 use ramps::input::{ finite, within_counted };
-use ramps::nat::{ at_most_counted, constant_counted, copy_counted, decode_counted, minus_counted, plus_counted
-  , sub_counted, D };
+use ramps::nat::{ at_most, at_most_counted, constant, constant_counted, copy, copy_counted, decode,
+  decode_counted, minus, minus_counted, plus, plus_counted, sub, sub_counted, times, D };
 use crate::checked::velocity_counted;
-use crate::extended::{ ramp, usual_counted };
+use crate::extended::{ ramp, usual, usual_counted };
 use crate::input::{ Control, Error, Input, Limits, State };
 use crate::plan::{ INFINITY, plan, product };
 use crate::reason::{ acceleration_within_counted, turns_counted };
 use crate::sample::Trajectory;
 use crate::sides::{ even, speed_allowed, speed_low };
 ghost { from Rattle.motion.specs use Size, value };
-ghost { from Rattle.motion.specs.Sides use even as even_as };
+ghost { from Rattle.motion.specs.Sides use even as even_as, Inside as Between };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs.Answer use Planned, Safe };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost
-  { from Rattle.motion.specs.Stop use At-rest as At_rest, Fine, Halts, Inside, Inside-sides as Inside_sides,
-  Ordinary, Slack, Steady, Stops, Under-limits as Under_limits, halt as halted }
+  { from Rattle.motion.specs.Stop use At-rest as At_rest, Between-speeds as Between_speeds, Brakeable, Fine, Halts
+  , Inside, Ordinary, Slack, Slow-enough as Slow_enough, Stops, Under-limits as Under_limits, halt as halted }
   ;
 ghost
   { from Rattle.motion.specs.Stop use start-at as start_at, peak-at as peak_at, end-at as end_at, speed-at as
@@ -1707,6 +1710,23 @@ pub mod Curving
 pub mod Beside
 pub mod Halting
 pub mod Pulled
+pub mod Floats
+pub mod Formed
+pub mod Served
+pub mod Ruled
+pub mod Same
+pub mod Path
+pub mod Reals
+pub mod Calm
+pub mod Finish
+pub mod Flat
+pub mod Follows
+pub mod Moderate
+pub mod PlainSafe
+pub mod JerkSafe
+pub mod Levels
+pub mod Caps
+pub mod Nearby
 
 == rattle/motion/specs/Lib.antt
 pub mod Lemmas
@@ -4309,21 +4329,22 @@ Ramped i (Err _) =
   ⊥
 
 == rattle/motion/specs/Stop.antt
-from RattleGenerated.Prelude use Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
 from RattleFloats.Ieee use Float, binary64, of_bits
 from RattleFloats.Value use underflow_error, unit_error, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use Turns
-from reals.Rational.Rat use ℚ, abs, leb, nat, neg, ◌/◌, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌
-  as ◌⊟◌
+from reals.Rational.Rat use ℚ, abs, leb, nat, ◌/◌, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as
+  ◌⊞◌, ◌-◌ as ◌⊟◌
 from Rattle.motion.types use Velocity, input-Input, input-Error, InvalidInput, input-State, input-Limits,
   sample-Trajectory
 from Rattle.motion.specs use value, Finite, Limit, Within, Accelerates, Speeds, Lasting, Ends-a, Ends-v, Size,
   full, initial, phase, signed
-from Rattle.motion.specs.Answer use Always, Planned, Safe
-from Rattle.motion.specs.Sides use Inside as Between, Speed-allowed, Speeds-in, even, v-low
+from Rattle.motion.specs.Answer use Always, Planned
+from Rattle.motion.specs.Sides use Speed-allowed, Speeds-in, Within-sides, even, sided, v-low, Inside as
+  Between
 abbrev pub zero : Float
 zero =
   of_bits binary64 0
@@ -4419,27 +4440,29 @@ Exactly s l tr =
   × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val
   l.j_max)
   × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
-abbrev pub Calms : (u b l h j : ℚ) → Type 0
-Calms u b l h j =
-  let two =
-  nat 2 ⊠ j in
-  Between u l h
-  × (Q0 ≼ b → two ⊠ u ⊞ b ⊠ b ≼ two ⊠ h)
-  × (b ≼ Q0 → neg (two ⊠ l) ≼ two ⊠ u ⊟ b ⊠ b)
-abbrev pub Inside-sides : input-State → input-Limits → Type 0
-Inside-sides s l =
-  (Limit (to_bits l.v_max)
-  × Limit (v-low l)
+abbrev pub Brakeable : input-State → input-Limits → Type 0
+Brakeable s l =
+  let j =
+  value (to_bits l.j_max) in
+  let u =
+  value (to_bits s.v) in
+  let b =
+  value (to_bits s.a) in
+  (Finite (to_bits s.v)
+  × Finite (to_bits s.a))
+  × (Limit (v-low l)
+  × Limit (to_bits l.v_max)
   × Limit (to_bits l.a_max)
   × Limit (to_bits l.j_max))
-  × Calms (value (to_bits s.v)) (value (to_bits s.a)) (value (v-low l)) (value (to_bits l.v_max)) (value (
-  to_bits l.j_max))
+  × Between u (value (v-low l)) (value (to_bits l.v_max))
+  × (Q0 ≼ b → nat 2 ⊠ j ⊠ u ⊞ b ⊠ b ≼ nat 2 ⊠ j ⊠ value (to_bits l.v_max))
+  × (b ≼ Q0 → qneg (nat 2 ⊠ j ⊠ value (v-low l)) ≼ nat 2 ⊠ j ⊠ u ⊟ b ⊠ b)
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) =
   Always (halt s l) tr
   × (even l ≡ true → Inside s l → Exactly s l tr)
-  × (even l ≡ false → Safe (halt s l) (Ok tr)
-  × (Inside-sides s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max))))
+  × (sided (halt s l) ≡ true → Within-sides (halt s l) tr)
+  × (even l ≡ false → Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
 Halts s l (Err e) =
   ⊤
 abbrev pub turned : sample-Trajectory → ℚ → ℚ
@@ -4474,28 +4497,24 @@ Under-limits peak end first second last a v =
   × Size second v
   × Size (last ⊞ end ⊠ end) v
   × Size (last ⊟ end ⊠ end) v
-abbrev pub Swept : (first second last end low up : ℚ) → Type 0
-Swept first second last end low up =
-  Between first low up
-  × Between second low up
-  × (neg low ≼ last)
-  × (last ⊞ end ⊠ end ≼ up)
-abbrev pub Steady : sample-Trajectory → input-Limits → Type 0
-Steady tr l =
-  let twice =
-  nat 2 ⊠ value (to_bits l.j_max) in
-  let low =
-  twice ⊠ value (v-low l) in
-  let up =
-  twice ⊠ value (to_bits l.v_max) in
-  let down =
-  eqb tr.flip 1 in
-  (Plain-word tr.w0
-  × Plain-word tr.w1
-  × Plain-word tr.w2)
-  × (tr.j ≡ to_bits l.j_max)
-  × Swept (first-at tr tr.w0) (second-at tr tr.w0 tr.w1) (last-at tr tr.w0 tr.w1 tr.w2) (end-at tr tr.w0 tr.w2
-  ) (cond down up low) (cond down low up)
+abbrev pub faced : Bool → ℚ → ℚ → ℚ
+  × ℚ
+faced down l h =
+  cond down (h, l) (l, h)
+abbrev pub Between-speeds : (end first second last : ℚ) → ℚ
+  × ℚ → Type 0
+Between-speeds end first second last b =
+  Between first b.0 b.1
+  × Between second b.0 b.1
+  × Between (last ⊞ end ⊠ end) b.0 b.1
+  × Between (last ⊟ end ⊠ end) b.0 b.1
+abbrev pub Slow-enough : sample-Trajectory → input-Limits → Type 0
+Slow-enough tr l =
+  let j =
+  nat 2 ⊠ value tr.j in
+  (value (to_bits l.j_max) ≼ value tr.j)
+  × Between-speeds (end-at tr tr.w0 tr.w2) (first-at tr tr.w0) (second-at tr tr.w0 tr.w1) (last-at tr tr.w0
+  tr.w1 tr.w2) (faced (eqb tr.flip 1) (j ⊠ value (v-low l)) (j ⊠ value (to_bits l.v_max)))
 abbrev pub Slack : ℚ → ℚ → ℚ
 Slack k limit =
   k ⊠ limit ⊞ (4 // (2 ^ 1075)) ⊠ cond (leb limit (nat 1)) (nat 1) limit

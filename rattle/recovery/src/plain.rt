@@ -1,0 +1,106 @@
+#![dialect(Rust)]
+
+// What doubles tell of a way back, with more to spare than their sums lose. Where they do not, pairs are asked.
+
+use pairs::exact::Pair;
+
+ghost { from Rattle.pairs.specs use IsSize, Upto, Within, exact as sum, power, val };
+ghost { from reals.Rational.Rat use abs, neg, 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+
+const SIGN: u64 = 9223372036854775808;
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
+// 2^-40, far more than a few roundings lose of a number.
+const SHARE: f64 = 0.0000000000009094947017729282379150390625;
+// 2^49, whose square is far below 2^100.
+const LARGE: f64 = 562949953421312.0;
+// 2^-7.
+const BIT: f64 = 0.0078125;
+
+// Whether the size of this word is below 2^100.
+#[total]
+#[inline(always)]
+pub fn moderate(bits: u64) -> bool
+    ensures { result ≡ true → specs.Moderate bits }
+{
+    bits % SIGN < TOP
+}
+
+// Whether the way back from the speed v and the acceleration a begins with a falling acceleration: `top` is the limit of the speed that it falls to,
+// n and p are those of the acceleration.
+#[total]
+#[inline(always)]
+pub fn plainly_falls(v: f64, a: f64, top: f64, n: f64, p: f64, j: f64) -> Option<bool>
+    requires { Upto 100 v × Upto 100 a × Upto 100 top × Upto 100 n × Upto 100 p × Upto 100 j }
+    ensures { result ≡ Some true → specs.Falls (val v) (val a) (val top) (val n) (val p) (val j) }
+    ensures back { result ≡ Some false → specs.Stays (val v) (val a) (val top) (val n) (val p) (val j) }
+{
+    if a > p {
+        return Some(true);
+    }
+    if a < n {
+        return Some(false);
+    }
+    if a < 0.0 {
+        return Some(v > top);
+    }
+    let (fast, square) = (j * (v - top), 0.5 * (a * a));
+    let lost = SHARE * (fast.abs() + square) + SHARE * SHARE;
+    let w = fast + square;
+    if w > lost { Some(true) } else if w < -lost { Some(false) } else { None }
+}
+
+// Whether both limits of the acceleration can be reached and left within half the distance of those of the speed.
+#[total]
+#[inline(always)]
+pub fn roomy(v_min: f64, v_max: f64, a_min: f64, a_max: f64, j: f64) -> bool
+    requires { Upto 100 v_min × Upto 100 v_max × Upto 100 a_min × Upto 100 a_max × Upto 100 j }
+    ensures {
+        result ≡ true → (val a_max ⊠ val a_max ≼ (val j ⊞ val j) ⊠ (val v_max ⊟ val v_min)) × (val a_min ⊠ val a_min ≼ (val j ⊞ val j) ⊠ (val v_max ⊟ val v_min))
+    }
+{
+    let space = j * (v_max - v_min);
+    SHARE < space && a_max * a_max < space && a_min * a_min < space
+}
+
+// Whether x ≤ y for any numbers that these pairs are at most so far off, unless that is 2^100.
+#[total]
+#[inline(always)]
+pub fn ordered(x: (Pair, f64), y: (Pair, f64)) -> Option<bool>
+    requires { specs.Seen-about x × specs.Seen-about y }
+    ensures { (a b : _) → result ≡ Some true → specs.Is-about x a → specs.Is-about y b → a ≼ b }
+    ensures back { (a b : _) → result ≡ Some false → specs.Is-about x a → specs.Is-about y b → b ≺ a }
+{
+    let (left, right) = (x.0.high, y.0.high);
+    let lost = SHARE * (left.abs() + right.abs()) + 2.0 * (x.1 + y.1) + SHARE * SHARE;
+    if right - left > lost {
+        Some(true)
+    } else if left - right > lost {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+// Whether x is surely at most 7000 y, for y > 0.
+#[total]
+#[inline(always)]
+pub fn well_below(x: (Pair, f64), y: (Pair, f64)) -> bool
+    requires { specs.Seen-about x × specs.Seen-about y }
+    ensures { (a b : _) → result ≡ true → specs.Is-about x a → specs.Is-about y b → a ≼ (7000 // 1) ⊠ b }
+{
+    let unit = y.0.high;
+    SHARE < unit && x.0.high < 4096.0 * unit && x.1 < unit && y.1 < BIT * unit
+}
+
+// Whether (a + √w) / j is surely at most 7000 s.
+#[total]
+#[inline(always)]
+pub fn soon_over(a: (Pair, f64), w: (Pair, f64), j: (Pair, f64)) -> bool
+    requires { specs.Seen-about a × specs.Seen-about w × specs.Seen-about j }
+    ensures { (b x k : _) → result ≡ true → specs.Is-about a b → specs.Is-about w x → specs.Is-about j k → specs.Brief-ramp b x k }
+{
+    let unit = j.0.high;
+    let far = 2048.0 * unit;
+    SHARE < unit && unit < LARGE && a.0.high < far && w.0.high < far * far && a.1 < unit && w.1 < unit * unit && j.1 < BIT * unit
+}

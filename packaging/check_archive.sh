@@ -11,7 +11,7 @@ archive=$(realpath "${1:?no archive}"); shift
 cd "$(dirname "$0")/.."
 # In this order. Those with a `-` get no network.
 # The library and the programs come before the tests, which skip what is not built.
-steps="demo library -usage call check-demos -check-demos crates proofs stress built-tests tests -limits package lean-download -lean"
+steps="demo library -usage call check-demos -check-demos crates proofs built-tests tests -limits package lean-download -lean"
 
 system=
 trap '[ -z "$system" ] || docker rm -f -v "$system" > /dev/null

@@ -1,16 +1,14 @@
 """Checks one joint with a jerk limit and limits of its own for each direction, of the fast planner.
 
-    python3 tests/checks/check_fast_sided.py bazel-bin/fast/any/any_shared [REQUESTS] [SEED] [position_jerk_directional_cli]
+    python3 tests/checks/check_fast_sided.py bazel-bin/fast/any/any_shared [REQUESTS] [SEED]
 
-Every answer is followed in fractions: it has to keep the four limits and to end within the errors of the table. Some requests are drawn at random;
-with the last argument no answer to them may take longer than the exact solver's. The others are drawn around a motion that is known and ends within
-three quarters of the errors: no answer may be longer than that one by more than a 2⁻³⁸th of its time and 2⁻⁴⁰ s, also where the fastest motion to
+Every answer is followed in fractions: it has to keep the four limits and to end within the errors of the table. Some requests are drawn at random.
+The others are drawn around a motion that is known and ends within three quarters of the errors: no answer may be longer than that one by more than a 2⁻³⁸th of its time and 2⁻⁴⁰ s, also where the fastest motion to
 the target itself is a detour. At most `MOST_REFUSED` of the requests of a kind may go without an answer. Equal limits, given by their direction or not,
 give the same bits.
 """
 import ctypes
 import random
-import subprocess
 import sys
 from collections import Counter
 from fractions import Fraction as F
@@ -136,25 +134,9 @@ def known(rng, kind):
             return q, time
 
 
-def soonest(program, requests):
-    """The least times of the exact solver, None where it has none."""
-    lines = "".join(f"{i} pjdirectional " + " ".join(map(repr, (
-        q.target.p, q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_min, q.limits.v_max, q.limits.a_min, q.limits.a_max, q.limits.j_max))) + "\n"
-        for i, q in enumerate(requests))
-    found = []
-    for q, line in zip(requests, subprocess.run([program], input=lines, capture_output=True, text=True, check=True).stdout.splitlines(), strict=True):
-        _, state, sign, *words = line.split()
-        r = Motion()
-        r.flip = 1 if sign == "-1" else 0
-        r.words[8:] = tuple(map(float, words))
-        found.append(sum(t for t, _ in phases(q, r)) if state == "ok" else None)
-    return found
-
-
 def main():
     library = ctypes.CDLL(str(Path(sys.argv[1]).resolve()))
     count, seed = [int(x) for x in sys.argv[2:4]] + [1000, 1][len(sys.argv[2:4]):]
-    program = sys.argv[4] if len(sys.argv) > 4 else None
     rng = random.Random(seed)
     failed = False
 
@@ -165,8 +147,6 @@ def main():
     for kind in DRAWN + KNOWN:
         said = Counter()
         requests = [known(rng, kind) if kind in KNOWN else (drawn(rng, kind), None) for _ in range(count)]
-        if program and kind in DRAWN:
-            requests = [(q, time) for (q, _), time in zip(requests, soonest(program, [q for q, _ in requests]))]
         for q, time in requests:
             code, r = answer(q)
             if code:

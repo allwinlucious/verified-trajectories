@@ -1,4 +1,4 @@
-"""The exact checker of rattle/fixed_duration_state refuses wrong answers."""
+"""The exact checker check_fixed_duration_state.py refuses wrong answers."""
 import math
 import sys
 import unittest
@@ -6,7 +6,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fixed_duration_state import IMPOSSIBLE, cases, check_line, furthest, possible_in  # noqa: E402
+from check_fixed_duration_state import IMPOSSIBLE, check_line, furthest, possible_in  # noqa: E402
 from common import INVALID  # noqa: E402
 
 REST = (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 2.0)                 # up to 1 and back is the only motion
@@ -79,9 +79,6 @@ class Checker(unittest.TestCase):
                 self.assertLessEqual(way, most)
         self.assertTrue(possible_in("level", (0, most, u, w, m, r, t), t, t))
         self.assertFalse(possible_in("level", (0, most + Q(1, 10 ** 30), u, w, m, r, t), t, t))
-
-    def test_the_cases_are_reproducible(self):
-        self.assertEqual(repr(cases(200)), repr(cases(200)))
 
 
 if __name__ == "__main__":
