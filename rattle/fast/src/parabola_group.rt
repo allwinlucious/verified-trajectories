@@ -1,11 +1,11 @@
 #![dialect(Rust)]
 
-//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take.
+//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take, but for a 2^-48th.
 //!
 //! No joint is shorter than its one ramp. From the longest of these on, each step leaves one blocked stretch of a joint for good, and there are
 //! two for a joint. Only a proved step is taken, so the stretches themselves are trusted for nothing.
 
-use pairs::once::{by, larger, minus, size};
+use pairs::once::{by, larger, minus, size, smaller};
 
 use crate::one_check::sound;
 use crate::parabola::{self, Bow};
@@ -14,11 +14,11 @@ use crate::plain_check::Plain;
 /// One joint: its request, its limits of the speed, its tolerance and the times that each direction blocks.
 #[derive(Copy, Clone, Drop)]
 pub struct Arch {
-    pub p: Plain,
-    pub up: f64,
-    pub down: f64,
-    pub k: f64,
-    pub gaps: [(f64, f64); 2],
+    p: Plain,
+    up: f64,
+    down: f64,
+    k: f64,
+    gaps: [(f64, f64); 2],
 }
 
 impl Arch {
@@ -109,7 +109,8 @@ fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> (f64, f64)
     (sure, time)
 }
 
-/// The first time that all joints can take, and their motions.
+/// A time that all joints can take, with their motions: no time at which all have a motion that counts is shorter by more than a 2^-48th.
+/// None says nothing of the request, and `out` may hold some motions then.
 #[total]
 pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
     where l >= 1, logic l
@@ -120,7 +121,7 @@ pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
 {
     let least = ramps(all);
     // More than `least` takes off, so that the longest ramp fits.
-    let (mut sure, mut time) = (least, by(1.0000000000000018, least));
+    let (mut sure, mut time) = (least, smaller(by(1.0000000000000018, least), 8192.0));
     if !(sound(time) & (time >= 0.0) & (time <= 8192.0)) {
         return None;
     }
