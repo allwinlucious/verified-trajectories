@@ -8,7 +8,7 @@ use pairs::pair::{above, subtract};
 
 use crate::level::{Row, Sums, View, view};
 use crate::gaps::first;
-use crate::near::{Found, NONE, balanced, fastest, pulse, right_from, span, summed, unbeaten};
+use crate::near::{balanced, fastest, pulse, right_from, span, summed, unbeaten};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{LASTS, Limits, State, Stretch, accept, bounded, faults, onward, stretch, turned};
 use crate::plain::Joint;
@@ -39,10 +39,10 @@ pub fn done<level l>(s: &Sums, v: &View, time: Pair, row: &Row, near: bool) -> P
     Plan { down: v.down, back: v.back, row: *row, time: smaller(span(s, v, time) / s.jerk, 7000.0), near, jerk: s.jerk }
 }
 
-/// The plan of a motion that the search found, if that answers. `at` is the stretch of the request in the reading `seen`.
+/// The plan of a motion in the reading `from`, if that answers. `at` is the stretch of the request in the reading `seen`.
 #[inline(always)]
 #[total]
-fn answer<level l>(s: &Sums, x: &Found, seen: &View, at: &Stretch, close: bool) -> Option<Plan>
+fn answer<level l>(s: &Sums, from: &View, found: &Row, seen: &View, at: &Stretch, close: bool) -> Option<Plan>
     where l >= 1, logic l
     requires {
         specs.Held s.now
@@ -50,13 +50,43 @@ fn answer<level l>(s: &Sums, x: &Found, seen: &View, at: &Stretch, close: bool) 
     }
     ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
 {
-    let v = view(s, x.v.down);
-    let row = turned(v.back != x.v.back, &x.row);
+    let v = view(s, from.down);
+    let row = turned(v.back != from.back, found);
     if !bounded(&row) {
         return None;
     }
     let time = summed(&row);
     if right_from(s, &v, time, &row, seen, at, close) { Some(done(s, &v, time, &row, at.near)) } else { None }
+}
+
+/// The first of these motions that answers, one in each direction.
+#[inline(always)]
+#[total]
+fn either<level l>(s: &Sums, seen: &View, at: &Stretch, rows: Option<[Row; 2]>) -> Option<Plan>
+    where l >= 1, logic l
+    requires {
+        specs.Held s.now
+        × ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now)
+    }
+    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
+{
+    let [up, low] = rows?;
+    let v = view(s, false);
+    let row = turned(v.back, &up);
+    if let Some(p) = answer(s, &v, &row, seen, at, true) {
+        return Some(p);
+    }
+    let v = view(s, true);
+    let row = turned(v.back, &low);
+    answer(s, &v, &row, seen, at, true)
+}
+
+/// The peak in this direction that is over at once.
+#[inline(always)]
+#[total]
+fn short(s: &Sums, down: bool) -> Row {
+    let v = view(s, down);
+    turned(v.back, &pulse(s, &v))
 }
 
 /// From rest to rest the level 0 is the first and does not reach the target. Then nothing may be missed, and this is the fastest motion.
@@ -93,7 +123,7 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     let (v, at) = stretch(&s, false);
     let quick = fastest(&s, v, &at);
     if let Some(x) = &quick {
-        if let Some(p) = answer(&s, x, &v, &at, false) {
+        if let Some(p) = answer(&s, &x.v, &x.row, &v, &at, false) {
             return Ok(p);
         }
     }
@@ -104,42 +134,34 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     if let Some(x) = &quick {
         // A motion that ends beside the target may last a hair less, but one to the target is too long. If that takes much longer, the
         // target may be next to a jump of the least time.
-        if (whole <= 7000.0000000001 * s.jerk) && above(subtract(subtract(x.time, two_sum(v.b, -v.f)), two_prod(7000.0, s.jerk)), 0.0) {
+        if (whole <= 7000.0000000001 * s.jerk)
+            && bounded(&x.row)
+            && above(subtract(subtract(summed(&x.row), two_sum(v.b, -v.f)), two_prod(7000.0, s.jerk)), 0.0)
+        {
             return refused;
         }
     } else if (at.why == 0) & (at.ends == 0) {
         // Where a hold just begins, the root is on the edge of its formula and has no certain neighbours: it is taken as it is.
         let row = words(&v, s.speed.high, &root, Pair { high: long, low: 0.0 });
-        if let Some(p) = answer(&s, &Found { v, row, time: summed(&row), root: NONE }, &v, &at, false) {
+        if let Some(p) = answer(&s, &v, &row, &v, &at, false) {
             return Ok(p);
         }
     }
-    let answers = |rows: Option<[Row; 2]>| {
-        let rows = rows?;
-        for down in [false, true] {
-            let v = view(&s, down);
-            let row = turned(v.back, &rows[down as usize]);
-            let x = Found { v, row, time: summed(&row), root: NONE };
-            if let Some(p) = answer(&s, &x, &v, &at, true) {
-                return Some(p);
-            }
-        }
-        None
-    };
     // It may only just get there, so first nearly all counts that the check allows. A motion that is over at once gets a peak that is as good
     // as exact, and then counts what surely passes the check.
-    let short = |down: bool| {
-        let v = view(&s, down);
-        turned(v.back, &pulse(&s, &v))
-    };
-    if let Some(p) = answers(first(&s, 0.9)).or_else(|| answers(Some([short(false), short(true)]))).or_else(|| answers(first(&s, 0.84))) {
+    if let Some(p) = either(&s, &v, &at, first(&s, 0.9)) {
+        return Ok(p);
+    }
+    if let Some(p) = either(&s, &v, &at, Some([short(&s, false), short(&s, true)])) {
+        return Ok(p);
+    }
+    if let Some(p) = either(&s, &v, &at, first(&s, 0.84)) {
         return Ok(p);
     }
     for down in [false, true] {
-        let v = view(&s, down);
-        for row in balanced(&s, &v, false).into_iter().flatten() {
-            let x = Found { v, row, time: summed(&row), root: NONE };
-            if let Some(p) = answer(&s, &x, &v, &at, true) {
+        let w = view(&s, down);
+        for row in balanced(&s, &w, false) {
+            if let Some(row) = row && let Some(p) = answer(&s, &w, &row, &v, &at, true) {
                 return Ok(p);
             }
         }

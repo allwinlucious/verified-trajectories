@@ -5,7 +5,7 @@
 use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::filter::{difference, product, sum};
 use pairs::once::{by, double, fused, minus, more, opposite, plus, size, smaller};
-use pairs::pair::{above, add, below, divide, exactly, multiply, subtract};
+use pairs::pair::{above, add, below, exactly, multiply, subtract};
 
 use crate::clear::clear;
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
@@ -898,26 +898,60 @@ fn look<level l>(o: &Bow, t: f64) -> Look
     Look { fast, past, pace, hair, mist: mist(o, t, square, run, 5.329070518200751e-15), haze: product(4.0, hair) }
 }
 
+/// By how much the first ramp up to the peak and the last one down from it change the acceleration, in twice the digits.
+#[inline(always)]
+#[total]
+fn legs<level l>(o: &Bow, t: f64) -> (Pair, Pair)
+    where l >= 1, logic l
+    requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures sizes { specs.Within 60 result.0 × specs.Within 60 result.1 }
+    ensures legs { specs.Bow-fair o.now (specs.val t) → specs.Legs o.now (specs.val t) (specs.exact result.0) (specs.exact result.1) }
+{
+    let long = exactly(t);
+    let (before, after) = (two_sum(o.cap, -o.b), two_sum(o.cap, -o.f));
+    if above(subtract(long, add(before, after)), 0.0) {
+        return (before, after);
+    }
+    let off = two_sum(o.b, -o.f);
+    let half = exactly(0.5);
+    (multiply(subtract(long, off), half), multiply(add(long, off), half))
+}
+
+/// A third, to 107 digits.
+const THIRD: Pair = Pair { high: 0.3333333333333333, low: 1.850371707708594e-17 };
+
+/// Twice how far such ramps get in the time t from the acceleration b on, without the speed at the start.
+#[inline(always)]
+#[total]
+fn bent<level l>(b: f64, t: f64, first: Pair, last: Pair) -> Pair
+    where l >= 1, logic l
+    requires { specs.Upto 31 b × specs.Moment t × specs.Within 60 first × specs.Within 60 last }
+    ensures bent { specs.Within 260 result × specs.Bent-near (specs.val b) (specs.val t) (specs.exact first) (specs.exact last) (specs.exact result) }
+{
+    let long = exactly(t);
+    let square = multiply(long, long);
+    let rest = subtract(long, first);
+    let up = multiply(first, add(square, multiply(rest, add(long, rest))));
+    let down = multiply(last, multiply(last, last));
+    add(multiply(square, exactly(b)), multiply(subtract(up, down), THIRD))
+}
+
 /// The same look with the place in twice the digits: only what the numbers of the request are rounded by is left of its rounding.
 #[inline(never)]
 #[total]
 fn closely<level l>(o: &Bow, t: f64, y: &Look) -> Look
     where l >= 1, logic l
     requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures sizes { specs.Look-sized y.now → specs.Look-sized result }
+    ensures looks {
+        (q : _) (down : _) → specs.Sound q → specs.Bowed q down o.now → specs.From-ramp q (specs.val t) → specs.Looks q down (specs.val t) y.now
+        → specs.Looks q down (specs.val t) result
+    }
 {
-    let (b, long) = (exactly(o.b), exactly(t));
-    let (before, after) = (two_sum(o.cap, -o.b), two_sum(o.cap, -o.f));
-    let hold = subtract(long, add(before, after));
-    let off = two_sum(o.b, -o.f);
-    let half = |x: Pair| Pair { high: product(0.5, x.high), low: product(0.5, x.low) };
-    let (first, last) = if above(hold, 0.0) { (before, after) } else { (half(subtract(long, off)), half(add(long, off))) };
-    let rest = subtract(long, first);
-    let square = two_prod(t, t);
-    let cubes = subtract(multiply(first, add(square, multiply(rest, add(long, rest)))), multiply(last, multiply(last, last)));
-    let bend = add(multiply(b, square), divide(cubes, exactly(3.0)));
-    let past = add(subtract(two_prod(product(2.0, o.u), t), exactly(o.way)), bend);
-    let run = product(product(2.0, o.u), t);
-    Look { past: past.high, mist: mist(o, t, product(t, t), run, 6.661338147750939e-16), ..*y }
+    let (first, last) = legs(o, t);
+    let run = multiply(exactly(product(2.0, o.u)), exactly(t));
+    let past = add(subtract(run, exactly(o.way)), bent(o.b, t, first, last));
+    Look { past: past.high, mist: mist(o, t, product(t, t), run.high, 6.661338147750939e-16), ..*y }
 }
 
 /// Whether the target is surely faster than this motion by more than `may`.
@@ -971,6 +1005,23 @@ pub struct Peaks {
     pub rising: bool,
 }
 
+/// Whether the two motions, and so all between, end short of the place of the target, or one so far beyond that the others do too.
+#[inline(always)]
+#[total]
+fn clear_of<level l>(x: &Peaks, first: &Look, last: &Look, wide: f64, bent: f64, back: f64, on: f64, long: f64) -> bool
+    where l >= 1, logic l
+    requires {
+        specs.Look-sized first.now × specs.Look-sized last.now × specs.Moment x.now.from × specs.Moment x.now.to × specs.Wide-by wide × specs.Bend bent
+        × specs.Upto 300 back × specs.Upto 300 on × specs.Moment long
+    }
+    ensures clear {
+        result ≡ true → (specs.Early first.now x.now.from wide bent × specs.Early last.now x.now.to wide bent)
+        ⊎ (specs.Later first.now x.now.from wide bent back long ⊎ specs.Later last.now x.now.to wide bent on long)
+    }
+{
+    (early(first, x.from, wide, bent) & early(last, x.to, wide, bent)) | later(first, x.from, wide, bent, back, long) | later(last, x.to, wide, bent, on, long)
+}
+
 /// Whether none of these motions that is shorter than `time` ends within `may` of the target's speed and, for each second, of its place. `from`
 /// and `to` are guesses of the first and the last that ends within that of the speed.
 #[total]
@@ -1007,10 +1058,8 @@ fn apart<level l>(o: &Bow, x: &Peaks, time: f64, may: f64, close: bool) -> bool
     let bent = if after0 | (sum(x.from, sum(o.b, product(0.3333333333333333, o.f))) > slip) { 0.0 } else { size(product(product(2.000001, sum(size(o.f), slip)), product(long, long))) };
     let wide = size(by(2.000000000004, may));
     let (back, on) = (difference(sum(first.haze, wide), first.pace), sum(sum(last.pace, last.haze), wide));
-    let off = |first: &Look, last: &Look| (early(first, x.from, wide, bent) & early(last, x.to, wide, bent))
-        | later(first, x.from, wide, bent, back, long)
-        | later(last, x.to, wide, bent, on, long);
-    off(&first, &last) || close && off(&closely(o, x.from, &first), &closely(o, x.to, &last))
+    clear_of(x, &first, &last, wide, bent, back, on, long)
+        || close && clear_of(x, &closely(o, x.from, &first), &closely(o, x.to, &last), wide, bent, back, on, long)
 }
 
 /// The sum of the two, which is above 0, rounded down or up.
