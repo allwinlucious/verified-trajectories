@@ -13,13 +13,14 @@ use ramps::nat::{at_most_counted, constant_counted, decode_counted, plus_counted
 use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
 use crate::sample::Trajectory;
+use crate::sides::enough;
 
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
+ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
 ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -974,16 +975,30 @@ fn below(low: f64, high: f64) -> f64
     if low == 0.0 { high } else { -low }
 }
 
-// The limit that counts for the speed x of a start, and for y, which is left without its acceleration and is off by up to `lost`.
+// The smallest number that holds the limit, the speed u of a start and what is left of that without the acceleration a.
 #[total]
-fn lifted(x: f64, y: f64, limit: f64, lost: f64) -> f64
-    ensures over { IsFinite result → IsFinite x → IsFinite limit → (val limit ≼ val result) × (val x ≼ val result) }
-    ensures finite { IsFinite x → IsFinite limit → Fair y → Modest lost → IsFinite result }
-    ensures near { IsFinite result → IsFinite x → Clause.Limit limit → Fair y → Modest lost → Lifted_to (val x) (val y) (val limit) (val lost) (val result) }
-    ensures left { IsFinite result → IsFinite x → Clause.Limit limit → Fair y → Modest lost → val y ≼ val result ⊞ (1 // (2 ^ 50)) ⊠ val result }
+fn needed(u: f64, a: f64, limit: f64, jerk: f64) -> f64
+    ensures {
+        IsFinite result → IsFinite u → IsFinite a → Clause.Limit limit → Clause.Limit jerk
+            → Lifted_to (1 // (2 ^ 51)) (val u) (val a) (val limit) (val jerk) (val result)
+    }
+    ensures finite { Ordinary u → Ordinary a → Clause.Limit limit → Clause.Limit jerk → IsFinite result }
 {
-    let own = most(limit, x);
-    if y + lost < own { own } else { up(most(own, y + lost)) }
+    f64::from_bits(enough(most(limit, u).to_bits(), u.to_bits(), a.to_bits(), jerk.to_bits()))
+}
+
+// The limit that counts for such a start. A raised one is a share of itself above what is needed, since the planner may find no motion where the
+// two are hardly apart. It never is a share of the limit of the other direction, which can be more than all of this one.
+#[total]
+fn lifted(u: f64, a: f64, limit: f64, jerk: f64) -> f64
+    ensures {
+        IsFinite result → IsFinite u → IsFinite a → Clause.Limit limit → Clause.Limit jerk
+            → Lifted_to (1 // (2 ^ 46)) (val u) (val a) (val limit) (val jerk) (val result)
+    }
+    ensures finite { Ordinary u → Ordinary a → Clause.Limit limit → Clause.Limit jerk → IsFinite result }
+{
+    let m = needed(u, a, limit, jerk);
+    if most(limit, u) < m { up(m) } else { m }
 }
 
 /// `wider` for limits that differ: a start that `check` lets pass is past a limit by no more than a hair of the larger one of the two.
@@ -999,12 +1014,9 @@ pub fn wider_sides(start: &State, l: &Limits) -> Limits
     if l.j_max.to_bits() == INFINITY {
         return Limits { v_max: most(l.v_max, start.v), v_min: -most(-l.v_min, -start.v), ..*l };
     }
-    let left = start.v + start.a * start.a.abs() / (2.0 * l.j_max);
-    // The speeds in `left` are as large as the larger limit, and so is what it loses.
-    let lost = 2e-15 * most(l.v_max, -l.v_min);
     Limits {
-        v_max: lifted(start.v, left, l.v_max, lost), a_max: most(l.a_max, start.a), j_max: l.j_max,
-        v_min: -lifted(-start.v, -left, -l.v_min, lost), a_min: -most(-l.a_min, -start.a),
+        v_max: lifted(start.v, start.a, l.v_max, l.j_max), a_max: most(l.a_max, start.a), j_max: l.j_max,
+        v_min: -lifted(-start.v, -start.a, -l.v_min, l.j_max), a_min: -most(-l.a_min, -start.a),
     }
 }
 

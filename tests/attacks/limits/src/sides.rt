@@ -1,5 +1,8 @@
 #![dialect(Rattle)]
 
+use fast::{one, sided as directed};
+use fast::one_check::{Limits as Bounds, State as Point};
+use motion::checked::wider_sides;
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
 use motion::reason::check;
@@ -15,9 +18,11 @@ ghost { from Rattle.motion.specs.Stop use Halts, Stops };
 //    limits that it took.
 // `upper_stop` is the same for the stop.
 // `turned_away` answers InvalidInput, as for any limit that is not a number.
+// `lent` plans under a higher upper limit of the speed than the given one, though the start is within that. With 2⁻⁴⁶ of the lower one's size more
+//    a limit of 10⁻⁶ next to one of -10⁸ is 2.4 times as large.
 //
 // The move: from v = 0 and a = -1 to v = -5 with a_min = -1, a_max = 2 and j_max = 4. `upper_only` first takes 0.25 s down to the acceleration
-// -2; the right answer holds -1. The stop from v = 5 without acceleration goes down to -2 too, in 0.5 s. proofs/Sides.antt refuses all three answers.
+// -2; the right answer holds -1. The stop from v = 5 without acceleration goes down to -2 too, in 0.5 s. proofs/Sides.antt refuses all four answers.
 
 #[total]
 fn without(limits: &Limits) -> Limits
@@ -51,6 +56,13 @@ pub fn turned_away<level l>(input: &Input) -> Result<Trajectory, Error>
     if sided(input) { Err(Error::InvalidInput) } else { plan(input) }
 }
 
+#[total]
+pub fn lent<level l>(start: &Point, target: &Point, limits: &Bounds, more: f64) -> Result<one::Plan, u32>
+    where l >= 1, logic l
+{
+    directed::plan(start, target, &Bounds { v_max: more, ..*limits })
+}
+
 const HALF: u64 = 4602678819172646912;
 const QUARTER: u64 = 4598175219545276416;
 
@@ -79,4 +91,19 @@ fn a_stop_passes_the_lower_limit() {
     assert!(wrong.row == 1 && wrong.flip == 1 && wrong.a0 == 0 && wrong.j == (4.0f64).to_bits() && wrong.w0 == HALF && wrong.w2 == HALF);
     let Ok(right) = stop(&state, &limits()) else { assert!(false); return };
     assert!(right.row == 1 && right.flip == 1 && right.w0 == QUARTER && right.w2 == QUARTER);
+}
+
+#[test]
+fn a_small_limit_takes_a_share_of_the_large_one() {
+    let (start, target) = (Point { p: 0.0, v: 0.0, a: 0.0 }, Point { p: 0.0001, v: 0.0, a: 0.0 });
+    let limits = Bounds { v_max: 0.000001, a_max: 1.0, j_max: 1.0, v_min: -100000000.0, a_min: -1.0 };
+    let Ok(wrong) = lent(&start, &target, &limits, 0.00000242) else { assert!(false); return };
+    let Ok(right) = directed::plan(&start, &target, &limits) else { assert!(false); return };
+    assert!(right.time > 100.0 && wrong.time < 42.0);
+    // The start needs no other limit, also where the planner has asked for wider ones.
+    let same = wider_sides(&start, &limits);
+    assert!(same.v_max == limits.v_max && same.v_min == limits.v_min && same.a_max == limits.a_max && same.a_min == limits.a_min);
+    // A start past the limit by less than a share of the larger one gets what it needs and no more.
+    let past = wider_sides(&Point { p: 0.0, v: 0.00005, a: 0.0 }, &limits);
+    assert!(past.v_max == 0.00005 && past.v_min == limits.v_min);
 }

@@ -780,7 +780,7 @@ possible on that line, within the limits of the line (next promise).
 In `plan_axes`, `T` is the time of the slowest joint alone, or on a line that of the longest way under the limits of the line.
 
 The way that a joint has to go is `pf − p0` exactly, but for a joint with a jerk limit and no zero limit, and in `plan_axes`: there it
-is `pf − p0` rounded once to binary64. On a line this is about the reference and the limits of the line. The least times of the exact
+is `pf − p0` rounded once to binary64. By velocity the change is `vf − v0` exactly. On a line this is about the reference and the limits of the line. The least times of the exact
 and of the rounded way can differ by many binary64 numbers, where the least time is sensitive to the way or jumps.
 
 `T` can be later than the slowest joint needs alone, because that time may be blocked for another joint (chapter 1). `T` can also
@@ -886,6 +886,9 @@ that an answer may lose. The answer gives `k`.
 
 `T` is `k·cycle` rounded up to binary64. So count cycles, and do not compare `k·cycle`, computed in binary64, with `T`: for a
 cycle of 1 ms that comes out one cycle too long for about half of all counts.
+
+A hair can cost a whole cycle. From −2.567 to −2.045 m/s at 1 m/s² takes 523 cycles of 1 ms and not 522: the two binary64 numbers are
+`2.2·10⁻¹⁶ m/s` further apart than what 522 cycles are enough for, and a joint by velocity without a jerk limit may miss only half of that.
 
 - **Contract:** `fast mixed::plan_many` (`On-pace`, `Arrives-on`).
 - **Lean:** `DirectionalSync.discrete_search`.
@@ -1698,7 +1701,7 @@ has the bound.
 | a group, by velocity, jerk limit | `2·10⁻¹²` | – | `ε` | 0 | `8u·s·T` | – |
 | a group, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | – | 0 | `8u·s·T` |
 | a group, by velocity, no jerk limit | `2·10⁻¹²` | – | one binary64 number | – | `g·T` | – |
-| a group, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | `ε` | 0 | `2⁻⁴³·V` | `2⁻⁴²·V·T` |
+| a group, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | `ε` | 0 | `2⁻⁴³·min(P·T + 1.01·o, V)` | `2⁻⁴²·min(P·T + 1.01·o, V)·T` |
 | a group, by velocity, limits per direction | `2·10⁻¹²·W`, not a share | – | `ε` | 0 | `8u·s·T` | – |
 | a group, with a speed limit alone | – | 0 of `V` | one binary64 number | – | the speed jumps | one rounding step of the speed, times `T` |
 | a group, with a zero limit, exactly at `T₀` | – | – | the first binary64 number that is not before `T₀` | 0 | `\|a\|·(T − T₀)` | `\|vf\|·(T − T₀) + ½·\|a\|·(T − T₀)²` |
@@ -1735,6 +1738,9 @@ p0|` and `Δv = |vf − v0|`, exactly.
   reached in the time `T`, or twice the larger of `|a0|` and `|af|`. So a small move has a small error, whatever its limits; for a
   joint at rest now and at its target the error of the position is at most `2⁻³⁴·D`. Where a motion begins by taking `a0` to 0 and
   ends by building up `af` from 0, the settled speeds stand for `|v0|` and `|vf|` in that row.
+- `o` is the sum of the speeds that a joint has to do with at its ends: `|v0| + |vf| + a0²/j_max + af²/j_max`. With limits per direction `P` is at
+  most `W`. A joint at rest now and at its target has no `o`, so its error of the position is at most `2⁻³⁹·D`: it cannot stand still beside a
+  small move.
 - `g` is at most `2u` times the largest change from the start of the acceleration (velocity control) or of the speed (position
   control), so at most `4u` of the limit; without a jerk limit in velocity control at most `2u` times the largest acceleration.
 - `W` is the larger of `a_max` and `|a_min|`; with limits per direction `V` is the larger of `v_max` and `|v_min|`.
