@@ -1,5 +1,5 @@
 == depends on
-motion ramps recovery
+motion pairs ramps recovery
 
 == rattle/outside/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -8,6 +8,7 @@ name = "outside",
 visibility = ["//visibility:public"],
 deps = [
 "//motion",
+"//pairs",
 "//ramps",
 "//recovery",
 "@rattle//library/std",
@@ -71,12 +72,14 @@ const INFINITY: u64 =
 
 == rattle/outside/src/jerk.rt
 #![dialect(Rattle)]
+use motion::cycles::reading;
 use motion::input::Error;
 use motion::jerk::turning;
 use motion::sample::wellformed;
+use pairs::pair::below;
 use ramps::input::finite;
 use ramps::fixed::{ at_most, blank, set_constant, set_decode, set_difference };
-use crate::parts::{ Motion, formed, led, start };
+use crate::parts::{ Motion, formed, led, passed, start };
 #[total] pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
   ensures { specs.Jerks m.now t result }
 
@@ -131,12 +134,20 @@ pub mod stop;
 
 == rattle/outside/src/parts.rt
 #![dialect(Rattle)]
+use motion::cycles::reading;
 use motion::input::{ Error, State };
 use motion::sample::{ self, Trajectory, at, summed, toward, wellformed };
+use pairs::exact::Pair;
+use pairs::pair::{ above, below, exactly };
+use pairs::watched::{ Watched, add, negative, sum_of };
 use ramps::input::finite;
 use ramps::fixed::{ F, at_most, blank, limbs, set_constant, set_decode, set_difference, set_plus, set_sum,
   set_times };
-ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use Time };
+ghost { from Rattle.pairs.specs use Normal, Upto, Within, exact, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use 𝟘, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Lead { pub kind: u32, pub down: u32, pub p0: u64, pub v0:
   u64, pub a0: u64, pub rate: u64, pub d1: u64, pub d2: u64, }
@@ -155,6 +166,25 @@ ghost { from Rattle.ramps.specs use counted as at_least };
   × (out.new.3 ≤ 18) }
   ensures steps { work.new ≤ work.old + 277 }
   ensures least { at_least work.old 3 ≤ work.new }
+#[inline(always)] #[total] pub fn paired(lead: &Lead) -> Option<Watched>
+  ensures
+    { Each result λ from. Within 101 from.at
+  × (exact from.at ≡ specs.begins lead.now)
+  × (from.sure ≡ true) }
+#[inline(always)] #[total] pub fn since(at: Pair, from: Watched) -> Option<Pair>
+  requires { Normal at
+  × (𝟘 ≼ exact at)
+  × Within 101 from.at }
+  ensures { Each result λ past. Normal past
+  × (exact past ≡ exact at ⊟ exact from.at) }
+#[inline(always)] #[total] pub fn passed(lead: &Lead, t: f64) -> Option<Pair>
+  requires { specs.Formed lead.now }
+  ensures
+    { Each result λ past. (Normal past
+  × (exact past ≡ specs.value (to_bits t) ⊟ specs.begins lead.now))
+  × (exact past ≼ val t)
+  × Upto 1000 t
+  × Time (to_bits t) }
 #[total] pub fn sample_main(m: &Motion, t: &F, from: &F, work: &mut u64) ->(Result<State, Error>, u64, u64)
   requires { (t.now.1 ≤ 1074)
   × (from.now.1 ≤ 1074)

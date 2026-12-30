@@ -1,15 +1,13 @@
-"""The checker of rattle/multi_axis accepts a correct answer and refuses a wrong one."""
+"""The checker check_multi_axis.py accepts a correct answer and refuses a wrong one."""
 import math
 import random
-import subprocess
 import sys
-import tempfile
 import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_multi_axis import INVALID, TOO_LONG, U, cases, check_line
+from check_multi_axis import INVALID, TOO_LONG, U, check_line
 
 UNIT = (1.0, 1.0, 1.0, 1.0)
 
@@ -138,30 +136,6 @@ class Checker(unittest.TestCase):
                 self.assertGreaterEqual(v, 0)  # a and v are monotone in every phase: the ends are the extremes
             self.assertEqual((x, v, a), (k*r*(r+h)*(2*r+h+c), 0, 0))
             self.assertEqual((total, top_a, top_v), (4*r + 2*h + c, k*r, k*r*(r+h)))
-
-    def run_check(self, case_text, result_text, *options):
-        """The exit status of the program, run with these options of Python."""
-        with tempfile.TemporaryDirectory() as folder:
-            files = Path(folder, "cases"), Path(folder, "results")
-            for file, text in zip(files, (case_text, result_text)):
-                file.write_text(text)
-            script = Path(__file__).resolve().parents[1] / "checks" / "check_multi_axis.py"
-            return subprocess.run([sys.executable, *options, script, "check", *files], capture_output=True).returncode
-
-    def test_program_refuses_a_bogus_answer_also_without_asserts(self):
-        case = "a together 1 2.0 1.0 1.0 1.0\n"
-        for options in ((), ("-O",)):
-            with self.subTest(options):
-                self.assertEqual(self.run_check(case, "a ok 1 1.0 0.0 0.0 1.0\n", *options), 0)
-                self.assertEqual(self.run_check(case, "a ok 1 -999 -999 -999 1e300\n", *options), 1)
-
-    def test_program_refuses_empty_input(self):
-        self.assertEqual(self.run_check("", ""), 1)
-        self.assertEqual(self.run_check("# only a comment\n", ""), 1)
-        self.assertEqual(self.run_check("a together 1 2.0 1.0 1.0 1.0\n", ""), 1)
-
-    def test_cases_are_deterministic(self):
-        self.assertEqual(repr(cases(50)), repr(cases(50)))
 
 
 if __name__ == "__main__":

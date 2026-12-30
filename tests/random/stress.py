@@ -1,52 +1,25 @@
-"""Stress the built solver binaries: random boundary cases, each row checked exactly, against Ruckig.
-
-    python tests/random/stress.py PROGRAM BINARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE]
-
-Workers draw batches until the time is up. A batch mixes the generators of tests/random/range_test.py with mutations of
-their cases: steps of a unit in the last place, powers of two, zeros, subnormals, the ends of the range, one field
-copied to another. Every row goes through the strict checker of tests/checks/check.py. A batch that crashes or hangs is
-halved until the case is alone. With --ruckig the same cases go to tests/ruckig's harness.
-
-The report counts, with the first cases of each kind:
-  failures             wrong rows, crashes, hangs (the exit code is 1)
-  only Ruckig answers  the binary refuses, Ruckig returns a motion of at most 7000 s
-  Ruckig is quicker    Ruckig's duration is shorter by more than 1e-9 of it and 1e-12 s
-  slowest batches      the binary's mean time a case in its slowest batches, with the slowest case of each
+"""Random boundary cases for stress_library.py: those of range_test.py and mutations of them, by steps of a unit in the last place, powers of
+two, zeros, subnormals, the ends of the range and one field copied to another. It also runs a program on rows, and halves a batch that crashes or
+hangs until the case is alone.
 """
-import argparse
 import functools
-import json
 import math
-import random
 import subprocess
 import sys
 import time
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
-from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import cases
-import check
-import check_multi_axis as multi
 import range_test as rt
-from common import (INVALID, KINDS, T_HI, WIDTHS, brake_error, down, general_case, numbers, pjgeneral_phases, position_error,
-                    position_jerk_error, position_jerk_general_error, position_jerk_state_error,
-                    position_state_error, require, scurve_error, up, velocity_error, velocity_state_error)
+from common import (KINDS, brake_error, down, general_case, position_error, position_jerk_error, position_jerk_general_error, position_jerk_state_error, position_state_error, scurve_error,
+                    up, velocity_error, velocity_state_error)
 
-BATCH, KEEP = 400, 12
 cases.jerk_profile_cases = functools.cache(cases.jerk_profile_cases)  # the same list for every batch
-PROGRAMS = ("velocity", *KINDS, "multi_axis")
 ERROR = {"position": position_error, "scurve": scurve_error, "position_jerk": position_jerk_error,
          "brake": brake_error, "velocity_state": velocity_state_error, "position_state": position_state_error,
          "position_jerk_state": position_jerk_state_error,
          "position_jerk_general": position_jerk_general_error}
-RESULT = {"position": check.position_result, "scurve": check.scurve_result,
-          "position_jerk": check.position_jerk_result, "brake": check.brake_result,
-          "velocity_state": check.velocity_state_result, "position_state": check.position_state_result,
-          "position_jerk_state": lambda x, *answer: check.position_jerk_general_result(general_case(x), *answer),
-          "position_jerk_general": check.position_jerk_general_result}
 
 
 # ---------------------------------------------------------------------------
@@ -119,44 +92,12 @@ def mutate(rng, values):
     return x
 
 
-def fixed(program, x):
-    """The columns that a program wants to be zero."""
-    if program == "position":
-        x[3] = 0.0
-    if program in ("position_jerk", "scurve"):
-        x[4] = 0.0
-    return x
-
-
 def error_of(program, kind, x):
     if program == "velocity":
         return velocity_error(kind, *x)
     if program == "position":
         return position_error((x[0], x[1], x[2], x[4]))
     return ERROR[program](tuple(x))
-
-
-def draw(program, rng, n=BATCH):
-    if program == "multi_axis":
-        out = []
-        for mode, axes in multi.cases(n, rng.randrange(2**32))[-n:]:
-            if axes and rng.random() < .6:
-                axes = list(axes)
-                for _ in range(rng.randint(1, 3)):
-                    k = rng.randrange(len(axes))
-                    changed = tuple(mutate(rng, axes[k]))
-                    if multi.valid_axis(changed) or rng.random() < .05:
-                        axes[k] = changed
-            out.append((mode, axes))
-        return out
-    start = seeds(program, rng, n)
-    out = rng.sample(start, min(len(start), n // 3))
-    while len(out) < n:
-        kind, x = rng.choice(start)
-        x = fixed(program, mutate(rng, x))
-        if error_of(program, kind, x) is None or rng.random() < .1:
-            out.append((kind, x))
-    return out
 
 
 def line(program, i, case):
@@ -191,164 +132,3 @@ def answers(command, lines, limit):
     half = len(lines) // 2
     a, b = (answers(command, part, limit) for part in (lines[:half], lines[half:]))
     return {**a[0], **b[0]}, {**a[1], **b[1]}, time.perf_counter() - start
-
-
-def velocity_row(kind, x, tokens):
-    status, *rest = tokens
-    require(len(rest) == 3, "incorrect output width")
-    t, a, v_end = numbers(rest)
-    report, _ = check.check_velocity_results({"0": (kind, *x)}, {"0": (status == "ok", t, a, v_end, None, status)})
-    require(not any(report.failed.values()), str({k: v for k, v in report.failed.items() if v}))
-    if status != "ok":
-        require(status in ("none", INVALID, "ErrorTrajectoryDuration") and not any((t, a, v_end)), "invalid error row")
-        return
-    v0, vf = Q(x[0]), Q(x[1])
-    miss = abs(v0 + Q(a)*Q(t) - vf)
-    require(miss <= max(Q("1e-8"), Q(8, 2**53) * max(abs(v0), abs(vf))), "profile misses its target")
-
-
-def check_row(program, case, tokens):
-    """Raises ValueError for a wrong row. Returns what the strict checker of the program says of a right one."""
-    kind, x = case
-    if program == "multi_axis":
-        try:
-            multi.check_line(kind, x, tokens)
-        except AssertionError as error:
-            raise ValueError(str(error)) from error
-        return
-    if program == "velocity":
-        velocity_row(kind, x, tokens)
-        return
-    require(len(tokens) == 1 + WIDTHS[program], "incorrect output width")
-    args = (x[0], x[1], x[2], x[4]) if program == "position" else tuple(x)
-    return RESULT[program](args, tokens[0], numbers(tokens[1:]))
-
-
-def duration(program, case, tokens):
-    """The exact duration of an answer."""
-    f = list(map(Q, tokens[1:])) if program != "multi_axis" else []
-    if program in ("velocity", "position", "scurve"):
-        return f[0]
-    if program == "position_jerk":
-        return 4*f[0] + 2*f[1] + f[2]
-    if program == "brake":
-        return sum(f[:8:2])
-    if program in ("velocity_state", "position_state"):
-        return sum(f[:3])
-    if program == "position_jerk_state":
-        return sum(t for t, _ in pjgeneral_phases(general_case(case[1]), f))
-    if program == "position_jerk_general":
-        return sum(t for t, _ in pjgeneral_phases(tuple(case[1]), f))
-    g = [Q(x) for x in tokens[2:]]
-    return max((4*g[i] + 2*g[i+1] + g[i+2] for i in range(0, len(g), 4)), default=Q(0))
-
-
-def ruckig_line(program, i, case):
-    """The case for tests/ruckig, or None where Ruckig has no such call."""
-    kind, x = case
-    if program == "multi_axis":
-        if kind != "together" or not x:
-            return None
-        return f"{i} sync {len(x)} " + " ".join(f"{d!r} 0 0 0 0 {v!r} {a!r} {j!r}" for d, v, a, j in x)
-    if kind == "with_duration" or program in ("position", "scurve") and x[4] != 0:
-        return None
-    return f"{i} {kind} " + " ".join(map(repr, x))
-
-
-def work(job):
-    program, binary, ruckig, seed, until = job
-    rng = random.Random(seed)
-    tally, found, slow = Counter(), {}, []
-
-    def note(name, case, detail):
-        tally[name] += 1
-        if len(found.setdefault(name, [])) < KEEP:
-            found[name].append({"case": case, "detail": detail})
-
-    while time.time() < until:
-        batch = draw(program, rng)
-        lines = [line(program, i, case) for i, case in enumerate(batch)]
-        rows, lost, spent = answers(binary, lines, 60)
-        slow = sorted([*slow, (spent / len(batch), lines)], key=lambda x: x[0], reverse=True)[:2]
-        for i, why in lost.items():
-            note(f"FAIL {why}", batch[int(i)], why)
-        for i, case in enumerate(batch):
-            tokens = rows.get(str(i))
-            tally["cases"] += 1
-            if tokens is None:
-                if str(i) not in lost:
-                    note("FAIL no row", case, "")
-                continue
-            tally[tokens[0]] += 1
-            try:
-                check_row(program, case, tokens)
-            except (ValueError, OverflowError, ZeroDivisionError) as error:
-                note(f"FAIL {error}"[:90], case, " ".join(tokens))
-        if not ruckig:
-            continue
-        asked = [text for i, case in enumerate(batch) if (text := ruckig_line(program, i, case))]
-        theirs, gone, _ = answers(ruckig, asked, 3)
-        for i, why in gone.items():
-            note(f"Ruckig: {why}", batch[int(i)], why)
-        for i, tokens in theirs.items():
-            case, mine = batch[int(i)], rows.get(i)
-            if mine is None:
-                continue
-            t = float(tokens[1])
-            solved = int(tokens[0]) >= 0 and math.isfinite(t)
-            tally["Ruckig answers" if solved else "Ruckig: no answer"] += 1
-            if not solved:
-                continue
-            if mine[0] != "ok":
-                if t <= T_HI:
-                    note(f"only Ruckig answers ({mine[0]})", case, " ".join(tokens))
-                continue
-            best = duration(program, case, mine)
-            if Q(t) < best * (1 - Q(1, 10**9)) - Q(1, 10**12):
-                note("Ruckig is quicker", case, f"{float(best)!r} against {' '.join(tokens)}")
-            elif Q(t) > best * (1 + Q(1, 10**9)) + Q(1, 10**12):
-                tally["Ruckig is slower"] += 1
-    worst = []
-    for mean, lines in slow:
-        each = max(((min(answers(binary, [row], 60)[2] for _ in range(3)), row) for row in lines[::4]))
-        worst.append({"mean": mean, "one": each[0], "case": each[1]})
-    return tally, found, worst
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("program", choices=PROGRAMS)
-    parser.add_argument("binary")
-    parser.add_argument("--seconds", type=float, default=50)
-    parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--ruckig")
-    parser.add_argument("--out")
-    args = parser.parse_args()
-    until = time.time() + args.seconds
-    tally, found, slow = Counter(), {}, []
-    with ProcessPoolExecutor(args.jobs) as pool:
-        jobs = [(args.program, args.binary, args.ruckig, f"{args.program}/{args.seed}/{k}", until)
-                for k in range(args.jobs)]
-        for t, f, s in pool.map(work, jobs):
-            tally += t
-            slow += s
-            for name, rows in f.items():
-                found[name] = (found.get(name, []) + rows)[:KEEP]
-    slow.sort(key=lambda x: x["mean"], reverse=True)
-    failed = sum(n for name, n in tally.items() if name.startswith("FAIL"))
-    print(f"{args.program} seed {args.seed}: {tally['cases']} cases, {failed} failures")
-    for name, n in sorted(tally.items()):
-        print(f"  {n:9d}  {name}")
-        for row in found.get(name, [])[:2]:
-            print(f"             {row['case']} -> {row['detail']}"[:400])
-    print("  slowest batch: {:.1f} us a case".format(1e6 * slow[0]["mean"]))
-    if args.out:
-        with open(args.out, "w") as stream:
-            json.dump({"program": args.program, "seed": args.seed, "tally": tally, "found": found, "slow": slow[:4]},
-                      stream, indent=1)
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

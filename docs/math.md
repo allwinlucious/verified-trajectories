@@ -741,6 +741,13 @@ direction is the same, mirrored. The errors grow with the greatest speed on the 
 slower end speed a slower peak is allowed less or misses by more, and two speeds have to be compared: the highest peak, and the slower end
 speed. Below that one the errors can grow again, but no more than the way falls short, up to a rest that the test leaves room for.
 
+One joint alone starts with the duration of the one ramp from speed to speed, less what the errors allow. If the target is only a few roundings
+away and the speed hardly changes, the errors hide there on which side it is. But if both end speeds lead away from the target, the joint has
+to turn first. With `m` as the smaller size of the two speeds that takes `m/a` or longer, and a joint cannot be back by then. So the first
+of the two durations is `m/a` there ([`PlainShorter`](../rattle/fast/proofs/PlainShorter.antt)).
+With limits that differ by direction the joint has to reach a speed above 0, but for the errors, whenever the target is ahead: the ramps up to it and
+down from it are the first duration, if that is the later one ([`PlainSides`](../rattle/fast/proofs/PlainSides.antt)).
+
 **How large the errors have to be.** With `u = 2⁻⁵³`, the time `T` and the greatest speed `s` on the way, a joint may miss the position of its
 target by `8 u s T`. A motion counts against an answer if it ends within three quarters of that, `6 u s T`. The time of such a motion is a
 real number, and that of an answer a binary64 number, up to `2 u T` later. A joint that passes its target at the speed `s` is `2 u s T` farther
@@ -900,8 +907,7 @@ for `j` from `2⁻⁶⁰` to `2⁶⁰`, for motions whose other words but `lim` 
 `2⁶⁰` but not −0.0. All else starts with the enclosures. So do the last moments before a stop, where the speed is so
 close to 0 that its last digit is finer than the bound.
 
-**So is a sample of a joint that moves in a group,** but not after a way back into its limits: there the enclosures start.
-Its words name phases that hold only if none has a negative length, so all lengths of a level or a row are found on pairs
+**So is a sample of a joint that moves in a group.** Its words name phases that hold only if none has a negative length, so all lengths of a level or a row are found on pairs
 before the walk, and a sample from its end on or at its start looks at them too. Under position control without a jerk limit
 the first phase may last longer than the motion. Then the joint has one acceleration, and no other length is looked at. Every
 word is read, also those that the kind of the motion does not use: a motion that is not well formed has no answer here, and
@@ -914,12 +920,18 @@ rate `j` from `2⁻⁶⁰` to `2⁶⁰`, a duration up to `2⁵⁰` s, a weight 
 `2⁴⁰` and other words up to `2⁶⁰` in size, and for times from 0 to `2⁶⁰` but not −0.0. At the time 0 a joint whose speed or
 acceleration jumps there is left out. Where the pairs do not tell, enclosures and exact numbers decide.
 
-**So is a control cycle that follows a motion,** for one joint and for each joint of several, but not on a motion with a way
-back or once the cycle time has changed on it. After `k ≤ 2⁵³` cycles the time `k·δ` is a product of two binary64 numbers, so
-one pair holds it exactly. The walk to that time gives the state, and says in which phase the time lies and whether the motion
+**So is a control cycle that follows a motion,** for one joint and for each joint of several. After `k ≤ 2⁵³` cycles the time `k·δ` is a
+product of two binary64 numbers, so one pair holds it exactly. Once the cycle time has changed, the time is a whole number of ticks of `2⁻⁷²` s.
+Its leading and its other bits are two floats, and their sum is the time unless they are too many for that. The walk to that time gives the state, and says in which phase the time lies and whether the motion
 has ended. So the jerk needs no walk of its own. In a group that moves in whole cycles a time past the binary64 number before
-the end, but not past the end, is first moved to the end. If one of the three is not told, all are found as before. The proofs are in
-[`Clock.antt`](../rattle/joint_modes/proofs/Clock.antt) of `joint_modes`.
+the end, but not past the end, is first moved to the end. If one of the three is not told, all are found as before. Two cases need no bound: a weight of 0 or 1 takes one of the two
+rows as it is, and two rows with the same exact acceleration have it in the mix too. In a joint that sets the arrival time of its group these hold for
+many cycles in a row. The proofs are in [`Clock.antt`](../rattle/joint_modes/proofs/Clock.antt) of `joint_modes`.
+
+**On a motion with a way back** the main part begins at the sum of two binary64 numbers, and the time since then is a difference of two pairs.
+Both are taken only if nothing is lost, so the pair that the main part is walked to is the time itself. Before that time the way back is walked
+as a motion of its own. A sample, a jerk and a cycle do the same. The proofs are in [`Paired.antt`](../rattle/outside/proofs/Paired.antt) of
+`outside`, and in [`Jerk.antt`](../rattle/outside_joints/proofs/Jerk.antt) and [`Clock.antt`](../rattle/outside_joints/proofs/Clock.antt) of `outside_joints`.
 
 **The way back into the limits is found in the same manner,** its times and the state in which it ends. Each number there is such a sum with
 its bound: a sum or a product adds `2⁻¹⁰⁰` of the size of its terms and `2⁻²⁰⁰` to what the errors of its operands can make, and takes one and

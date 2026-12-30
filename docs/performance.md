@@ -118,6 +118,23 @@ A motion that joints share is sampled on [enclosures](../rattle/shared_motion/sr
 A cycle of 7 joints that arrive together thus takes 4% of a period of 1 ms, and one that plans again 16%.
 The slowest such cycle observed took 40% (401 µs). The 222 µs in the table, 22%, are the slowest cycle when each counts at its fastest round.
 
+**On the way back into the limits, and after a change of the cycle time,** a cycle that follows took the enclosures until 2026-12-29.
+Random loops of the library before and after in turns, all bits equal, 26,000 to 60,000 cycles in each row, median / 99% in µs (AMD Ryzen 7 9850X3D):
+
+| Joints | Jerk limit | The motion | Before | After |
+|---:|---|---|---:|---:|
+| 1 | yes | with a way back | 1.47 / 4.69 | 0.23 / 0.59 |
+| 1 | yes | cycle time changed | 1.18 / 2.37 | 0.26 / 0.51 |
+| 1 | no | with a way back | 0.79 / 2.40 | 0.12 / 0.19 |
+| 1 | no | cycle time changed | 1.00 / 2.09 | 0.10 / 0.25 |
+| 7 | yes | with a way back | 8.46 / 17.7 | 2.01 / 4.79 |
+| 7 | yes | cycle time changed | 7.34 / 15.7 | 1.66 / 4.05 |
+| 7 | no | with a way back | 4.12 / 8.83 | 0.86 / 1.73 |
+| 7 | no | cycle time changed | 3.75 / 7.38 | 0.82 / 1.58 |
+
+One cycle in 1000 took 5 to 35 µs before, and 0.8 to 16 µs after. These are mostly the last few cycles before the end. There the speed is so close to 0 that its last digit is
+finer than the bound.
+
 **Hard cases.** [`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times the cases of
 [the allocator test](determinism-and-running-time.md#the-allocator-counted), some of which need the exact numbers. µs a call, each at
 its fastest of five passes, the range of three runs:
@@ -146,7 +163,7 @@ Plans that take longer have their times where they are explained: [limits per di
 ### By kind of motion
 
 The library alone, on the motions of [`check_library.py`](../tests/checks/check_library.py) and
-[`range_test.py`](../tests/random/range_test.py), one joint. Each call is repeated 20 times, which is kinder to the caches than the tables
+[`range_test.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/random/range_test.py), one joint. Each call is repeated 20 times, which is kinder to the caches than the tables
 above; median of 7 runs of the mean, with the slowest input at its fastest run:
 
 | Motion | Cases | `plan` [µs] | Slowest `plan` [µs] | `sample` [µs] |
@@ -184,7 +201,7 @@ From Python, `motion.plan` takes 3.14 µs for a move from rest to rest, and `sam
 
 ## Where Ruckig differs from the spec
 
-In a run of 2026-12-24 over the whole input range, on the inputs of `tests/random/range_test.py`, judged by the least time of the specs:
+In a run of 2026-12-24 over the whole input range, on the inputs of [`range_test.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/random/range_test.py), judged by the least time of the specs:
 
 - **No answer.** 10,325 inputs get `ErrorExecutionTimeCalculation` and 125 `ErrorSynchronizationCalculation`. Most have
   magnitudes far from ordinary robotics, but not all: 61 have every nonzero number between `0.001` and `10,000`. Some
@@ -212,10 +229,10 @@ In a run of 2026-12-24 over the whole input range, on the inputs of `tests/rando
 
 ## Known differences that the checks accept
 
-With limits that are infinite or 0 ([`check_unlimited.py`](../tests/checks/check_unlimited.py)), Ruckig's result can miss the target, be an
+With limits that are infinite or 0 ([`check_unlimited.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/checks/check_unlimited.py)), Ruckig's result can miss the target, be an
 error or take longer where the library answers, and can give a motion where the library answers `LimitRange` or `Unbounded`, or
-for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reach the target takes less time than
-the library's by more than `1e-9`, and the check fails if one does.
+for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reached the target took less time than
+the library's by more than `1e-9`.
 
 `tests/checks/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
 the generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations

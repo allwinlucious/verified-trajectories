@@ -1,7 +1,4 @@
-"""Cases and an exact checker for rattle/fixed_duration_state (spec/motion.md, "one joint in a given duration").
-
-    python tests/checks/check_fixed_duration_state.py cases [N [SEED]] > build/fixed_state.txt
-    python tests/checks/check_fixed_duration_state.py check CASES RESULTS
+"""An exact judge of one joint with a single rate limit in a given duration (spec/motion.md, "one joint in a given duration").
 
 Everything is decided on fractions. The end of an answer is the integral of its three pieces, added up here. A refusal is
 checked on the whole step to the duration: the furthest and the least motion are convex and concave in the duration, so the
@@ -12,10 +9,8 @@ integral from P to Q in the time T, or `id ramp P Q R T`, one constant rate. The
 u + delta or u - delta, or the rate; or `id ErrorInvalidInput` or `id ErrorImpossible`.
 """
 import math
-import random
 from fractions import Fraction as Q
 
-import rowcheck
 from common import INVALID
 
 IMPOSSIBLE = "ErrorImpossible"
@@ -122,81 +117,3 @@ def check_line(kind, x, tokens):
     way = (u + level) / 2 * first + level * (end - first - last) + (level + w) / 2 * last
     assert not lo <= level <= hi or first + last > end or (q - p - way) * sign < 0, "a larger number fits"
     return status
-
-
-# --- cases ----------------------------------------------------------------------------------------------
-
-def number(rng, low=-6, high=9):
-    return min(max(10.0 ** rng.uniform(low, high), LOW), math.nextafter(HIGH, 0))
-
-
-def level_case(rng):
-    m, r = rng.choice(((1.0, 1.0), (number(rng), number(rng)), (number(rng, -1, 1), number(rng, -1, 1)), (number(rng, 8, 9), number(rng, 8, 9))))
-    state = lambda: rng.choice((0.0, m, -m, m * rng.uniform(-1, 1), m * rng.choice((1, -1)) * 10.0 ** rng.uniform(-12, 0)))
-    u, w = state(), state()
-    w = u if rng.random() < 0.15 else w
-    t = min(7000.0, rng.choice((abs(w - u) / r, m / r)) * rng.choice((1.0, 10.0 ** rng.uniform(-1, 4), rng.uniform(1, 4))))
-    if rng.random() < 0.1:
-        t = rng.choice((0.0, 7000.0, 10.0 ** rng.uniform(-300, 3.8)))
-    U, W, M, R, T = map(Q, (u, w, m, r, t))
-    if R * T >= abs(W - U):
-        up, low = furthest(U, W, M, R, T), -furthest(-U, -W, M, R, T)
-        d = rng.choice((up, low, low + (up - low) * Q(rng.random()), up * Q(1 + rng.choice((1, -1)) * 10.0 ** rng.uniform(-17, -1)), (U + W) / 2 * T,
-                        (U + W) / 2 * T + Q(m * t * rng.choice((1, -1)) * 10.0 ** rng.uniform(-18, 0))))
-    else:
-        d = Q((u + w) / 2 * t)
-    p = rng.choice((0.0, 0.0, rng.uniform(-10, 10), m))
-    return "level", (p, float(Q(p) + d), u, w, m, r, t)
-
-
-def ramp_case(rng):
-    r = rng.choice((1.0, number(rng), number(rng, 8, 9)))
-    t = min(7000.0, 10.0 ** rng.uniform(-9, 3.9))
-    p = rng.choice((0.0, r * t * rng.uniform(-2, 2)))
-    d = r * t * rng.choice((1, -1)) * rng.choice((1.0, rng.uniform(0, 1.1), 10.0 ** rng.uniform(-20, 0), 1 + 10.0 ** rng.uniform(-17, -10), 0.0))
-    return "ramp", (p, p + d, r, t)
-
-
-def cases(n=3000, seed=1):
-    rng = random.Random(seed)
-    big = (9e8, 9e8)
-    out = [
-        ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 2.0)), ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, math.nextafter(2.0, 0))),
-        ("level", (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0)), ("level", (0.0, 5e-324, 0.0, 0.0, 1.0, 1.0, 0.0)), ("level", (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -0.0)),
-        ("level", (2.0, 2.0, 1.0, 1.0, 1.0, 1.0, -0.0)), ("level", (0.0, 5e-324, -1.0, -1.0, 1.0, 1.0, -0.0)), ("ramp", (1.0, 1.0, 1.0, -0.0)),
-        ("level", (0.0, 3.0, 1.0, 1.0, 1.0, 1.0, 3.0)), ("level", (0.0, 0.5, 1.0, 2.0, 5.0, 3.0, 1 / 3)), ("level", (0.0, 0.5, 1.0, 2.0, 5.0, 3.0, math.nextafter(1 / 3, 1))),
-        ("level", (-1.0, 2.0 ** -53, 1.0, 1.0, 2.0, 1.0, 1.0)), ("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, 0.1 / 0.3)), ("level", (0.0, 0.1, 0.3, 0.3, 0.3, 1.0, math.nextafter(0.1 / 0.3, 1))),
-        ("level", (0.0, 5e-324, 0.0, 0.0, *big, 7000.0)), ("level", (0.0, 1e-5, 0.0, 0.0, *big, 7000.0)), ("level", (0.0, 1e300, 0.0, 0.0, *big, 7000.0)),
-        ("level", (-1e308, 1e308, 0.0, 0.0, *big, 1.0)), ("level", (0.0, 1.0, 2.0, 0.0, 1.0, 1.0, 9.0)), ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1e9, 9.0)),
-        ("level", (0.0, math.nan, 0.0, 0.0, 1.0, 1.0, 9.0)), ("level", (0.0, 1.0, 0.0, 0.0, 1.0, 1.0, math.nextafter(7000.0, 9e9))),
-        ("ramp", (0.0, 1.0, 1.0, 1.0)), ("ramp", (0.0, 1.0, 1.0, math.nextafter(1.0, 0))), ("ramp", (0.0, 0.0, 1.0, 0.0)), ("ramp", (0.0, -5e-324, 1.0, 0.0)),
-        ("ramp", (0.0, -5e-324, 1.0, 7000.0)), ("ramp", (0.0, 1.0, 0.0, 1.0)), ("ramp", (0.0, 1.0, 1.0, -1.0)), ("ramp", (1.0, 1.0, 9e8, 7000.0)),
-    ]
-    while len(out) < n:
-        out.append(ramp_case(rng) if rng.random() < 0.2 else level_case(rng))
-    return out
-
-
-# --- files ----------------------------------------------------------------------------------------------
-
-def read_case(words):
-    kind, *numbers = words
-    assert len(numbers) == {"level": 7, "ramp": 4}[kind], "bad case"
-    return kind, tuple(map(float, numbers))
-
-
-def check_row(case, tokens):
-    return f"{case[0]} {check_line(*case, tokens)}"
-
-
-def check(case_path, result_path):
-    return rowcheck.check(rowcheck.read_cases(case_path, read_case), result_path, check_row)
-
-
-def write_cases(*args):
-    for index, (kind, x) in enumerate(cases(*map(int, args))):
-        print(f"s{index} {kind} {' '.join(map(repr, x))}")
-
-
-if __name__ == "__main__":
-    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (check, 2, 2)})

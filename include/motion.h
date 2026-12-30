@@ -306,7 +306,7 @@ typedef struct {
     motion_limits limits;
 } motion_axis;
 
-/* Plans the joints together: the solver of rattle/multi_axis answers, under its proved contract. `line` is 1 if the joints stay on
+/* Plans the joints together: the planner answers under a proved contract. `line` is 1 if the joints stay on
  * the straight line between start and target, and 0 for each its own way. `out` gets one trajectory for each joint, in order, to read with
  * motion_sample and motion_duration, and out_count has to be count. A joint that has almost nothing to move may stay still, and then its
  * duration is 0. No joints are MOTION_INVALID_INPUT. */
