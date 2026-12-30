@@ -7,9 +7,8 @@ use pairs::once::by;
 
 use crate::group_answer::{Mix, gentle, moved, need, settled};
 use crate::group_check::{
-    Move, Task, around, coasts, fair, glides, middle, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, whole,
+    Move, Task, around, coasts, fair, glides, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, whole,
 };
-use crate::group_near::never;
 use crate::level::{Row, Sums, View, view};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
 use crate::one_check::{LANDS, LASTS, Root, Stretch, accept, ends, least, stretch, turned};
@@ -84,37 +83,6 @@ fn row(k: &Known) -> Row {
     }
 }
 
-/// A motion between the accelerations at both ends, which are taken away first and built up last.
-#[inline(always)]
-#[total]
-fn apart<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
-    where l >= 1, logic l
-    requires { specs.Paced-at s.now time span }
-    ensures drives {
-        (m : _) (o : _) (q : _) → result ≡ Some m → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q time span
-        → specs.Drives time q m
-    }
-{
-    if (s.a0 == 0.0) & (s.af == 0.0) {
-        return None;
-    }
-    let speed = s.speed.high;
-    let t = middle(s, span);
-    if !(t.span > 9.5367431640625e-7 * span) {
-        return None;
-    }
-    let need = need(t.l, t.r, t.x, t.span);
-    if !(need > 1e-90) {
-        return None;
-    }
-    let (m, cap) = gentle(&t, around(s, span), 2.0 * need, s.cap, speed);
-    if m.fit != 1 {
-        return None;
-    }
-    let q = moved(time, cap, &m, true);
-    if strays(s, &t, time, span, &q, 0.0) == 0 { Some(q) } else { None }
-}
-
 /// The joint's own fastest motion.
 #[inline(always)]
 #[total]
@@ -129,7 +97,7 @@ pub fn alone<level l>(k: &Known, time: f64, span: f64) -> Option<Move>
     let r = row(k);
     let cap = max(max(r.p, r.z), max(k.s.a0.abs(), k.s.af.abs()));
     let r = turned(k.v.back, &if k.at.ends == 2 { r } else { settled(&k.v, span, &r) });
-    let q = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
+    let q = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: r, high: r, kinds: 2 };
     if strays_alone(&k.s, &k.v, time, span, &q, 0.0) == 0 { Some(q) } else { None }
 }
 
@@ -138,13 +106,13 @@ pub fn alone<level l>(k: &Known, time: f64, span: f64) -> Option<Move>
 #[total]
 fn mixed<level l>(s: &Sums, t: &Task, time: f64, span: f64, cap: f64, m: &Mix, closely: bool) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span false t.now) }
+    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) }
     ensures drives {
         (r : _) (o : _) (q : _) → result ≡ Some r → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q time span
         → specs.Drives time q r
     }
 {
-    let q = moved(time, cap, m, false);
+    let q = moved(time, cap, m);
     let broken = if closely { strays_closely(s, t, time, span, &q, 0.0) } else { strays(s, t, time, span, &q, 0.0) };
     if broken == 0 { Some(q) } else { None }
 }
@@ -230,10 +198,6 @@ pub fn arrives_in<level l>(s: &Sums, time: f64, out: &mut Move) -> bool
     ensures drives { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q out.new }
 {
     let span = spanned(s, time);
-    if let Some(q) = apart(s, time, span) {
-        *out = q;
-        return true;
-    }
     if rests(s) {
         *out = stays(s, time, span);
         return true;
@@ -282,9 +246,6 @@ pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move, own: f64) -> bool
     if q.kinds == 2 {
         return strays_alone(s, &view(s, q.mix == 0.0), time, span, q, own) == 0;
     }
-    if q.apart != 0 {
-        return strays(s, &middle(s, span), time, span, q, own) == 0;
-    }
     let t = whole(s, span);
     strays(s, &t, time, span, q, own) == 0 || strays_closely(s, &t, time, span, q, own) == 0
 }
@@ -305,12 +266,10 @@ pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32 {
         let still = (q.mix == 0.0) & (r.p == 0.0) & (r.z == 0.0) & (r.h == 0.0) & (r.k == 0.0) & (r.c == span);
         return lasts | if still { 0 } else { LANDS };
     }
-    let t = if q.apart != 0 { middle(&s, span) } else { whole(&s, span) };
+    let t = whole(&s, span);
     lasts
         | if q.kinds == 2 {
             strays_alone(&s, &view(&s, q.mix == 0.0), q.time, span, q, 0.0)
-        } else if q.apart != 0 {
-            strays(&s, &t, q.time, span, q, 0.0)
         } else {
             strays(&s, &t, q.time, span, q, 0.0) & strays_closely(&s, &t, q.time, span, q, 0.0)
         }

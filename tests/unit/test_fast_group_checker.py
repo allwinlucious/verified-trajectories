@@ -16,11 +16,10 @@ class FastGroupChecker(unittest.TestCase):
     def test_follows_a_motion_with_a_jerk_limit(self):
         q = joint([0, 0, 0, 2, 0, 0, 9, 9, 1])
         for kinds, mix, end in ((2, 1, 2), (2, 0, -2), (0, 1, 2), (0, 0, -2), (0, .5, 0)):
-            r = move([4, 1, mix, 0, kinds, *[1, 1, 0, 0, 0] * 2])
+            r = move([4, 1, mix, kinds, *[1, 1, 0, 0, 0] * 2])
             self.assertEqual(along(q, r, 4), [end, 0, 0])
-        self.assertEqual(along(q, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2]), 2), [1, 1, 0])
-        apart = move([4.5, 1, 1, 1, 2, *[1, 1, 0, 0, 0] * 2])
-        self.assertEqual(along(joint([0, 0, .5, 2, 0, 0, 9, 9, 1]), apart, .5)[1:], [.125, 0])
+        self.assertEqual(along(q, move([4, 1, 1, 2, *[1, 1, 0, 0, 0] * 2]), 2), [1, 1, 0])
+        self.assertEqual(along(joint([0, 0, 1, 1, 0, 0, 9, 9, 1]), move([3, 1, 1, 2, *[1, 1, 0, 0, 0] * 2]), 1)[1:], [.5, 0])
 
     def test_follows_a_motion_without_one(self):
         q = joint([0, 0, 0, 1, 0, 0, 2, 1, INF])
@@ -47,12 +46,12 @@ class FastGroupChecker(unittest.TestCase):
         self.assertTrue(off(beside, Ramps(1, -.5, 1 / 4 + 2 ** -54, 3 / 4 + 2 ** -53, 0)), "only the written lengths miss the target")
         self.assertFalse(off(beside, Ramps(1, -.5, 1 / 4, 3 / 4, 0)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
-        self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        self.assertTrue(off(back, move([3, 1, 1, 2, *[1, 1, 0, 0, 0] * 2])))
         hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
-        self.assertTrue(off(hold, move([5, 1, 1, 0, 2, *[1, 1, -2 ** -42, 0, 1] * 2])))
+        self.assertTrue(off(hold, move([5, 1, 1, 2, *[1, 1, -2 ** -42, 0, 1] * 2])))
         jerk = joint([0, 0, 0, -2, 0, 0, 9, 9, 1])
-        self.assertFalse(off(jerk, move([4, 1, 0, 0, 2, *[1, 1, 0, 0, 0] * 2])))
-        self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        self.assertFalse(off(jerk, move([4, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        self.assertTrue(off(jerk, move([4, 1, 1, 2, *[1, 1, 0, 0, 0] * 2])))
 
     def test_how_near_a_short_motion_ends(self):
         self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .125)
