@@ -386,20 +386,26 @@ VAST = math.nextafter(1e9, 0)     # the largest limit
 MOST = Q(10**9)                   # stands in for a limit that is not there
 
 
+def toward(x):
+    """x rounded toward 0."""
+    y = float(x)
+    return math.nextafter(y, 0.0) if abs(Q(y)) > abs(x) else y
+
+
 def shed(v, a, limit, j):
-    """The time in which an acceleration past its limit is back at it, and the speed and the acceleration then."""
-    v, size, limit, j = Q(v), abs(Q(a)), Q(limit), Q(j)
-    v += (size*size - limit*limit)/(2*j)*(1 if a > 0 else -1)
-    return (size - limit)/j, (v, limit if a > 0 else -limit)
+    """The time in which an acceleration past its limit is back at it, and the speed and the acceleration then. The way back takes this time rounded toward 0,
+    and its end is rounded toward 0 as well, so there is one state."""
+    v, a, limit, j, sign = Q(v), Q(a), Q(limit), Q(j), 1 if a > 0 else -1
+    lead = (abs(a) - limit)/j
+    t = Q(toward(lead))
+    return lead, (toward(v + a*t - sign*j*t*t/2), sign*min(toward(abs(a) - j*t), float(limit)))
 
 
 def too_long(v, a, limit, j):
-    """Whether every stop from this end of a way back takes more than 7000 s. A speed that is no binary64 number has been rounded, to one of the two beside it."""
-    near = float(v)
-    speeds = {near, near if Q(near) == v else math.nextafter(near, math.inf if Q(near) < v else -math.inf)}
-    pushed = lambda v: (-v, -a) if 2*j*v + a*abs(a) > 0 else (v, a)
-    exactly = lambda v: not longer_than(*pushed(v), limit, j, Q(7000)) and sum(least_stop(*pushed(v), limit, limit, j)) > 7000
-    return any(exactly(Q(v)) for v in speeds)
+    """Whether the least stop from this end of a way back takes more than 7000 s."""
+    v, a, limit, j = Q(v), Q(a), Q(limit), Q(j)
+    v, a = (-v, -a) if 2*j*v + a*abs(a) > 0 else (v, a)
+    return not longer_than(v, a, limit, j, Q(7000)) and sum(least_stop(v, a, limit, limit, j)) > 7000
 
 
 def led(got, v, a, limit, j, lead, then, case):
@@ -410,8 +416,7 @@ def led(got, v, a, limit, j, lead, then, case):
     require(lead <= Q(got.recovery) + 4*u*lead and Q(got.recovery) <= lead*(1 + 8*u) + Q(1, 2**1070), "the way back takes another time", case, got.recovery, float(lead))
     least = lead + sum(map(Q, words[2:]))
     require(abs(Q(got.duration) - least) <= 8*u*least, "the parts do not add up", case, got.duration, float(least))
-    require(abs(Q(words[1]) - then[1]) <= 8*u*size, "the stop starts from another acceleration", case, words)
-    require(abs(Q(words[0]) - then[0]) <= 8*u*(abs(Q(v)) + size*lead) + Q(1, 2**1070), "the stop starts from another speed", case, words)
+    require(words[:2] == then, "the stop starts from another state", case, words, then)
     for k in (1, 2, 3):
         t = got.recovery*k/4
         require(abs(Q(got.sample(t).a) - Q(a) + Q(j)*Q(t)*(1 if a > 0 else -1)) <= 8*u*size, "the way back is not at the full jerk", case, t)
@@ -424,11 +429,11 @@ def exact_stops(rng, count):
     seen = Counter()
     limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, VAST, 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
     # Below: the least stop of the first takes just 7000 s, and the rounding of its first ramp must not make it longer.
-    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last three have a way back of about one second, two of them with a stop of 7000 s after it.
+    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last four have a way back of about one second, three of them with a stop of 7000 s after it.
     given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0)), ("free", (-VAST, 0.0, 1e9 - 1, 1e9 - 1, INF, INF, VAST)),
              ("free", (-math.nextafter(VAST, 0), 0.0, 1e9 - 1, 1e9 - 1, INF, INF, math.nextafter(VAST, 0))), ("free", (-2e9, 0.0, 1.0, 1.0, INF, INF, 5e8)),
              ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0, 1e4, 1e4, 1.0, 1.0, 1.0)),
-             ("far", (6996.0, 1.9999999999999998, 1e4, 1e4, 1.0, 1.0, 1.0))]
+             ("far", (6996.0, 1.9999999999999998, 1e4, 1e4, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0000000000000004, 1e4, 1e4, 1.0, 1.0, 1.0))]
     while seen.total() < count:
         kind, case = given.pop() if given else (rng.choice(("within", "within", "within", "past", "far", "free")), None)
         if case is None:
