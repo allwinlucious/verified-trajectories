@@ -281,7 +281,7 @@ class CycleCostChecker(unittest.TestCase):
                                                           "share-costliest share_jerk: 3000 ns, over 1 times the 900 ns of the median share"])
         with self.subTest("many steps of its own allow no more"):
             text = "\n".join(line.replace(" 5000 900 4000", " 1000 900 4000") if line.split()[1] == "share" else line for line in one.splitlines()) + "\n"
-            text = text.replace("share-costliest share ok 5 0 0 7 3 1 1000 900 4000", "share-costliest share ok 5 0 0 7 3 1 7779 3000000 3000000")
+            text = text.replace("share-costliest share ok 5 0 0 7 3 1 1000 900 4000", "share-costliest share ok 5 0 0 7 3 1 7774 3000000 3000000")
             self.assertEqual(self.failures(text, cases), [])
             text = text.replace("share-costliest share_sample ok 5 0 0 0 0 0 0 900 4000", "share-costliest share_sample ok 5 0 0 0 0 0 0 50000 50000")
             self.assertEqual(self.failures(text, cases), ["share-costliest share_sample: 50000 ns, over 40 times the 900 ns of the median share"])

@@ -9,12 +9,12 @@
 use ramps::near::{N, at_most, constant, copy, decode, lead, minus, plus, sub, times};
 
 use crate::input::State;
-use crate::sample::{Trajectory, probe, velocity_row};
+use crate::sample::{Trajectory, probe, velocity_row, wellformed};
 
 ghost { from Rattle.ramps.specs.Search use Fits as Spans, left as probes_left, probes, stops };
 ghost { from Rattle.ramps.specs use Each, Known };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use ℚ, leb as reaches, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
 
 // The binary64 word of +∞.
 const INFINITY: u64 = 9218868437227405312;
@@ -458,44 +458,25 @@ pub(crate) fn state(tr: &Trajectory, t: f64) -> (Option<State>, u64)
     given(tr, &time)
 }
 
-// The time count · cycle. The product of two such enclosures is exact while it fits.
+/// What `sample::read` returns at the time t ≥ 0, where the enclosures tell, and the number of words tried.
 #[total]
-fn moment(count: u64, cycle: u64) -> N
-    ensures { result ≡ specs.moment count cycle }
-{
-    times(&constant(count, 0), &decode(cycle))
-}
-
-/// What `sample_cycle` returns, where the enclosures tell, and the number of words tried.
-#[total]
-pub(crate) fn state_at(tr: &Trajectory, count: u64, cycle: f64) -> (Option<State>, u64)
-    requires { specs.Proper tr.now × specs.Finite (to_bits cycle) }
-    ensures { Each result.0 λ out. specs.SampledCycle tr.now count cycle (Ok out) }
+pub fn state_at(tr: &Trajectory, t: &N) -> (Option<State>, u64)
+    ensures { Each result.0 λ out. specs.SampledAt tr.now t.now (Ok out) }
     ensures most { result.1 ≤ 300 }
 {
-    let bits = cycle.to_bits();
-    match at_most(&zero(), &decode(bits)) {
-        Some(true) => {}
-        _ => return (None, 0),
+    if !wellformed(tr) {
+        return (None, 0);
     }
-    given(tr, &moment(count, bits))
+    given(tr, t)
 }
 
-/// Whether the motion has ended by the time count · cycle, where the enclosures tell.
+/// What `sample::ended` returns, where the enclosures tell.
 #[total]
-pub(crate) fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
-    ensures { Known result (specs.ended-by tr.now count cycle) }
+pub fn ended(tr: &Trajectory, t: &N) -> Option<bool>
+    ensures { Known result (reaches (specs.length-of tr.now) (specs.value tr.now.j ⊠ t.now)) }
 {
-    let j = decode(tr.j);
-    let t0 = phase(tr, &j, 0)?.0;
-    let t1 = plus(&t0, &phase(tr, &j, 1)?.0);
-    let t2 = plus(&t1, &phase(tr, &j, 2)?.0);
-    let t3 = plus(&t2, &phase(tr, &j, 3)?.0);
-    let t4 = plus(&t3, &phase(tr, &j, 4)?.0);
-    let t5 = plus(&t4, &phase(tr, &j, 5)?.0);
-    let t6 = plus(&t5, &phase(tr, &j, 6)?.0);
-    let left = times(&j, &moment(count, cycle.to_bits()));
-    at_most(&t6, &left)
+    let (j, sum) = spanned(tr)?;
+    at_most(&sum, &times(&j, t))
 }
 
 // The jerk of the words and the exact sum of the seven phase lengths, where the enclosures tell and the jerk is
@@ -542,14 +523,4 @@ pub fn instant(ticks: u128) -> N
     ensures { result ≡ specs.tick ticks }
 {
     plus(&constant((ticks >> 64) as u64, 8), &constant((ticks % 18446744073709551616) as u64, 72))
-}
-
-/// What `sample_tick` returns, where the enclosures tell, and the number of words tried.
-#[total]
-pub(crate) fn state_tick(tr: &Trajectory, ticks: u128) -> (Option<State>, u64)
-    requires { specs.Proper tr.now }
-    ensures { Each result.0 λ out. specs.SampledTick tr.now ticks (Ok out) }
-    ensures most { result.1 ≤ 300 }
-{
-    given(tr, &instant(ticks))
 }

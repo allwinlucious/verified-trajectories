@@ -21,8 +21,8 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Open today:** only `fast`. The new search is in the program, and five functions of [`gaps.rt`](../rattle/fast/src/gaps.rt), on how far a motion gets between two times,
-are not proved: `peaked`, `rowed`, `can`, `cruised` and `short`. Until then `bazel build //fast` fails, `bazel run //fast:fast.dev` names the open goals, and
+**Open today:** only `fast`. The new search is in the program, and three functions of [`gaps.rt`](../rattle/fast/src/gaps.rt), on how far a motion gets between two times,
+are not proved: `rowed`, `can` and `short`. Until then `bazel build //fast` fails, `bazel run //fast:fast.dev` names the open goals, and
 [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but those over it
 call it. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
 
@@ -165,7 +165,7 @@ formalization of the same mathematics.
     A Rattle program that uses the crates without the C interface is not checked.
 - **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
-  `stop`, `sample`, `duration`, `sample_cycle` and of an `update` that follows its motion name one answer for each input.
+  `stop`, `sample`, `duration` and of an `update` that follows its motion name one answer for each input.
 - **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.

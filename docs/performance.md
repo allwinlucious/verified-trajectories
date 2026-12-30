@@ -139,12 +139,12 @@ finer than the bound.
 in a cycle ([how](math.md#decide-exactly-round-once)). Seven joints that arrive together, random moves, the library before and after in turns with equal bits, µs for all seven
 (AMD Ryzen 7 9850X3D). Limits of few digits, such as 1.5, 5 and 10, take longer than those with random digits, because more numbers on the way are a float exactly. In whole cycles each joint is read by itself. The table is without them:
 
-| Limits | Jerk limit | Samples before | Samples after | Cycle before | Cycle after |
-|---|---|---:|---:|---:|---:|
-| random digits | yes | 1.26–1.68 | 0.53–0.77 | 1.75–1.77 | 0.65–0.77 |
-| few digits | yes | 1.34–1.71 | 0.66–0.89 | 1.87–1.94 | 0.71–0.93 |
-| random digits | no | 0.59 | 0.27 | 0.74–0.75 | 0.38 |
-| few digits | no | 0.67–0.68 | 0.43–0.46 | 0.78–0.82 | 0.43–0.45 |
+| Limits | Jerk limit | Samples before | Samples after | Samples in one call | Cycle before | Cycle after |
+|---|---|---:|---:|---:|---:|---:|
+| random digits | yes | 1.26–1.68 | 0.53–0.77 | 0.20–0.35 | 1.75–1.77 | 0.65–0.77 |
+| few digits | yes | 1.34–1.71 | 0.66–0.89 | 0.31–0.41 | 1.87–1.94 | 0.71–0.93 |
+| random digits | no | 0.59 | 0.27 | 0.15–0.17 | 0.74–0.75 | 0.38 |
+| few digits | no | 0.67–0.68 | 0.43–0.46 | 0.20–0.32 | 0.78–0.82 | 0.43–0.45 |
 
 These cycles read the motion of each joint twice, once only to compare its request. Without that a cycle that follows takes about 5 ns less for each joint, 2 to 9%.
 
@@ -164,6 +164,10 @@ joint takes, in ns, before and after:
 | its own | few digits | yes | 188 / 109 | 168 / 108 | 281 / 274 |
 | its own | random digits | no | 97 / 43 | 93 / 41 | 106 / 102 |
 | its own | few digits | no | 112 / 59 | 95 / 42 | 115 / 114 |
+
+The one call is `motion_moves_sample`, or `plan.sample` in C++, which makes it for up to 64 joints. In the first 5 ms it takes 0.16–0.37 µs for all seven, before 0.55–1.3. Seven joints that
+each have their own motion take 0.58–0.71 µs with a jerk limit and 0.18–0.23 without one, before 1.3–1.4 and 0.64–0.72. With limits of few digits they take 0.72–1.2 and 0.23–0.32, and
+seven calls 0.93–1.4 and 0.34–0.41.
 
 **Hard cases.** [`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times the cases of
 [the allocator test](determinism-and-running-time.md#the-allocator-counted), some of which need the exact numbers. µs a call, each at
@@ -448,8 +452,10 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   ```
 
 - **A pull request next to `main`:** the job `slower` of [`rattle.yml`](../.github/workflows/rattle.yml) runs the library of the pull request
-  and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. The cycles take
-  5 ms, and those that follow also 0.05 ms, for the first millisecond after a start from rest or in motion. It fails if a kind
+  and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. It reads seven
+  joints with a call for each and with one for all, in a group and each by itself; a `main` without the function for all makes a call for each.
+  The cycles take 5 ms, and those that follow also 0.05 ms, for the first millisecond after a start from rest or in motion, there also for four joints and with the
+  jerk limit 7. It fails if a kind
   of call needs over 2% more instructions, counted by valgrind, or over 25% more time with every round slower than all of `main`'s, unless
   the pull request has the label `slower-on-purpose`. A plan of one joint in motion also has a fixed limit (`MOST` in the tool), which no label
   lifts: it fails if an exact solver runs beside the planner in floating point. The same library gives the same count to the last instruction; its times differed by

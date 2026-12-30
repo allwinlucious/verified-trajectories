@@ -3,13 +3,13 @@
 //! Without a jerk limit: one joint, alone and as one of a group.
 
 use pairs::exact::Pair;
-use pairs::pair::exactly;
 
-use crate::one_check::{LASTS, Limits, State};
+use crate::one_check::{Limits, State};
 use crate::plain_answer::words;
-use crate::plain_check::{KEEPS, LATEST, Plain, Ramps, accept, faults, lasting, least};
-use crate::plain_near::{any, right, unbeaten};
+use crate::plain_check::{LATEST, Peak, Plain, Ramps, accept, least, range, sized};
+use crate::plain_near::{any, right};
 use crate::raise;
+use crate::twice::{max, min};
 
 /// The most joints.
 pub const MOST: usize = 16;
@@ -33,6 +33,22 @@ pub struct Plan {
     pub rate: f64,
 }
 
+/// Whether the words of the formula need no test: far from the end of the one ramp, and no motion that ends within the errors is shorter by more
+/// than what does not count. Those errors change the square of the speed between the ramps by no more than `most * (3 * most + 12 * whole)` units of 2^-53.
+#[inline(always)]
+#[total]
+fn sure<level l>(p: &Plain, peak: &Peak, q: &Ramps) -> bool
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Plain-Shaped p.now peak.now × specs.Plain-Written p.now peak.now q.now }
+    ensures good { result ≡ true → specs.Plain-Good p.now peak.now.down q.now }
+{
+    let (speed, most, whole) = (peak.w.high.abs(), max(p.v0.abs(), p.vf.abs()), p.a * q.time);
+    // At the limit of the speed a hold of 0 may hide that the target asks for a little less than that speed.
+    let held = (speed < p.top) | (q.t2 > 0.0);
+    // 2^15 and 2^13, less a hundredth.
+    !(peak.near | peak.direct) & held & (q.time < LATEST) & (most * (6.0 * most + 24.0 * whole + 3.0 * speed) <= speed * (32440.0 * whole + 8110.0 * p.a))
+}
+
 /// The words, whether their first ramp goes down, and whether the target is next to a jump.
 #[inline(always)]
 #[total]
@@ -44,7 +60,7 @@ fn planned<level l>(p: &Plain) -> Result<(Ramps, bool, bool), u32>
 {
     if let Ok(peak) = least(p) {
         let q = words(p, &peak);
-        if right(p, peak.down, &q) {
+        if sure(p, &peak, &q) || right(p, peak.down, &q) {
             return Ok((q, peak.down, peak.near));
         }
     }
@@ -52,6 +68,33 @@ fn planned<level l>(p: &Plain) -> Result<(Ramps, bool, bool), u32>
         Ok((q, down)) => Ok((q, down, true)),
         Err(code) => Err(code),
     }
+}
+
+/// From rest to rest in plain floats: they lose less than half of what the table allows, and nothing jumps there.
+#[inline(always)]
+#[total]
+pub fn resting<level l>(start: &State, target: &State, limits: &Limits) -> Option<Plan>
+    where l >= 1, logic l
+    ensures answers { (r : _) → result ≡ Some r → specs.Plain-Planned start.now target.now limits.now r }
+{
+    let (v, a) = (limits.v_max, limits.a_max);
+    let d = target.p - start.p;
+    if !((limits.j_max == f64::INFINITY) & (start.v == 0.0) & (target.v == 0.0) & (target.a == 0.0) & (limits.v_min == 0.0) & (limits.a_min == 0.0))
+        || !(range(v) & range(a) & sized(start.p) & sized(target.p) & sized(d) & (d != 0.0))
+    {
+        return None;
+    }
+    let way = d.abs();
+    let free = (way * a).sqrt();
+    let w = min(free, v);
+    let ramp = w / a;
+    let hold = if free <= v { 0.0 } else { max(way / v - ramp, 0.0) };
+    let time = 2.0 * ramp + hold;
+    if !(time < LATEST) {
+        return None;
+    }
+    let down = d < 0.0;
+    Some(Plan { ramps: Ramps { time, w: if down { -w } else { w }, t1: ramp, t2: hold, t3: ramp }, down, rate: a })
 }
 
 /// The motion of one joint. `check` says yes to it.
@@ -62,6 +105,9 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned start.now target.now limits.now r }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
+    if let Some(q) = resting(start, target, limits) {
+        return Ok(q);
+    }
     let p = match accept(start, target, limits) {
         Ok(p) => p,
         Err(code) => return Err(code),
@@ -132,19 +178,6 @@ pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, trie
     let Some(wide) = raise::raised(&joint) else { return Ok(q) };
     let Ok(r) = plan(start, target, &wide.limits) else { return Ok(q) };
     Ok(if raise::saves(q.ramps.time, r.ramps.time) { r } else { q })
-}
-
-/// Which clauses this answer breaks, for the tests: 256 if the request is refused.
-#[total]
-pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
-    let Ok(p) = accept(start, target, limits) else {
-        return 256;
-    };
-    if !(lasting(q.time) & (q.time < LATEST)) {
-        return KEEPS;
-    }
-    let late = if unbeaten(&p, q.time) { 0 } else { LASTS };
-    late | faults(&p, exactly(q.time), q.w - p.v0 < p.vf - q.w, q)
 }
 
 /// Whether a guess of a time may be that of the slowest joint.

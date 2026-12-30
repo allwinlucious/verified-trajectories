@@ -42,14 +42,8 @@ def shared_words(raw):
 
 
 def blended_row(x, s, n, words):
-    """[(jerk, length)] of a row that is numbered as in rattle/shared_motion/specs/Lib.antt (`ramps`)."""
-    j, a, f = x["j"], x["ra"], x["raf"]
-    joint = lambda a, f: (0, 0, a, 0, f, 0, 0, j)
-    if n < 3:
-        return row_phases(joint(a, f), x["t"], (s, n, *words))
-    ends = abs(a) / j, abs(f) / j
-    return ([(-j if a >= 0 else j, ends[0])] + row_phases(joint(0, 0), x["t"] - sum(ends), (s, n - 3, *words))
-            + [(j if f >= 0 else -j, ends[1])])
+    """[(jerk, length)] of a row that is numbered as in rattle/shared_motion/specs/Lib.antt (`row`)."""
+    return row_phases((0, 0, x["ra"], 0, x["raf"], 0, 0, x["j"]), x["t"], (s, n, *words))
 
 
 def level(x, start, end):

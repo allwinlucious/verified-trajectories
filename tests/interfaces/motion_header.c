@@ -234,6 +234,46 @@ int main(void) {
     for (int i = 0; i < 2; i++) CHECK(motion_move_duration(&joint_moves[i], &seconds) == MOTION_OK && seconds == 3);
     CHECK(motion_move_sample(&joint_moves[1], 3, &state) == MOTION_OK && state.v == 2);
     CHECK(motion_move_duration(&empty, &seconds) == MOTION_INVALID_INPUT && motion_move_sample(&empty, 0, &state) == MOTION_INVALID_INPUT);
+    /* All joints in one call: the states of the single calls, then an error in the middle, another length, and no joints. */
+    {
+        motion_move many[7];
+        motion_state all[7], one;
+        for (int i = 0; i < 7; i++) many[i] = joint_moves[i % 3];
+        for (int k = 0; k <= 10; k++) {
+            CHECK(motion_moves_sample(many, 7, 0.35 * k, all, 7) == MOTION_OK);
+            for (int i = 0; i < 7; i++) CHECK(motion_move_sample(&many[i], 0.35 * k, &one) == MOTION_OK && memcmp(&one, &all[i], sizeof one) == 0);
+        }
+        for (int bad = 0; bad < 7; bad++) {
+            many[bad] = empty;
+            memset(all, 1, sizeof all);
+            CHECK(motion_moves_sample(many, 7, 0.5, all, 7) == MOTION_INVALID_INPUT);
+            for (int i = 0; i < 7; i++) {
+                memset(&one, 1, sizeof one);
+                CHECK(i >= bad || motion_move_sample(&many[i], 0.5, &one) == MOTION_OK);
+                CHECK(memcmp(&one, &all[i], sizeof one) == 0);
+            }
+            many[bad] = joint_moves[bad % 3];
+        }
+        /* Each refusal writes nothing. */
+        motion_state before[7];
+        memset(before, 1, sizeof before);
+        memset(all, 1, sizeof all);
+        CHECK(motion_moves_sample(many, 7, 0.5, all, 6) == MOTION_INVALID_INPUT && memcmp(all, before, sizeof all) == 0);
+        CHECK(motion_moves_sample(many, 6, 0.5, all, 7) == MOTION_INVALID_INPUT && memcmp(all, before, sizeof all) == 0);
+        CHECK(motion_moves_sample(many, 7, -1, all, 7) == MOTION_INVALID_INPUT && memcmp(all, before, sizeof all) == 0);
+        CHECK(motion_moves_sample(many, 0, 0.5, all, 0) == MOTION_INVALID_INPUT && memcmp(all, before, sizeof all) == 0);
+        /* Seven joints of one group, and seven that each move by themselves: four side by side, then three. */
+        for (int own = 0; own < 2; own++) {
+            motion_joint seven[7];
+            for (int i = 0; i < 7; i++) seven[i] = (motion_joint){own ? MOTION_INDEPENDENT : MOTION_TIME, MOTION_POSITION, {0.1 * i, 0.05 * i, 0}, {1.3 + 0.17 * i, 0, 0}, {1.1, 3.7, 29, 0, 0}};
+            CHECK(motion_plan_joints(seven, 7, NULL, many, 7, NULL, NULL) == MOTION_OK);
+            for (int i = 0; i < 7; i++) CHECK(many[i].shared == !own);
+            for (int k = 0; k <= 50; k++) {
+                CHECK(motion_moves_sample(many, 7, 0.05 * k, all, 7) == MOTION_OK);
+                for (int i = 0; i < 7; i++) CHECK(motion_move_sample(&many[i], 0.05 * k, &one) == MOTION_OK && memcmp(&one, &all[i], sizeof one) == 0);
+            }
+        }
+    }
     CHECK(motion_move_duration(NULL, &seconds) == MOTION_INVALID_INPUT && motion_move_sample(NULL, 0, &state) == MOTION_INVALID_INPUT);
     CHECK(motion_move_duration(&joint_moves[0], NULL) == MOTION_INVALID_INPUT && motion_move_sample(&joint_moves[0], 0, NULL) == MOTION_INVALID_INPUT);
     empty.shared = 2;

@@ -30,4 +30,9 @@ int main() {
         if (cycles % 100 == 0 || finished)
             std::printf("cycle %d: %.4f %.4f %.4f m, |v| = %.4f m/s\n", cycles, position.x, position.y, position.z, velocity.norm());
     }
+
+    // The same move as a plan: the states of all joints at one time, in one call.
+    const motion::Moves plan = motion::plan_joints(motion::Joints(3).limits(v_max, a_max, j_max).target(target, zero, zero)).value();
+    plan.sample(0.5, position, velocity, acceleration).value();
+    std::printf("the plan at 0.5 s: %.4f %.4f %.4f m, |v| = %.4f m/s\n", position.x, position.y, position.z, velocity.norm());
 }

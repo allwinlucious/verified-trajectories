@@ -29,7 +29,7 @@ ghost { from Rattle.joint_loop.specs.Cycle use Read-on as Read_on };
 ghost { from Rattle.controller.types use Stopping };
 ghost {
     from Rattle.joint_loop.specs.Places use
-        Broken, Cycles, Halts, Heard, Legible, Left, Makes, Plans, Serves, Starts, Turns, no-answer as no_answer, Unheard, nexts, nows, replies, seen, shown, source
+        Broken, Cycles, Halts, Heard, Legible, Left, Plans, Serves, Starts, Turns, no-answer as no_answer, Unheard, nexts, nows, replies, seen, shown, source
 };
 
 /// One joint's motion.
@@ -385,6 +385,29 @@ fn same(a: &Clock, b: &Clock) -> bool
     a.count == b.count && a.passed == b.passed
 }
 
+// `follow` for one motion, without the room for four that the walk below fills.
+#[total]
+fn follow_one<S: Keep, A: Tell>(places: &mut [Place<S, A>], planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
+    requires { 0 < length places.old }
+    requires paced { Paced cycle }
+    ensures {
+        Turns S-Keep.kept A-Tell.told cycle whole planned 1 (source planned places.old) (nexts places.new) (replies places.new) result
+    }
+    ensures now { nows places.new ≡ nows places.old }
+    ensures room { length places.new ≡ length places.old }
+{
+    let Some(one) = held_at(places, 0, planned) else {
+        return Err(UNNAMED);
+    };
+    let (answer, next) = match advance(&one, None, cycle, whole, planned) {
+        Some(step) => step,
+        None => return Err(Fault { error: Error::InvalidInput, joint: Some(0) }),
+    };
+    places[0].next = S::keep(&next);
+    places[0].answer = A::tell(&answer);
+    Ok(answer.finished)
+}
+
 // One more cycle of the first n motions, from `now` or, after a calculation, from `next`: into `next` and `answer`.
 #[total]
 fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
@@ -397,6 +420,9 @@ fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool,
 {
     if !paced(cycle) || n == 0 {
         return Err(UNNAMED);
+    }
+    if n == 1 {
+        return follow_one(places, planned, cycle, whole);
     }
     let mut finished = true;
     let mut i = 0;
@@ -450,27 +476,6 @@ pub fn start(cycle: f64) -> Result<Head, Fault>
         return Err(UNNAMED);
     }
     Ok(Head { cycle, mode: Mode::Idle, timing: LEAST_TIME, size: 0 })
-}
-
-/// A controller for a cycle time in seconds, from 1e-6 to 1e3, that has planned nothing. It has as many places as `places`, and writes
-/// all of them.
-#[total]
-pub fn controller<S: Keep, A: Tell>(places: &mut [Place<S, A>], cycle: f64) -> Result<Head, Fault>
-    ensures { Makes S-Keep.kept cycle (nows places.new) result }
-    ensures room { length places.new ≡ length places.old }
-    ensures unchanged { (f : _) → result ≡ Err f → places.new ≡ places.old }
-{
-    let head = match start(cycle) {
-        Ok(head) => head,
-        Err(fault) => return Err(fault),
-    };
-    let blank = place();
-    let mut i = 0;
-    while i < places.len() {
-        places[i] = blank;
-        i += 1;
-    }
-    Ok(head)
 }
 
 /// A place that no joint has used yet.

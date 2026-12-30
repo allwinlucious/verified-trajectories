@@ -1,0 +1,132 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Single ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/online.rt: the contract of `joint_loop` for one joint, in the words of its contracts.
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.controller.types use control-Output, Stopping
+from Rattle.joint_loop.specs use Controller, Output, Updates, UpdatedAs, follows, unnamed
+from Rattle.joint_loop.specs.Places use Heard, Told, mapped, nows, replies
+use Rattle.joint_loop.specs.Places as P
+from Rattle.joint_loop.types use several-Done, several-Head
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion_ffi.crate.needs use online-motion_controller_release-returns-goal, online-turn-returns-goal
+from Rattle.motion_ffi.crate.proofs.Handing use none-some
+from Rattle.motion_ffi.crate.proofs.JointsOnline use answers, no-fault, nows-length, stopped-mode
+from Rattle.motion_ffi.specs.Joints use joint-code
+from Rattle.motion_ffi.specs.JointsOnline use Spot, decoded, stored
+from Rattle.motion_ffi.specs.Online use Read, given
+from Rattle.motion_ffi.specs.Single use Goes-on, Put, ReleaseCall, Strange, Turned, in-memory
+from Rattle.motion_ffi.types use joints_online-Head, online-Cycle, online-Memory
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], false, length, take, true, ℕ, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+heard-same : (js ks : List joints-Joint) → Heard (λ j. Some j) js ks → ks ≡ js
+heard-same [] [] h = refl
+heard-same [] (_ ∷ _) h = absurd h
+heard-same (_ ∷ _) [] h = absurd h
+heard-same (j ∷ js) (k ∷ ks) h = ap₂ (λ y ys. y ∷ ys) (sym (some-injective _ _ h.0)) (heard-same js ks h.1)
+
+goes : (c : Controller) (js : List joints-Joint) (w : timing-Timing) (new : Controller) (r : Result Output joints-Fault)
+    → P.Goes-on (λ j. Some j) c js w new r → Goes-on c js w new r
+goes c js w new r (inl (awake, (ks, heard, up))) = inl (awake, subst (λ ks. Updates c ks w new r) (heard-same js ks heard) up)
+goes c js w new r (inr asleep) = inr asleep
+
+-- A stop answers for as many joints as there are, and that is some.
+stopping-some : (b : Bool) (c new : Controller) (js : List joints-Joint) (w : timing-Timing) (o : Output) → b ≡ true → UpdatedAs b c js w new (Ok o)
+    → (0 < length o.joints) × (length o.joints ≤ length c.held)
+stopping-some true c new js w o on h =
+    (subst (λ n. 0 < n) (sym h.lower.2.0) h.lower.0.1, subst (λ n. n ≤ length c.held) (sym h.lower.2.0) h.lower.0.2)
+stopping-some false c new js w o on h = absurd (false≢true on)
+
+one : (c new : Controller) (js : List joints-Joint) (w : timing-Timing) (o : Output) → length c.held ≡ 1
+    → (length js ≡ 1) ⊎ (c.mode ≡ Stopping) → Goes-on c js w new (Ok o) → length o.joints ≡ 1
+one c new js w o room (inl single) (inl (awake, up)) = answers c new js w o awake up ∙ single
+one c new js w o room (inr asleep) (inl (awake, up)) = absurd (awake asleep)
+one c new js w o room _ (inr (asleep, up)) = many (up js w)
+  where
+    many : Updates c js w new (Ok o) → length o.joints ≡ 1
+    many (inl (_, is, _)) = absurd (no-fault o unnamed is)
+    many (inr (_, h)) =
+        let some = stopping-some (follows c js w) c new js w o (grind_qf only (stopped-mode c.mode asleep)) h in
+        omega only (some, room)
+
+one-answer : (os : List control-Output) (ps : List Spot) (p : Spot) → length os ≡ 1 → take (length os) (replies ps) ≡ mapped given os
+    → get_elem? ps 0 ≡ Some p → (a : control-Output) × (os ≡ [ a ]) × (p.answer ≡ given a)
+one-answer [] ps p size told at = absurd omega
+one-answer (a ∷ b ∷ os) ps p size told at = absurd omega
+one-answer (a ∷ []) [] p size told at = absurd (none-some p 0 [] refl at)
+one-answer (a ∷ []) (q ∷ ps) p size told at =
+    (a, refl, ap (λ x. x.answer) (sym (some-injective _ _ at)) ∙ some-injective _ _ (ap (λ xs. get_elem? xs 0) told))
+
+shown-length : (c : several-Head) (m : _) → length (in-memory c m).held ≡ length m.place
+shown-length c m = same (nows m.place) ∙ nows-length m.place
+  where
+    same : (xs : List _) → length (P.shown decoded xs) ≡ length xs
+    same [] = refl
+    same (x ∷ xs) = ap suc (same xs)
+
+-- What `turn` leaves for the answer d of the loop.
+abbrev Ended : several-Head → joints_online-Head → joints_online-Head → List Spot → Result several-Done joints-Fault → Option online-Cycle
+    → Option online-Cycle → ℕ → Type 0
+Ended c' old after ps' (Ok d) out-old out-new status =
+    (after ≡ stored c') × ((p : Spot) × (get_elem? ps' 0 ≡ Some p) × (out-new ≡ Some p.answer)) × (status ≡ 0)
+Ended c' old after ps' (Err f) out-old out-new status = (after ≡ old) × (out-new ≡ out-old) × (status ≡ joint-code f.error)
+
+bad-call : (c : several-Head) (old : online-Memory) (js : List joints-Joint) (f : joints-Fault) → length old.place ≡ 1
+    → (length js ≡ 1) ⊎ (c.mode ≡ Stopping) → P.Refused decoded (λ j. Some j) c (nows old.place) js f → Strange c old × (f ≡ unnamed)
+bad-call c old js f room single (inl (inl (inl less), is)) = (inl (subst (λ n. n < c.size) (nows-length old.place) less), is)
+bad-call c old js f room (inl size) (inl (inl (inr (_, less)), is)) = absurd (omega only (less, size, room, nows-length old.place))
+bad-call c old js f room (inr asleep) (inl (inl (inr (awake, _)), is)) = absurd (awake asleep)
+bad-call c old js f room single (inl (inr broken, is)) = (inr broken, is)
+bad-call c old js f room single (inr (_, (i, ((j, _, none), _), _))) = absurd (grind_qf only (none))
+
+turned : (old : online-Memory) (after : joints_online-Head) (ps' : List Spot) (c c' : several-Head) (js : List joints-Joint) (w : timing-Timing)
+    (d : Result several-Done joints-Fault) (out-old out-new : Option online-Cycle) (status : ℕ)
+    → old.head ≡ stored c → length old.place ≡ 1 → (length js ≡ 1) ⊎ (c.mode ≡ Stopping) → Ended c' old.head after ps' d out-old out-new status
+    → P.Serves decoded given (λ j. Some j) c old.place js w c' ps' d → P.Left decoded c (nows old.place) c' (nows ps') d
+    → Turned old c js w out-old (record { head = after; place = ps'; }) out-new status
+turned old after ps' c c' js w (Ok d) out-old out-new status head room single ended (inl (f, is, _)) left = absurd (no-fault d f is)
+turned old after ps' c c' js w (Err g) out-old out-new status head room single ended (inl (f, is, why)) left =
+    let same : g ≡ f = grind_qf only (is) in
+    let (strange, unnamed-is) = bad-call c old js f room single why in
+    inl (strange, (ended.2 ∙ ap (λ e. joint-code e.error) (same ∙ unnamed-is), (ended.0, left.1), ended.1))
+turned old after ps' c c' js w (Ok d) out-old out-new status head room single ended (inr (Err f, on, sound, within, limited, arrived, told)) left = absurd told
+turned old after ps' c c' js w (Ok d) out-old out-new status head room single ended (inr (Ok o, on, sound, within, limited, arrived, told)) left =
+    let on' = goes _ js w _ (Ok o) on in
+    let (p, at, out-is) = ended.1 in
+    let (a, os, is) = one-answer o.joints ps' p (one _ _ js w o (shown-length c old ∙ room) single on') told.0 at in
+    inr (c', Ok o, ended.0, left, on', (sound, within, limited, arrived), (ended.2, (a, os, out-is ∙ ap (λ x. Some x) is)))
+turned old after ps' c c' js w (Err g) out-old out-new status head room single ended (inr (Ok o, on, sound, within, limited, arrived, told)) left = absurd told
+turned old after ps' c c' js w (Err g) out-old out-new status head room single ended (inr (Err f, on, sound, within, limited, arrived, told)) left =
+    inr (c', Err f, ended.0 ∙ head ∙ sym (ap stored left.0), left, goes _ js w _ (Err f) on, (sound, within, limited, arrived),
+         (ended.2 ∙ ap (λ e. joint-code e.error) told, ended.1))
+
+pub online-turn-returns {𝓁} : online-turn-returns-goal {𝓁}
+online-turn-returns k =
+    let old = k.args.memory.old in
+    let c' = k.borrow-update.new in
+    let ps' = k.borrow-update-2.new in
+    let ended : Ended c' old.head k.match-update.memory-head ps' k.update.result k.args.out.old k.match-update.out k.match-update.value =
+        elim k.match-update.branch [
+          | inl v ↦ subst (λ d. Ended c' old.head k.match-update.memory-head ps' d k.args.out.old k.match-update.out k.match-update.value) (sym v.in-Ok.is)
+              (v.memory-head-is ∙ v.store-head.ensures.value,
+               (v.element-memory-place.value, v.element-memory-place.is, v.out-is ∙ v.new-out.ensures.value), v.value-is)
+          | inr v ↦ subst (λ d. Ended c' old.head k.match-update.memory-head ps' d k.args.out.old k.match-update.out k.match-update.value) (sym v.in-Err.is)
+              (v.memory-head-is, v.out-is, v.value-is ∙ v.code.ensures.value)
+        ] in
+    rw k.end-memory (rw k.end-out
+      (turned old k.match-update.memory-head ps' k.args.c.now c' k.args.joints.now k.args.timing.now k.update.result k.args.out.old k.match-update.out
+        k.match-update.value k.requires.unnamed-1 k.ranges.memory-place-length k.requires.one ended k.update.ensures.value k.update.ensures.left))
+
+pub online-motion_controller_release-returns {𝓁} : online-motion_controller_release-returns-goal {𝓁}
+online-motion_controller_release-returns k =
+    let m = k.in-Some.field-0 in
+    let old-is = subst (Read stored m.old.head) k.in-Some-load.is k.load-c.ensures.value in
+    subst (λ x. ReleaseCall (elim x [ Some m ↦ Some (m.old, m.new) | None ↦ None ]) 0) (sym k.in-Some.is)
+      (inr (k.in-Some-load.field-0, k.borrow-release.new, old-is, ap (λ x. x.head) k.end-memory ∙ k.store-head.ensures.value,
+            ap (λ x. x.place) k.end-memory,
+            ap (λ x. P.seen k.borrow-release.new (P.shown decoded (nows x.place))) k.end-memory ∙ k.release.ensures.value _, refl))

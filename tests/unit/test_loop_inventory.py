@@ -86,6 +86,24 @@ class Scanner(unittest.TestCase):
                 path.write_text(text)
             return loops.found(Path(folder))
 
+    def test_a_method_without_a_body_does_not_take_the_next_one(self):
+        text = """pub trait Keep {
+    fn held(&self) -> u64
+        ensures { result ≡ 1 };
+
+    fn request(&self) -> u64
+        ensures {
+            result ≡ 1
+        }
+    {
+        self.held()
+    }
+}
+"""
+        found = {name: "\n".join(body) for name, body in loops.functions(text)}
+        self.assertEqual(list(found), ["request"])
+        self.assertEqual(loops.recursive(found), set())
+
     def test_each_kind_is_found(self):
         self.assertEqual(self.scan({"toy/src/lib.rt": TOY}), Counter({
             ("toy", "src/lib.rt", "down", "recursion"): 1,

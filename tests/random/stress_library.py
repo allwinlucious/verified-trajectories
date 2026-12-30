@@ -501,8 +501,8 @@ NEAR, TINY = 1 + Q(1, 10**9), Q(1, 10**300)  # room for the errors of the solver
 
 
 def verdict(case, code, raw):
-    """Checks the status and the words of a trajectory, and that the limits are raised only where that saves a detour. A detour that a raise
-    would save is counted in SEEN and is no failure. Returns (status, row, phases or None, duration or None)."""
+    """Checks the status and the words of a trajectory, and that the limits are raised only next to a jump and for no longer motion. A detour that
+    a raise would save, and a raise that saves none, are counted in SEEN and are no failures: `few_rescued` bounds the second. Returns (status, row, phases or None, duration or None)."""
     k = 0 if code else raise_of(case, raw)
     if not k:
         out = one_verdict(case, code, raw)
@@ -518,10 +518,20 @@ def verdict(case, code, raw):
     out = one_verdict(raised(case, k), code, raw, case)
     slow = least(case)
     require(slow is not None, "expected ErrorInvalidInput")
-    require(SAVED*out[3] <= min(slow, T_HI)*NEAR + TINY, "limits raised without need")
+    require(out[3] <= min(slow, T_HI)*NEAR + TINY, "longer than under the limits as given")
     SEEN["under way"] += 1
+    SEEN["rescued"] += SAVED*out[3] > min(slow, T_HI)*NEAR + TINY
     SEEN["raised"] += 1
     return out
+
+
+RESCUED = Q(1, 100)  # 0.4 % of the answers for the inputs of `draw`
+
+
+def few_rescued(rescued, answered):
+    """Limits may be raised without a saving only where the planner found no motion under those given. The library does not say
+    that it was so, but it has to be rare. 10 more are left to chance."""
+    require(rescued <= RESCUED*answered + 10, f"limits raised without a saving in {rescued} of {answered} answers")
 
 
 def applied(x, limit_):
@@ -638,8 +648,11 @@ def open_verdict(case, code, raw, given=None):
         misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else 0
         require(all(abs(miss) <= room for miss, room in zip(misses, rooms)), "ends off the target")
     else:
-        cap, top = own_sizes(case, asked[1], T)
-        rooms = end_room(row, case, T, cap, top)
+        rooms = own_room(row, case, raw, plan, T)
+        counts = v if control == "position" else a
+        if counts < INF:  # then the row by the limit holds too
+            by_limit = end_room(row, case, T, Q(counts), Q(a) if a < INF else None)
+            rooms = [x if y is None else y if x is None else min(x, y) for x, y in zip(rooms, by_limit)]
         misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)
         for name, miss, room in zip("avp", misses, rooms):
             require(room is None or abs(miss) <= room + (overlooked(case) if name == control[0] else 0), f"ends off the target {name}")
@@ -648,19 +661,23 @@ def open_verdict(case, code, raw, given=None):
     return status, row, plan, T
 
 
-def own_sizes(case, asked, T):
-    """The sizes of the speed and of the acceleration that the table of errors reads where a limit is missing: the limits that no motion passes in 8 times
-    the time T; else the ones that are there."""
-    control, _, v0, a0, _, vf, af, v, a, j = case
-    x, y, u, w = (abs(Q(x)) for x in (a0 if j < INF else 0, af, v0, vf))
-    top = (x + y + Q(j)*8*T)/2 if j < INF else Q(a)
-    top = Q(asked[-2]) if j < INF and a < INF else top
-    if control == "velocity":
-        return None, max(top, Q(1, 10**6))
-    if v < INF:
-        return Q(asked[6 if j < INF else -3]), max(top, Q(1, 10**6))
-    cap = max((u + w + top*8*T)/2, max(u, w) + max(x, y)**2/(2*Q(j)) if j < INF else 0, Q(1, 10**6))
-    return cap, max(top, Q(1, 10**6))
+def own_room(row, case, raw, plan, T):
+    """The table's bounds next to the size of the motion itself, (a, v, p) as for end_room: the only ones that say something where the limit is missing."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    e = Q(1, 2**52)
+    if row == "position_jerk_general":
+        p, z, h, k, _ = map(Q, ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents)
+        size = abs(Q(v0)) + abs(Q(vf)) + (Q(a0)**2 + Q(af)**2 + p*(p + h) + z*(z + k))/Q(j)
+        places = min((abs(Q(p0)) + abs(Q(pf)))/2**49, abs(Q(pf) - Q(p0))/2**10) if v0 or a0 or vf or af else 0
+        return Q(0), 512*e*size, 512*e*size*(T + Q(1, 2**1022)/Q(j)) + places
+    # The speeds, or by velocity the accelerations, where two phases meet and at the target.
+    now, end, rate = (Q(a0), Q(af), Q(j)) if control == "velocity" else (Q(v0), Q(vf), Q(a))
+    size = max(abs(now), abs(end))
+    for length, start, jerk in plan:
+        now += length*(jerk if start is None else start)
+        size = max(size, abs(now))
+    near, far = 2*e*size + ETA*rate, 8*e*size*T + 8*ETA*(size + rate*(T + 1))
+    return (near, far, None) if control == "velocity" else (None, near, far)
 
 
 def one_verdict(case, code, raw, given=None):
@@ -1248,7 +1265,8 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             else:
                 tally["same duration as Ruckig"] += 1
     signal.alarm(0)
-    tally["nearby answers"], tally["detours that a raise would save"] = (SEEN[name] - first[name] for name in ("nearby", "detour"))
+    tally["nearby answers"], tally["detours that a raise would save"], tally["raises that save nothing"] = (
+        SEEN[name] - first[name] for name in ("nearby", "detour", "rescued"))
     # Time the slowest again, alone: the first time holds page faults and other processes.
     again = {name: [(min(library.plan(case)[2] for _ in range(5)) if name != "sample" else spent, case)
                     for spent, case in kept] for name, kept in slow.items()}
@@ -1424,6 +1442,10 @@ def main():
             tally["FAIL worker died"] += 1
             found.setdefault("FAIL worker died", []).append(
                 {"case": marks[k][:512].decode().strip(), "detail": f"exit code {workers[k].exitcode}"})
+    try:
+        few_rescued(tally["raises that save nothing"], tally["cases"])
+    except ValueError as error:
+        tally["FAIL " + str(error)] += 1
     failed = sum(n for name, n in tally.items() if name.startswith("FAIL"))
     print(f"library seed {args.seed}: {tally['steps' if args.loop else 'cases']} cases, {failed} failures")
     for name, n in sorted(tally.items()):

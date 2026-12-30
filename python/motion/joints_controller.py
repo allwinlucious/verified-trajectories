@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 from . import (Error, InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
                _number, _raise, _requests, _Settings, _wrong)
-from .controller import _IDLE, _Locked, _STOPPING, Output, _Output, _timing
+from .controller import _Head, _Held, _IDLE, _Locked, _Place, _STOPPING, Output, _Output, _timing
 
 __all__ = ["JointController", "JointsOutput"]
 
@@ -30,20 +30,6 @@ class JointsOutput(NamedTuple):
     joints: list  # an Output for each joint, in order
     finished: bool  # whether every joint has finished
     new_calculation: bool  # whether this call planned any joint
-
-
-class _Held(ctypes.Structure):
-    _fields_ = [("joint", _Joint), ("motion", _Move), ("count", ctypes.c_uint64),
-                ("passed_low", ctypes.c_uint64), ("passed_high", ctypes.c_uint64)]
-
-
-class _Head(ctypes.Structure):
-    _fields_ = [("cycle", ctypes.c_double), ("mode", ctypes.c_uint64), ("size", ctypes.c_uint64),
-                ("least", ctypes.c_double), ("whole", ctypes.c_uint64)]
-
-
-class _Place(ctypes.Structure):
-    _fields_ = [("now", _Held), ("next", _Held), ("answer", _Output)]
 
 
 class _Flags(ctypes.Structure):

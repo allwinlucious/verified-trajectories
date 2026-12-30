@@ -1,107 +1,76 @@
 -- What src/group.rt promises.
-from Prim.Native.Nat use ℕ, ◌-◌ as ◌∸◌, ◌≤◌ as ◌≦◌
+from Prim.Native.Nat use ℕ, ◌≤◌ as ◌≦◌
 from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
-from Rattle.shared_motion.specs use Fills, State3, advance, at as states, coded, height, row, sign, signed
+from Rattle.shared_motion.specs use Fills, State3, advance, at as states, coded, row, sign, signed
 from Rattle.switches.specs use Blurs, Held-by, Stands
 from Rattle.switches.specs.Parts use Limit, Weight
-from Rattle.switches.specs.Start use against
 from RattleFloats.Ieee use Float
-from native.Bool use eqb, ltb
+from native.Bool use eqb
 from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
--- What the first ramp of the row has more than p, the last one more than z, how long the row waits, and the state where it begins.
-abbrev pub before : (far down : Bool) → ℚ → ℚ
-before far down b = cond far (height b) (neg (signed down b))
+-- What the first ramp of the row has more than p, and the last one more than z.
+abbrev pub before : (down : Bool) → ℚ → ℚ
+before down b = neg (signed down b)
 
-abbrev pub behind : (far down : Bool) → ℚ → ℚ
-behind far down f = cond far (height f) (signed down f)
-
-abbrev pub waits : Bool → ℚ → ℚ
-waits far b = cond far (height b) 𝟘
-
-abbrev pub begins : Bool → State3 → State3
-begins far x = cond far (𝟘, x.1 + (1 // 2) * (x.0 * height x.0), x.2 + nat 6 * (x.1 * height x.0) + nat 2 * (x.0 * height x.0 * height x.0)) x
-
--- The sort of a row without its ramps.
-abbrev pub inner : Bool → ℕ → ℕ
-inner far n = cond far (n ∸ 3) n
+abbrev pub behind : (down : Bool) → ℚ → ℚ
+behind down f = signed down f
 
 abbrev pub lasts : Bool → State3 → (s a b c : ℚ) → State3
 lasts down x s a b c =
     (x.0 + signed down (s + a), x.1 + x.0 * s + (1 // 2) * signed down (s * s + b),
       x.2 + nat 6 * (x.1 * s) + nat 3 * (x.0 * (s * s)) + signed down (s * s * s + c))
 
--- The sort n of a row: whether it stands between two ramps, and where its hold is that is left.
-abbrev pub Sorted : ℕ → (far early late : Bool) → Type 0
-Sorted n far early late =
-    n ≦ 5 → (inner far n ≦ 2) × (far ≡ ltb 2 n) × (early ≡ eqb (inner far n) 0) × (late ≡ eqb (inner far n) 2)
-
--- The length S is after the ramp of b and before that of f.
-abbrev pub Inside : (b f S W : ℚ) → Type 0
-Inside b f S W = (abs b < S) × (S < W - abs f)
-
-abbrev pub Between : (b f : Float) → (s rest : Pair) → (edge : Float) → Type 0
-Between b f s rest edge =
-    (S W : ℚ) → part 190 ≤ W → W ≤ power 210 → Held-by (power 210) b → Held-by (power 210) f → Stands 12 24 s S W → Stands 12 24 rest (W - S) W
-    → IsFinite edge × (part 41 * W ≤ val edge) × (val edge ≤ W) → Inside (val b) (val f) S W
+-- The sort n of a row: where its hold is that is left.
+abbrev pub Sorted : ℕ → (early late : Bool) → Type 0
+Sorted n early late = (early ≡ eqb n 0) × (late ≡ eqb n 2)
 
 abbrev pub Sign : ℚ → Type 0
 Sign R = (R ≡ neg (nat 1)) ⊎ ((R ≡ 𝟘) ⊎ (R ≡ nat 1))
 
 -- The row of the length W at S: it lasts as long, and its state is made of A0, Q and K. Its acceleration is A and its rate R, both turned
 -- if the row turns down first.
-abbrev pub Goes : (down far : Bool) → ℕ → (p z h k b f S W A Q K R : ℚ) → Type 0
-Goes down far n p z h k b f S W A Q K R =
+abbrev pub Goes : (down : Bool) → ℕ → (p z h k b f S W A Q K R : ℚ) → Type 0
+Goes down n p z h k b f S W A Q K R =
     Fills W (row down n p z h k b f W) × (abs b ≤ W)
-    × (A0 : ℚ) × ((v q : ℚ) → ((states (row down n p z h k b f W) S (b, v, q)).0 ≡ lasts down (begins far (b, v, q)) (S - waits far b) A0 Q K)
-        × ((begins far (b, v, q)).0 + signed down (S - waits far b + A0) ≡ signed down A))
+    × (A0 : ℚ) × ((v q : ℚ) → ((states (row down n p z h k b f W) S (b, v, q)).0 ≡ lasts down (b, v, q) S A0 Q K) × (b + signed down (S + A0) ≡ signed down A))
     × (sign (coded (row down n p z h k b f W) S) ≡ signed down R) × Sign R
 
-abbrev pub Rowed : (down far : Bool) → ℕ → (p z h k b f : Float) → (s rest : Pair) → (most blur : Float) → (a square cube : Pair) → Float → Bool → Type 0
-Rowed down far n p z h k b f s rest most blur a square cube rate flat =
+abbrev pub Rowed : (down : Bool) → ℕ → (p z h k b f : Float) → (s rest : Pair) → (most blur : Float) → (a square cube : Pair) → Float → Bool → Type 0
+Rowed down n p z h k b f s rest most blur a square cube rate flat =
     (S W : ℚ) → Blurs W blur → Held-by (power 210) p → Held-by (power 210) z → Held-by (power 210) h → Held-by (power 210) k
     → Held-by (power 210) b → Held-by (power 210) f → IsFinite most → val most ≤ W * (nat 1 - part 37 + part 45) → 𝟘 ≤ S → S < W
-    → Stands 12 24 s S W → Stands 12 24 rest (W - S) W → n ≦ 5 → (far ≡ true → Inside (val b) (val f) S W)
-    → (A : ℚ) × (Q : ℚ) × (K : ℚ) × (R : ℚ) × Goes down far n (val p) (val z) (val h) (val k) (val b) (val f) S W A Q K R
+    → Stands 12 24 s S W → Stands 12 24 rest (W - S) W → n ≦ 2
+    → (A : ℚ) × (Q : ℚ) × (K : ℚ) × (R : ℚ) × Goes down n (val p) (val z) (val h) (val k) (val b) (val f) S W A Q K R
       × Stands 90 300 a A (nat 2 * W) × Stands 1100 54000 square Q (nat 6 * (W * W)) × Stands 1700 153000 cube K (nat 6 * (W * W * W))
       × IsFinite rate × (val rate ≡ R) × (flat ≡ true → exact a ≡ A)
 
--- On its first ramp the row has the rate K and the state of one phase: `back`, which takes b away, or the first one of the sort of the row. A
--- row between two ramps begins with that one if b is 0.
-abbrev pub first-rate : (down back : Bool) → ℚ → ℚ
-first-rate down back b = cond back (against b) (signed down (nat 1))
-
-abbrev pub Opens : (down far : Bool) → ℕ → (p z h k b f : Float) → (s rest : Pair) → (most blur : Float) → Bool → Type 0
-Opens down far n p z h k b f s rest most blur fresh =
+-- On its first ramp the row has the state and the rate of one phase.
+abbrev pub Opens : (down : Bool) → ℕ → (p z h k b f : Float) → (s rest : Pair) → (most blur : Float) → Bool → Type 0
+Opens down n p z h k b f s rest most blur fresh =
     (S W : ℚ) → Blurs W blur → Held-by (power 210) p → Held-by (power 210) z → Held-by (power 210) h → Held-by (power 210) k
     → Held-by (power 210) b → Held-by (power 210) f → IsFinite most → val most ≤ W * (nat 1 - part 37 + part 45) → 𝟘 ≤ S → S < W
-    → Stands 12 24 s S W → Stands 12 24 rest (W - S) W → n ≦ 5
-    → (back : Bool) → (back ≡ true → (far ≡ true) × (S < abs (val b))) → (back ≡ false → (fresh ≡ true) × (far ≡ true → (val b ≡ 𝟘) × Inside (val b) (val f) S W))
-    → let ps = row down n (val p) (val z) (val h) (val k) (val b) (val f) W in let K = first-rate down back (val b) in
-      Fills W ps × ((x : State3) → x.0 ≡ val b → (states ps S x).0 ≡ advance K S x) × (sign (coded ps S) ≡ K)
+    → Stands 12 24 s S W → Stands 12 24 rest (W - S) W → n ≦ 2 → fresh ≡ true
+    → let ps = row down n (val p) (val z) (val h) (val k) (val b) (val f) W in let K = signed down (nat 1) in
+      Fills W ps × ((x : State3) → (states ps S x).0 ≡ advance K S x) × (sign (coded ps S) ≡ K)
 
 -- The squares and the cubes of both rows, of their first ramps and of the start: 2 j times what the speed gains and 6 j² times what the
 -- place gains but for the way at the first speed.
-abbrev pub squares : Bool → (c b S Qd Qu : ℚ) → ℚ
-squares far c b S Qd Qu =
-    let r = S - waits far b in
-    c * Qu + (c - nat 1) * Qd + ((nat 2 * c - nat 1) * (r * r) + cond far (b * abs b) (nat 2 * (b * S)))
+abbrev pub squares : (c b S Qd Qu : ℚ) → ℚ
+squares c b S Qd Qu = c * Qu + (c - nat 1) * Qd + ((nat 2 * c - nat 1) * (S * S) + nat 2 * (b * S))
 
-abbrev pub cubes : Bool → (c b S Kd Ku : ℚ) → ℚ
-cubes far c b S Kd Ku =
-    let r = S - waits far b in
-    c * Ku + (c - nat 1) * Kd + ((nat 2 * c - nat 1) * (r * r * r) + cond far (b * abs b * (nat 3 * S - abs b)) (nat 3 * (b * (S * S))))
+abbrev pub cubes : (c b S Kd Ku : ℚ) → ℚ
+cubes c b S Kd Ku = c * Ku + (c - nat 1) * Kd + ((nat 2 * c - nat 1) * (S * S * S) + nat 3 * (b * (S * S)))
 
-abbrev pub Joins : Bool → (qd kd qu ku : Pair) → (c : Float) → (o : Pair) → (b : Float) → (s square cube : Pair) → Type 0
-Joins far qd kd qu ku c o b s square cube =
+abbrev pub Joins : (qd kd qu ku : Pair) → (c : Float) → (o : Pair) → (b : Float) → (s square cube : Pair) → Type 0
+Joins qd kd qu ku c o b s square cube =
     (S W Qd Kd Qu Ku : ℚ) → part 190 ≤ W → W ≤ power 210 → Weight c → Stands 2 0 o (val c - nat 1) (nat 1) → IsFinite b → abs (val b) ≤ W
     → 𝟘 ≤ S → S ≤ W → Stands 12 24 s S W → Stands 1100 54000 qd Qd (nat 6 * (W * W)) → Stands 1700 153000 kd Kd (nat 6 * (W * W * W))
     → Stands 1100 54000 qu Qu (nat 6 * (W * W)) → Stands 1700 153000 ku Ku (nat 6 * (W * W * W))
-    → Stands 2308 118675 square (squares far (val c) (val b) S Qd Qu) (nat 15 * (W * W))
-      × Stands 3564 324081 cube (cubes far (val c) (val b) S Kd Ku) (nat 17 * (W * W * W))
+    → Stands 2308 118675 square (squares (val c) (val b) S Qd Qu) (nat 15 * (W * W))
+      × Stands 3564 324081 cube (cubes (val c) (val b) S Kd Ku) (nat 17 * (W * W * W))
 
 -- The speed and the place, for a motion of the length E and W = j E.
 abbrev pub Moves : (square cube : Pair) → (j v0 p0 : Float) → (t speed place : Pair) → Type 0

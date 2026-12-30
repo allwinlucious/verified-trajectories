@@ -4,11 +4,11 @@
 
 Every search over binary64 words keeps a bracket (lo, hi) and ends at hi == lo + 1. The next probe is the guess
 when it lies inside, else a growing step from the end that the guess lies beyond, else the midpoint (`pick` in
-rattle/ramps/src/motion.rt, and its copies; docs/determinism-and-running-time.md lists them). The step grows
+rattle/recovery/src/solve.rt, and its copies; docs/determinism-and-running-time.md lists them). The step grows
 eightfold up to a cap in most crates.
 
 `worst` is the largest number of probes over every answer and every guess, by recursion on the rule. `count`
-follows one answer. Both run the model below, not the compiled code. The search of rattle/ramps proves a bound
+follows one answer. Both run the model below, not the compiled code. The search of rattle/recovery proves a bound
 for the eightfold rule, and tests/unit/test_search_probes.py checks the model against that bound.
 """
 import struct
@@ -83,11 +83,8 @@ def worst(width, rule):
 
 # The brackets of the first call of each search: name, width in words, rule.
 RANGES = [
-    ("ramps, position_jerk_general: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
+    ("recovery: (0, word of 2^44)", word(2.0 ** 44), EIGHTFOLD),
     ("motion sample and duration: (0, word of infinity)", word(float("inf")), EIGHTFOLD),
-    ("multi_axis, a duration factor: (0, word of 1e9)", word(1e9), EIGHTFOLD),
-    ("multi_axis, a stretch: (0, word of 8192)", word(8192.0), EIGHTFOLD),
-    ("multi_axis, a path speed: (word of 1e-6, word of 1e9)", word(1e9) - word(1e-6), EIGHTFOLD),
 ]
 
 

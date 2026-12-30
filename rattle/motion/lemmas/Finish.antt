@@ -1,29 +1,24 @@
 -- From bounds along the seven phases to what is promised of every time and every sample, and what
 -- the motion does from its end on.
-from RattleGenerated.Prelude use Bool, Ok, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, ◌+◌, ◌-◌, ◌/◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 from Rattle.motion.specs use
-    value, mag, Size, State3, advance, initial, target, exact, length-of, Toward, infinity, overflow, Sampled, Given,
-    Time, Scale, six-jj, Accelerates, Speeds, Unramped, At-place, Moved-on, Holds-exact, Holds-target, a-target,
-    v-target, p-target, velocity_row
+    value, Size, advance, initial, target, exact, length-of, Toward, Given, Scale, Fit-target, six-jj, Accelerates, Speeds, Unramped,
+    At-place, Moved-on, Holds-exact, Holds-target, a-target, v-target, p-target, velocity_row
 from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in
 from Rattle.motion.types use sample-Trajectory, input-Input, input-State, input-Control, Position, Velocity
-from Rattle.motion.specs.Lemmas.Facts use which, of_path, leb_yes
-from std.Bool use cond, false≢true
-from Rattle.motion.specs.Lemmas.Words use
-    nonneg, mono, next, cleared, either, mag-pos, mag-neg, tiny, value-to_bits
+from std.Bool use cond
 pub from Rattle.motion.specs.Lemmas.Rounding use reads
 pub from Rattle.motion.specs.Lemmas.Left use end-time
 from Rattle.motion.specs.Lemmas.Path use
-    phases, Lengths, Along, run, sum, length-is, exact-inside, exact-after, rates-in, speeds-in, toward-exact,
-    read-word, word-bits, one, one-pos, mag-within
+    phases, Lengths, Along, run, sum, length-is, exact-inside, exact-after, rates-in, speeds-in, read-word, toward-within, word-bits, one,
+    one-pos, six-jj-pos
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Ieee use binary64, fits
 from RattleTriples.Tests use T
-from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
-from native.Rat use leb→≤, ≤→leb, total, mul-pos, ≤_antisymm
-from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from native.Rat use total, mul-pos, ≤_antisymm
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -132,12 +127,6 @@ holds-exact i tr scale lengths acc speed place t τ pos later after =
         ∙ ring (reify atom) (unfold alike in tt)
         ∙ (λ n. six-jj tr ⊠ (found.1 n ⊞ speed n ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (acc n ⊠ (τ ⊠ τ))))
 
--- A word that is not finite is at least as large as what rounds to ∞.
-six-jj-pos : (tr : sample-Trajectory) → Scale tr → Q0 ≺ six-jj tr
-six-jj-pos tr h =
-    let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin back (reify atom) unfold follows in tt in
-    mul-pos _ _ six (mul-pos _ _ h h)
-
 -- What the samples read from the end on, from what the exact state is there.
 pub holds-target : (i : input-Input) (tr : sample-Trajectory) → Scale tr → Holds-exact i tr
     → T (fits binary64 i.target.p) → T (fits binary64 i.target.v) → T (fits binary64 i.target.a)
@@ -206,3 +195,44 @@ wider-speeds tr A B scale h more =
 -- x (1 + n/d) is at least x, for x ≥ 0.
 pub grown : (x r : ℚ) → Q0 ≼ x → Q0 ≼ r → x ≼ x ⊞ x ⊠ r
 grown x r h some = lin (h ✕ some) (reify atom) unfold follows in tt
+
+-- What a state read at the exact time t keeps, and where it is at or past the end.
+pub within : (tr : sample-Trajectory) (t : ℚ) (out : input-State) → Q0 ≼ t → Scale tr → Given out tr (exact tr t)
+    → ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
+      × ((V : ℚ) → Speeds tr V → Unramped tr t → Size (value (to_bits out.v)) V)
+within tr t out later scale given =
+    ( (λ A h.
+        let size = h.0 t later in
+        let fits' : Size (exact tr t).0 (one ⊠ A) =
+          (lin size.0 (reify atom) unfold follows in tt, lin size.1 (reify atom) unfold follows in tt) in
+        let bits = ap to_bits given.8 ∙ word-bits given.2 (read-word given.2 _ _ given.5).1 in
+        subst (λ z. Size z A) (sym (ap value bits)) (toward-within given.2 _ _ A given.5 one-pos fits'))
+    , (λ V h still.
+        let bits = ap to_bits given.7 ∙ word-bits given.1 (read-word given.1 _ _ given.4).1 in
+        subst (λ z. Size z V) (sym (ap value bits)) (toward-within given.1 _ _ V given.4 scale (h.0 t later still))) )
+
+pub arrival : (i : input-Input) (tr : sample-Trajectory) (t : ℚ) (out : input-State) → Fit-target i → Holds-exact i tr → Q0 ≺ t
+    → Scale tr → Given out tr (exact tr t) → length-of tr ≼ value tr.j ⊠ t
+    → (value (to_bits out.a) ≡ a-target i)
+      × (a-target i ≡ Q0
+         → (value (to_bits out.v) ≡ v-target i)
+           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+arrival i tr t out fit held after scale given over =
+    let j = value tr.j in
+    let found = end-time j (j ⊠ t ⊟ length-of tr) scale in
+    let τ = found.0 in
+    let is = held t τ (mul-pos _ _ scale after) over found.1 in
+    let a = reads given.2 out.a i.target.a one (exact tr t).0 fit.2 given.5 one-pos
+              (is.0 ∙ ring (reify atom) (unfold alike in tt)) given.8 in
+    (a, λ flat.
+      (reads given.1 out.v i.target.v j (exact tr t).1 fit.1 given.4 scale
+          (is.1 ∙ ap (λ x. j ⊠ (v-target i ⊞ x ⊠ τ)) flat ∙ ring (reify atom) (unfold alike in tt)) given.7
+      , λ still. place i.control τ is.2 flat still))
+  where
+    place : (c : input-Control) (τ : ℚ) → Moved-on c i tr τ (exact tr t).2 → a-target i ≡ Q0 → v-target i ≡ Q0
+        → At-place c (value (to_bits out.p)) (p-target i)
+    place Velocity _ _ _ _ = tt
+    place Position τ moved flat still =
+        let q : (exact tr t).2 ≡ six-jj tr ⊠ value (to_bits i.target.p) =
+          moved ∙ (λ n. six-jj tr ⊠ (p-target i ⊞ still n ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (flat n ⊠ (τ ⊠ τ)))) ∙ ring (reify atom) (unfold alike in tt) in
+        reads given.0 out.p i.target.p (six-jj tr) _ fit.0 given.3 (six-jj-pos tr scale) q given.6

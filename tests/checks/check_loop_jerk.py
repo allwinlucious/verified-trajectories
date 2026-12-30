@@ -86,7 +86,7 @@ def one_joint(rng, tally):
             return
         time += Q(cycle)
         state = output.state
-        check_cycle(controller._raw.motion, time, timing.get("whole_cycles"), output, tally)
+        check_cycle(controller._raw.place[0].now.motion, time, timing.get("whole_cycles"), output, tally)
         cycle = another_cycle(rng, controller, cycle, changes, tally)
 
 
@@ -124,12 +124,12 @@ def exact_time(tally):
             controller = motion.Controller(0.1)
             given = dict(target=(0, 5, 0), v_max=9, a_max=2, j_max=1, control="velocity")
             state = controller.update((0, 0, 0), **given).state
-            controller._raw.motion.words[9] = one.word(length)  # of the first ramp
-            controller._raw.count = 2
+            controller._raw.place[0].now.motion.words[9] = one.word(length)  # of the first ramp
+            controller._raw.place[0].now.count = 2
             controller.set_cycle(last)
             output = controller.update(state, **given)
             require(output.jerk == wanted, f"jerk {output.jerk} at 2 * 0.1 + {last} with a switch at {length!r}")
-            check_cycle(controller._raw.motion, time, False, output, tally)
+            check_cycle(controller._raw.place[0].now.motion, time, False, output, tally)
 
 
 def main(count, seed):

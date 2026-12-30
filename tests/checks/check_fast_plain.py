@@ -1,6 +1,6 @@
 """Checks one joint without a jerk limit of the fast planner, against its contract in exact numbers.
 
-    python3 tests/checks/check_fast_plain.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
+    python3 tests/checks/check_fast_plain.py build/fast_any_shared [REQUESTS] [SEED]
 
 The proof says that the check admits no wrong answer; `clauses` below reads the same contract
 (rattle/fast/specs/PlainClause.antt) in fractions: the phases add up to the duration that is named up to a 2⁻⁵²th of it, and no motion that ends
@@ -39,6 +39,8 @@ ANSWERED = (
     (0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),
     (1e-22, 1 / 3, 9.999999999999999e-23, 1 / 3, 1.0, 1.0),
     (-1.2067128158354301e-12, 1 / 3, -1.2067128158354306e-12, 1 / 3, 1.0, 1.0),
+    # This one asks for a speed that is a quarter of a unit below the limit, between ends just below it.
+    (0.0, 1.3814887864912146, 0.00011311094642991467, 1.3818475766942515, 1.3824095054038119, 18.115350345064538),
 )
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
 FEWEST = 56  # kept wrong answers, and none broke the clause "keeps"
@@ -194,6 +196,12 @@ def fresh(rng, kind):
         pf, vf = p0 + rng.randint(-5, 5) * math.ulp(p0), v0 + rng.choice((0, rng.randint(-5, 5))) * math.ulp(v0)
     if kind == "at the limits":
         v0, vf = rng.choice(((v, vf), (-v, vf), (v0, v), (v0, -v), (v, v)))
+    if kind == "up to the limit":
+        # The speed between the ramps is the limit, but for a few units.
+        side = rng.choice((-1, 1))
+        v0, vf = (side * v * (1 - 10 ** rng.uniform(-6, 0)) for _ in range(2))
+        square = F(v) ** 2 * (1 + F(rng.uniform(-3, 3)) * UNIT)
+        p0, pf = 0.0, side * float((square - (F(v0) ** 2 + F(vf) ** 2) / 2) / F(a))
     return p0, v0, pf, vf, v, a
 
 
@@ -235,7 +243,7 @@ def restarted(given, r, t):
     return p + u * x - s * b * x * x / 2, max(-down, min(v, u - s * b * x)), *given[2:]
 
 
-KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "beside the target", "restarted")
+KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "beside the target", "restarted", "up to the limit")
 
 
 def read_cases():

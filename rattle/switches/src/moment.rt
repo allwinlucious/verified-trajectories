@@ -14,7 +14,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Normal, exact };
 ghost { from Rattle.shared_motion.specs use Sampled, value };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
-ghost { from Rattle.switches.specs.Shared use Answers, Taken, Timely, Told };
+ghost { from Rattle.switches.specs.Shared use Answers, Read-at as Read_at, Taken, Timely, Told };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 
@@ -24,7 +24,7 @@ fn told(m: &Shared, t: Pair) -> Option<(State, f64)>
     requires { Taken m.now × Timely t × (exact t ≺ value m.now.t) }
     ensures { Answers m.now t result }
 {
-    if m.kind == 0 && m.l0 <= 5 {
+    if m.kind == 0 && m.l0 <= 2 {
         return shared::one(m, t);
     }
     if m.kind == 2 && few(m.l0) {
@@ -39,7 +39,7 @@ fn ready(m: &Shared, t: Pair) -> bool
     requires { Normal t }
     ensures { result ≡ true → Taken m.now × Timely t × (exact t ≺ value m.now.t) }
 {
-    taken(m) && during(m, t.high)
+    (m.kind == 0 || m.kind == 2) && taken(m) && during(m, t.high)
 }
 
 /// The state and the jerk at a time that is a pair of floats, before the end of the motion.
@@ -68,6 +68,29 @@ pub fn quick(m: &Shared, t: f64) -> Option<(State, f64)>
     told(m, exactly(t))
 }
 
+#[inline(always)]
+#[total]
+fn state_of(x: Option<(State, f64)>) -> Option<State>
+    ensures { result ≡ (elim x [ Some out ↦ Some out.0 | None ↦ None ]) }
+{
+    match x {
+        Some((state, _)) => Some(state),
+        None => None,
+    }
+}
+
+/// The states of four joints at a float.
+#[total]
+pub fn quicks(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: f64) -> (Option<State>, Option<State>, Option<State>, Option<State>)
+    ensures { Read_at m1.now t result.0 × Read_at m2.now t result.1 × Read_at m3.now t result.2 × Read_at m4.now t result.3 }
+{
+    if !taken(m1) || !during(m1, t) {
+        return (None, None, None, None);
+    }
+    let x = moments(m1, m2, m3, m4, exactly(t));
+    (state_of(x.0), state_of(x.1), state_of(x.2), state_of(x.3))
+}
+
 /// The same for four joints side by side. Joints of different kinds are left to `moment`.
 #[inline(never)]
 #[total]
@@ -78,7 +101,7 @@ pub fn moments(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> (
     if !ready(m1, t) || !ready(m2, t) || !ready(m3, t) || !ready(m4, t) {
         return (None, None, None, None);
     }
-    if m1.kind == 0 && m2.kind == 0 && m3.kind == 0 && m4.kind == 0 && m1.l0 <= 5 && m2.l0 <= 5 && m3.l0 <= 5 && m4.l0 <= 5 {
+    if m1.kind == 0 && m2.kind == 0 && m3.kind == 0 && m4.kind == 0 && m1.l0 <= 2 && m2.l0 <= 2 && m3.l0 <= 2 && m4.l0 <= 2 {
         let x = shared::states(m1, m2, m3, m4, t);
         return (part(&x, 0), part(&x, 1), part(&x, 2), part(&x, 3));
     }

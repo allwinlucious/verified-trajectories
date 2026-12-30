@@ -3,7 +3,10 @@
 from Prim.Native.Nat use ◌^◌
 from Rattle.attack_routes.crate.proofs.Still use stays
 from Rattle.attack_routes.specs use Asks, Binary64, Even, general-row, goal, part, position-row, short, velocity-row, wait, Waits
-from Rattle.motion.specs.Answer use Found-at, Planned as Planned', Planned-even, ramping, Searched, special, without
+from Rattle.motion.specs.Answer use Found-at, Planned as Planned', Planned-even, ramping, Searched, Sought, special, without
+from Rattle.motion.specs.Braking use gap, needed, Pushed, settling
+from Rattle.motion.specs.Lemmas.Aims use by-position
+from Rattle.motion.specs.Lemmas.OneStop use begins
 from Rattle.motion.specs.Apart use Sided
 from Rattle.motion.specs.Sides use matches, sided, sided-at
 from Rattle.motion.specs.Special use Opened, Ramped
@@ -38,7 +41,7 @@ from RattleGenerated.Prelude use Lift, Ok, Bool, eqb, ◌&&◌, ℕ, ◌%◌, �
 from RattleFloats.Support.Numbers use pow_pos
 from native.Rat use mul-pos, nat_mono, stable, total
 from std.Bool use cond, not
-from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use abs, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 use reals.Solver.Order as O
 from reals.Rational.RatLaws use ℚ_algebra
 from std.Logic use inl, inr
@@ -300,7 +303,7 @@ valued x w q fit is small worth =
     sym (value-to_bits x (finite-is x fit F') fit) ∙ ap value is ∙ worth
 
 -- What `Planned` says of the three requests: they were found by the planner.
-found : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → special i ≡ false → ramping i.control i ≡ false → Planned' i (Ok tr) → Found-at i.control (without i) i tr
+found : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → special i ≡ false → ramping i.control i ≡ false → Sought i (Ok tr) → Found-at i.control (without i) i tr
 found i tr same usual free plan =
     let even = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) same plan in
     let plain = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) usual even in
@@ -340,8 +343,36 @@ no-start i tr c is u w way idle h =
     plain-refused i tr (subst (λ c. val (speed c i.current) ≡ 𝟘) (sym is) u) (subst (λ c. val (speed c i.target) ≡ 𝟘) (sym is) w)
       (subst (λ c. 1 // (2 ^ 60) ≤ val (place c i.target) - val (place c i.current)) (sym is) way) (subst (λ c. Idle c tr) (sym is) idle) h
 
+-- Up to the speed 1e-14 with a jerk limit of 1.
+due : (i : input-Input) → value (to_bits i.limits.j_max) ≡ nat 1 → value (to_bits i.target.v) ≡ 6338253001141147 // (2 ^ 99) → value (to_bits i.current.v) ≡ 𝟘 → value (to_bits i.current.a) ≡ 𝟘
+    → (down : Bool) → Pushed down (settling i.current i.target i.limits) → 1 // (2 ^ 100) ≤ needed down i.current i.target i.limits
+due i j-is to from_ flat = by
+  where
+    j : ℚ
+    j = value (to_bits i.limits.j_max)
+    b : ℚ
+    b = value (to_bits i.current.a)
+    g : ℚ
+    g = gap i.current i.target
+    apart : j * g ≡ neg (6338253001141147 // (2 ^ 99))
+    apart = lin (multiple g j-is & to & from_) (reify atom) unfold follows in tt
+    square : b * b ≡ 𝟘
+    square = lin (multiple b flat) (reify atom) unfold follows in tt
+    pushed : (c : Bool) → 𝟘 < nat 2 * j * g + cond c (b * b) (neg (b * b)) → ⊥
+    pushed true up = up (lin (apart & square) (reify atom) unfold follows in tt)
+    pushed false up = up (lin (apart & square) (reify atom) unfold follows in tt)
+    by : (down : Bool) → Pushed down (settling i.current i.target i.limits) → 1 // (2 ^ 100) ≤ needed down i.current i.target i.limits
+    by true up = absurd (pushed (leb 𝟘 b) up)
+    by false _ = lin (apart & square) (reify atom) unfold follows in tt
+
 pub refused : (i : input-Input) (tr : sample-Trajectory) → Binary64 i → Waits i tr → Planned' i (Ok tr) → ⊥
-refused i tr fit (inl (e, both, is)) plan =
+refused i tr fit (inl (e, both, is)) (inl (_, formed)) =
+    let j-is : value (to_bits i.limits.j_max) ≡ nat 1 = ap value e.9 ∙ one-is in
+    let to : value (to_bits i.target.v) ≡ 6338253001141147 // (2 ^ 99) = ap value e.5 ∙ goal-is in
+    let from_ : value (to_bits i.current.v) ≡ 𝟘 = ap value e.2 ∙ zero-word in
+    let flat : value (to_bits i.current.a) ≡ 𝟘 = ap value e.3 ∙ zero-word in
+    begins i.current i.target i.limits tr flat (due i j-is to from_ flat) (ap (λ t. t.w0) is) formed
+refused i tr fit (inl (e, both, is)) (inr (_, plan)) =
     let (same, none) = usual i false _ e both refl refl in
     let free : without i ≡ false = ap (λ j. eqb j infinity) e.9 in
     let h = found i tr same none (ap (λ c. ramping c i) e.0 ∙ free) plan in
@@ -351,14 +382,14 @@ refused i tr fit (inl (e, both, is)) plan =
       (by-velocity i tr i.control refl e.0 h)
 refused i tr fit (inr (inl (e, both, is))) plan =
     let (same, none) = usual i true _ e both refl refl in
-    let h = found i tr same none (ap (λ c. ramping c i) e.0) plan in
+    let h = found i tr same none (ap (λ c. ramping c i) e.0) (by-position i _ e.0 plan) in
     let plainly : Plainly i tr = subst₂ (λ c b. Found-at c b i tr) e.0 (ap (λ j. eqb j infinity) e.9) h in
     no-start i tr Position e.0 (zeroed _ fit.1 e.2) (zeroed _ fit.4 e.5)
       (lin (valued _ goal _ fit.3 e.4 omega goal-is & zeroed _ fit.0 e.1) (reify atom) unfold follows in tt)
       (ap (λ t. value t.w0) is ∙ zero-word, lin (ap (λ t. value t.w1) is & wait-is) (reify atom) unfold follows in tt, ap (λ t. value t.w2) is ∙ zero-word, ap (λ t. value t.lim) is ∙ one-is) plainly
 refused i tr fit (inr (inr (e, both, is))) plan =
     let (same, none) = usual i true _ e both refl refl in
-    let h = found i tr same none (ap (λ c. ramping c i) e.0) plan in
+    let h = found i tr same none (ap (λ c. ramping c i) e.0) (by-position i _ e.0 plan) in
     let smooth : Smooth i tr = subst₂ (λ c b. Found-at c b i tr) e.0 (ap (λ j. eqb j infinity) e.9) h in
     smooth-refused i tr (zeroed _ fit.1 e.2) (zeroed _ fit.2 e.3) (zeroed _ fit.4 e.5) (zeroed _ fit.5 e.6)
       (lin (valued _ short _ fit.3 e.4 omega short-is & zeroed _ fit.0 e.1) (reify atom) unfold follows in tt)
