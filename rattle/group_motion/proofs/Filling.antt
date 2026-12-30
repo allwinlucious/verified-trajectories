@@ -7,8 +7,8 @@ from Rattle.fast.types use mixed-Either, plain-Joint
 from Rattle.fast.specs.Group use Widened
 from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.group_motion.crate.needs use
-    quick-filled-loop-i-preserved-goal, quick-finished-loop-i-preserved-goal, quick-finished-returns-clause-ends-goal, quick-finished-returns-clause-found-goal,
-    quick-standing-loop-i-init-goal, quick-standing-loop-i-preserved-goal, quick-standing-returns-goal
+    quick-filled-loop-i-preserved-goal, quick-finished-loop-i-preserved-goal, 
+    quick-finished-returns-clause-ends-goal, quick-finished-returns-then-over-time-clause-ends-goal, quick-standing-loop-i-init-goal, quick-standing-loop-i-preserved-goal, quick-standing-returns-goal
 from Rattle.group_motion.crate.proofs.Found use elem-at
 from Rattle.group_motion.crate.proofs.Times use at-end, length-end, same-val, unscaled
 from Rattle.core.specs.Numbers.F64 use to_bits
@@ -21,9 +21,24 @@ from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
 from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌++◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?
+from native.Rat use nat_mono, total
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Support.Numbers use pow_pos
 from std.Bool use false≢true, true≢false
 from std.Logic use inl, inr
 from std.Option use none-ne-some, some-injective
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from Rattle.fast.specs.Lemmas.Floats use both, multiplied, plain, plain_sum, Rounds, sizes
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Pace use below, under
+from Rattle.group_motion.crate.proofs.Rows use one-float
+from Rattle.motion.specs use Size
+from Rattle.motion.specs.Seen use Halved
+from Rattle.pairs.specs use part, power
+from RattleFloats.Ieee use of_bits
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 pub quick-filled-loop-i-preserved {𝓁} : quick-filled-loop-i-preserved-goal {𝓁}
@@ -133,17 +148,6 @@ quick-finished-loop-i-preserved k =
            (wide, (λ m at. k.own.ensures.value m (subst (λ n. Answers-at k.args.kind k.args.found.now n m) place at)), refl)
      ])
 
-pub quick-finished-returns-clause-found {𝓁} : quick-finished-returns-clause-found-goal {𝓁}
-quick-finished-returns-clause-found k r is =
-    let (few, many, found) = k.loop-i.invariant in
-    elim k.if-over-time.branch [
-      | inl w ↦
-        let r-is = some-injective _ _ (sym w.value-is ∙ is) in
-        subst (λ r. (length r.2 ≡ length k.args.joints.now) × Finds k.args.joints.now k.args.kind k.args.found.now k.args.wide k.args.unit r.2) r-is
-          (many ∙ omega only (few, k.loop-i-test.is, k.len-2.ensures.value), found)
-      | inr w ↦ absurd (none-ne-some _ (sym w.value-is ∙ is))
-    ]
-
 finite-equal : (x y : Float) → IsFinite y → F.eq x y ≡ true → IsFinite x
 finite-equal (fin _ _ _) y Y h = tt
 finite-equal (inf _) (fin _ _ _) Y h = absurd (false≢true h)
@@ -151,23 +155,108 @@ finite-equal (nan _ _ _) y Y h = absurd (false≢true h)
 finite-equal x (inf _) Y h = absurd Y
 finite-equal x (nan _ _ _) Y h = absurd Y
 
-pub quick-finished-returns-clause-ends {𝓁} : quick-finished-returns-clause-ends-goal {𝓁}
-quick-finished-returns-clause-ends k r is = elim k.if-over-time.branch [
-    | inl w ↦
-      let r-is = some-injective _ _ (sym w.value-is ∙ is) in
+pub quick-finished-returns-then-over-time-clause-ends {𝓁} : quick-finished-returns-then-over-time-clause-ends-goal {𝓁}
+quick-finished-returns-then-over-time-clause-ends k r is =
+      let r-is = some-injective _ _ is in
       let e = k.if-cycle-gt0.value-field-0 in
       subst (λ r. Ends-at k.args.pace.now k.args.found.now k.args.unit k.args.time r.0 r.1) r-is (λ T_ n halved.
-        let R = finite-equal k.over.result k.args.time T_ w.if-over-time.is in
+        let R = finite-equal k.over.result k.args.time T_ k.if-over-time.is in
         let (E_, value) = unscaled e k.args.unit k.over.result n k.over.ensures.value halved R in
         ((E_, elim k.if-cycle-gt0.branch [
             | inl v ↦ subst (λ x. T (F.fits binary64 x)) (sym v.value-field-0-is) (v.passed.ensures.value v.in-Some-passed.field-0 v.in-Some-passed.is).0.1
             | inr v ↦ subst (λ x. T (F.fits binary64 x)) (sym v.value-field-0-is) v.mul.range.0
           ]),
-         sym (same-val k.over.result k.args.time w.if-over-time.is) ∙ value,
+         inl (sym (same-val k.over.result k.args.time k.if-over-time.is) ∙ value),
          elim k.if-cycle-gt0.branch [
            | inl v ↦ inl (v.if-cycle-gt0.is, subst (Counts k.args.found.now.cycles) (sym v.value-field-1-is) (v.whole.ensures.value v.in-Some-whole.field-0 v.in-Some-whole.is),
                subst₂ (λ k' x. First-from (ended k' k.args.pace.now.cycle) x) (sym v.value-field-1-is) (sym v.value-field-0-is) (v.passed.ensures.value v.in-Some-passed.field-0 v.in-Some-passed.is))
            | inr v ↦ inr (v.if-cycle-gt0.is, v.value-field-1-is)
          ]))
+
+unit-least : {u : Float} {n : ℕ} → Halved u n → 𝟘 ≤ val u
+unit-least {u} {n} (_, _, one-is) = total _ _ (λ up. no-one (lin (one-is & nat_mono 0 (2 ^ n) omega ✕ up) (reify atom) unfold follows in tt))
+  where
+    no-one : nat 1 ≤ 𝟘 → ⊥
+    no-one h = lin h (reify atom) unfold follows in tt
+
+gap : {x y : ℚ} → x ≤ y → 𝟘 ≤ y - x
+gap h = lin h (reify atom) unfold follows in tt
+
+wide-one : nat 1 ≤ power 1000
+wide-one = unfold computes in tt
+
+-- What a rounded product up to 1 is with the smallest number added.
+small-sum : (e x y l : ℚ) → e ≡ x → l ≡ part 1074 → abs (x - y) ≤ part 53 * abs y + part 1075 → 𝟘 ≤ y → y ≤ nat 1 → abs (e + l) ≤ power 1000
+small-sum e x y l same is off y0 y1 =
+    let (a, b, _) = sizes (x - y) in
+    let ys = plain y y0 in
+    both _ _ (lin (same & is & a & off & ys & y1 & wide-one) (reify atom) unfold follows in tt) (lin (same & is & b & off & ys & y0 & wide-one) (reify atom) unfold follows in tt)
+
+unit-most : {u : Float} {n : ℕ} → Halved u n → val u ≤ nat 1
+unit-most {u} {n} (k, U, one-is) = lin (one-is & gap (nat_mono 1 (2 ^ n) (pow_pos n)) ✕ unit-least (k, U, one-is)) (reify atom) unfold follows in tt
+
+-- The product rounded, and the number after it, are next to the product itself where they are below the smallest normal number.
+beside-product : (t u e near : Float) (n : ℕ) → Good t → Halved u n → Good u → F.le (of_bits binary64 0) t ≡ true → F.le t (of_bits binary64 4607182418800017408) ≡ true
+    → Rounds e (val t * val u) → Good near × ((near ≡ e) ⊎ (abs (val near - (val e + val (of_bits binary64 1))) ≤ part 53 * abs (val e + val (of_bits binary64 1))))
+    → F.lt near (of_bits binary64 4503599627370496) ≡ true
+    → (val near ≤ part 1022) × Size (val near - val u * val t) (part 1072)
+beside-product t u e near n T_ halved U_ low high (E_, off-e) (N_, next) small =
+    let t0 : 𝟘 ≤ val t = lin (below (of_bits binary64 0) t tt T_.0 low & zero-float) (reify atom) unfold follows in tt in
+    let t1 : val t ≤ nat 1 = lin (below t (of_bits binary64 4607182418800017408) T_.0 tt high & one-float) (reify atom) unfold follows in tt in
+    let small' : val near ≤ part 1022 = lin (total _ _ (under near (of_bits binary64 4503599627370496) N_.0 tt small) & normal-is) (reify atom) unfold follows in tt in
+    let x0 : 𝟘 ≤ val t * val u = lin (t0 ✕ unit-least halved) (reify atom) unfold follows in tt in
+    let (a, b, _) = sizes (val e - val t * val u) in
+    let xs = plain (val t * val u) x0 in
+    let e-low : neg (part 1075) ≤ val e = lin (b & off-e & xs & x0) (reify atom) unfold follows in tt in
+    (small', elim next [
+      | inl same ↦
+        let is : val near ≡ val e = ap val same in
+        in-size _ _ (lin (is & a & off-e & xs & small' & b) (reify atom) unfold follows in tt) (lin (is & a & off-e & xs & small' & b) (reify atom) unfold follows in tt)
+      | inr after ↦
+        let (c, d, _) = sizes (val near - (val e + val (of_bits binary64 1))) in
+        let ss = plain (val e + val (of_bits binary64 1)) (lin (e-low & least-is) (reify atom) unfold follows in tt) in
+        in-size _ _ (lin (c & d & after & ss & least-is & a & off-e & xs & small' & b) (reify atom) unfold follows in tt)
+          (lin (c & d & after & ss & least-is & a & off-e & xs & small' & b) (reify atom) unfold follows in tt)
+    ])
+  where
+    least-is : val (of_bits binary64 1) ≡ part 1074
+    least-is = unfold val computes in refl
+    normal-is : val (of_bits binary64 4503599627370496) ≡ part 1022
+    normal-is = unfold val computes in refl
+    in-size : (x e : ℚ) → x ≤ e → neg e ≤ x → Size x e
+    in-size x e h l = (l, h)
+
+pub quick-finished-returns-clause-ends {𝓁} : quick-finished-returns-clause-ends-goal {𝓁}
+quick-finished-returns-clause-ends k r is = elim k.after-if-near-lt.branch [
     | inr w ↦ absurd (none-ne-some _ (sym w.value-is ∙ is))
+    | inl w ↦
+      let r-is = some-injective _ _ (sym w.value-is ∙ is) in
+      let e = k.if-cycle-gt0.value-field-0 in
+      subst (λ r. Ends-at k.args.pace.now k.args.found.now k.args.unit k.args.time r.0 r.1) r-is (λ T_ n halved. elim k.if-cycle-gt0.branch [
+        | inl v ↦ absurd (true≢false (sym v.if-cycle-gt0.is ∙ w.if-not-cycle-gt0.is))
+        | inr v ↦
+          let T1 : Good k.args.time = (T_, k.ranges.time.0) in
+          let U1 : Good k.args.unit = (halved.1, k.ranges.unit.0) in
+          let u0 = unit-least halved in
+          let u1 = unit-most halved in
+          let t0 : 𝟘 ≤ val k.args.time = lin (below (of_bits binary64 0) k.args.time tt T_ w.if-time-ge0.is & zero-float) (reify atom) unfold follows in tt in
+          let t1 : val k.args.time ≤ nat 1 = lin (below k.args.time (of_bits binary64 4607182418800017408) T_ tt w.if-time-le.is & one-float) (reify atom) unfold follows in tt in
+          let x0 : 𝟘 ≤ val k.args.time * val k.args.unit = lin (t0 ✕ u0) (reify atom) unfold follows in tt in
+          let x1 : val k.args.time * val k.args.unit ≤ nat 1 = lin (t0 ✕ gap u1 & t1) (reify atom) unfold follows in tt in
+          let xs = plain (val k.args.time * val k.args.unit) x0 in
+          let rounds : Rounds v.mul.result (val k.args.time * val k.args.unit) = multiplied k.args.time k.args.unit T1 U1 v.mul.result v.mul.ensures.value (lin (xs & x1 & wide-one) (reify atom) unfold follows in tt) in
+          let least-is : val (of_bits binary64 1) ≡ part 1074 = unfold val computes in refl in
+          let near-by : Good k.if-over-time-2.near × ((k.if-over-time-2.near ≡ v.mul.result)
+                ⊎ (abs (val k.if-over-time-2.near - (val v.mul.result + val (of_bits binary64 1))) ≤ part 53 * abs (val v.mul.result + val (of_bits binary64 1)))) =
+                elim k.if-over-time-2.branch [
+                  | inl n ↦
+                    let added = plain_sum e (of_bits binary64 1) (subst Good (sym v.value-field-0-is) rounds.0) (tt, of_bits-fits binary64 1) n.add-near.result n.add-near.ensures.value
+                          (small-sum (val e) (val v.mul.result) (val k.args.time * val k.args.unit) (val (of_bits binary64 1)) (ap val v.value-field-0-is) least-is rounds.1 x0 x1) in
+                    subst (λ near. Good near × ((near ≡ v.mul.result) ⊎ (abs (val near - (val v.mul.result + val (of_bits binary64 1))) ≤ part 53 * abs (val v.mul.result + val (of_bits binary64 1)))))
+                      (sym n.near-is) (added.0, inr (subst (λ e. abs (val n.add-near.result - (val e + val (of_bits binary64 1))) ≤ part 53 * abs (val e + val (of_bits binary64 1))) v.value-field-0-is added.1))
+                  | inr n ↦ subst (λ near. Good near × ((near ≡ v.mul.result) ⊎ (abs (val near - (val v.mul.result + val (of_bits binary64 1))) ≤ part 53 * abs (val v.mul.result + val (of_bits binary64 1))))) (sym (n.near-is ∙ v.value-field-0-is)) (rounds.0, inl refl)
+                ] in
+          let (small, near) = beside-product k.args.time k.args.unit v.mul.result k.if-over-time-2.near n T1 halved U1 w.if-time-ge0.is w.if-time-le.is rounds near-by w.if-near-lt.is in
+          (near-by.0, inr (small, (λ L. below k.args.pace.now.least k.if-over-time-2.near L near-by.0.0 w.if-near-least.is), near), inr (v.if-cycle-gt0.is, v.value-field-1-is))
+      ])
   ]
