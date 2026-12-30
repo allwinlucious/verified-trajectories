@@ -638,8 +638,11 @@ def open_verdict(case, code, raw, given=None):
         misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else 0
         require(all(abs(miss) <= room for miss, room in zip(misses, rooms)), "ends off the target")
     else:
-        cap, top = own_sizes(case, asked[1], T)
-        rooms = end_room(row, case, T, cap, top)
+        rooms = own_room(row, case, raw, plan, T)
+        counts = v if control == "position" else a
+        if counts < INF:  # then the row by the limit holds too
+            by_limit = end_room(row, case, T, Q(counts), Q(a) if a < INF else None)
+            rooms = [x if y is None else y if x is None else min(x, y) for x, y in zip(rooms, by_limit)]
         misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)
         for name, miss, room in zip("avp", misses, rooms):
             require(room is None or abs(miss) <= room + (overlooked(case) if name == control[0] else 0), f"ends off the target {name}")
@@ -648,19 +651,23 @@ def open_verdict(case, code, raw, given=None):
     return status, row, plan, T
 
 
-def own_sizes(case, asked, T):
-    """The sizes of the speed and of the acceleration that the table of errors reads where a limit is missing: the limits that no motion passes in 8 times
-    the time T; else the ones that are there."""
-    control, _, v0, a0, _, vf, af, v, a, j = case
-    x, y, u, w = (abs(Q(x)) for x in (a0 if j < INF else 0, af, v0, vf))
-    top = (x + y + Q(j)*8*T)/2 if j < INF else Q(a)
-    top = Q(asked[-2]) if j < INF and a < INF else top
-    if control == "velocity":
-        return None, max(top, Q(1, 10**6))
-    if v < INF:
-        return Q(asked[6 if j < INF else -3]), max(top, Q(1, 10**6))
-    cap = max((u + w + top*8*T)/2, max(u, w) + max(x, y)**2/(2*Q(j)) if j < INF else 0, Q(1, 10**6))
-    return cap, max(top, Q(1, 10**6))
+def own_room(row, case, raw, plan, T):
+    """The table's bounds next to the size of the motion itself, (a, v, p) as for end_room: the only ones that say something where the limit is missing."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = case
+    e = Q(1, 2**52)
+    if row == "position_jerk_general":
+        p, z, h, k, _ = map(Q, ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents)
+        size = abs(Q(v0)) + abs(Q(vf)) + (Q(a0)**2 + Q(af)**2 + p*(p + h) + z*(z + k))/Q(j)
+        places = min((abs(Q(p0)) + abs(Q(pf)))/2**49, abs(Q(pf) - Q(p0))/2**10) if v0 or a0 or vf or af else 0
+        return Q(0), 512*e*size, 512*e*size*(T + Q(1, 2**1022)/Q(j)) + places
+    # The speeds, or by velocity the accelerations, where two phases meet and at the target.
+    now, end, rate = (Q(a0), Q(af), Q(j)) if control == "velocity" else (Q(v0), Q(vf), Q(a))
+    size = max(abs(now), abs(end))
+    for length, start, jerk in plan:
+        now += length*(jerk if start is None else start)
+        size = max(size, abs(now))
+    near, far = 2*e*size + ETA*rate, 8*e*size*T + 8*ETA*(size + rate*(T + 1))
+    return (near, far, None) if control == "velocity" else (None, near, far)
 
 
 def one_verdict(case, code, raw, given=None):
