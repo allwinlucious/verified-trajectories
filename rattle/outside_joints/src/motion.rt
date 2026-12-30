@@ -13,9 +13,8 @@ use pairs::exact::Pair;
 use pairs::pair::{above, below};
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference, set_plus};
 use ramps::input::finite;
-use ramps::near::{self, N};
 use ramps::nat::{D, constant, decode, plus, sub, times};
-use shared_motion::near::state;
+use shared_motion::near;
 use shared_motion::quick;
 use shared_motion::sample::{self as shared, Shared};
 
@@ -23,10 +22,8 @@ ghost { from Rattle.joint_modes.specs.Clock use Since, StateAt, on };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.outside_joints.specs.Span use whole as length_of };
 ghost { from Rattle.ramps.specs use Each };
-ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.motion.specs.Quick use Timed };
-ghost { from Rattle.outside.specs use begins };
-ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
 
 #[derive(Copy, Clone, Drop)]
 pub struct Motion {
@@ -46,16 +43,6 @@ fn later(m: &Shared, t: &F, from: &F) -> Result<State, Error>
     let mut past = blank();
     set_difference(&mut past, t, from, &mut work);
     shared::read(m, &past, &mut work).0
-}
-
-// The time from the start of the main part to the time with these bits, where enclosures tell that it is not negative.
-#[total]
-pub(crate) fn past(lead: &Lead, bits: u64) -> Option<N>
-    ensures { Each result λ t. (qzero ≼ t) × (t ≡ value bits ⊟ begins lead.now) }
-{
-    let from = near::plus(&near::decode(lead.d1), &near::decode(lead.d2));
-    let out = near::sub(&near::decode(bits), &from);
-    if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }
 }
 
 // The state of the main part, not inlined: the switches need a larger stack frame, which every sample would pay for.
@@ -109,9 +96,11 @@ pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
         Main::Own(main) => return parts::sample(&parts::Motion { main, lead: m.lead }, t),
         Main::Shared(group) => group,
     };
-    if let Some(time) = past(&m.lead, bits) {
-        if let Some(found) = state(&group, &time).0 {
-            return Ok(found);
+    if let Some(time) = parts::past(&m.lead, bits) {
+        if let Some(at) = near::place(&group, &time) {
+            if let Some(found) = near::state(&group, at).0 {
+                return Ok(found);
+            }
         }
     }
     let mut time = blank();

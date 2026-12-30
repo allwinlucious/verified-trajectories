@@ -20,12 +20,12 @@ deps = [
 
 == rattle/joint_modes/src/clock.rt
 #![dialect(Rattle)]
-ghost { from Rattle.joint_modes.specs.Jerk use Answers, Beside, JerkAt, Readable };
+ghost { from Rattle.joint_modes.specs.Jerk use Answers, Begun, Beside, Partly, Whole };
 ghost { from Rattle.switches.specs.Own use Told as OwnTold };
 ghost { from Rattle.switches.specs.Shared use Told };
 ghost
   { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt,
-  Tried, Turned, UnderwayAt, ending, instant, on, placing, sampling, snap, snapped, turning }
+  Turned, UnderwayAt, ending, instant, on, placing, reading, snap, snapped }
   ;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use moment, tick };
@@ -37,18 +37,17 @@ ghost { from Rattle.ramps.specs use Each, counted as at_least };
 use crate::motion::Motion;
 use::motion::cycles::{ answer, reading as plan_reading };
 use::motion::input::{ Error, State };
-use::motion::near::{ ended as near_ended, instant as near_instant, state_at as near_own };
+use::motion::near::{ instant as near_instant, read as near_own };
 use::motion::quick::Moment as OwnMoment;
-use::motion::rate;
-use::motion::sample::{ Trajectory, ended as ended_own, read as read_own };
+use::motion::sample::{ Trajectory, read as read_own, summed };
 use::motion::ticks::{ instant as set_instant, ticks };
 use ramps::fixed::{ F, at_most, blank, set_constant, set_decode, set_times };
 use ramps::nat::{ D, constant, decode, plus, times };
 use ramps::near::{ self, N };
 use pairs::exact::{ Pair, two_prod, two_sum };
 use pairs::pair::{ above, exactly };
-use shared_motion::jerk as shared;
-use shared_motion::near::state as near_shared;
+use shared_motion::jerk::jerk_at;
+use shared_motion::near as near_shared;
 use shared_motion::quick;
 use shared_motion::sample::{ Shared, read as read_shared };
 use switches::moment::{ moment, moments };
@@ -93,31 +92,45 @@ pub const START: Clock =
 #[total] pub fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
   requires { Regular cycle }
   ensures { Each result λ out. Answers m.now (instant whole m.now clock.now cycle) out }
-#[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64,
-  u64)
-  requires { Regular cycle }
-  ensures exact { StateAt m.now (instant whole m.now clock.now cycle) result.0 }
-  ensures bounds { BoundsAt m.now (instant whole m.now clock.now cycle) result.0 }
-  ensures arrives { ArrivesAt m.now (instant whole m.now clock.now cycle) result.0 }
-  ensures only { (r : _) → StateAt m.now (instant whole m.now clock.now cycle) r → r ≡ result.0 }
-  ensures most { Tried m.now result.1 }
-  ensures limbs { Reached m.now result.2 }
-  ensures steps { result.3 ≤ sampling m.now }
-  ensures single { whole ≡ false → result.3 ≤ 2433185 }
-  ensures least { result.1 ≤ result.3 }
-  ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
-#[total] pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> bool
-  ensures { result ≡ true → EndedAt m.now (instant whole m.now clock.now cycle) }
-  ensures back { result ≡ false → UnderwayAt m.now (instant whole m.now clock.now cycle) }
+#[derive(Copy, Clone, Drop)] pub struct Found { state: Option<State>, over: Option<bool>, jerk: Option<f64>, }
+pub const NOTHING: Found =
+  Found { state: None, over: None, jerk: None };
+#[total] pub fn whole_of(found: &Found) -> Option<(State, bool, f64)>
+  ensures { (m : _) (t : _) → Partly m t found.now → Each result λ out. Answers m t out }
+#[total] pub fn near_at(m: &Motion, at: &N, work: &mut u64) ->(Found, u64)
+  requires { Begun m.now at.now }
+  ensures { Partly m.now at.now result.0 }
+  ensures most { result.1 ≤ 300 }
+  ensures steps { work.new ≤ work.old + 400 }
+  ensures least { at_least work.old result.1 ≤ work.new }
+#[total] pub fn ended(m: &Motion, at: &F, work: &mut u64) -> bool
+  requires { (at.now.1 ≤ 1074)
+  × (at.now.2 ≤ 17)
+  × (at.now.3 ≤ 19) }
+  ensures { result ≡ true → EndedAt m.now at.now.0 }
+  ensures back { result ≡ false → UnderwayAt m.now at.now.0 }
   ensures steps { work.new ≤ work.old + ending m.now }
-  ensures least { at_least work.old 5 ≤ work.new }
-#[total] pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> f64
-  requires { Regular cycle
-  × Readable m.now }
-  ensures exact { JerkAt m.now (instant whole m.now clock.now cycle) result }
-  ensures only { (r : _) → JerkAt m.now (instant whole m.now clock.now cycle) r → r ≡ result }
-  ensures steps { work.new ≤ work.old + turning m.now }
-  ensures least { at_least work.old 4 ≤ work.new }
+  ensures grows { work.old ≤ work.new }
+#[total] pub fn exact_at(m: &Motion, at: &F, found: &Found, work: &mut u64) ->(Result<(State, bool, f64), Error
+  >, u64, u64)
+  requires { Begun m.now at.now.0
+  × Partly m.now at.now.0 found.now }
+  requires reach { (at.now.1 ≤ 1074)
+  × (at.now.2 ≤ 17)
+  × (at.now.3 ≤ 19) }
+  ensures { Whole m.now at.now.0 result.0 }
+  ensures most { result.1 ≤ 300 }
+  ensures limbs { Reached m.now result.2 }
+  ensures steps { work.new ≤ work.old + reading m.now + 1340 * (at.now.3 - 18) }
+  ensures least { at_least work.old result.1 ≤ work.new }
+#[inline(never)] #[total] pub fn read(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State,
+  bool, f64), Error>, u64, u64, u64)
+  requires { Regular cycle }
+  ensures { Whole m.now (instant whole m.now clock.now cycle) result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { Reached m.now result.2 }
+  ensures steps { result.3 ≤ reading m.now + 850 }
+  ensures least { result.1 + 15 ≤ result.3 }
 
 == rattle/joint_modes/src/joints.rt
 #![dialect(Rattle)]
@@ -359,11 +372,6 @@ ArrivesAt m t (Ok out) =
   (i : input-Input) → Fit-target i → Ends-on i m → Q0 ≺ t → EndedAt m t → At-target i out
 ArrivesAt m t (Err e) =
   ⊤
-abbrev pub Tried : motion-Motion → ℕ → Type 0
-Tried (Own tr) n =
-  n ≤ 600
-Tried (Shared m) n =
-  n ≤ 600
 abbrev pub Reached : motion-Motion → ℕ → Type 0
 Reached (Own tr) n =
   n ≤ 259
@@ -374,34 +382,29 @@ placing (Own tr) =
   180
 placing (Shared m) =
   425
-abbrev pub sampling : motion-Motion → ℕ
-sampling (Own tr) =
-  1110000
-sampling (Shared m) =
-  2433354
+abbrev pub reading : motion-Motion → ℕ
+reading (Own tr) =
+  1102287
+reading (Shared m) =
+  2673961
 abbrev pub ending : motion-Motion → ℕ
 ending (Own tr) =
-  28193
+  29000
 ending (Shared m) =
-  530
-abbrev pub turning : motion-Motion → ℕ
-turning (Own tr) =
-  30147
-turning (Shared m) =
-  241787
+  106
 
 == rattle/joint_modes/specs/Jerk.antt
 from native.List use get_elem?
-from RattleGenerated.Prelude use List, Option, Some, Bool, Ok, false, true, ℕ, ◌≡◌
+from RattleGenerated.Prelude use List, Option, Result, Some, Bool, Err, Ok, false, true, ℕ, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, StateAt, UnderwayAt
-from Rattle.joint_modes.types use motion-Motion, Own, Shared
+from Rattle.joint_modes.types use clock-Found, motion-Motion, Own, Shared
 from Rattle.motion.specs use Scale, Proper
 from Rattle.motion.specs.Rate use Ends, Inside, JerkAt as JerkAtOwn
-from Rattle.motion.types use input-State
+from Rattle.motion.types use input-Error, input-State
 from Rattle.shared_motion.specs use Formed
 from Rattle.shared_motion.specs.Jerk use JerkAt as JerkAtShared
-from reals.Rational.Rat use ℚ
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌
 abbrev pub Readable : motion-Motion → Type 0
 Readable (Own tr) =
   Proper tr
@@ -425,6 +428,24 @@ Answers m t out =
   × (out.1 ≡ true → EndedAt m t)
   × (out.1 ≡ false → UnderwayAt m t)
   × JerkAt m t out.2
+abbrev pub Begun : motion-Motion → ℚ → Type 0
+Begun (Own tr) t =
+  Q0 ≼ t
+Begun (Shared m) t =
+  Formed m → Q0 ≼ t
+abbrev pub Whole : motion-Motion → ℚ → Result (input-State
+  × Bool
+  × Float) input-Error → Type 0
+Whole m t (Ok out) =
+  Answers m t out
+Whole m t (Err e) =
+  StateAt m t (Err e)
+abbrev pub Partly : motion-Motion → ℚ → clock-Found → Type 0
+Partly m t found =
+  ((s : input-State) → found.state ≡ Some s → StateAt m t (Ok s))
+  × ((over : Bool) → found.over ≡ Some over → (over ≡ true → EndedAt m t)
+  × (over ≡ false → UnderwayAt m t))
+  × ((x : Float) → found.jerk ≡ Some x → JerkAt m t x)
 abbrev pub Beside : List motion-Motion → ℚ → List (Option (input-State
   × Bool
   × Float)) → Type 0

@@ -69,14 +69,15 @@ use crate::quick;
 
 == rattle/outside/src/jerk.rt
 #![dialect(Rattle)]
-use motion::cycles::reading;
+use motion::cycles::{ answer, reading, signed };
 use motion::input::Error;
 use motion::jerk::turning;
+use motion::near;
 use motion::sample::wellformed;
 use pairs::pair::below;
 use ramps::input::finite;
 use ramps::fixed::{ at_most, blank, set_constant, set_decode, set_difference };
-use crate::parts::{ Motion, formed, led, passed, start };
+use crate::parts::{ Motion, formed, led, passed, past, start };
 #[total] pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
   ensures { specs.Jerks m.now t result }
 
@@ -139,6 +140,7 @@ use pairs::watched::{ Watched, add, negative, sum_of };
 use ramps::input::finite;
 use ramps::fixed::{ F, at_most, blank, set_constant, set_decode, set_difference, set_plus, set_sum, set_times }
   ;
+use ramps::near::{ self, N };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use Time };
 ghost { from Rattle.pairs.specs use Normal, Upto, Within, exact, val };
@@ -181,24 +183,9 @@ ghost { from Rattle.ramps.specs use counted as at_least };
   × (exact past ≼ val t)
   × Upto 1000 t
   × Time (to_bits t) }
-#[total] pub fn sample_main(m: &Motion, t: &F, from: &F, work: &mut u64) ->(Result<State, Error>, u64, u64)
-  requires { (t.now.1 ≤ 1074)
-  × (from.now.1 ≤ 1074)
-  × specs.Reached m.now.lead t.now.0 }
-  requires start { from.now.0 ≡ specs.begins m.now.lead }
-  requires reach { (t.now.2 ≤ 17)
-  × (t.now.3 ≤ 18)
-  × (from.now.2 ≤ 17)
-  × (from.now.3 ≤ 18) }
-  ensures exact { specs.Later m.now t.now.0 result.0 }
-  ensures bounds { specs.BoundsOn m.now t.now.0 result.0 }
-  ensures arrives { specs.ArrivesOn m.now t.now.0 result.0 }
-  ensures only { (r : _) → specs.Later m.now t.now.0 r → r ≡ result.0 }
-  ensures most { result.1 ≤ 300 }
-  ensures limbs { result.2 ≤ 259 }
-  ensures steps { work.new ≤ work.old + 1102500 }
-  ensures least { at_least work.old result.1 ≤ work.new }
-  ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 6) ≤ work.new }
+#[total] pub fn past(lead: &Lead, bits: u64) -> Option<N>
+  ensures { Each result λ t. (𝟘 ≼ t)
+  × (t ≡ specs.value bits ⊟ specs.begins lead.now) }
 #[total] pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
   ensures { specs.Sampled m.now t result }
 #[total] pub fn span(out: &mut F, m: &Motion, s0: &mut F, s1: &mut F, s2: &mut F, work: &mut u64)
@@ -408,8 +395,7 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 pub from Rattle.motion.specs use SampledAt, value, Finite, Limit, Within, Scale, Size, Wellformed, Proper,
   State3, full, phase, reached, infinity, mag, Rounded, Toward
 from Rattle.motion.specs use one, exact, initial, length-of, Beyond, six-jj
-from Rattle.motion.specs use Sampled as Sampled-main, Fit-target, Holds-exact, Accelerates, Speeds, Unramped,
-  At-place, a-target, v-target, p-target
+from Rattle.motion.specs use Sampled as Sampled-main
 from Rattle.motion.specs.Answer use Always, Jerk-on, Planned as Planned-main, Safe as Safe-main
 from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main,
@@ -592,20 +578,6 @@ abbrev pub PartOf : parts-Motion → Result Float input-Error → Type 0
 PartOf m r =
   m.lead.kind ≢ 0 → Q0 ≼ length-of m.main → (d t : Float) → Lasts m (Ok d) → r ≡ Ok t → value (to_bits t) ≼
   value (to_bits d)
-abbrev pub BoundsOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
-BoundsOn m t (Ok out) =
-  ((A : ℚ) → Accelerates m.main A → Size (value (to_bits out.a)) A)
-  × ((V : ℚ) → Speeds m.main V → Unramped m.main (onward-time m t) → Size (value (to_bits out.v)) V)
-BoundsOn m t (Err e) =
-  ⊤
-abbrev pub ArrivesOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
-ArrivesOn m t (Ok out) =
-  (i : input-Input) → Fit-target i → Holds-exact i m.main → begins m.lead ≺ t → length-of m.main ≼ value
-  m.main.j ⊠ onward-time m t → (value (to_bits out.a) ≡ a-target i)
-  × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
-  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
-ArrivesOn m t (Err e) =
-  ⊤
 abbrev pub p-word : input-Input → ℕ
 p-word i =
   to_bits i.current.p
