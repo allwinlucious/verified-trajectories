@@ -459,31 +459,55 @@ fn surely(input: &Input) -> bool
     }
 }
 
-// The same for limits that differ by direction. The speed that is left without the acceleration is within them for either sign of it.
+// Whether the number is between the limits, whose sizes these are.
+#[inline(always)]
+#[total]
+fn between(x: f64, down: f64, up: f64) -> bool
+    requires { Clause.Limit down × Clause.Limit up }
+    ensures { result ≡ true → IsFinite x × (qneg (val down) ≼ val x) × (val x ≼ val up) }
+{
+    -x <= down && x <= up
+}
+
+// Whether the speed that is left without the acceleration `b` is below the limit `top`, by more than rounding can hide.
+#[total]
+fn kept_under(u: f64, b: f64, top: f64, j: f64) -> bool
+    requires { Clause.Limit top × Clause.Limit j × IsFinite u × (val u ≼ val top) × IsFinite b × (size (val b) ≼ whole 1000000000) }
+    ensures { result ≡ true → whole 2 ⊠ val j ⊠ val u ⊞ val b ⊠ val b ≼ whole 2 ⊠ val j ⊠ val top }
+{
+    (2.0 * j * (if u > 0.0 { u } else { 0.0 }) + b * b) * 1.000000001 <= 2.0 * j * top
+}
+
+// `inside` for limits that differ by direction. Only the limit that the acceleration leads to counts for the speed that is left without it.
+#[total]
+fn inside_sided(s: f64, b: f64, down: f64, up: f64, fall: f64, rise: f64, j: f64) -> bool
+    requires { (Clause.Limit down × Clause.Limit up) × (Clause.Limit fall × Clause.Limit rise) × Clause.Limit j }
+    ensures {
+        result ≡ true → (IsFinite s × (qneg (val down) ≼ val s) × (val s ≼ val up)) × (IsFinite b × (qneg (val fall) ≼ val b) × (val b ≼ val rise))
+            × (𝟘 ≼ val b → whole 2 ⊠ val j ⊠ val s ⊞ val b ⊠ val b ≼ whole 2 ⊠ val j ⊠ val up) × (val b ≼ 𝟘 → whole 2 ⊠ val j ⊠ qneg (val s) ⊞ val b ⊠ val b ≼ whole 2 ⊠ val j ⊠ val down)
+    }
+{
+    between(s, down, up) && between(b, fall, rise) && if b > 0.0 { kept_under(s, b, up, j) } else { kept_under(-s, b, down, j) }
+}
+
+// `surely` for limits that differ by direction.
 #[total]
 fn surely_sided(input: &Input) -> bool
     requires { sided_as input.now ≡ true }
     ensures { result ≡ true → (s : Which) → HoldsSided input.now.control input.now s }
 {
     let (s, e, l) = (&input.current, &input.target, &input.limits);
-    let usual = |x: f64| x >= 0.000001 && x < 1000000000.0;
-    let other = |low: f64, high: f64| if low == 0.0 { high } else { -low };
-    let position = match input.control {
-        Control::Position => true,
-        Control::Velocity => false,
-    };
-    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
-    let (down, fall) = (other(l.v_min, v), other(l.a_min, a));
-    if !s.p.is_finite() || !usual(a) || !usual(fall) || !usual(j) || (position && !(usual(v) && usual(down) && e.p.is_finite())) {
+    let (rise, fall, j) = (l.a_max, f64::from_bits(sides::rate_low(l)), l.j_max);
+    if !s.p.is_finite() || !usual(rise) || !usual(fall) || !usual(j) {
         return false;
     }
-    let (top, least) = (2.0 * j * v, 2.0 * j * down);
-    let within = |s: &State| {
-        let (speed, square) = (2.0 * j * s.v, s.a * s.a);
-        s.v.is_finite() && s.a <= a && -s.a <= fall
-            && (!position || (speed + square + 0.000000001 * (speed.abs() + square) <= top && square - speed + 0.000000001 * (speed.abs() + square) <= least))
-    };
-    within(s) && within(e)
+    match input.control {
+        Control::Position => {
+            let (up, down) = (l.v_max, f64::from_bits(sides::speed_low(l)));
+            e.p.is_finite() && usual(up) && usual(down) && inside_sided(s.v, s.a, down, up, fall, rise, j) && inside_sided(e.v, -e.a, down, up, rise, fall, j)
+        }
+        Control::Velocity => s.v.is_finite() && e.v.is_finite() && between(s.a, fall, rise) && between(e.a, fall, rise),
+    }
 }
 
 /// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors

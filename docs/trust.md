@@ -20,10 +20,10 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Open today:** `fast`, and one test in `motion`. The new search is in the program, and its proof is not complete: `gaps.rt` (when a joint cannot arrive), `sided.rt` and
-`sided_group.rt` (limits per direction), `passed` in `search.rt`, `rides` in `group_check.rt`, and `surely_sided` in `reason.rt` of `motion`. Until then `bazel build //fast` fails,
-`bazel run //fast:fast.dev` names the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but they
-call these two. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
+**Open today:** only `fast`. The new search is in the program, and one file of it is not proved: `gaps.rt` (when a joint of a group cannot arrive), with `shut` in
+`sided_group.rt`, which waits for it. Until then `bazel build //fast` fails, `bazel run //fast:fast.dev` names the open goals, and
+[`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but those over it
+call it. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
