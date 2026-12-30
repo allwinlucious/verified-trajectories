@@ -17,10 +17,10 @@ starts outside the limits, 6 several joints, 7 the step from real numbers to bin
 | Position, jerk limit, rest to rest | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ `fast` |
 | Velocity from any state, jerk limit | three phases | ✅ `VelocityState1D` | ✅ `fast` |
 | Position from any state, acceleration limit | three phases, with blocked durations | ✅ `PositionState1D` | ✅ `fast` |
-| The two rows above, with limits per direction | three phases, with blocked durations | ✅ `Ramp` | ⬜ |
+| The two rows above, with limits per direction | three phases, with blocked durations | ✅ `Ramp` | ✅ `fast` |
 | Position from any state to any state, jerk limit | the least of finitely many candidate times, each from a root of a polynomial of degree at most four, or an explicit cruise | ✅ `PositionJerkGeneral1D` | ✅ `fast` |
-| The same, with limits per direction | the same | ✅ `Directional` | ⬜ |
-| One joint in a given duration | a mix of the furthest and the least motion of that duration | ✅ `FixedDuration`, `Directional` | ✅ `fast`, with equal limits |
+| The same, with limits per direction | the same | ✅ `Directional` | ✅ `fast` |
+| One joint in a given duration | a mix of the furthest and the least motion of that duration | ✅ `FixedDuration`, `Directional` | ✅ `fast` |
 | Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the fastest stop | ✅ `Brake`, `Recovery` | ✅ `fast`, as velocity control to rest |
 | The way back from outside the limits | one ramp and one hold, if the speed range is wide enough | ✅ `Recovery` | ✅ `recovery` |
 | Many joints, rest to rest | the slowest joint's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `fast` |
@@ -42,7 +42,7 @@ change the speed by `x ≥ 0`, without acceleration before and after, takes at l
     τ(x) = x/A + A e     if x ≥ A² e:   the acceleration rises to its limit A, stays there and falls again
     τ(x) = 2 √(x e)      otherwise:     it rises and falls, and does not reach A
 
-(chapters 2 and 3 call it `t_r`), and the mean speed on the way is halfway between the two ends. **Without acceleration
+The mean speed on the way is halfway between the two ends. **Without acceleration
 at start and target a fastest motion is a change to some speed `w`, a hold, and a change to the end speed:**
 
     D = (v0 + w)/2 · τ(|w − v0|)  +  w · hold  +  (w + vf)/2 · τ(|w − vf|),      T = τ(|w − v0|) + hold + τ(|w − vf|).
@@ -264,11 +264,8 @@ and the motion goes to `√q` and back, or to `P` with a hold there:
 
 If `D < D₀`, mirror: the same with `−D, −b, −c` and `N` for `P`. No case has to be made for a start that moves the wrong
 way, or for a joint that brakes past its target and comes back: the signs of `b`, `c` and `D − D₀` say it. With
-`b = c = 0` the table is the **trapezoid** (a triangle for short moves) and, one derivative higher, the **S-curve**:
-
-- rest to rest over `D`: `T* = 2 √(D/a_max)` up to `D = v_max²/a_max`, and `D/v_max + v_max/a_max` beyond;
-- a change of speed by `w`, without acceleration at the ends: `t_r(w) = 2 √(w/J)` up to `w = A²/J`, and `w/A + A/J`
-  beyond.
+`b = c = 0` the table gives the **trapezoid** (a triangle for short moves) and, one derivative higher, the **S-curve** of a
+change of speed: the times of [chapter 1](#a-change-of-speed-a-hold-a-change-of-speed), there `τ(x)` for a change by `x`.
 
 <div align="center">
 <picture>
@@ -317,10 +314,10 @@ too.
 ### From rest to rest
 
 Rise to a peak speed `w` on the S-curve, cruise, and fall on its mirror image. Rise and fall together cover
-`w · t_r(w)`. So
+`w · τ(w)`. So
 
-- if `v_max · t_r(v_max) ≤ D`, the peak is `v_max` and `T* = t_r(v_max) + D/v_max`;
-- otherwise there is no cruise, `T* = 2 t_r(w)`, and `w` solves `w · t_r(w) = D`: `w = (D √J / 2)^(2/3)` if that is at
+- if `v_max · τ(v_max) ≤ D`, the peak is `v_max` and `T* = τ(v_max) + D/v_max`;
+- otherwise there is no cruise, `T* = 2 τ(w)`, and `w` solves `w · τ(w) = D`: `w = (D √J / 2)^(2/3)` if that is at
   most `A²/J`, else `w = (−A²/J + √(A⁴/J² + 4 A D)) / 2`.
 
 A program returns it as four numbers: ramps of length `r`, holds `h`, a cruise `c` and the jerk `k`. The seven phases
@@ -342,16 +339,16 @@ missing gets a number that no motion as short as the answer reaches, from a gues
 </div>
 
 **Why nothing is faster.** Let `M` be the greatest speed of some motion. Its speed never exceeds the S-curve that rises
-from 0 to `M` in `t_r(M)`:
+from 0 to `M` in `τ(M)`:
 
-- Suppose the acceleration at the time `t` is `α ≥ J (t_r − t)`. It cannot vanish faster than in `α/J`, and until then
+- Suppose the acceleration at the time `t` is `α ≥ J (τ(M) − t)`. It cannot vanish faster than in `α/J`, and until then
   the speed rises by at least `α²/(2J)`, which is at least what the S-curve still has to gain. The speed never passes
   `M`, so it is below the S-curve now.
-- Otherwise every acceleration before `t` was at most `min(A, J s, J (t_r − s))`, which is the S-curve's. So is the
+- Otherwise every acceleration before `t` was at most `min(A, J s, J (τ(M) − s))`, which is the S-curve's. So is the
   speed.
 
-The same holds backwards from the end. So the motion takes at least `2 t_r(M)`, and covers at most `M (T − t_r(M))`.
-Then `T ≥ max(2 t_r(M), t_r(M) + D/M)`, which is least at the peak speed above, because `t_r(M)/M` falls as `M` grows.
+The same holds backwards from the end. So the motion takes at least `2 τ(M)`, and covers at most `M (T − τ(M))`.
+Then `T ≥ max(2 τ(M), τ(M) + D/M)`, which is least at the peak speed above, because `τ(M)/M` falls as `M` grows.
 
 The same move against 240 others that keep the same limits, up to rounding. Some of them are ahead for a moment, but
 those overshoot and have to come back. The theorem covers every motion there is, not only these.
@@ -415,18 +412,18 @@ the motion covers `D` exactly if
 
 ### Which durations are possible
 
-For a given `T` no equation of higher degree is needed. Let `S = T + a0 − af` and `e = r − l`. The furthest motion
+For a given `T` no equation of higher degree is needed. Let `S = T + a0 − af` and `c' = r − l`. The furthest motion
 without the speed limit is the first row that applies:
 
 | Case | `p` | `z` | `h` | `k` |
 |---|---|---|---|---|
 | `S = 0`: one rising line | `a0` | `−a0` | `0` | `0` |
-| no hold: `S²/4 − N S ≤ e ≤ P S − S²/4` | `S/4 + e/S` | `S/4 − e/S` | `0` | `0` |
-| both holds: `(P+N)² − N S ≤ e ≤ P S − (P+N)²` | `P` | `N` | `(e + N S − (P+N)²)/(P+N)` | `(P S − e − (P+N)²)/(P+N)` |
-| hold at the top: `(P − N) S/2 ≤ e` | `P` | `√(P S − e) − P` | `S − 2√(P S − e)` | `0` |
-| hold at the bottom: otherwise | `√(N S + e) − N` | `N` | `0` | `S − 2√(N S + e)` |
+| no hold: `S²/4 − N S ≤ c' ≤ P S − S²/4` | `S/4 + c'/S` | `S/4 − c'/S` | `0` | `0` |
+| both holds: `(P+N)² − N S ≤ c' ≤ P S − (P+N)²` | `P` | `N` | `(c' + N S − (P+N)²)/(P+N)` | `(P S − c' − (P+N)²)/(P+N)` |
+| hold at the top: `(P − N) S/2 ≤ c'` | `P` | `√(P S − c') − P` | `S − 2√(P S − c')` | `0` |
+| hold at the bottom: otherwise | `√(N S + c') − N` | `N` | `0` | `S − 2√(N S + c')` |
 
-A motion of this duration joins the two states exactly if `S ≥ 0`, `−N S ≤ e ≤ P S` (with `e = 0` if `S = 0`), `a0 ≤ p`
+A motion of this duration joins the two states exactly if `S ≥ 0`, `−N S ≤ c' ≤ P S` (with `c' = 0` if `S = 0`), `a0 ≤ p`
 and `−af ≤ z`. If then `p > 0`, `z > 0` and `m > v_max`, the ramps and the cruise at `v_max` take its place: to gain the
 speed `g` from acceleration zero under the limit `A`, the switch is `min(A, √g)` and the hold `max(0, g/A − A)`, with
 `g = v_max − l` and `P` for the first ramp and `g = v_max − r` and `N` for the last.
@@ -438,7 +435,7 @@ two has at most seven phases, so the mix has at most 13.
 ### The least time
 
 `T*` is the first `T` that passes the test, and there `D` is at one of the two ends. Put in the case, and the lengths
-can be eliminated. With `c' = r − l`:
+can be eliminated. With `c' = r − l` as before:
 
 | At the first contact | Equation |
 |---|---|
@@ -455,15 +452,13 @@ rising line that takes time is also a falling line of the mirrored joint.
 **The program does not find these roots.** They serve the proof, and an independent checker of the tests. A program asks the test
 above for one `T` after another and narrows `T` down ([chapter 7](#7-from-real-numbers-to-binary64)).
 
-**Without end accelerations** (`a0 = af = 0`, equal limits) the picture is simpler, and good to have in mind. The
-furthest motion ramps from `v0` to a peak `m`, stays, and ramps to `vf`, each ramp an S-curve. The two ramps last
-`R(m) = t_r(|m − v0|) + t_r(|m − vf|)` and cover
+**Without end accelerations** (`a0 = af = 0`, equal limits) the furthest motion is that of [chapter 1](#a-change-of-speed-a-hold-a-change-of-speed): a change
+from `v0` to a peak `m`, a hold, and a change to `vf`. Without the hold it lasts `R(m) = τ(|m − v0|) + τ(|m − vf|)` and covers
 
-    B(m) = ( (m + v0) t_r(|m − v0|) + (m + vf) t_r(|m − vf|) ) / 2.
+    B(m) = ( (m + v0) τ(|m − v0|) + (m + vf) τ(|m − vf|) ) / 2.
 
-If `D` is beyond the direct ramp from `v0` to `vf`, the peak is the first root of `B(m) = D` above both speeds, or
-`v_max` with a cruise. If both changes of speed reach the acceleration limit, with `d = A²/J`, it is
-`m = −d/2 + √(d²/4 + A D + (v0² + vf²)/2 − d (v0 + vf)/2)`. "The first" matters, because `B` can fall before it rises:
+If `D` is beyond the direct ramp from `v0` to `vf`, the peak is the *first* root of `B(m) = D` above both speeds, or
+`v_max` with a cruise. The first, because `B` can fall before it rises:
 for a joint that moves backwards at both ends. An example of a blocked duration: `v0 = vf = 1`, `V = A = 2`, `J = 1`,
 `D = 7/4` is possible in 2 s, not in 4 s, and again in 6 s.
 
@@ -831,7 +826,7 @@ With all limits 1: speed 2 without acceleration takes 1.5 s (ramp 1, hold 0.5); 
 the limits. Without a jerk limit the way back is braking at the limit, `(v0 − v_max)/|a_min|`.
 
 After the way back an ordinary fastest motion follows. The whole is the fastest motion *after* the fastest way back. A
-slower way back could sometimes give a shorter whole; that is not claimed.
+slower way back can give a shorter whole ([an example](#without-a-jerk-limit-as-the-limit-of-it)).
 
 **Proved:** `Recovery.recovery_isLeast` (a fastest way back exists, for any limits), `Recovery.recoveryTime_isLeast`
 (the table), `Recovery.recovery_no_jerk`, `Recovery.recovery_then_motion`. Program: `recovery`.
@@ -1205,14 +1200,14 @@ sign. The shorter motions that an answer is compared with are measured by speeds
 ### Exactly the given duration
 
 A motion that has to last exactly `T` is the mix of the furthest and the least one ([chapter
-1](#1-one-idea-for-all-solvers)), so an answer can be two rows and a weight.
+1](#how-far-a-joint-can-get-in-a-given-time)), so an answer can be two rows and a weight.
 
 **One length is not stored.** In each row one hold, or the cruise, is *what the others leave of `T`*. So every row lasts
 exactly `T`, by definition and without a rounding error, and joints that arrive together share one number.
 
 **Proved:** `FixedDuration.feasible_iff`, `PositionJerkGeneral1D.exists_phased_motion`; for limits per direction
 `Directional.feasible_iff`, and for a table of the furthest motions `DirectionalTable.side_far`, `DirectionalTable.side_near`,
-`DirectionalTable.side_within`. No program uses those for limits per direction today.
+`DirectionalTable.side_within`.
 
 ## 8. Blends through a corner
 
@@ -1226,5 +1221,4 @@ jerk in the plane, is on [the page on blends](blends.md): the model, each result
 - **No jerk limit as the limit of a growing one:** a proof for moves with accelerations at the ends, and a bound on what a
   smaller jerk limit can gain for a start outside the limits.
 - **The way back in a narrow speed range:** an explicit fastest one. That one exists is proved.
-- **Limits per direction:** a program. Its mathematics is proved.
 - **Blends:** [the list on their page](blends.md#open).
