@@ -6,10 +6,11 @@ use crate::line::{Drawn, aim, draw, follow};
 use crate::motion::{Motion, leaves};
 use group_motion::group::Pace;
 use joint_modes::clock::START;
-use joint_modes::joints::{self as within, Error, Fault, Joint, Mode, crowd, grouped, motions, on_line, passed_on, place};
+use joint_modes::joints::{self as within, Error, Fault, Joint, Mode, crowd, drifts, grouped, lined, motions, on_line, passed_on, place};
 use joint_modes::motion::Motion as Main;
 use motion::input::{Error as Refusal, Input};
 use outside::parts::{Lead, none};
+use outside::plain::surely;
 use outside::plan::{back, outside};
 use pairs::exact::{Pair, two_sum};
 
@@ -48,6 +49,31 @@ fn one_strays(joints: &[Joint]) -> bool
     let mut i = 0;
     while i < joints.len() {
         if strays(&joints[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// Whether floats tell that the joint has to get back within its limits.
+#[total]
+fn surely_strays(joint: &Joint) -> bool
+    ensures { result ≡ true → specs.Strays joint.now }
+{
+    if let Mode::Off = joint.mode {
+        return false;
+    }
+    surely(&joint.input)
+}
+
+#[total]
+fn one_surely_strays(joints: &[Joint]) -> bool
+    ensures { result ≡ true → specs.One-strays joints.now }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if surely_strays(&joints[i]) {
             return true;
         }
         i += 1;
@@ -113,14 +139,29 @@ fn started<level l>(joint: &Joint, drawn: &Option<Drawn>) -> Result<(Joint, Lead
     }
 }
 
+// The way back of the joints on the line, if there is one.
+#[total]
+fn aligned<level l>(joints: &[Joint]) -> Result<Option<Drawn>, Fault>
+    where l >= 1, logic l
+    ensures { specs.Aligned-back joints.now result }
+{
+    if !lined(joints) {
+        return Ok(None);
+    }
+    match draw(&crowd(joints)) {
+        Ok(drawn) => Ok(drawn),
+        Err((error, k)) => Err(Fault { error, joint: Some(place(joints, k)) }),
+    }
+}
+
 #[total]
 fn all_ready<level l>(joints: &[Joint]) -> Result<(Vec<Joint>, Vec<Lead>), Fault>
     where l >= 1, logic l
     ensures { specs.All-readied joints.now result }
 {
-    let drawn = match draw(&crowd(joints)) {
+    let drawn = match aligned(joints) {
         Ok(drawn) => drawn,
-        Err((error, k)) => return Err(Fault { error, joint: Some(place(joints, k)) }),
+        Err(fault) => return Err(fault),
     };
     let mut from = Vec::with_capacity(joints.len());
     let mut leads = Vec::with_capacity(joints.len());
@@ -173,6 +214,26 @@ pub fn joined(mains: &[Main], leads: &[Lead]) -> Vec<Motion>
     out
 }
 
+// Whether joint i passes its speed limit before the last one has ended.
+#[total]
+fn passes(joints: &[Joint], planned: &[Motion], i: usize) -> bool
+    requires { (length planned.now ≡ length joints.now) × (i < length joints.now) }
+    ensures { result ≡ true → specs.Leaves-at joints.now planned.now i }
+    ensures back { result ≡ false → ¬ (specs.Leaves-at joints.now planned.now i) }
+{
+    if !drifts(&joints[i]) {
+        return false;
+    }
+    let mut n = 0;
+    while n < planned.len() {
+        if leaves(&joints[i], &planned[i], &START, &planned[n], &START, 0.0) {
+            return true;
+        }
+        n += 1;
+    }
+    false
+}
+
 // The first joint that passes its speed limit before the last one has ended.
 #[total]
 pub fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
@@ -181,12 +242,8 @@ pub fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
 {
     let mut i = 0;
     while i < joints.len() {
-        let mut n = 0;
-        while n < planned.len() {
-            if leaves(&joints[i], &planned[i], &START, &planned[n], &START, 0.0) {
-                return Some(i);
-            }
-            n += 1;
+        if passes(joints, planned, i) {
+            return Some(i);
         }
         i += 1;
     }
@@ -254,6 +311,9 @@ pub fn plan_parts<level l>(joints: &[Joint], pace: Pace) -> Result<Parts, Fault>
     ensures kept { specs.Kept joints.now (specs.whole result) }
     ensures exact { specs.Exact joints.now pace (specs.whole result) }
 {
+    if one_surely_strays(joints) {
+        return recovered(joints, pace);
+    }
     match within::plan_joints_at(joints, pace) {
         Ok(plan) => Ok(Parts { cycles: plan.cycles, mains: plan.motions, leads: Vec::new() }),
         Err(fault) => if some_strays(joints) { recovered(joints, pace) } else { Err(fault) },

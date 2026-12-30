@@ -26,11 +26,11 @@ from Rattle.outside.types use parts-Lead
 from Rattle.outside_joints.specs use Lasts
 from Rattle.outside_joints.crate.needs use
     motion-duration-returns-then-not-formed-goal,
-    joints-all_ready-place-requires-goal, joints-all_ready-returns-in-Err-goal, joints-some_strays-returns-clause-back-goal, joints-one_strays-returns-clause-back-goal, joints-all_ready-loop-i-preserved-goal, joints-all_ready-returns-goal,
+    joints-aligned-place-requires-goal, joints-aligned-returns-goal, joints-aligned-returns-then-not-lined-goal, joints-some_strays-returns-clause-back-goal, joints-one_strays-returns-clause-back-goal, joints-all_ready-loop-i-preserved-goal, joints-all_ready-returns-goal,
     joints-joined-loop-i-preserved-goal,
     joints-joined-returns-goal,
-    joints-first_leaves-loop-n-preserved-goal, joints-first_leaves-loop-i-preserved-goal, joints-first_leaves-returns-goal,
-    joints-first_leaves-returns-then-leaves-goal, 
+    joints-passes-loop-n-preserved-goal, joints-first_leaves-loop-i-preserved-goal, joints-first_leaves-returns-goal,
+    joints-first_leaves-returns-then-passes-goal, joints-passes-returns-clause-back-goal, joints-passes-returns-then-not-drifts-clause-back-goal, joints-passes-returns-then-leaves-goal,
     joints-recovered-first_leaves-requires-goal,
     joints-recovered-returns-goal, joints-recovered-returns-clause-bounded-goal, joints-recovered-returns-clause-kept-goal,
     joints-plan_parts-returns-clause-bounded-goal, joints-plan_parts-returns-clause-kept-goal
@@ -60,16 +60,26 @@ undrawn-at ms e n (inr (a, x, said, _)) =
     let lead = said.lower.0.0.2 in
     (lead.0, ap (get_elem? ms) said.lower.2 ∙ lead.1)
 
-pub joints-all_ready-place-requires {𝓁} : joints-all_ready-place-requires-goal {𝓁}
-joints-all_ready-place-requires k =
+pub joints-aligned-place-requires {𝓁} : joints-aligned-place-requires-goal {𝓁}
+joints-aligned-place-requires k =
     let deref-is : k.deref.result.now ≡ J.crowd k.args.joints.now = grind (k.deref.ensures.value) ∙ k.crowd.ensures.value in
     undrawn-at _ k.in-Err.field-0.0 _ (subst₂ Drawing deref-is k.in-Err.is k.draw.ensures.value)
 
-pub joints-all_ready-returns-in-Err {𝓁} : joints-all_ready-returns-in-Err-goal {𝓁}
-joints-all_ready-returns-in-Err k =
+pub joints-aligned-returns-then-not-lined {𝓁} : joints-aligned-returns-then-not-lined-goal {𝓁}
+joints-aligned-returns-then-not-lined k =
+    let off = k.lined.ensures.value k.if-not-lined.is in
+    record { lower = inl (omega only (off)) }
+
+pub joints-aligned-returns {𝓁} : joints-aligned-returns-goal {𝓁}
+joints-aligned-returns k =
     let deref-is : k.deref.result.now ≡ J.crowd k.args.joints.now = grind (k.deref.ensures.value) ∙ k.crowd.ensures.value in
-    let there = k.place.ensures.value in
-    (k.place.result, there.0, k.in-Err.field-0.0, there.1, inl (k.in-Err.field-0.1, record { lower = there }, subst₂ Drawing deref-is k.in-Err.is k.draw.ensures.value), refl)
+    elim k.match-draw.branch [
+      | inl w ↦ rw w.value-is (subst₂ Drawing deref-is w.in-Ok.is k.draw.ensures.value)
+      | inr w ↦
+        let there = w.place.ensures.value in
+        rw w.value-is (w.place.result, there.0, w.in-Err.field-0.0, there.1,
+          (w.in-Err.field-0.1, record { lower = there }, subst₂ Drawing deref-is w.in-Err.is k.draw.ensures.value), refl)
+    ]
 
 pub joints-some_strays-returns-clause-back {𝓁} : joints-some_strays-returns-clause-back-goal {𝓁}
 joints-some_strays-returns-clause-back k no' =
@@ -115,8 +125,7 @@ joints-all_ready-returns k =
     let o = k.in-Ok.field-0 in
     let js = k.args.joints.now in
     let end : drop k.loop-i.i js ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-3.ensures.value)) in
-    let deref-is : k.deref.result.now ≡ J.crowd js = grind (k.deref.ensures.value) ∙ k.crowd.ensures.value in
-    (o, subst₂ Drawing deref-is k.in-Ok.is k.draw.ensures.value,
+    (o, rw k.in-Ok.is at k.aligned.ensures.value,
      subst₂ (λ xs ys. Starts o js xs ys) (append-nil k.loop-i.from) (append-nil k.loop-i.leads)
       (k.loop-i.invariant.1 [] [] (subst (λ xs. Starts o xs [] []) (sym end) (record { lower = tt }))))
 
@@ -170,14 +179,14 @@ joints-joined-returns k =
 at-start : on (record { count = 0; passed = 0 }) (from_bits 0) ≡ 𝟘
 at-start = ap (λ x. x ⊠ value (to_bits (from_bits 0))) (zero-// (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
 
-pub joints-first_leaves-loop-n-preserved {𝓁} : joints-first_leaves-loop-n-preserved-goal {𝓁}
-joints-first_leaves-loop-n-preserved k =
+pub joints-passes-loop-n-preserved {𝓁} : joints-passes-loop-n-preserved-goal {𝓁}
+joints-passes-loop-n-preserved k =
     let ms = k.args.planned.now in
     let n = k.loop-n.n in
-    let inside : suc n ≤ length ms = omega only (k.loop-n-test.is, k.len-2.ensures.value) in
+    let inside : suc n ≤ length ms = omega only (k.loop-n-test.is, k.len.ensures.value) in
     let next : k.n.result ≡ suc n = grind_qf only (k.n.is) in
     let Clear = λ (i : ℕ) (j : joints-Joint) (m last : motion-Motion).
-        get_elem? k.args.joints.now k.loop-i.i ≡ Some j → get_elem? ms k.loop-i.i ≡ Some m → get_elem? ms i ≡ Some last → ¬ (Leaves j m 𝟘 last 𝟘) in
+        get_elem? k.args.joints.now k.args.i ≡ Some j → get_elem? ms k.args.i ≡ Some m → get_elem? ms i ≡ Some last → ¬ (Leaves j m 𝟘 last 𝟘) in
     subst (λ c. (c ≤ length ms) × ((i : ℕ) (j : joints-Joint) (m last : motion-Motion) → i < c → Clear i j m last)) (sym next)
       (inside, λ i j m last before aj am al leaves.
         let cases : (i < n) ⊎ (i ≡ n) = omega in
@@ -205,17 +214,29 @@ joints-first_leaves-loop-i-preserved k =
         elim cases [
           | inl less ↦ k.loop-i.invariant.1 n less at
           | inr same ↦
-            let (o, j, m, last, aj, am, al, leaves) = subst (Leaves-at js ms) same at in
-            let here = some-inside ms o last al in
-            k.loop-n.invariant.1 o j m last (omega only (here, k.loop-n-test.is, k.len-2.ensures.value)) aj am al leaves
+            k.passes.ensures.back k.if-passes.is (subst (Leaves-at js ms) same at)
         ])
 
-pub joints-first_leaves-returns-then-leaves {𝓁} : joints-first_leaves-returns-then-leaves-goal {𝓁}
-joints-first_leaves-returns-then-leaves k =
-    ((k.loop-n.n, k.element-joints.value, k.element-planned.value, k.element-planned-2.value, k.element-joints.is, k.element-planned.is,
+pub joints-first_leaves-returns-then-passes {𝓁} : joints-first_leaves-returns-then-passes-goal {𝓁}
+joints-first_leaves-returns-then-passes k = (k.passes.ensures.value k.if-passes.is, k.loop-i.invariant.1)
+
+pub joints-passes-returns-clause-back {𝓁} : joints-passes-returns-clause-back-goal {𝓁}
+joints-passes-returns-clause-back k _ (o, j, m, last, aj, am, al, leaves) =
+    let here = some-inside k.args.planned.now o last al in
+    k.loop-n.invariant.1 o j m last (omega only (here, k.loop-n-test.is, k.len.ensures.value)) aj am al leaves
+
+pub joints-passes-returns-then-not-drifts-clause-back {𝓁} : joints-passes-returns-then-not-drifts-clause-back-goal {𝓁}
+joints-passes-returns-then-not-drifts-clause-back k _ (o, j, m, last, aj, am, al, leaves) =
+    let ej = some-injective _ _ (sym aj ∙ k.element-joints.is) in
+    let on : Leaves k.element-joints.value m 𝟘 last 𝟘 = subst (λ x. Leaves x m 𝟘 last 𝟘) ej leaves in
+    k.drifts.ensures.back k.if-not-drifts.is (on.0, on.1)
+
+pub joints-passes-returns-then-leaves {𝓁} : joints-passes-returns-then-leaves-goal {𝓁}
+joints-passes-returns-then-leaves k _ =
+    (k.loop-n.n, k.element-joints.value, k.element-planned.value, k.element-planned-2.value, k.element-joints.is, k.element-planned.is,
      k.element-planned-2.is,
      subst₂ (λ t u. Leaves k.element-joints.value k.element-planned.value t k.element-planned-2.value u) at-start at-start
-       (k.leaves.ensures.value k.if-leaves.is)), k.loop-i.invariant.1)
+       (k.leaves.ensures.value k.if-leaves.is))
 
 pub joints-first_leaves-returns {𝓁} : joints-first_leaves-returns-goal {𝓁}
 joints-first_leaves-returns k = λ n at.
@@ -268,7 +289,7 @@ joints-plan_parts-returns-clause-kept k =
       | inl w ↦
         rw w.value-is (rw w.new.ensures.value (unled-keep _ _ (rw w.in-Ok.is at k.plan_joints_at.ensures.kept)))
       | inr w ↦ elim w.if-some_strays.branch [
-          | inl b ↦ rw (w.value-is, b.value-is) b.recovered.ensures.kept
+          | inl b ↦ rw (w.value-is, b.value-is) b.recovered-then-some_strays.ensures.kept
           | inr b ↦ rw (w.value-is, b.value-is) tt
         ]
     ]
@@ -279,7 +300,7 @@ joints-plan_parts-returns-clause-bounded k =
       | inl w ↦
         rw w.value-is (rw w.new.ensures.value (unled-slow _ _ (rw w.in-Ok.is at k.plan_joints_at.ensures.bounded)))
       | inr w ↦ elim w.if-some_strays.branch [
-          | inl b ↦ rw (w.value-is, b.value-is) b.recovered.ensures.bounded
+          | inl b ↦ rw (w.value-is, b.value-is) b.recovered-then-some_strays.ensures.bounded
           | inr b ↦ rw (w.value-is, b.value-is) tt
         ]
     ]

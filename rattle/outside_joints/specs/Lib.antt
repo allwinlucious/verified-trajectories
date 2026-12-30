@@ -226,6 +226,13 @@ abbrev pub Started-before : Option line-Drawn → List joints-Joint → ℕ → 
 Started-before o js n =
     (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (r : joints-Joint × parts-Lead) × Started o x (Ok r)
 
+-- The way back of the line of the group, or the joint that has none.
+abbrev pub Aligned-back : List joints-Joint → Result (Option line-Drawn) joints-Fault → Type 1
+Aligned-back js (Ok o) = Drawing (J.crowd js) (Ok o)
+Aligned-back js (Err f) =
+    (n : ℕ) × (j : joints-Joint) × (e : joints-Error) × (get_elem? js n ≡ Some j)
+    × ((k : ℕ) × Lift {0, 1} (J.Place js k n) × Drawing (J.crowd js) (Err (e, k))) × (f ≡ record { error = e; joint = Some n })
+
 -- Joint n has no way back, and each before it has what it starts with. Or its line has none.
 abbrev pub Unready : List joints-Joint → ℕ → joints-Joint → joints-Error → Type 1
 Unready js n j e =
@@ -290,15 +297,19 @@ Recovered js pace (Err f) =
     ◌⊎◌ {1, 1} (Went js pace (Err f))
       ((p : Whole) × (n : ℕ) × Gone js pace p × Lift {0, 1} (First-leaves js p.motions (Some n) × (f ≡ record { error = SpeedLimit; joint = Some n })))
 
+-- Why there is no motion without a way back: a joint starts outside its own limits, or `joint_modes` refuses the request.
+abbrev pub Unplanned : List joints-Joint → group-Pace → Type 1
+Unplanned js pace = ◌⊎◌ {0, 1} (One-strays js) ((f : joints-Fault) × J.Planned js pace (Err f))
+
 -- What joint_modes answers. Only if it refuses, and a joint starts outside, that joint gets back first.
 abbrev pub Planned : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
 Planned js pace (Ok p) =
     ◌⊎◌ {1, 1}
       ((ms : List motion-Motion) × J.Planned js pace (Ok (record { cycles = p.cycles; motions = ms })) × Lift {0, 1} (p.motions ≡ joined ms []))
-      (Lift {0, 1} (Some-strays js) × ((f : joints-Fault) × J.Planned js pace (Err f)) × Recovered js pace (Ok p))
+      (Lift {0, 1} (Some-strays js) × Unplanned js pace × Recovered js pace (Ok p))
 Planned js pace (Err f) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (None-strays js) × J.Planned js pace (Err f))
-      (Lift {0, 1} (Some-strays js) × ((g : joints-Fault) × J.Planned js pace (Err g)) × Recovered js pace (Err f))
+      (Lift {0, 1} (Some-strays js) × Unplanned js pace × Recovered js pace (Err f))
 
 abbrev pub Planned-fastest : List joints-Joint → Result (List Move) joints-Fault → Type 1
 Planned-fastest js (Ok ms) = (k : ℕ) × Planned js Fastest (Ok (record { cycles = k; motions = ms }))
