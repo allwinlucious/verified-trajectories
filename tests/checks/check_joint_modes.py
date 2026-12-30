@@ -604,6 +604,7 @@ def named_problems(joints, answer, pace={}):
     aligned = line_back(members)
     if isinstance(aligned, tuple):  # the way back along the line comes before every other one
         return [] if (str(answer), at) == (aligned[0], group[aligned[1]]) else [f"{answer} names joint {at}, not {group[aligned[1]]} with {aligned[0]}"]
+    whole = joints  # with the way back, which counts for how long the others move
     if aligned:
         joints = list(joints)
         for i, (joint, _, _) in aligned.items():
@@ -635,8 +636,8 @@ def named_problems(joints, answer, pace={}):
     elif answer == "NoLine":
         right = not as_before(joints, group, pace) and at in [group[i] for i in line_fault(seams(members)[0])]
     else:
-        planned = expected(joints, pace)
-        right = overruns(joints, planned, only=at) != "no" and all(overruns(joints, planned, only=i) != "yes" for i in range(at))
+        planned = expected(whole, pace)
+        right = overruns(whole, planned, only=at) != "no" and all(overruns(whole, planned, only=i) != "yes" for i in range(at))
     return [] if right else [f"{answer} names joint {at}"]
 
 
