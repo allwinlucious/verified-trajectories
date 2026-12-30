@@ -4,9 +4,9 @@
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
-use controller::control::{self, Controller, Output};
+use controller::control::Output;
 use joint_loop::places::Place;
-use joint_loop::several::{self, Held};
+use joint_loop::several::{self, Head, Held};
 use group_motion::group::Pace;
 use outside::parts::{Lead, none};
 use outside::plan::{back_counted, outside};
@@ -147,59 +147,78 @@ fn same_motion(x: &Trajectory, y: &Trajectory) -> bool {
         && x.j == y.j && x.lim == y.lim && x.w0 == y.w0 && x.w1 == y.w1 && x.w2 == y.w2 && x.w3 == y.w3 && x.w4 == y.w4
 }
 
-fn same_output(x: &Output, y: &Output) -> bool {
-    same_state(&x.state, &y.state)
-        && x.finished == y.finished
-        && x.new_calculation == y.new_calculation
-        && x.time.to_bits() == y.time.to_bits()
-        && x.jerk.to_bits() == y.jerk.to_bits()
+/// A loop for one joint, which plans its request with this timing.
+struct Alone {
+    head: Head,
+    places: [Place<Held, Output>; 1],
 }
 
-/// `steps` cycles of `update` that follow, each with the last commanded state as the current one, and
-/// then the same cycles again through `follow_counted`, which must give the same bits.
-fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, timing: &Timing, steps: u64) {
-    let start = *c;
+fn alone(cycle: f64, request: &mut Input, timing: &Timing) -> Result<Alone, JointError> {
+    let mut one = match several::start(cycle) {
+        Ok(head) => Alone { head, places: [several::place(); 1] },
+        Err(fault) => return Err(fault.error),
+    };
+    match one.update(request, timing) {
+        Ok(_) => Ok(one),
+        Err(error) => Err(error),
+    }
+}
+
+impl Alone {
+    /// One cycle, whose state is the current one of the request from then on. It says whether the cycle planned.
+    fn update(&mut self, request: &mut Input, timing: &Timing) -> Result<bool, JointError> {
+        let asked = [Joint { mode: Mode::Independent, input: *request }];
+        match several::update(&mut self.head, &mut self.places, &asked, false, timing) {
+            Ok(done) => {
+                request.current = self.places[0].answer.state;
+                Ok(done.new_calculation)
+            }
+            Err(fault) => Err(fault.error),
+        }
+    }
+
+    fn set_cycle(&mut self, cycle: f64) -> Result<(), JointError> {
+        match several::set_cycle(&mut self.head, &mut self.places, cycle) {
+            Ok(()) => Ok(()),
+            Err(fault) => Err(fault.error),
+        }
+    }
+}
+
+/// `steps` cycles of `update` that follow, each with the last commanded state as the current one. Each is read
+/// again by the function that the loop calls, which must give the same bits and says what it cost.
+fn follow(id: &str, part: &str, one: &mut Alone, request: &mut Input, timing: &Timing, steps: u64) {
     let mut m = meter(steps as usize);
-    let mut outputs: Vec<Output> = Vec::with_capacity(steps as usize);
     let mut code = "ok";
     let mut i = 0;
     while i < steps {
         let from = before();
-        let answer = control::update(c, request, timing);
+        let answer = one.update(request, timing);
         after(&mut m, from);
         match answer {
-            Ok(out) => {
-                if out.new_calculation {
+            Ok(planned) => {
+                if planned {
                     code = "planned";
                 }
-                request.current = out.state;
-                outputs.push(out);
+                let held = one.places[0].now;
+                let told = one.places[0].answer;
+                let again = command(&held.motion, &held.clock, one.head.cycle, one.head.timing.whole);
+                counted(&mut m, again.1, again.2, again.3);
+                match again.0 {
+                    Ok((state, finished, jerk)) => {
+                        if !same_state(&state, &told.state) || finished != told.finished || jerk.to_bits() != told.jerk.to_bits() {
+                            code = "differs";
+                        }
+                    }
+                    Err(_) => code = "differs",
+                }
             }
             Err(error) => {
-                code = name(error);
+                code = joint_name(error);
                 break;
             }
         }
         i += 1;
-    }
-    let mut again = start;
-    let mut k = 0;
-    while k < outputs.len() {
-        let step = control::follow_counted(&again, false);
-        counted(&mut m, step.1, step.2, step.3);
-        match step.0 {
-            Ok((out, next)) => {
-                if !same_output(&out, &outputs[k]) {
-                    code = "differs";
-                }
-                again = next;
-            }
-            Err(_) => {
-                code = "differs";
-                break;
-            }
-        }
-        k += 1;
     }
     row(id, part, code, &mut m);
 }
@@ -225,26 +244,18 @@ fn joint_name(error: JointError) -> &'static str {
 fn timed(id: &str, cycle: f64, first: &Input, steps: u64) {
     let timing = Timing { least: 59.5 * cycle, whole: true };
     let mut request = *first;
-    let mut c = match control::controller(cycle) {
-        Ok(c) => c,
+    let mut one = match alone(cycle, &mut request, &timing) {
+        Ok(one) => one,
         Err(error) => {
-            refused(id, "timed", name(error));
-            refused(id, "recycled", name(error));
+            refused(id, "timed", joint_name(error));
+            refused(id, "recycled", joint_name(error));
             return;
         }
     };
-    match control::update(&mut c, &request, &timing) {
-        Ok(out) => request.current = out.state,
-        Err(error) => {
-            refused(id, "timed", name(error));
-            refused(id, "recycled", name(error));
-            return;
-        }
-    }
-    follow(id, "timed", &mut c, &mut request, &timing, steps / 2 + 1);
-    match control::set_cycle(&mut c, 0.3 * cycle) {
-        Ok(()) => follow(id, "recycled", &mut c, &mut request, &timing, steps / 2 + 1),
-        Err(error) => refused(id, "recycled", name(error)),
+    follow(id, "timed", &mut one, &mut request, &timing, steps / 2 + 1);
+    match one.set_cycle(0.3 * cycle) {
+        Ok(()) => follow(id, "recycled", &mut one, &mut request, &timing, steps / 2 + 1),
+        Err(error) => refused(id, "recycled", joint_name(error)),
     }
 }
 
@@ -252,17 +263,13 @@ fn timed(id: &str, cycle: f64, first: &Input, steps: u64) {
 fn own_recycled(id: &str, cycle: f64, first: &Input, steps: u64) {
     let part = "own-recycled";
     let mut request = *first;
-    let mut c = match control::controller(cycle) {
-        Ok(c) => c,
-        Err(error) => return refused(id, part, name(error)),
+    let mut one = match alone(cycle, &mut request, &LEAST_TIME) {
+        Ok(one) => one,
+        Err(error) => return refused(id, part, joint_name(error)),
     };
-    match control::update(&mut c, &request, &LEAST_TIME) {
-        Ok(out) => request.current = out.state,
-        Err(error) => return refused(id, part, name(error)),
-    }
-    match control::set_cycle(&mut c, 0.3 * cycle) {
-        Ok(()) => follow(id, part, &mut c, &mut request, &LEAST_TIME, steps),
-        Err(error) => refused(id, part, name(error)),
+    match one.set_cycle(0.3 * cycle) {
+        Ok(()) => follow(id, part, &mut one, &mut request, &LEAST_TIME, steps),
+        Err(error) => refused(id, part, joint_name(error)),
     }
 }
 
@@ -460,21 +467,14 @@ pub fn lines() {
             let mut request = input(&fields, 3);
             let first = request;
             let steps = word(&fields, 13);
-            let mut c = match control::controller(number(&fields, 2)) {
-                Ok(c) => c,
+            let mut one = match alone(number(&fields, 2), &mut request, &LEAST_TIME) {
+                Ok(one) => one,
                 Err(error) => {
-                    refused(id, "follow", name(error));
+                    refused(id, "follow", joint_name(error));
                     continue;
                 }
             };
-            match control::update(&mut c, &request, &LEAST_TIME) {
-                Ok(out) => request.current = out.state,
-                Err(error) => {
-                    refused(id, "follow", name(error));
-                    continue;
-                }
-            }
-            follow(id, "follow", &mut c, &mut request, &LEAST_TIME, steps);
+            follow(id, "follow", &mut one, &mut request, &LEAST_TIME, steps);
             own_recycled(id, number(&fields, 2), &first, steps);
             timed(id, number(&fields, 2), &first, steps);
             joints(id, "joints", number(&fields, 2), &first, false, steps);
@@ -485,14 +485,14 @@ pub fn lines() {
                 let within = limits(&fields, 14);
                 let mut m = meter(1);
                 let from = before();
-                let answer = control::protective_stop(&mut c, &within);
+                let answer = several::protective_stop(&mut one.head, &mut one.places, &[within]);
                 after(&mut m, from);
                 match answer {
                     Ok(()) => {
                         row(id, "stop", "ok", &mut m);
-                        follow(id, "after", &mut c, &mut request, &LEAST_TIME, steps);
+                        follow(id, "after", &mut one, &mut request, &LEAST_TIME, steps);
                     }
-                    Err(error) => row(id, "stop", name(error), &mut m),
+                    Err(fault) => row(id, "stop", joint_name(fault.error), &mut m),
                 }
             }
         } else if kind == "sample" {

@@ -164,7 +164,7 @@ formalization of the same mathematics.
 - **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
   `stop`, `sample`, `duration` and of an `update` that follows its motion name one answer for each input.
-- **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract
+- **The number of steps.** `command` of `outside_joints::clock`, which reads the motion of a joint in a control cycle that follows it, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.
 
