@@ -42,6 +42,8 @@ pub struct Seen {
     room: f64,
     /// The share of what is allowed that the search counts.
     aim: f64,
+    /// The share of the errors of one joint alone that is all of them here.
+    of: f64,
     /// For limits that differ, what a motion that counts against an answer may miss of the speed and, for each second, of the way: that is not the
     /// share of a group. Else -1.
     pub counts: f64,
@@ -71,6 +73,7 @@ fn seen(s: &Sums) -> Seen
         size: -1.0,
         room: 0.0,
         aim: AIM,
+        of: 1.0,
         counts: -1.0,
     }
 }
@@ -261,8 +264,8 @@ fn far(q: &Seen, sign: f64, time: f64) -> Far {
     // Alone the errors are counted from the motion.
     let (row, span) = (&x.row, time * q.jerk);
     let gained = row.p * (row.p + row.h) + row.z * (row.z + row.k);
-    let may = 1.1368683772161603e-13 * min(q.size + gained, q.speed);
-    let pace = max(may, 0.5 * min(q.room / span, 2.2737367544323206e-13 * q.speed));
+    let may = q.of * 1.1368683772161603e-13 * min(q.size + gained, q.speed);
+    let pace = max(may, q.of * 0.5 * min(q.room / span, 2.2737367544323206e-13 * q.speed));
     Far { aim: q.aim, ..furthest(q, sign, time, left, q.aim * may, q.aim * pace, false) }
 }
 
@@ -675,8 +678,8 @@ fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
     requires { specs.Held s.now }
 {
     let q = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim, ..q };
-    // Far less than what an answer may miss. From next to 0 the search would run out of steps.
-    let mut time = max(least(s, max(q.counts, 0.0)), 1e-15);
+    let start = least(s, max(q.counts, 0.0));
+    let mut time = if start > 0.0 { start } else { 1e-15 };
     for _ in 0..64 {
         if !(time <= 7000.0) {
             return None;
@@ -697,17 +700,18 @@ fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
     None
 }
 
-/// Whether surely no motion of a time up to `to` ends near the target: from one opening of the joint to the next, each for its own reason.
+/// Whether surely no motion of a time up to `to` ends near the target: from one opening of the joint to the next, each for its own reason. The openings
+/// are guesses, with the share `of` of the errors.
 #[inline(never)]
 #[total]
-pub fn barred<level l>(x: &Sided, to: f64) -> bool
+pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held x.now × specs.Seconds to }
     ensures barred { result ≡ true → (o : _) (a : _) → specs.Sound a → specs.Holds o a x.now.wide → specs.Sided-Fits a x.now → specs.Sided-Shuts a (specs.bounds x.now) specs.zero to }
 {
     let s = &x.wide;
     let q = seen_sided(x);
-    let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, ..q };
+    let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..q };
     let mut from = least(s, q.counts);
     if from > to {
         return true;

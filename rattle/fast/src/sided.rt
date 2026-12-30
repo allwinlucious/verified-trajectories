@@ -181,7 +181,8 @@ pub fn unbeaten<level l>(x: &Sided, time: f64) -> bool
         return false;
     }
     let last = reach(time / x.jerk);
-    (last <= 0.0) || barred(x, last)
+    // As much of the errors as counts, 0.85 of 0.9, and next to a tie as much as an answer may take.
+    (last <= 0.0) || barred(x, last, 0.85) || barred(x, last, 1.0)
 }
 
 /// Whether the words land and keep the limits.
@@ -288,26 +289,38 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
         let v = view(&x.wide, down);
         better(&x, &v, turned(v.back, row), None).and_then(|a| answer(&x, &a, true))
     };
-    let rows = first_sided(&x, 0.87).ok_or(why::LONG)?;
-    // The motion to the target itself, else next to a jump the one that ends beside it, as `one::plan` has them.
-    if let Some(p) = to(false, &rows[0]).or_else(|| to(true, &rows[1])) {
-        return Ok(p);
-    }
-    // With very uneven limits the two are as far apart as the tolerance of the time. Then the one that takes a tenth of the errors is still near both.
-    if let Some(rows) = first_sided(&x, 0.1) {
-        if let Some(p) = to(false, &rows[0]).or_else(|| to(true, &rows[1])).or_else(|| beside(false, &rows[0])).or_else(|| beside(true, &rows[1])) {
+    let both = |rows: &[Row; 2]| beside(false, &rows[0]).or_else(|| beside(true, &rows[1]));
+    let found = first_sided(&x, 0.87);
+    if let Some(rows) = &found {
+        // The motion to the target itself, else next to a jump the one that ends beside it, as `one::plan` has them.
+        if let Some(p) = to(false, &rows[0]).or_else(|| to(true, &rows[1])) {
+            return Ok(p);
+        }
+        // With very uneven limits the two are as far apart as the tolerance of the time. Then the one that takes a tenth of the errors is still near both.
+        let long = |row: &Row| 2.0 * (row.p + row.z) + row.h + row.k + row.c;
+        if let Some(less) = first_sided(&x, 0.1) {
+            if long(&less[0]) <= 1.000000001 * long(&rows[0]) {
+                if let Some(p) = to(false, &less[0]).or_else(|| to(true, &less[1])).or_else(|| both(&less)) {
+                    return Ok(p);
+                }
+            }
+        }
+        let short = |down: bool| {
+            let v = view(&x.wide, down);
+            turned(v.back, &pulse(&x.wide, &v))
+        };
+        if let Some(p) = both(rows).or_else(|| both(&first_sided(&x, 0.9)?)).or_else(|| both(&[short(false), short(true)])).or_else(|| both(&first_sided(&x, 0.84)?)) {
             return Ok(p);
         }
     }
-    let short = |down: bool| {
-        let v = view(&x.wide, down);
-        turned(v.back, &pulse(&x.wide, &v))
-    };
-    let both = |rows: &[Row; 2]| beside(false, &rows[0]).or_else(|| beside(true, &rows[1]));
-    if let Some(p) = both(&rows).or_else(|| both(&first_sided(&x, 0.9)?)).or_else(|| both(&[short(false), short(true)])).or_else(|| both(&first_sided(&x, 0.84)?)) {
-        return Ok(p);
+    // A way so short that its words need more than the peaks: there the wider limits do as well, and `one` has such words.
+    if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk)) {
+        let v = View { back: q.back, ..view(&x.wide, q.down) };
+        if let Some(p) = answer(&x, &Found { v, row: q.row, time: summed(&q.row), root: near::NONE }, q.near) {
+            return Ok(p);
+        }
     }
-    Err(why::CHECK)
+    Err(if found.is_none() { why::LONG } else { why::CHECK })
 }
 
 /// Which clauses this answer breaks, for the tests, as `one::judge` tells: 256 if the request is refused.
