@@ -217,6 +217,28 @@ fn slight<level l>(p: &Plain, time: f64) -> Option<f64>
     if sound(near) && arrives(p, time, near, &left(p, time, near)) { Some(near) } else { None }
 }
 
+/// Whether the target is so far out of what the joint reaches in the time `time`, or that is so much less than its one ramp takes, that no speed has to
+/// be tried. This may be anything: a search only leaves out what would find nothing.
+#[inline(always)]
+#[total]
+pub fn hopeless(p: &Plain, limits: (f64, f64), time: f64) -> bool {
+    let whole = p.a * time;
+    let ends = p.v0 + p.vf;
+    let most = (0.5 * (whole + ends)).min(limits.0);
+    let least = (0.5 * (ends - whole)).max(-limits.1);
+    let speeds = p.v0.abs() + p.vf.abs() + most.abs() + least.abs();
+    let hair = 1e-12 * (whole * speeds + speeds * speeds + p.ad.high.abs());
+    (p.ad.high > way(p, whole, most) + hair) | (p.ad.high < way(p, whole, least) - hair) | (whole < (p.v0 - p.vf).abs() - 1e-12 * speeds)
+}
+
+/// How far the joint gets with the speed w between two full ramps, times the acceleration, as `whole` is.
+#[inline(always)]
+#[total]
+fn way(p: &Plain, whole: f64, w: f64) -> f64 {
+    let (up, down) = (w - p.v0, w - p.vf);
+    whole * w - 0.5 * (up * up.abs() + down * down.abs())
+}
+
 /// Whether the joint lands with this speed.
 #[total]
 pub fn lands<level l>(p: &Plain, time: f64, w: f64) -> bool

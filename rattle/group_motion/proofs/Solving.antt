@@ -1,6 +1,7 @@
 -- The planner is asked once more under the limits that the starts need.
 from RattleGenerated.Prelude use ThisTarget
 mod Solving ⦃this_target : ThisTarget⦄ where
+from Rattle.group_motion.crate.proofs.Founds use set-at
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Numbers.F64 use from_bits
@@ -32,16 +33,18 @@ from std.Logic use inl, inr
 from std.Option use none-ne-some, some-injective
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
-set-at : {A : Type 0} (xs : List A) (i n : ℕ) (v y : A) → get_elem? (set xs i v) n ≡ Some y → ((n ≡ i) × (y ≡ v)) ⊎ ((¬ (n ≡ i)) × (get_elem? xs n ≡ Some y))
-unfolding set
-set-at [] i n v y h = absurd (none-ne-some _ h)
-set-at (x ∷ xs) zero zero v y h = inl (refl, sym (some-injective _ _ h))
-set-at (x ∷ xs) zero (suc n) v y h = inr (λ e. omega only (e), h)
-set-at (x ∷ xs) (suc i) zero v y h = inr (λ e. omega only (e), h)
-set-at (x ∷ xs) (suc i) (suc n) v y h = elim (set-at xs i n v y h) [
-    | inl (e, is) ↦ inl (ap suc e, is)
-    | inr (e, is) ↦ inr (λ s. e (omega only (s)), is)
-  ]
+-- What starts and ends the motions, whatever kind the planner takes the joint for.
+start-in : (x : plain-Joint) (m : one_check-Limits) (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q
+    → (Ordinary x.current.v × (Limit m.j_max → Ordinary x.current.a)) × (Limit m.j_max ⊎ (m.j_max ≡ inf false))
+start-in x m q wants =
+    let ((V, _), more) = ordinary (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q wants in
+    ((V, λ J. (more (no-inf m.j_max J.0)).2), jerk q wants)
+  where
+    jerk : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.j_max ⊎ (m.j_max ≡ inf false)
+    jerk (Jerky q) (_, wants, _) = inl wants.2.4
+    jerk (Uneven q l) (_, _, _, asks, _) = inl asks.2.4
+    jerk (Smooth q) (none, _, _) = inr none
+    jerk (Leaning q) (none, _, _, _, _, _) = inr none
 
 -- The limits of `wider` are those that the start needs, in one direction or in both.
 held : (x : plain-Joint) (m : one_check-Limits)

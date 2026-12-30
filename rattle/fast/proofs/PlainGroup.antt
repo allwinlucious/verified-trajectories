@@ -6,7 +6,8 @@ from Prim.Native.Nat use suc, zero
 from native.List use get_elem?, length-take_of_le, replicate, set
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_take, has_some
 from Rattle.fast.crate.needs use
-    waiting-plain_group-loop-i-preserved-goal, waiting-plain_group-returns-clause-group-goal, waiting-plain_group-meet-requires-clause-held-goal,
+    waiting-plain_group-loop-i-preserved-goal, waiting-plain_group-returns-clause-group-goal, waiting-plain_group-meet-requires-clause-held-goal, waiting-plain_group-led-requires-clause-held-goal,
+    waiting-plain_group-returns-in-Some-clause-group-goal,
     waiting-plain_group-new-requires-goal,
     plain_group-quickly-returns-in-None-clause-driven-goal,
     plain_group-together-quickly-requires-goal,
@@ -14,7 +15,7 @@ from Rattle.fast.crate.needs use
     plain_group-together-shut-requires-goal,
     plain_group-together-returns-then-shut-clause-group-goal,
     plain_group-together-returns-clause-group-goal,
-    plain_group-turns-speed-requires-goal,
+    plain_group-turns-paced-requires-goal,
     plain_group-slowest-certify-least-requires-goal,
     plain_group-copy-loop-i-preserved-goal,
     plain_group-copy-returns-clause-copied-goal,
@@ -33,7 +34,7 @@ from Rattle.fast.crate.proofs.PlainBase use and_true, bits, less, most, no, none
 from Rattle.fast.specs use All-finite, Plain-Driven, Plain-Group-NoLater, Plain-Held, Plain-Reads, real, Plain-Sane, table
 from Rattle.fast.specs.Group use Binary64, Is-time
 from Rattle.fast.specs.Lemmas.Raised use raised-told, widened-even
-from Rattle.fast.specs.Paced use Raised-joint, Raised-on, soon, Held-each, Last-until, Left-for, Plain-Group-Answers-on, Plain-Place, Smooth, Plain-Group-on, Together-on, unwaited
+from Rattle.fast.specs.Paced use Arrive-on, Kind, turned, Raised-joint, Raised-on, soon, Held-each, Last-until, Left-for, Plain-Group-Answers-on, Plain-Place, Smooth, Plain-Group-on, Together-on, unwaited
 from Rattle.fast.specs.Clause use In-place
 from Rattle.fast.specs.Plain use Plain-Time, request, Sane
 from Rattle.fast.specs.PlainGroup use ask-in, plain-ask, Plain-Drives, Plain-Drives-with, Plain-Reaches, Plain-Wants
@@ -90,7 +91,7 @@ plain_group-read-loop-i-preserved k =
 pub plain_group-turns-loop-i-preserved {𝓁} : plain_group-turns-loop-i-preserved-goal {𝓁}
 plain_group-turns-loop-i-preserved k =
     let (below, old) = k.loop-i.invariant in
-    let new = k.speed.ensures.arrives k.in-Some.field-0 k.in-Some.is in
+    let new = k.paced.ensures.arrives k.in-Some.field-0 k.in-Some.is in
     let ps = k.args.p.now in
     let t = k.args.time in
     let more = one_more (λ i m. Plain-Drives t (plain-ask ps i) m) k.loop-i.out k.loop-i.i (record { time = t; w = k.in-Some.field-0 }) old
@@ -154,8 +155,8 @@ plain_group-copy-returns-clause-copied k =
     k.end-out ∙ alike k.loop-i.out k.args.other.now few (λ i less. same i (omega only (less, end, all)))
     ∙ ap (λ n. take n k.args.other.now) k.loop-i.out-keeps_length
 
-pub plain_group-turns-speed-requires {𝓁} : plain_group-turns-speed-requires-goal {𝓁}
-plain_group-turns-speed-requires k =
+pub plain_group-turns-paced-requires {𝓁} : plain_group-turns-paced-requires-goal {𝓁}
+plain_group-turns-paced-requires k =
     let (_, _, sane) = k.requires in sane k.loop-i.i k.element-p.value k.loop-i-test.is k.element-p.is
 
 pub plain_group-slowest-certify-least-requires {𝓁} : plain_group-slowest-certify-least-requires-goal {𝓁}
@@ -477,33 +478,62 @@ waiting-plain_group-loop-i-preserved k =
         (λ x x-is. subst2 Plain-Held (some-injective _ _ (sym here ∙ x-is)) (sym k.new-all.ensures.value) ((mode, control, asks), sane)) in
     λ i y less. more i y (let few = k.check_bound-2.ensures.value in let step : (k.loop-i.i + 1) % address_space k.target ≡ k.loop-i.i + 1 = grind (few, k.wide_words) in subst (λ n. i < n) step less)
 
+-- The joints as the search holds them, and what an answer of it says.
+abbrev near-kinds : List plain_group_near-Near → ℕ → Kind
+near-kinds near i = Smooth (near-ask (get_elem? near i))
+
+found-group : (joints : List plain-Joint) (waits : List Pair) (pace : pace-Pace) (all near : List plain_group_near-Near) (n i : ℕ)
+    (n-is : n ≡ length joints) (past : n ≤ i) (near-is : near ≡ take n all) (fits : n ≤ length all) (held : Held-by joints all i)
+    (out : List plain_joint-Turn) (t c : Float)
+    → (0 < length joints) → length waits ≡ length joints → length out ≡ length joints
+    → Arrive-on turned pace waits (length near) (near-kinds near) out t c
+    → Plain-Group-on table pace waits joints out t c
+found-group joints waits pace all near n i n-is past near-is fits held out t c some o sized (time, on, driven, last) =
+    let long : length near ≡ length joints = ap length near-is ∙ length-take_of_le n all fits ∙ n-is in
+    (some, o, sized, time, on,
+     ((λ i. near-ask (get_elem? near i)),
+      (λ j x x-is.
+         let below = at_bound joints j x-is in
+         let (y, y-is) = has_some near j (omega only (below, long)) in
+         subst (λ y. Plain-Wants x (near-ask y)) (sym y-is) (taken joints all near n i n-is past near-is held j y y-is (omega only (below, n-is)) x x-is).0),
+      (λ j m m-is. let (d, left, drives) = driven j m (let below = at_bound out j m-is in omega only (below, long, sized)) m-is in (d, left, drives)),
+      λ s j s-time s-on all. last s j s-time s-on (λ i below. let (d, left, reach) = all i (omega only (below, long)) in (d, left, reach))))
+
 pub waiting-plain_group-returns-clause-group {𝓁} : waiting-plain_group-returns-clause-group-goal {𝓁}
 waiting-plain_group-returns-clause-group k r is =
     let joints = k.args.joints.now in
-    let waits = k.args.waits.now in
-    let pace = k.args.pace.now in
-    let near = k.checked_subslice.result.now in
-    let n = k.len-n.result in
+    let near = k.checked_subslice-near.result.now in
     let n-is = k.len-n.ensures.value in
-    let near-is : near ≡ take n k.loop-i.all = k.checked_subslice.ensures.picks in
-    let long : length near ≡ length joints = ap length near-is ∙ length-take_of_le n k.loop-i.all k.checked_subslice.ensures.fits ∙ n-is in
+    let near-is = k.checked_subslice-near.ensures.picks in
+    let fits = k.checked_subslice-near.ensures.fits in
     let (some, few, m, o) = k.asked.ensures.long (asked_yes _ _ k.if-asked-fair.is) in
-    let out = k.borrow-meet.new in
-    let sized : length out ≡ length joints = k.borrow-meet.length ∙ sym k.len.ensures.value ∙ m in
-    let q : ℕ → Plain-Ask = λ i. near-ask (get_elem? near i) in
-    let held = near_held joints k.loop-i.all near n k.loop-i.i n-is k.loop-i-test.is near-is k.checked_subslice.ensures.fits k.loop-i.invariant in
-    let (time, on, driven, last) = k.meet.ensures.arrive r is (λ i. Smooth (q i)) held in
-    subst (λ out. Plain-Group-on table pace waits joints out r.0 r.1) (sym k.end-out)
-      (some, o, sized, time, on,
-       (q,
-        (λ i x x-is.
-           let below = at_bound joints i x-is in
-           let (y, y-is) = has_some near i (omega only (below, long)) in
-           subst (λ y. Plain-Wants x (near-ask y)) (sym y-is) (taken joints k.loop-i.all near n k.loop-i.i n-is k.loop-i-test.is near-is k.loop-i.invariant i y y-is (omega only (below, n-is)) x x-is).0),
-        (λ i m m-is. let (d, left, drives) = driven i m (let below = at_bound out i m-is in omega only (below, long, sized)) m-is in (d, left, drives)),
-        λ s j s-time s-on all. last s j s-time s-on (λ i below. let (d, left, reach) = all i (omega only (below, long)) in (d, left, reach))))
+    let long : length k.borrow-meet.new ≡ length joints = k.borrow-meet.length ∙ k.if-not-at_once.out-keeps_length ∙ sym k.len.ensures.value ∙ m in
+    let held = near_held joints k.loop-i.all near k.len-n.result k.loop-i.i n-is k.loop-i-test.is near-is fits k.loop-i.invariant in
+    subst (λ out. Plain-Group-on table k.args.pace.now k.args.waits.now joints out r.0 r.1) (sym k.end-out)
+      (found-group joints k.args.waits.now k.args.pace.now k.loop-i.all near k.len-n.result k.loop-i.i n-is k.loop-i-test.is near-is fits k.loop-i.invariant k.borrow-meet.new r.0 r.1
+        some o long (k.meet.ensures.arrive r is (near-kinds near) held))
+
+pub waiting-plain_group-returns-in-Some-clause-group {𝓁} : waiting-plain_group-returns-in-Some-clause-group-goal {𝓁}
+waiting-plain_group-returns-in-Some-clause-group k r is =
+    let joints = k.args.joints.now in
+    let near = k.checked_subslice-near.result.now in
+    let n-is = k.len-n.ensures.value in
+    let near-is = k.checked_subslice-near.ensures.picks in
+    let fits = k.checked_subslice-near.ensures.fits in
+    let (some, few, m, o) = k.asked.ensures.long (asked_yes _ _ k.if-asked-fair.is) in
+    let long : length k.borrow-led.new ≡ length joints = k.borrow-led.length ∙ sym k.len.ensures.value ∙ m in
+    let held = near_held joints k.loop-i.all near k.len-n.result k.loop-i.i n-is k.loop-i-test.is near-is fits k.loop-i.invariant in
+    let good = found-group joints k.args.waits.now k.args.pace.now k.loop-i.all near k.len-n.result k.loop-i.i n-is k.loop-i-test.is near-is fits k.loop-i.invariant k.borrow-led.new _ _
+          some o long (k.led.ensures.arrive _ k.in-Some.is (near-kinds near) held) in
+    subst (λ out. Plain-Group-on table k.args.pace.now k.args.waits.now joints out r.0 r.1) (sym k.end-out)
+      (subst (λ r. Plain-Group-on table k.args.pace.now k.args.waits.now joints k.borrow-led.new r.0 r.1) (pair-injective is) good)
+
+pub waiting-plain_group-led-requires-clause-held {𝓁} : waiting-plain_group-led-requires-clause-held-goal {𝓁}
+waiting-plain_group-led-requires-clause-held k =
+    let near = k.checked_subslice-near.result.now in
+    (near-kinds near, near_held k.args.joints.now k.loop-i.all near k.len-n.result k.loop-i.i k.len-n.ensures.value k.loop-i-test.is k.checked_subslice-near.ensures.picks k.checked_subslice-near.ensures.fits k.loop-i.invariant)
 
 pub waiting-plain_group-meet-requires-clause-held {𝓁} : waiting-plain_group-meet-requires-clause-held-goal {𝓁}
 waiting-plain_group-meet-requires-clause-held k =
-    let near = k.checked_subslice.result.now in
-    ((λ i. Smooth (near-ask (get_elem? near i))), near_held k.args.joints.now k.loop-i.all near k.len-n.result k.loop-i.i k.len-n.ensures.value k.loop-i-test.is k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits k.loop-i.invariant)
+    let near = k.checked_subslice-near.result.now in
+    (near-kinds near, near_held k.args.joints.now k.loop-i.all near k.len-n.result k.loop-i.i k.len-n.ensures.value k.loop-i-test.is k.checked_subslice-near.ensures.picks k.checked_subslice-near.ensures.fits k.loop-i.invariant)
