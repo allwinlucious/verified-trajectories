@@ -623,7 +623,7 @@ const STEEP: f64 = 3.637978807091713e-12;
 const TINY: f64 = 2.4099198651028841e-181;
 const LESS: f64 = 0.9999999999999982;
 /// How much of a time the ramps may fill, so that some is left whatever their roundings are.
-const ROOM: f64 = 0.9999999999999974;
+const ROOM: f64 = 0.99999999999985;
 
 /// 2^-840, far above what is lost next to the least float.
 const FLOOR: f64 = 1.3639663065038175e-253;
@@ -861,6 +861,37 @@ fn climbed(v: f64, b: f64, a: f64, x: f64, h: f64) -> (f64, f64, f64)
     (x * ((v + u) - 0.3333333333333333 * (x * x)) + h * (u + w), u, w)
 }
 
+/// Four times the way of both sides and of what is between them, by the mean of the speeds there, and what the roundings of the last side are
+/// counted in.
+#[inline(always)]
+#[total]
+fn met(one: f64, two: f64, w: f64, y: f64, z: f64, end: f64, l: f64) -> (f64, f64)
+    requires { (specs.Upto 160 one × specs.Upto 160 two × specs.Upto 112 w) × (specs.Upto 110 y × specs.Upto 112 z × specs.Small-room end × specs.Span l) }
+    ensures met { specs.Met one two w y z end l result.0 result.1 }
+{
+    (one + two + l * ((w + z) + 0.3333333333333333 * (l * l)), 2.0 * y.abs() + 1.42 * z.abs() + 3.0 * end)
+}
+
+/// The same for the first side and what follows it, whatever its end is: the acceleration still has to fall to f.
+#[inline(always)]
+#[total]
+fn ran(one: f64, w: f64, f: f64, l: f64) -> (f64, f64)
+    requires { specs.Upto 160 one × specs.Upto 112 w × specs.Upto 40 f × specs.Span l }
+    ensures ran { specs.Runs-on one w f l result.0 result.1 }
+{
+    (one + l * (once::double(w) + l * (once::double(f) + 1.3333333333333333 * l)), 3.2 * (l * l + f.abs() * l) + w.abs())
+}
+
+/// What the other roundings are counted in: the speeds of the first side and of the frame, and what the ramps and the time between them change.
+#[inline(always)]
+#[total]
+fn weighed(o: &Course, u: f64, w: f64, l: f64, x: f64, y: f64) -> f64
+    requires { (specs.Upto 100 o.now.change × specs.Upto 40 o.now.mean × specs.Span o.now.span) × (specs.Upto 110 u × specs.Upto 112 w × specs.Span l × specs.Span x × specs.Span y) }
+    ensures weighed { specs.Weighed o.now u w l x y result }
+{
+    2.3 * o.change.abs() + 2.0 * u.abs() + 1.35 * w.abs() + 1.2 * (o.mean * o.span).abs() + 0.7 * (l * l) + 0.5 * (x * x + y * y)
+}
+
 /// Four times how far any motion of this time gets past the target, and what the ramps leave of the time. `free`: whatever its end is, else for one that
 /// ends no more than `end` faster.
 #[inline(always)]
@@ -875,21 +906,20 @@ fn bound(q: &Seen, sign: f64, time: f64, r: &Ramps, end: f64, pace: f64, free: b
     let last = if free { 0.0 } else { o.span };
     let fits = (r.x >= 0.0) & (r.x <= o.span) & (r.h >= 0.0) & (r.h <= o.span) & (r.y >= 0.0) & (r.y <= last) & (r.k >= 0.0) & (r.k <= last);
     // So there is time for the ramps, and at least half of this is left, whatever the roundings of it are.
-    if !(fits & (l >= 1.2e-15 * o.span)) {
+    if !(fits & (l >= 1e-13 * o.span)) {
         return (1e300, l);
     }
     let (one, u, w) = climbed(-o.change, o.b, o.up, r.x, r.h);
-    let ll = l * l;
     let (way, more) = if free {
-        (one + l * (once::double(w) + l * (once::double(o.f) + 1.3333333333333333 * l)), 3.2 * (ll + o.f.abs() * l) + w.abs())
+        ran(one, w, o.f, l)
     } else {
         let (two, y, z) = climbed(o.change + once::double(end), -o.f, o.down, r.y, r.k);
-        (one + two + l * ((w + z) + 0.3333333333333333 * ll), 2.0 * y.abs() + 1.35 * z.abs() + 3.0 * end)
+        met(one, two, w, y, z, end, l)
     };
-    let size = more + (2.3 * o.change.abs() + 2.0 * u.abs() + 1.35 * w.abs() + 1.2 * (o.mean * o.span).abs() + 0.7 * ll + 0.5 * (r.x * r.x + r.y * r.y));
-    let far = once::double(sign * left(q, time));
+    let size = more + weighed(&o, u, w, l, r.x, r.y);
+    let far = once::double(facing(sign, left(q, time)));
     // The roundings, counted at their worst, are less than this.
-    ((way - far) + (8.66e-16 * (o.span * size) + 2.4e-16 * far.abs() + 4.0 * pace * o.span + TINY), l)
+    ((way - far) + (8.66e-16 * (o.span * size) + 2.4e-16 * far.abs() + 4.0 * (pace * o.span) + TINY), l)
 }
 
 /// A hold that is shorter by no more than this, whatever its roundings are.
