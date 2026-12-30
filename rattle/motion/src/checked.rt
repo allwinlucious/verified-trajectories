@@ -8,7 +8,7 @@ use fast::{one, plain, plain_sided, sided};
 use fast::one_check::{Limits, State};
 use fast::plain_check::Ramps;
 use fast::why;
-use ramps::nat::{at_most, constant, decode, plus};
+use ramps::nat::{at_most_counted, constant_counted, decode_counted, plus_counted};
 
 use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
@@ -633,44 +633,51 @@ fn ramped<level l>(input: &Input, q: &plain::Plan, by: Units) -> Trajectory
 
 // Whether the three times are at most 3500 together, exactly: 7000 s in units of 2 s.
 #[total]
-fn in_time(q: &Ramps) -> bool
+fn in_time(q: &Ramps, work: &mut u64) -> bool
     ensures { result ≡ true → value (to_bits q.now.t1) ⊞ value (to_bits q.now.t2) ⊞ value (to_bits q.now.t3) ≼ 3500 // 1 }
+    ensures steps { work.new ≤ work.old + 500 }
+    ensures grows { work.old ≤ work.new }
 {
-    let ramps = plus(&decode(q.t1.to_bits()), &decode(q.t2.to_bits()));
-    at_most(&plus(&ramps, &decode(q.t3.to_bits())), &constant(3500, 0))
+    let ramps = plus_counted(&decode_counted(q.t1.to_bits(), work), &decode_counted(q.t2.to_bits(), work), work);
+    let all = plus_counted(&ramps, &decode_counted(q.t3.to_bits(), work), work);
+    at_most_counted(&all, &constant_counted(3500, 0, work), work)
 }
 
 // The answer under limits with a speed limit, and its duration in units of `by`.
 #[total]
-fn ramps_in<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32>
+fn ramps_in<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units, work: &mut u64) -> Result<(Trajectory, f64), u32>
     where l >= 1, logic l
     ensures found {
         (r : _) (k : ℕ) (o : _) → In_units by.time r → Halved by.length k → result ≡ Ok o
             → (q : _) × (o.1 ≡ q.ramps.time) × Plain_Planned_raised start.now target.now limits.now q × (val by.time ⊠ lasted q.ramps ≼ 7000 // 1)
                 × Words_plain input.now (val by.time) (whole (2 ^ k)) q o.0
     }
+    ensures steps { work.new ≤ work.old + 500 }
+    ensures grows { work.old ≤ work.new }
 {
     let mut tries = 0;
     let q = plain::plan_raised(start, target, limits, &mut tries)?;
-    if by.time > 1.0 && !in_time(&q.ramps) {
+    if by.time > 1.0 && !in_time(&q.ramps, work) {
         return Err(why::LONG);
     }
     Ok((ramped(input, &q, by), q.ramps.time))
 }
 
 #[total]
-fn ramps<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32>
+fn ramps<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units, work: &mut u64) -> Result<(Trajectory, f64), u32>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     ensures found {
         (r : _) (k : ℕ) (o : _) → In_units by.time r → Halved by.length k → result ≡ Ok o
             → (q : _) × (o.1 ≡ q.ramps.time) × Ramped_by input.now (val by.time) (whole (2 ^ k)) start.now target.now limits.now q o.0
     }
+    ensures steps { work.new ≤ work.old + 1000 }
+    ensures grows { work.old ≤ work.new }
 {
-    match ramps_in(input, start, target, limits, by) {
+    match ramps_in(input, start, target, limits, by, work) {
         Err(why::START) => {
             let more = wider(start, limits);
-            ramps_in(input, start, target, &more, by)
+            ramps_in(input, start, target, &more, by, work)
         }
         found => found,
     }
@@ -699,7 +706,7 @@ pub fn told(start: &State, target: &State, by: Units) -> (State, State)
 
 // From `start` to `target` at the rate `a` and with a speed of at most `v`, which may be missing.
 #[total]
-fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Result<Trajectory, Error>
+fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
@@ -707,6 +714,8 @@ fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64
     requires edge { Vast start.now.v → v ≢ inf false → Endless input.now }
     requires asks { Asks_plain input.now start.now target.now v a × Allowed v × Clause.Limit a × (input.now.control ≡ Position → to_bits input.now.limits.j_max ≡ specs.infinity) }
     ensures { Searched input.now result }
+    ensures steps { work.new ≤ work.old + 8000 }
+    ensures grows { work.old ≤ work.new }
 {
     if !raises(start.v, v) {
         return Err(refusal(input, true));
@@ -716,16 +725,16 @@ fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64
     if let Some(t) = brief(target.p - start.p, (start.v, target.v), (0.0, 0.0), &limits) {
         by.time = unit_below(t);
     }
-    match slid(input, start, target, v, a, by) {
+    match slid(input, start, target, v, a, by, work) {
         // The planner refuses the last part of a second before 7000. In units of 2 s that is not the last.
-        Err(Error::TrajectoryDuration) if a < 500000000.0 => slid(input, start, target, v, a, Units { time: 2.0, length: 0.5 }),
-        Err(Error::TrajectoryDuration) if v >= 0.000002 => slid(input, start, target, v, a, Units { time: 2.0, length: 1.0 }),
+        Err(Error::TrajectoryDuration) if a < 500000000.0 => slid(input, start, target, v, a, Units { time: 2.0, length: 0.5 }, work),
+        Err(Error::TrajectoryDuration) if v >= 0.000002 => slid(input, start, target, v, a, Units { time: 2.0, length: 1.0 }, work),
         found => found,
     }
 }
 
 #[total]
-fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units) -> Result<Trajectory, Error>
+fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
@@ -733,12 +742,14 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     requires asks { Asks_plain input.now start.now target.now v a × Allowed v × Clause.Limit a × (input.now.control ≡ Position → to_bits input.now.limits.j_max ≡ specs.infinity) }
     requires units { (r : _) × (k : ℕ) × Suits by.time by.length v a r k }
     ensures { Searched input.now result }
+    ensures steps { work.new ≤ work.old + 4000 }
+    ensures grows { work.old ≤ work.new }
 {
     let free = missing(v);
     let (start, target) = told(start, target, by);
     let (v, a) = (counted(over(over(v, by.length, 1), by.time, 1)), over(a, by.length, 1));
     if !missing(v) && target.v != 0.0 {
-        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }, by) {
+        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }, by, work) {
             return Ok(tr);
         }
     }
@@ -747,7 +758,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
         let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
-        t = match ramps(input, &start, &target, &limits, by) {
+        t = match ramps(input, &start, &target, &limits, by, work) {
             Ok((tr, time)) => {
                 if does(v, top, reach(start.v, target.v, a, time)) && !loose(v, top, reach(start.v, target.v, a, 8.0 * time)) {
                     return Ok(tr);
@@ -775,7 +786,7 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
-    sliding(input, &start, &target, input.limits.v_max, input.limits.a_max)
+    sliding(input, &start, &target, input.limits.v_max, input.limits.a_max, &mut 0)
 }
 
 // Velocity control under a jerk limit: the speed is the place, the acceleration the speed, and the jerk limit the acceleration limit.
@@ -787,9 +798,24 @@ pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
     requires even { sided_as input.now ≡ false }
     ensures { Searched input.now result }
 {
+    let mut work = 0;
+    velocity_counted(input, &mut work)
+}
+
+/// `velocity`, and adds the steps of its exact numbers to `work`. The planner has none.
+#[total]
+pub(crate) fn velocity_counted<level l>(input: &Input, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires rules { Keeps_rules input.now }
+    requires asked { (input.now.control ≡ Velocity) × (to_bits input.now.limits.j_max ≢ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
+    requires even { sided_as input.now ≡ false }
+    ensures { Searched input.now result }
+    ensures steps { work.new ≤ work.old + 8000 }
+    ensures grows { work.old ≤ work.new }
+{
     let start = State { p: input.current.v, v: input.current.a, a: 0.0 };
     let target = State { p: input.target.v, v: input.target.a, a: 0.0 };
-    sliding(input, &start, &target, input.limits.a_max, input.limits.j_max)
+    sliding(input, &start, &target, input.limits.a_max, input.limits.j_max, work)
 }
 
 // Limits that differ by direction, all of them finite. The planner has a limit for each peak and for the speed of each direction.
@@ -1087,7 +1113,7 @@ fn ramps_sides<level l>(input: &Input, start: &State, target: &State, limits: &L
         Err(why::START) => plain_sided::plan(start, target, &wider_sides(start, limits))?,
         found => found?,
     };
-    if by.time > 1.0 && !in_time(&q.ramps) {
+    if by.time > 1.0 && !in_time(&q.ramps, &mut 0) {
         return Err(why::LONG);
     }
     Ok((ramped(input, &q, by), q.ramps.time))

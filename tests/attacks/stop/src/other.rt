@@ -5,7 +5,7 @@ use motion::input::{Limits, State};
 use motion::plan::plan;
 use motion::sample::Trajectory;
 use motion::sides::speed_allowed;
-use motion::stop::{halt, stop};
+use motion::stop::{halt, stop, stop_counted};
 use ramps::fixed::{self, blank, set_decode};
 use ramps::nat::{at_most, constant, decode, plus};
 
@@ -114,6 +114,23 @@ fn counts_the_steps_of_a_cycle() {
     };
     assert_eq!(ending(&tail, third), (false, 96));
     assert_eq!(ending(&tail, 1.0), (true, 7));
+}
+
+#[test]
+fn counts_the_steps_of_a_stop() {
+    // The limits on these steps are proved, but a step that is lost, or counted twice, only shows in the exact number: with a jerk limit from within
+    // the limits, where the stop is checked, from outside, where it is not, and without a jerk limit, where words are tried.
+    let sure = Limits { v_max: 2.0, a_max: 1.0, j_max: 4.0, v_min: 0.0, a_min: 0.0 };
+    let free = Limits { v_max: 2.0, a_max: 0.7, j_max: f64::from_bits(9218868437227405312), v_min: 0.0, a_min: 0.0 };
+    let mut work = 0;
+    assert!(stop_counted(&State { p: 0.0, v: 1.0, a: 0.5 }, &sure, &mut work).is_ok());
+    assert_eq!(work, 511);
+    work = 0;
+    assert!(stop_counted(&State { p: 0.0, v: 3.0, a: 0.5 }, &sure, &mut work).is_ok());
+    assert_eq!(work, 11);
+    work = 0;
+    assert!(stop_counted(&State { p: 0.0, v: 1.0 / 3.0, a: 0.0 }, &free, &mut work).is_ok());
+    assert_eq!(work, 69);
 }
 
 #[test]
