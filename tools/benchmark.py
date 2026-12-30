@@ -6,6 +6,7 @@ Benchmark modes (see docs/performance.md and tools/bench_job.sh):
 
 Figure modes (run in the py service from the repository root):
     python tools/benchmark.py animate                 docs/media/{optimal,sync,trapezoid}-{light,dark}.gif
+    python tools/benchmark.py one-idea                docs/media/{ramps,tie}-{light,dark}.png
     python tools/benchmark.py ruckig                  docs/media/ruckig-range-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
     python tools/benchmark.py state-speed             docs/media/state-speed-{light,dark}.png
@@ -1189,6 +1190,106 @@ def animate_main():
 
 
 # ---------------------------------------------------------------------------
+# The two figures of docs/math.md, chapter 1
+# ---------------------------------------------------------------------------
+
+def change_time(x, a_max, e):
+    """tau: the time of a change of speed by x >= 0, with e = 1/J."""
+    return x / a_max + a_max * e if x >= a_max ** 2 * e else 2 * np.sqrt(x * e)
+
+
+def change_speed(s, x, a_max, e):
+    """The speed gained s seconds after the start of a change by x."""
+    T = change_time(x, a_max, e)
+    s = np.clip(s, 0, T)
+    ramp = min(a_max * e, T / 2)
+    first = np.minimum(s, T / 2)
+    half = first ** 2 / (2 * e) if e and ramp == T / 2 else np.where(
+        first < ramp, first ** 2 / (2 * e) if e else 0, a_max * (first - ramp / 2))
+    return np.where(s <= T / 2, half, x - np.interp(T - s, s, half)) if e else a_max * s
+
+
+def ramps_png(theme_name, theme):
+    v_max, a_max, D = 1.0, 2.0, 1.5
+    fig, ax = plt.subplots(figsize=(8, 3.9), dpi=130)
+    fig.subplots_adjust(left=0.08, right=0.97, top=0.95, bottom=0.14)
+    ax.grid(color=theme["grid"], linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+    for J, color, y in ((np.inf, theme["series"][0], 0.80), (10., theme["series"][1], 0.58), (4., theme["series"][2], 0.36)):
+        e = 1 / J
+        tau = change_time(v_max, a_max, e)
+        T = D / v_max + tau
+        t = np.linspace(0, T, 4001)
+        up = change_speed(t, v_max, a_max, e)
+        v = np.minimum(up, up[::-1])
+        ax.plot(t, v, color=color, linewidth=2)
+        name = "no jerk limit" if J == np.inf else f"J = {J:g}"
+        ax.plot([2.62, 2.70], [y, y], color=color, linewidth=2)
+        ax.text(2.75, y, f"{name}\n{D:g} + {v_max / a_max:g} + {a_max * e:g} = {T:g} s", va="center", fontsize=11)
+    ax.text(2.62, 0.95, "T = D/V + V/A + A/J", fontsize=11)
+    ax.set_xlim(0, 3.6)
+    ax.set_xticks(np.arange(0, 2.6, 0.5))
+    ax.set_ylim(0, 1.08)
+    ax.set_xlabel("time [s]")
+    ax.set_ylabel("speed [m/s]")
+    save(fig, f"ramps-{theme_name}.png", theme)
+
+
+def tie_times(e, d):
+    """The least times from 1 m/s to 2 m/s over the ways d, with V = 3 and A = 1."""
+    v0, vf, v_max, a_max = 1., 2., 3., 1.
+    def way(w):
+        return (v0 + w) / 2 * change_time(abs(w - v0), a_max, e) + (w + vf) / 2 * change_time(abs(w - vf), a_max, e)
+    def time(w):
+        return change_time(abs(w - v0), a_max, e) + change_time(abs(w - vf), a_max, e)
+    direct = way(vf)
+    # Beyond the direct change the way grows with the peak. Short of it the joint first slows down, and the way falls again
+    # once the trough is low enough: the first level behind the crest.
+    lows = np.linspace(v0, -v_max, 60001)
+    ways = np.array([way(w) for w in lows])
+    crest = int(np.argmax(ways))
+    highs = np.linspace(vf, v_max, 6001)
+    tops = np.array([way(w) for w in highs])
+    return [time(np.interp(x, tops, highs)) if x >= direct
+            else time(np.interp(-x, -ways[crest:], lows[crest:])) for x in d], direct
+
+
+def tie_png(theme_name, theme):
+    fig, ax = plt.subplots(figsize=(8, 4.2), dpi=130)
+    fig.subplots_adjust(left=0.08, right=0.97, top=0.95, bottom=0.13)
+    ax.grid(color=theme["grid"], linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=0)
+    for J, color in ((np.inf, theme["series"][0]), (10., theme["series"][1]), (2., theme["series"][2])):
+        e = 1 / J
+        direct = tie_times(e, [])[1]
+        left, right = np.linspace(1.0, direct - 1e-9, 120), np.linspace(direct, 2.6, 80)
+        ax.plot(left, tie_times(e, left)[0], color=color, linewidth=2)
+        ax.plot(right, tie_times(e, right)[0], color=color, linewidth=2)
+        at = [tie_times(e, [d])[0][0] for d in (direct - 1e-9, direct)]
+        ax.plot([direct] * 2, at, color=color, linewidth=1.2, linestyle=(0, (2, 3)))
+        ax.plot([direct], at[1:], "o", color=color, markersize=8, markeredgecolor=theme["surface"], markeredgewidth=2)
+        name = "no jerk limit" if J == np.inf else f"J = {J:g}"
+        ax.text(1.02, {np.inf: 4.6, 10.: 5.8, 2.: 6.65}[J], name, fontsize=11)
+        ax.plot([1.5], [tie_times(e, [1.5])[0][0]], "o", color=color, markersize=8,
+                markeredgecolor=theme["surface"], markeredgewidth=2)
+    ax.axvline(1.5, color=theme["text2"], linewidth=1, linestyle=(0, (4, 3)), zorder=1)
+    ax.set_xlim(1.0, 2.6)
+    ax.set_ylim(0, 7.6)
+    ax.set_xlabel("way D [m]")
+    ax.set_ylabel("least time [s]")
+    save(fig, f"tie-{theme_name}.png", theme)
+
+
+def one_idea_main():
+    for theme_name, theme in THEMES.items():
+        apply_theme(plt, theme)
+        ramps_png(theme_name, theme)
+        tie_png(theme_name, theme)
+
+
+# ---------------------------------------------------------------------------
 # Progress matrix
 # ---------------------------------------------------------------------------
 
@@ -1349,11 +1450,11 @@ def parse_args(argv=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("animate", "ruckig", "status", "state-speed", "sample-speed", "general-speed",
+    if argv and argv[0] in ("animate", "one-idea", "ruckig", "status", "state-speed", "sample-speed", "general-speed",
                             "cycle-speed", "front-page"):
         if len(argv) != 1:
             raise SystemExit(f"usage: {argv[0]}")
-        {"animate": animate_main, "ruckig": ruckig_main, "status": status_main,
+        {"animate": animate_main, "one-idea": one_idea_main, "ruckig": ruckig_main, "status": status_main,
          "state-speed": state_speed_main, "sample-speed": sample_speed_main,
          "general-speed": general_speed_main, "cycle-speed": cycle_speed_main,
          "front-page": front_page_main}[argv[0]]()
