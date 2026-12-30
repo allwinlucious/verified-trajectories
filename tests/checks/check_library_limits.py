@@ -365,7 +365,7 @@ def judged_stop(v, a, up, down, low, high, j, words):
     two = one + top*t1
     end = two + (top*top - last*last)/(2*j)
     turns = [one - top*abs(top)/(2*j) if top < 0 else one, end + last*abs(last)/(2*j)] + ([v - a*a/(2*j)] if a < 0 < top else [])
-    size = abs(a) + abs(top) + Q(1, 2**20) if up == down == Q(VAST) else max(up, down)
+    size = abs(a) + abs(top) + Q(1, 2**20) if up == down == MOST else max(up, down)
     whole, trace = t0 + t1 + t2, size/2**1000
     if not all(-down <= x <= up for x in (top, last)):
         yield "the acceleration"
@@ -382,7 +382,32 @@ def eased(x, limit, other):
     return x if limit < x and x*10**12 <= limit*10**12 + max(limit, other) else limit
 
 
-VAST = math.nextafter(1e9, 0)
+VAST = math.nextafter(1e9, 0)     # the largest limit
+MOST = Q(10**9)                   # stands in for a limit that is not there
+
+
+def shed(v, a, limit, j):
+    """The time in which an acceleration past its limit is back at it, and the speed and the acceleration then, for a joint that is pushed up from there."""
+    v, size, limit, j = Q(v), abs(Q(a)), Q(limit), Q(j)
+    v += (size*size - limit*limit)/(2*j)*(1 if a > 0 else -1)
+    turned = 2*j*v + limit*limit*(1 if a > 0 else -1) > 0
+    side = limit if a > 0 else -limit
+    return (size - limit)/j, ((-v, -side) if turned else (v, side))
+
+
+def led(got, v, a, limit, j, lead, then, case):
+    """The motion begins with that way back, and all of it takes both parts."""
+    words = struct.unpack("<5d", struct.pack("<5Q", *(tuple(got._raw.words)[i] for i in (1, 2, 8, 9, 10))))
+    u, size = Q(1, 2**53), abs(Q(a)) + Q(limit)
+    require(got.sample(0.0) == (0.0, v, a), "another start", case)
+    require(lead <= Q(got.recovery) + 4*u*lead and Q(got.recovery) <= lead*(1 + 8*u) + Q(1, 2**1070), "the way back takes another time", case, got.recovery, float(lead))
+    least = lead + sum(map(Q, words[2:]))
+    require(abs(Q(got.duration) - least) <= 8*u*least, "the parts do not add up", case, got.duration, float(least))
+    require(abs(abs(Q(words[1])) - Q(limit)) <= 8*u*size, "the stop starts from another acceleration", case, words)
+    require(abs(abs(Q(words[0])) - abs(then[0])) <= 8*u*(abs(Q(v)) + size*lead) + Q(1, 2**1070), "the stop starts from another speed", case, words)
+    for k in (1, 2, 3):
+        t = got.recovery*k/4
+        require(abs(Q(got.sample(t).a) - Q(a) + Q(j)*Q(t)*(1 if a > 0 else -1)) <= 8*u*size, "the way back is not at the full jerk", case, t)
 
 
 def exact_stops(rng, count):
@@ -392,7 +417,10 @@ def exact_stops(rng, count):
     seen = Counter()
     limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, VAST, 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
     # Below: the least stop of the first takes just 7000 s, and the rounding of its first ramp must not make it longer.
-    given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0))]
+    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last has a way back of one second.
+    given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0)), ("free", (-VAST, 0.0, 1e9 - 1, 1e9 - 1, INF, INF, VAST)),
+             ("free", (-math.nextafter(VAST, 0), 0.0, 1e9 - 1, 1e9 - 1, INF, INF, math.nextafter(VAST, 0))), ("free", (-2e9, 0.0, 1.0, 1.0, INF, INF, 5e8)),
+             ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0))]
     while seen.total() < count:
         kind, case = given.pop() if given else (rng.choice(("within", "within", "within", "past", "far", "free")), None)
         if case is None:
@@ -427,18 +455,21 @@ def exact_stops(rng, count):
         got = attempt(lambda: motion.stop((0.0, v, a), v_hi, hi, j, **below))
         case = (kind, v, a, v_lo, v_hi, lo, hi, j)
         if kind == "far":
-            # The words of the stop start where the way back has ended.
+            lead, then = shed(v, a, hi, j)
             if not isinstance(got, motion.Trajectory):
                 require(type(got) is motion.TrajectoryDuration, case, got)
+                require(max(lead, 0 if longer_than(*then, Q(hi), Q(j), Q(7000)*(1 - Q(1, 2**40))) else 7001) > Q(7000)*(1 - Q(1, 2**40)), "a stop after a way back is refused, but one takes at most 7000 s", case)
                 seen["too long"] += 1
                 continue
+            # The words of the stop start where the way back has ended.
+            led(got, v, a, hi, j, lead, then, case)
             v, a = struct.unpack("<2d", struct.pack("<2Q", *tuple(got._raw.words)[1:3]))
             require(abs(a) <= hi, "a stop starts past its limit", case, a)
-        most, least = (VAST, VAST) if kind == "free" else (eased(Q(a), Q(hi), Q(lo)), eased(-Q(a), Q(lo), Q(hi)))
+        most, least = (MOST, MOST) if kind == "free" else (eased(Q(a), Q(hi), Q(lo)), eased(-Q(a), Q(lo), Q(hi)))
         turned = 2*Q(j)*Q(v) + Q(a)*abs(Q(a)) > 0
         start = (-Q(v), -Q(a), Q(least), Q(most)) if turned else (Q(v), Q(a), Q(most), Q(least))
         words = least_stop(*start, Q(j))
-        if kind == "free" and start[1] + Q(j)*words[0] >= Q(VAST)*(1 - Q(1, 2**40)):
+        if kind == "free" and start[1]**2/2 - Q(j)*start[0] >= MOST**2:
             require(type(got) is motion.LimitRange, "a stop that needs more than any number for a limit", case, got)
             seen["too much"] += 1
             continue
