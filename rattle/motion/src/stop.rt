@@ -3,22 +3,22 @@
 // The protective stop: the fastest change to rest in velocity control. From a state within the limits it stays within all of them.
 
 use ramps::input::{finite, within_counted};
-use ramps::nat::{at_most_counted, constant_counted, copy_counted, decode_counted, minus_counted, plus_counted, sub_counted, D};
+use ramps::nat::{at_most, at_most_counted, constant, constant_counted, copy, copy_counted, decode, decode_counted, minus, minus_counted, plus, plus_counted, sub, sub_counted, times, D};
 
 use crate::checked::velocity_counted;
-use crate::extended::{ramp, usual_counted};
+use crate::extended::{ramp, usual, usual_counted};
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::{INFINITY, plan, product};
 use crate::reason::{acceleration_within_counted, turns_counted};
 use crate::sample::Trajectory;
-use crate::sides::{even, speed_allowed};
+use crate::sides::{even, speed_allowed, speed_low};
 
 ghost { from Rattle.motion.specs use Size, value };
-ghost { from Rattle.motion.specs.Sides use even as even_as };
+ghost { from Rattle.motion.specs.Sides use even as even_as, Inside as Between };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs.Answer use Planned, Safe };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from Rattle.motion.specs.Stop use At-rest as At_rest, Fine, Halts, Inside, Ordinary, Slack, Stops, Under-limits as Under_limits, halt as halted };
+ghost { from Rattle.motion.specs.Stop use At-rest as At_rest, Between-speeds as Between_speeds, Brakeable, Fine, Halts, Inside, Ordinary, Slack, Slow-enough as Slow_enough, Stops, Under-limits as Under_limits, halt as halted };
 ghost { from Rattle.motion.specs.Stop use start-at as start_at, peak-at as peak_at, end-at as end_at, speed-at as speed_at, first-at as first_at, second-at as second_at, last-at as last_at };
 ghost { from reals.Rational.Rat use abs, ◌+◌ as ◌⊞◌ };
 
@@ -66,7 +66,10 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, work: &mut u64) -> 
         return Err(Error::InvalidInput);
     }
     let tr = slowed(state, limits, work)?;
-    if limits.j_max.to_bits() == INFINITY || tr.row != 1 || !even(limits) || !inside(state, limits, work) || fine(&tr, tr.w0, tr.w1, tr.w2, limits, work) {
+    if !even(limits) {
+        return if !brakeable(state, limits) || slow_enough(&tr, limits) { Ok(tr) } else { Err(Error::TrajectoryDuration) };
+    }
+    if limits.j_max.to_bits() == INFINITY || tr.row != 1 || !inside(state, limits, work) || fine(&tr, tr.w0, tr.w1, tr.w2, limits, work) {
         return Ok(tr);
     }
     let (w0, w1, w2) = trimmed(&tr, limits, work);
@@ -122,6 +125,49 @@ fn inside(state: &State, limits: &Limits, work: &mut u64) -> bool
     finite(state.p.to_bits()) && finite(v0) && finite(a0) && usual_counted(v, work) && usual_counted(a, work) && usual_counted(j, work)
         && within_counted(v0, v, work) && within_counted(a0, a, work)
         && turns_counted(&decode_counted(v0, work), &decode_counted(a0, work), &decode_counted(v, work), &decode_counted(j, work), work)
+}
+
+// Whether the state is one from which a stop can keep to both limits of the speed, where a limit differs by direction.
+#[total]
+fn brakeable(state: &State, limits: &Limits) -> bool
+    ensures { result ≡ true → Brakeable state.now limits.now }
+    ensures back { result ≡ false → ¬ (Brakeable state.now limits.now) }
+{
+    let (v0, a0, j) = (state.v.to_bits(), state.a.to_bits(), limits.j_max.to_bits());
+    let (low, high) = (speed_low(limits), limits.v_max.to_bits());
+    if !finite(v0) || !finite(a0) || !usual(low) || !usual(high) || !usual(limits.a_max.to_bits()) || !usual(j) {
+        return false;
+    }
+    let (v, l, h, a) = (decode(v0), decode(low), decode(high), decode(a0));
+    let twice = times(&constant(2, 0), &decode(j));
+    let (speed, square) = (times(&twice, &v), times(&a, &a));
+    let fits = if a0 < 9223372036854775808 { at_most(&plus(&speed, &square), &times(&twice, &h)) } else { at_most(&sub(&square, &speed), &times(&twice, &l)) };
+    between(&v, &l, &h) && fits
+}
+
+// Whether -low <= x <= high.
+#[total]
+fn between(x: &D, low: &D, high: &D) -> bool
+    requires { (x.now.1 ≤ 1048576) × (low.now.1 ≤ 1048576) × (high.now.1 ≤ 1048576) }
+    ensures { result ≡ true → Between x.now.0 low.now.0 high.now.0 }
+    ensures back { result ≡ false → ¬ (Between x.now.0 low.now.0 high.now.0) }
+{
+    at_most(x, high) && at_most(&minus(copy(x)), low)
+}
+
+// Whether the speed of the planner's stop never passes either limit, exactly.
+#[total]
+fn slow_enough(tr: &Trajectory, limits: &Limits) -> bool
+    ensures { result ≡ true → Slow_enough tr.now limits.now }
+{
+    let mut work = 0;
+    let c = course(tr, tr.w0, tr.w1, tr.w2, &mut work);
+    let twice = times(&constant(2, 0), &decode(tr.j));
+    let (low, high) = (times(&twice, &decode(speed_low(limits))), times(&twice, &decode(limits.v_max.to_bits())));
+    let (low, high) = if tr.flip == 1 { (high, low) } else { (low, high) };
+    let square = times(&c.end, &c.end);
+    at_most(&decode(limits.j_max.to_bits()), &decode(tr.j)) && between(&c.first, &low, &high) && between(&c.second, &low, &high) && between(&plus(&c.last, &square), &low, &high)
+        && between(&sub(&c.last, &square), &low, &high)
 }
 
 // The course of a stop in exact numbers, in the direction of its first ramp: the acceleration at the start, at its peak and at the end, and

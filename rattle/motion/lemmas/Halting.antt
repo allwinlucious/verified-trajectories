@@ -12,9 +12,9 @@ from Rattle.motion.specs.Apart use Sided
 from Rattle.motion.specs.Sides use even, sided
 from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
 from Rattle.motion.specs.Stop use Inside, halt, still
-from Rattle.motion.specs.Seen use Plainly
+from Rattle.motion.specs.Seen use Plainly, Ramp-words
 from Rattle.motion.types use
-    sample-Trajectory,    input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, Control, Line, Joints,
+    sample-Trajectory, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, Control, Line, Joints,
     SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration,
     Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
 from Prim.Native.Nat use ◌^◌
@@ -22,7 +22,7 @@ from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from RattleGenerated.Prelude use Lift, ◌&&◌, ◌||◌, eqb
 from native.Rat use total
-from reals.Rational.Rat use 𝟘
+from reals.Rational.Rat use 𝟘, ◌≤◌
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -215,3 +215,39 @@ flat-ramped s l r la free found =
   where
     plain : special (halt s l) ≡ false
     plain = λ n. flat-usual s l la free n && cond (frozen (halt s l)) true (without (halt s l) && finite-word _ la n)
+
+-- ---- With limits that may differ by direction, of which those that the stop reads are in their ranges
+
+-- What was found for it, by the rules of either kind.
+searched-from : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Limit (to_bits l.a_max) → Limit (to_bits l.j_max) → Planned-even (halt s l) r
+    → Searched (halt s l) r
+searched-from s l r la lj plan =
+    let i = halt s l in
+    subst (λ b. cond b (Lift (Ramped i r)) (Searched i r)) (finite-word _ lj)
+      (subst (λ b. cond b (Lift (Opened i r)) (cond (without i) (Lift (Ramped i r)) (Searched i r))) plain plan)
+  where
+    plain : special (halt s l) ≡ false
+    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (any-usual s l la lj)
+
+-- Where there is a motion, that none was found is an answer too.
+pub halt-lost : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Limit (to_bits l.a_max) → Limit (to_bits l.j_max) → Planned (halt s l) (Ok tr)
+    → Planned (halt s l) (Err TrajectoryDuration)
+halt-lost s l tr la lj plan = by (sided (halt s l)) plan
+  where
+    by : (b : Bool) → cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr)) → cond b (Sided (halt s l) (Err TrajectoryDuration)) (Planned-even (halt s l) (Err TrajectoryDuration))
+    by true h = record { lower = h.0 }
+    by false h = halt-searched s l _ la lj (record { lower = (searched-from s l _ la lj h).0 })
+
+-- Its words are three ramps.
+abbrev pub Halt-words : input-State → input-Limits → sample-Trajectory → Type 0
+Halt-words s l tr =
+    (down : Bool) × (w w0 w1 w2 : ℕ) × (𝟘 ≤ value w0) × (𝟘 ≤ value w1) × (𝟘 ≤ value w2) × Ramp-words Velocity (halt s l) w w0 w1 w2 tr down
+
+pub halt-words : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Limit (to_bits l.a_max) → Limit (to_bits l.j_max) → Planned (halt s l) (Ok tr) → Halt-words s l tr
+halt-words s l tr la lj plan = by (sided (halt s l)) plan
+  where
+    by : (b : Bool) → cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr)) → Halt-words s l tr
+    by true (_, (_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, (T0, T1, T2), hold))) = (q.down, w, w0, w1, w2, T0, T1, T2, hold)
+    by false h =
+        let (_, (_, _, _, _, _, _, _, q, _, _, _, _, (_, _, _, _, _, (w0, w1, w2, w, _, _, _, _, (T0, T1, T2), hold)))) = searched-from s l _ la lj h in
+        (q.down, w, w0, w1, w2, T0, T1, T2, hold)
