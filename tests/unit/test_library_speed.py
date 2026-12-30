@@ -85,7 +85,7 @@ class Guard(unittest.TestCase):
         code, text = self.compare({}, {"instructions": 1100})
         self.assertEqual(code, 1)
         self.assertIn("| 1,000 | 1,100 | +10.00% |", text)
-        self.assertIn("Slower than main in 36 of 36", text)
+        self.assertIn("Slower than main in 44 of 44", text)
         self.assertEqual(self.compare({}, {"instructions": 1100}, allowed=True)[0], 0)
         self.assertEqual(self.compare({"instructions": 1100}, {})[0], 0)
 

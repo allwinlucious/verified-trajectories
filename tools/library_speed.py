@@ -199,14 +199,18 @@ LABEL = "slower-on-purpose"
 TITLE = "### The library next to main's"
 
 
+STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target too", "short": "rest, cycle of 0.05 ms",
+          "short-moving": "in motion, cycle of 0.05 ms"}
+
+
 def guarded():
     """The kinds of calls that are compared, with the number of moves."""
     for joints in (1, 7):
         for what, cases, starts in (("plan", (500, 12), ("rest", "moving", "through")), ("sample", (500, 20), ("rest", "moving")),
-                                    ("follow", (20, 2), ("rest", "moving")), ("replan", (40, 3), ("rest", "moving"))):
+                                    ("follow", (20, 2), ("rest", "short", "short-moving", "moving")), ("replan", (40, 3), ("rest", "moving"))):
             for start in starts:
                 for limits in ("jerk", "nojerk"):
-                    yield (what, joints, start, limits), cases[joints == 7] * (5 if what in ("follow", "replan") and start == "rest" else 1)
+                    yield (what, joints, start, limits), cases[joints == 7] * (5 if what in ("follow", "replan") and start != "moving" else 1)
 
 
 def judge(main, here):
@@ -302,7 +306,7 @@ def guard(folders, allowed, rounds, seed):
         fast, now = min(main["ns"]), min(here["ns"])
         what, joints, start, limits = kind
         name = {"plan": "plan", "sample": "sample", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
-        rows.append(f"| {name} | {joints} | {dict(rest='rest', moving='in motion', through='in motion, target too')[start]} | "
+        rows.append(f"| {name} | {joints} | {STARTS[start]} | "
                     f"{'yes' if limits == 'jerk' else 'no'} | {main['instructions']:,.0f} | {here['instructions']:,.0f} | "
                     f"{here['instructions'] / main['instructions'] - 1:+.2%} | {fast / 1e3:.3f} | {now / 1e3:.3f} | {now / fast - 1:+.1%} | "
                     f"{bits} | {f'**{faults[-1]}**' if faults[-1] else ''} |")

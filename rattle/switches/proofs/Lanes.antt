@@ -1,0 +1,153 @@
+-- What a vector's operation does in one lane, for lanes that hold numbers.
+from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌ as ◌≪◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with, get_or-zip_with3
+from Rattle.core.specs.Numbers.Simd use floats, zip_with3, f64
+from Rattle.pairs.specs.Lemmas.Floats use Gives, settled
+from Rattle.switches.specs use at
+from Rattle.pairs.specs use Upto, part, power
+from Rattle.pairs.specs.Lemmas.Floats use fl64
+from Rattle.pairs.specs.Lemmas.Sizes use off, off_units, units_sum
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fits
+from RattleFloats.Proofs.ErrorFree use div-fits, in_range, Good, Good-neg, Held-two^, add_good, mul_add_good, mul_good, sub_good
+from RattleFloats.Proofs.FloatOps use div_val
+from RattleFloats.Proofs.Held use fl_stays
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from RattleFloats.Value use IsFinite, fl, val
+from RattleTriples.Tests use T
+from native.List use get_or, get_or-map_of_lt, length
+from reals.Rational.Rat use ℚ, abs, nat, neg, 𝟘, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌≤◌
+from std.List use List, map, zip_with
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A vector as the program holds it.
+abbrev pub Vec : List Float → Type 0
+Vec v = (length v ≡ 4) × ((i : ℕ) → i ≪ 4 → T (fits binary64 (at v i)))
+
+abbrev in4 : (v : List Float) → Vec v → (i : ℕ) → i ≪ 4 → i ≪ length v
+in4 v V i below = subst (λ n. i ≪ n) (sym V.0) below
+
+abbrev pub good : (v : List Float) → Vec v → (i : ℕ) → i ≪ 4 → IsFinite (at v i) → Good (at v i)
+good v V i below finite = (finite, V.1 i below)
+
+abbrev zero : Float
+zero = at std.List.[] 0
+
+cleared : (r : List Float) → Vec r → (i : ℕ) → i ≪ 4 → get_or (floats r) i zero ≡ canonicalize (at r i)
+cleared r R i below = get_or-map_of_lt r zero zero i canonicalize (in4 r R i below)
+
+mod _ (a b r : List Float) (A : Vec a) (B : Vec b) (R : Vec r) where
+  two : (f : Float → Float → Float) → floats r ≡ zip_with f a b → (i : ℕ) → i ≪ 4 → canonicalize (at r i) ≡ f (at a i) (at b i)
+  two f is i below =
+      sym (cleared r R i below) ∙ ap (λ v. get_or v i zero) is
+      ∙ get_or-zip_with f a b i zero zero zero (in4 a A i below) (in4 b B i below)
+
+  pub sum_is : floats r ≡ zip_with f64.add a b → (i : ℕ) → i ≪ 4 → canonicalize (at r i) ≡ F.add binary64 (at a i) (at b i)
+  sum_is = two f64.add
+
+  pub difference_is : floats r ≡ zip_with f64.sub a b → (i : ℕ) → i ≪ 4 → canonicalize (at r i) ≡ F.sub binary64 (at a i) (at b i)
+  difference_is = two f64.sub
+
+  pub sum : floats r ≡ zip_with f64.add a b → (i : ℕ) → i ≪ 4 → IsFinite (at a i) → IsFinite (at b i)
+      → abs (val (at a i) + val (at b i)) ≤ nat (2 ^ 1020) → Gives (at r i) (val (at a i) + val (at b i))
+  sum is i below af bf small =
+      let it = add_good _ _ (good a A i below af) (good b B i below bf) small in
+      let same = settled _ _ (sum_is is i below) it.0 in
+      subst (λ z. Gives z (val (at a i) + val (at b i))) (sym same) it
+
+  pub product : floats r ≡ zip_with f64.mul a b → (i : ℕ) → i ≪ 4 → IsFinite (at a i) → IsFinite (at b i)
+      → abs (val (at a i) * val (at b i)) ≤ nat (2 ^ 1020) → Gives (at r i) (val (at a i) * val (at b i))
+  product is i below af bf small =
+      let it = mul_good _ _ (good a A i below af) (good b B i below bf) small in
+      let same = settled _ _ (two f64.mul is i below) it.0 in
+      subst (λ z. Gives z (val (at a i) * val (at b i))) (sym same) it
+
+  pub quotient_lost : floats r ≡ zip_with f64.div a b → (i : ℕ) → i ≪ 4 → IsFinite (at a i) → IsFinite (at b i) → ¬ (val (at b i) ≡ 𝟘)
+      → abs (val (at a i) / val (at b i)) ≤ nat (2 ^ 1020)
+      → IsFinite (at r i) × (abs (val (at r i) - val (at a i) / val (at b i)) ≤ part 53 * abs (val (at a i) / val (at b i)) + part 1075)
+  quotient_lost is i below af bf nonzero small =
+      let X = good a A i below af in
+      let Y = good b B i below bf in
+      let (finite, value) = div_val binary64 _ _ af bf nonzero (in_range _ small) in
+      let it : Gives (F.div binary64 (at a i) (at b i)) (val (at a i) / val (at b i)) = ((finite, div-fits binary64 (at a i) (at b i)), value) in
+      let same = settled _ _ (two f64.div is i below) it.0 in
+      let there : Gives (at r i) (val (at a i) / val (at b i)) = subst (λ z. Gives z (val (at a i) / val (at b i))) (sym same) it in
+      (there.0.0, rw there.1 (off _))
+
+  pub fused : (c : List Float) → Vec c → floats r ≡ zip_with3 f64.mul_add a b c → (i : ℕ) → i ≪ 4
+      → IsFinite (at a i) → IsFinite (at b i) → IsFinite (at c i)
+      → abs (val (at a i) * val (at b i) + val (at c i)) ≤ nat (2 ^ 1020)
+      → Gives (at r i) (val (at a i) * val (at b i) + val (at c i))
+  fused c C is i below af bf cf small =
+      let it = mul_add_good _ _ _ (good a A i below af) (good b B i below bf) (good c C i below cf) small in
+      let same = settled _ _
+            (sym (cleared r R i below) ∙ ap (λ v. get_or v i zero) is
+              ∙ get_or-zip_with3 f64.mul_add a b c i zero (in4 a A i below) (in4 b B i below) (in4 c C i below)) it.0 in
+      subst (λ z. Gives z (val (at a i) * val (at b i) + val (at c i))) (sym same) it
+
+-- The other sign loses nothing.
+pub opposite : (a r : List Float) → Vec a → r ≡ map f64.neg a → (i : ℕ) → i ≪ 4 → at r i ≡ F.neg (at a i)
+opposite a r A is i below = ap (λ v. at v i) is ∙ get_or-map_of_lt a zero zero i f64.neg (in4 a A i below)
+
+-- Sums and differences of floats up to 2 ^ n.
+abbrev pub Upto_ : ℕ → Float → Type 0
+Upto_ n x = Good x × (abs (val x) ≤ power n)
+
+abbrev pub Next : ℕ → ℕ → Type 0
+Next n m = (power n + power n ≤ power m) × (power m ≤ power 1020)
+
+bounded : (n m : ℕ) (r : Float) (q : ℚ) → Next n m → Gives r q → abs q ≤ power n + power n → Upto_ m r
+bounded n m r q (next, most) it size =
+    (it.0, subst (λ z. abs z ≤ power m) (sym it.1) (fl_stays binary64 _ _ (Held-two^ m) (≤_trans _ _ _ size next)))
+
+pub summed : (n m : ℕ) (x y : Float) → Next n m → Upto_ n x → Upto_ n y → Upto_ m (F.add binary64 x y)
+summed n m x y next (X, p) (Y, q) =
+    let size : abs (val x + val y) ≤ power n + power n =
+      lin (O.abs-add ℚ_algebra (val x) (val y) & p & q) (reify atom) unfold follows in tt in
+    bounded n m _ _ next (add_good x y X Y (≤_trans _ _ _ size (≤_trans _ _ _ next.0 next.1))) size
+
+pub taken : (n m : ℕ) (x y : Float) → Next n m → Upto_ n x → Upto_ n y → Upto_ m (F.sub binary64 x y)
+taken n m x y next X (Y, q) =
+    let (N, is) = Good-neg y Y in
+    summed n m x (F.neg y) next X (N, subst (λ z. abs z ≤ power n) (sym is) (subst (λ z. z ≤ power n) (sym (O.abs-neg ℚ_algebra (val y))) q))
+
+pub wider : (n m : ℕ) (x : Float) → power n ≤ power m → Upto_ n x → Upto_ m x
+wider n m x more (X, p) = (X, ≤_trans _ _ _ p more)
+
+mod _ (a b r : List Float) (A : Vec a) (B : Vec b) (R : Vec r) (n m : ℕ) (next : Next n m) (i : ℕ) (below : i ≪ 4) where
+  pub sum_step : floats r ≡ zip_with f64.add a b → Upto_ n (at a i) → Upto_ n (at b i)
+      → (at r i ≡ F.add binary64 (at a i) (at b i)) × Upto_ m (at r i)
+  sum_step is x y =
+      let it = summed n m _ _ next x y in
+      let same = settled _ _ (sum_is a b r A B R is i below) it.0 in
+      (same, subst (Upto_ m) (sym same) it)
+
+  pub difference_step : floats r ≡ zip_with f64.sub a b → Upto_ n (at a i) → Upto_ n (at b i)
+      → (at r i ≡ F.sub binary64 (at a i) (at b i)) × Upto_ m (at r i)
+  difference_step is x y =
+      let it = taken n m _ _ next x y in
+      let same = settled _ _ (difference_is a b r A B R is i below) it.0 in
+      (same, subst (Upto_ m) (sym same) it)
+
+  -- What a sum loses. Nothing is lost below the least float.
+  pub sum_lost : floats r ≡ zip_with f64.add a b → IsFinite (at a i) → IsFinite (at b i)
+      → abs (val (at a i)) ≤ power n → abs (val (at b i)) ≤ power n
+      → IsFinite (at r i) × (abs (val (at r i) - (val (at a i) + val (at b i))) ≤ part 53 * abs (val (at a i) + val (at b i)))
+  sum_lost is af bf p q =
+      let X = good a A i below af in
+      let Y = good b B i below bf in
+      let size = lin (O.abs-add ℚ_algebra (val (at a i)) (val (at b i)) & p & q) (reify atom) unfold follows in tt in
+      let (R', is') = sum a b r A B R is i below af bf (≤_trans _ (power n + power n) _ size (≤_trans _ _ _ next.0 next.1)) in
+      (R'.0, rw is' (off_units _ (units_sum _ _ X Y)))
+
+mod _ (a b c r : List Float) (A : Vec a) (B : Vec b) (C : Vec c) (R : Vec r) (i : ℕ) (below : i ≪ 4) where
+  pub fused_lost : floats r ≡ zip_with3 f64.mul_add a b c → IsFinite (at a i) → IsFinite (at b i) → IsFinite (at c i)
+      → abs (val (at a i) * val (at b i) + val (at c i)) ≤ power 1020
+      → IsFinite (at r i)
+        × (abs (val (at r i) - (val (at a i) * val (at b i) + val (at c i)))
+            ≤ part 53 * abs (val (at a i) * val (at b i) + val (at c i)) + part 1075)
+  fused_lost is af bf cf size =
+      let (R', is') = fused a b r A B R c C is i below af bf cf size in
+      (R'.0, rw is' (off _))

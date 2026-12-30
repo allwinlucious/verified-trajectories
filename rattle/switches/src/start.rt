@@ -1,0 +1,108 @@
+#![dialect(Rattle)]
+
+//! The first ramp of a motion. Before the first switch the state is a polynomial in the time, and what it is off by is a part of what the
+//! numbers are by then, where a sum over the switches is off by a part of the whole motion.
+
+use std::simd::prelude::*;
+
+use pairs::exact::Pair;
+
+use crate::group::{Bounds, bounds};
+use crate::lanes::{Pair4, all, choose, exactly, more, negated, plus, scaled, times, two_prod, two_sum};
+use crate::masks::{below, both, either, equal, pick, size, sum, turned, unless};
+use crate::parts::{Start, sixth, timed};
+
+ghost { from Rattle.switches.specs use Each, Wide, at, lane, on };
+ghost { from Rattle.switches.specs.Start use Back, Gained, Rated, Reaches, Soon };
+
+/// The acceleration, the speed and the place, where the acceleration is known without an error, and bounds on all three.
+#[derive(Copy, Clone, Drop)]
+pub struct Way {
+    pub lean: Pair4,
+    pub known: mask64x4,
+    pub speed: Pair4,
+    pub place: Pair4,
+    pub most: Bounds,
+}
+
+/// Whether the time is on the ramp that takes the first acceleration away.
+#[inline(always)]
+#[total]
+pub fn back(far: mask64x4, b: f64x4, x: Start) -> mask64x4
+    requires { Wide far }
+    ensures { Each λ i. on result i ≡ true → (on far i ≡ true) × Back (at b i) (lane x.s i) (at x.edge i) }
+    ensures wide { Wide result }
+{
+    both(far, below(sum(x.s.high, x.edge), size(b)))
+}
+
+/// The rate of the first ramp: on the way `back` against the acceleration b, and else 2 c - 1 for the weight c, where `o` is c - 1. And where
+/// that is 1 or -1 for certain.
+#[inline(always)]
+#[total]
+pub fn rated(back: mask64x4, b: f64x4, c: f64x4, o: Pair4) -> (Pair4, mask64x4)
+    requires { Wide back }
+    ensures { Each λ i. Rated (on back i) (at b i) (at c i) (lane o i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let (zero, one) = (all(0.0), all(1.0));
+    let minus = turned(one);
+    let whole = equal(c, one);
+    let plain = either(back, either(whole, equal(c, zero)));
+    let unit = pick(back, pick(below(zero, b), minus, one), pick(whole, one, minus));
+    (choose(plain, exactly(unit), more(o, c)), plain)
+}
+
+/// What the acceleration gains until the time t at `rate` times j, and where that is without an error. Where `plain` the rate is 1 or -1.
+#[inline(always)]
+#[total]
+pub fn gained(rate: Pair4, plain: mask64x4, j: f64x4, t: Pair) -> (Pair4, mask64x4)
+    requires { Wide plain }
+    ensures { Each λ i. Gained (lane rate i) (on plain i) (at j i) t (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let zero = all(0.0);
+    let sharp = equal(all(t.low), zero);
+    let s = choose(sharp, two_prod(j, all(t.high)), timed(j, t));
+    (choose(plain, choose(below(rate.high, zero), negated(s), s), times(rate, s)), both(plain, sharp))
+}
+
+/// The state at the time t with the acceleration b, the speed v0 and the place p0 at the start.
+#[inline(always)]
+#[total]
+pub fn soon(gain: Pair4, sure: mask64x4, j: f64x4, b: f64x4, v0: f64x4, p0: f64x4, t: Pair) -> Way
+    requires { Wide sure }
+    ensures { Each λ i. Soon (lane gain i) (on sure i) (at b i) (at v0 i) (at p0 i) t (lane result.lean i) (on result.known i) (lane result.speed i) (lane result.place i) }
+    ensures most { Each λ i. Reaches (at j i) t.0 (at b i) (at v0 i) (at p0 i) (at result.most.push i) (at result.most.fast i) (at result.most.far i) }
+    ensures wide { Wide result.known }
+{
+    let time = Pair4 { high: all(t.high), low: all(t.low) };
+    let first = two_sum(gain.high, b);
+    let second = two_sum(first.low, gain.low);
+    let speed = more(times(more(scaled(gain, all(0.5)), b), time), v0);
+    let bend = times(times(times(time, time), plus(gain, two_prod(b, all(3.0)))), sixth());
+    Way {
+        lean: Pair4 { high: first.high, low: second.high },
+        known: both(sure, equal(second.low, all(0.0))),
+        speed,
+        place: more(plus(timed(v0, t), bend), p0),
+        most: bounds(j, all(t.high), b, v0, p0),
+    }
+}
+
+/// `x` where the mask is set, and else `y`.
+#[inline(always)]
+#[total]
+pub fn chosen(mask: mask64x4, x: Way, y: Way) -> Way
+    requires { Wide mask × Wide x.known × Wide y.known }
+    ensures { Each λ i. (lane result.lean i ≡ cond (on mask i) (lane x.lean i) (lane y.lean i)) × (on result.known i ≡ cond (on mask i) (on x.known i) (on y.known i)) × (lane result.speed i ≡ cond (on mask i) (lane x.speed i) (lane y.speed i)) × (lane result.place i ≡ cond (on mask i) (lane x.place i) (lane y.place i)) × (at result.most.push i ≡ cond (on mask i) (at x.most.push i) (at y.most.push i)) × (at result.most.fast i ≡ cond (on mask i) (at x.most.fast i) (at y.most.fast i)) × (at result.most.far i ≡ cond (on mask i) (at x.most.far i) (at y.most.far i)) }
+    ensures wide { Wide result.known }
+{
+    Way {
+        lean: choose(mask, x.lean, y.lean),
+        known: either(both(mask, x.known), both(unless(mask), y.known)),
+        speed: choose(mask, x.speed, y.speed),
+        place: choose(mask, x.place, y.place),
+        most: Bounds { push: pick(mask, x.most.push, y.most.push), fast: pick(mask, x.most.fast, y.most.fast), far: pick(mask, x.most.far, y.most.far) },
+    }
+}

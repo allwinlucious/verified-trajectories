@@ -134,6 +134,36 @@ Random loops of the library before and after in turns, all bits equal, 26,000 to
 One cycle in 1000 took 5 to 35 µs before, and 0.8 to 16 µs after. These are mostly the last few cycles before the end. There the speed is so close to 0 that its last digit is
 finer than the bound.
 
+**Four joints side by side.** Since 2026-12-30 a sample of a plan for several joints, and a cycle for several that follows, first sum over the switches of the motion, four joints at once
+in a cycle ([how](math.md#decide-exactly-round-once)). Seven joints that arrive together, random moves, the library before and after in turns with equal bits, µs for all seven
+(AMD Ryzen 7 9850X3D). Limits of few digits, such as 1.5, 5 and 10, take longer than those with random digits, because more numbers on the way are a float exactly. In whole cycles each joint is read by itself. The table is without them:
+
+| Limits | Jerk limit | Samples before | Samples after | Cycle before | Cycle after |
+|---|---|---:|---:|---:|---:|
+| random digits | yes | 1.26–1.68 | 0.53–0.77 | 1.75–1.77 | 0.65–0.77 |
+| few digits | yes | 1.34–1.71 | 0.66–0.89 | 1.87–1.94 | 0.71–0.93 |
+| random digits | no | 0.59 | 0.27 | 0.74–0.75 | 0.38 |
+| few digits | no | 0.67–0.68 | 0.43–0.46 | 0.78–0.82 | 0.43–0.45 |
+
+These cycles read the motion of each joint twice, once only to compare its request. Without that a cycle that follows takes about 5 ns less for each joint, 2 to 9%.
+
+In whole cycles the same joints took 206–236 ns each before and 148–149 after, and 107–132 and 79–99 without a jerk limit. A cycle of the controller for one joint
+planned with a least duration, which follows a motion of a group too, took 207–234 ns before and 150–156 after, and 108–109 and 82–83 without a jerk limit.
+
+The first 5 ms are what a loop asks for if it plans in every cycle. For these times, and for any time of a motion with a way back, one sample of one
+joint takes, in ns, before and after:
+
+| Motion | Limits | Jerk limit | First 5 ms, from rest | First 5 ms, moving | With a way back |
+|---|---|---|---:|---:|---:|
+| in a group | random digits | yes | 161 / 104 | 173 / 169 | 446 / 339 |
+| in a group | few digits | yes | 163 / 104 | 187 / 175 | 462 / 355 |
+| in a group | random digits | no | 84 / 55 | 90 / 61 | 176 / 148 |
+| in a group | few digits | no | 140 / 60 | 89 / 55 | 184 / 165 |
+| its own | random digits | yes | 160 / 105 | 161 / 107 | 212 / 186 |
+| its own | few digits | yes | 188 / 109 | 168 / 108 | 281 / 274 |
+| its own | random digits | no | 97 / 43 | 93 / 41 | 106 / 102 |
+| its own | few digits | no | 112 / 59 | 95 / 42 | 115 / 114 |
+
 **Hard cases.** [`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times the cases of
 [the allocator test](determinism-and-running-time.md#the-allocator-counted), some of which need the exact numbers. µs a call, each at
 its fastest of five passes, the range of three runs:
@@ -588,7 +618,8 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   ```
 
 - **A pull request next to `main`:** the job `slower` of [`rattle.yml`](../.github/workflows/rattle.yml) runs the library of the pull request
-  and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. It fails if a kind
+  and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. The cycles take
+  5 ms, and those that follow also 0.05 ms, for the first millisecond after a start from rest or in motion. It fails if a kind
   of call needs over 2% more instructions, counted by valgrind, or over 25% more time with every round slower than all of `main`'s, unless
   the pull request has the label `slower-on-purpose`. The same library gives the same count to the last instruction; its times differed by
   up to 3.4% in four runs on GitHub. If the calls of the tool do not build with the headers of `main`, nothing is compared, and the job fails
