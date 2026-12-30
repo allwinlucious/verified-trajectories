@@ -138,7 +138,11 @@ template <bool formulas> inline double opening(const One &o, const Side &q, doub
             double g = h * h + c * R, w = (std::sqrt(std::fmax(g, 0)) - h) / c;
             if ((g >= 0) & (w - q.v >= q.A * q.A * q.e) & (w - q.f >= q.B * q.B * q.e)) high = (w - q.v) * a + (w - q.f) * b + k - q.s;
         }
-        if (high > low) return high;
+        if (high > low) {  // the formula subtracts speeds, so for a short time it has few digits: one step of Newton's rule gives them back
+            m = furthest(q, high);
+            const double by = rate(q, m), x = by > 0 ? high - over(o, q, m, high) / by : high;
+            return x > low ? x : high;
+        }
     }
     // On the growing part a step of Newton's rule from the left passes the opening, and one from the right does not.
     double by = m.falls ? 0 : rate(q, m);
@@ -201,21 +205,26 @@ template <bool formulas> inline double plan(const Ask *q, size_t n, One *o, Shap
 
 struct Way { double t1, t2; };  // the acceleration changes at the full jerk for t1 and is held for t2
 
-// From a start outside of the limits the shortest way back, and then a request from its end, later by that. For equal limits.
+// From a start outside of the limits the shortest way back, and then a request from its end, later by that.
+// In the direction g in which a limit is passed: G and up are the limits of the speed and the acceleration, down the one of the deceleration, H the speed limit the other way.
 inline Way get_back(Ask &q) {
-    const double J = 1 / q.e, settled = q.v0 + q.a0 * std::fabs(q.a0) * q.e / 2, V = q.V * bang::HAIR, A = q.A * bang::HAIR;
-    if (std::fabs(q.a0) <= A && (q.speed || (std::fabs(q.v0) <= V && std::fabs(settled) <= V))) return {0, 0};
-    const double g = std::fabs(q.a0) > A ? std::copysign(1, q.a0) : std::fabs(settled) > V ? std::copysign(1, settled) : std::copysign(1, q.v0);
-    double a = g * q.a0, v = g * q.v0, limit = std::fmin(q.A, 2 * std::sqrt(q.V / q.e)), t1, t2 = 0, b, w;
-    if (q.speed) t1 = (a - q.A) * q.e, b = q.A, w = v + (a + b) / 2 * t1;
-    else if (q.e == 0) t1 = 0, t2 = (v - q.V) / q.A, b = 0, w = q.V;
+    const double settled = q.v0 + q.a0 * std::fabs(q.a0) * q.e / 2;
+    auto fast = [&](double v) { return v > q.V * bang::HAIR || v < -q.low * bang::HAIR; };
+    const bool steep = q.a0 > q.A * bang::HAIR || q.a0 < -q.down * bang::HAIR;
+    if (!steep && (q.speed || (!fast(q.v0) && !fast(settled)))) return {0, 0};
+    const double g = std::copysign(1, steep ? q.a0 : fast(settled) ? settled : q.v0);
+    const double G = g > 0 ? q.V : q.low, H = g > 0 ? q.low : q.V, up = g > 0 ? q.A : q.down, down = g > 0 ? q.down : q.A;
+    double a = g * q.a0, v = g * q.v0, t1, t2 = 0, b, w;
+    if (q.speed) t1 = (a - up) * q.e, b = up, w = v + (a + b) / 2 * t1;
+    else if (q.e == 0) t1 = 0, t2 = (v - G) / down, b = 0, w = G;
     else {
-        const double fast = 2 * J * (v - q.V) + a * a, slow = 2 * J * (v + q.V) + a * a - limit * limit;
-        if (a > limit && fast <= 0) {
-            t1 = (a - limit) * q.e, b = limit, w = v + (a + b) / 2 * t1;
-            if (slow <= 0) t2 = -slow / (2 * J * limit), w = -q.V;
-        } else if (fast <= limit * limit) b = -std::sqrt(fast), t1 = (a - b) * q.e, w = q.V;
-        else b = -limit, t1 = (a - b) * q.e, t2 = (fast - limit * limit) / (2 * J * limit), w = q.V;
+        const double J = 1 / q.e, most = std::fmin(up, 2 * std::sqrt(H * J)), brake = std::fmin(down, 2 * std::sqrt(G * J));
+        const double above = 2 * J * (v - G) + a * a, below = 2 * J * (v + H) + a * a - most * most;
+        if (a > most && above <= 0) {
+            t1 = (a - most) * q.e, b = most, w = v + (a + b) / 2 * t1;
+            if (below <= 0) t2 = -below / (2 * J * most), w = -H;
+        } else if (above <= brake * brake) b = -std::sqrt(std::fmax(above, 0)), t1 = (a - b) * q.e, w = G;
+        else b = -brake, t1 = (a - b) * q.e, t2 = (above - brake * brake) / (2 * J * brake), w = G;
     }
     const double v1 = v + (a + b) / 2 * t1;
     q.p0 += g * ((v + v1) / 2 * t1 + (a - b) * t1 * t1 / 12 + (v1 + w) / 2 * t2);
