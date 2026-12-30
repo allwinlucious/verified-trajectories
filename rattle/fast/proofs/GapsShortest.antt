@@ -30,7 +30,7 @@ from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.Floats use divided
 from Rattle.fast.specs.One use Held, Holds, Is, Sees, Sized, Sound, side
 from Rattle.fast.specs.Paced use Asks-sided, Jerky, Kind, Leaning, Sided-Reaches, Smooth, Uneven
-from Rattle.fast.specs.Sided use Sided-Fits, bounds
+from Rattle.fast.specs.Sided use Sided-Fits, bounds, Bounds as Sides
 from Rattle.fast.specs.Steps use Most
 from Rattle.fast.types use level-Sums, level-View, sided-Sided
 from Rattle.pairs.specs use HasProduct, Once, Pair, Rounds, Upto, exact, part, power, size
@@ -65,6 +65,9 @@ zero_seconds = (tt, unfold val computes in tt, unfold val computes in tt)
 rational : (p q : ℚ) → C.◌≤◌ (real p) (real q) → p ≤ q
 rational p q le = elim (≤_dec p q) [ inl it ↦ it | inr more ↦ absurd (not-≤_of_< _ _ ((rat-lt ℝ _ _).0 more) le) ]
 
+itself : (t : ℚ) → C.◌≤◌ (real t) (real t)
+itself t = RL.lin tt (reify RL.atom) unfold RL.follows in tt
+
 -- What a number gains whose rate is within a limit.
 gains : (t a : ℝ) (f g : ℝ → ℝ) → C.◌≤◌ C.𝟘 t → Primitive t f g → ((s : ℝ) → C.◌≤◌ C.𝟘 s → C.◌≤◌ s t → C.◌≤◌ (C.neg a) (f s) × C.◌≤◌ (f s) a)
     → C.◌≤◌ (C.◌-◌ (g t) (g C.𝟘)) (C.◌*◌ a t) × C.◌≤◌ (C.◌-◌ (g C.𝟘) (g t)) (C.◌*◌ a t)
@@ -76,16 +79,18 @@ gains t a f g t0 path most =
     (RL.lin up (reify RL.atom) unfold RL.follows in tt, RL.lin down (reify RL.atom) unfold RL.follows in tt)
 
 -- What the end may miss the speed by, however short the motion is.
-abbrev loose : Ask → ℚ
+abbrev pub loose : Ask → ℚ
 loose q = size q.u + size q.w + ((q.b * q.b + q.f * q.f) / q.j)
 
--- A motion of the time t whose end misses the target by no more than one that counts may.
-record Moved (q : Ask) (t : ℚ) : Type 1 where
-  x : ℝ
-  y : ℝ
-  path : D.Motion (C.◌+◌ (real q.d) x) (real q.u) (real q.b) (C.◌+◌ (real q.w) y) (real q.f) (C.neg (real q.v)) (real q.v) (C.neg (real q.a)) (real q.a) (real q.j) (real t)
-  near-y : C.◌≤◌ (C.abs y) (real (part 43 * q.a * t + part 43 * loose q))
-  near-x : C.◌≤◌ (C.abs x) (real (part 42 * q.v * t))
+-- A motion that takes no longer than the time t whose end misses the target by no more than one that counts may.
+pub record Moved (q : Ask) (t : ℚ) : Type 1 where
+  pub x : ℝ
+  pub y : ℝ
+  pub time : ℝ
+  pub in-time : C.◌≤◌ time (real t)
+  pub path : D.Motion (C.◌+◌ (real q.d) x) (real q.u) (real q.b) (C.◌+◌ (real q.w) y) (real q.f) (C.neg (real q.v)) (real q.v) (C.neg (real q.a)) (real q.a) (real q.j) time
+  pub near-y : C.◌≤◌ (C.abs y) (real (part 43 * q.a * t + part 43 * loose q))
+  pub near-x : C.◌≤◌ (C.abs x) (real (part 42 * q.v * t))
 
 mod _ (q : Ask) (t : ℚ) (t0 : 𝟘 ≤ t) (moved : Moved q t) where
 
@@ -95,26 +100,40 @@ mod _ (q : Ask) (t : ℚ) (t0 : 𝟘 ≤ t) (moved : Moved q t) where
   T0 : C.◌≤◌ C.𝟘 T
   T0 = rat_mono 𝟘 t t0
 
+  abbrev own : ℝ
+  own = moved.time
+
+  -- What a limit allows in the time of the motion it allows in the time t.
+  longer : (a : ℝ) (f : ℝ) → C.◌≤◌ (C.neg a) f × C.◌≤◌ f a → C.◌≤◌ (C.◌*◌ a own) (C.◌*◌ a T)
+  longer a f (low, high) =
+      let a0 : C.◌≤◌ C.𝟘 a = RL.lin (RL.◌&◌ low high) (reify RL.atom) unfold RL.follows in tt in
+      let more : C.◌≤◌ C.𝟘 (C.◌-◌ T own) = RL.lin moved.in-time (reify RL.atom) unfold RL.follows in tt in
+      RL.lin (RL.◌✕◌ a0 more) (reify RL.atom) unfold RL.follows in tt
+
   speed_kept : (q.w - q.u ≤ q.a * t + (part 43 * q.a * t + part 43 * loose q)) × (q.u - q.w ≤ q.a * t + (part 43 * q.a * t + part 43 * loose q))
   speed_kept =
       let (g, r, z, T_, g0, gt, r0, rt, zt, most, _, by_g, by_r) = moved.path in
       let e = part 43 * q.a * t + part 43 * loose q in
       let (low, high) = of_abs_le moved.y _ moved.near-y in
-      let (up, down) = gains T (real q.a) g r T0 by_g (λ s s0 s1. let m = most s s0 s1 in (m.0, m.1)) in
+      let at_0 = most C.𝟘 (RL.lin tt (reify RL.atom) unfold RL.follows in tt) T_ in
+      let up_to_t = longer (real q.a) _ (at_0.0, at_0.1) in
+      let (up, down) = gains own (real q.a) g r T_ by_g (λ s s0 s1. let m = most s s0 s1 in (m.0, m.1)) in
       let is = RL.◌&◌ (RL.of_≡ (rat-add (q.a * t) e)) (RL.of_≡ (rat-mul q.a t)) in
       let ends = RL.◌&◌ (RL.of_≡ r0) (RL.of_≡ rt) in
-      (rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ (rat-sub q.w q.u)) (RL.◌&◌ ends (RL.◌&◌ up low)))) (reify RL.atom) unfold RL.follows in tt),
-       rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ (rat-sub q.u q.w)) (RL.◌&◌ ends (RL.◌&◌ down high)))) (reify RL.atom) unfold RL.follows in tt))
+      (rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ (rat-sub q.w q.u)) (RL.◌&◌ ends (RL.◌&◌ up_to_t (RL.◌&◌ up low))))) (reify RL.atom) unfold RL.follows in tt),
+       rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ (rat-sub q.u q.w)) (RL.◌&◌ ends (RL.◌&◌ up_to_t (RL.◌&◌ down high))))) (reify RL.atom) unfold RL.follows in tt))
 
   way_kept : (q.d ≤ (nat 1 + part 42) * q.v * t) × (neg q.d ≤ (nat 1 + part 42) * q.v * t)
   way_kept =
       let (g, r, z, T_, g0, gt, r0, rt, zt, most, _, by_g, by_r) = moved.path in
       let e = part 42 * q.v * t in
       let (low, high) = of_abs_le moved.x _ moved.near-x in
-      let (up, down) = gains T (real q.v) r z T0 by_r (λ s s0 s1. let m = most s s0 s1 in (m.2, m.3)) in
+      let at_0 = most C.𝟘 (RL.lin tt (reify RL.atom) unfold RL.follows in tt) T_ in
+      let up_to_t = longer (real q.v) _ (at_0.2, at_0.3) in
+      let (up, down) = gains own (real q.v) r z T_ by_r (λ s s0 s1. let m = most s s0 s1 in (m.2, m.3)) in
       let is = RL.◌&◌ (RL.of_≡ (rat-add (q.v * t) e)) (RL.of_≡ (rat-mul q.v t)) in
-      let one : q.d ≤ q.v * t + e = rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ zt) (RL.◌&◌ up low))) (reify RL.atom) unfold RL.follows in tt) in
-      let two : 𝟘 - q.d ≤ q.v * t + e = rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ (rat-sub 𝟘 q.d)) (RL.◌&◌ (RL.of_≡ zt) (RL.◌&◌ down high)))) (reify RL.atom) unfold RL.follows in tt) in
+      let one : q.d ≤ q.v * t + e = rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ zt) (RL.◌&◌ up_to_t (RL.◌&◌ up low)))) (reify RL.atom) unfold RL.follows in tt) in
+      let two : 𝟘 - q.d ≤ q.v * t + e = rational _ _ (RL.lin (RL.◌&◌ is (RL.◌&◌ (RL.of_≡ (rat-sub 𝟘 q.d)) (RL.◌&◌ (RL.of_≡ zt) (RL.◌&◌ up_to_t (RL.◌&◌ down high))))) (reify RL.atom) unfold RL.follows in tt) in
       (lin one (reify atom) unfold follows in tt, lin two (reify atom) unfold follows in tt)
 
   -- No float past the time is one that the change of the acceleration alone has room for.
@@ -122,9 +141,9 @@ mod _ (q : Ask) (t : ℚ) (t0 : 𝟘 ≤ t) (moved : Moved q t) where
   ramp_kept v r s S is (_, after) = elim (≤_dec (val r) t) [
       | inl it ↦ it
       | inr more ↦
-          let room = since_ramp q moved.x moved.y T moved.path in
-          let under = after T (≤_trans _ _ _ (side_ramp v.down v.back) room) s S (λ le. more (lin (le & is) (reify atom) unfold follows in tt)) in
-          absurd (not-≤_of_< _ _ under (rat_mono t (val s) (lin is (reify atom) unfold follows in tt)))
+          let room = since_ramp q moved.x moved.y own moved.path in
+          let under = after own (≤_trans _ _ _ (side_ramp v.down v.back) room) s S (λ le. more (lin (le & is) (reify atom) unfold follows in tt)) in
+          absurd (not-≤_of_< _ _ under (≤_trans _ _ _ moved.in-time (rat_mono t (val s) (lin is (reify atom) unfold follows in tt))))
     ]
     where
       -- The ramp in the direction of the view is no longer than the whole.
@@ -698,8 +717,8 @@ gaps-shortest-by-requires k =
     can_shrink X_
 
 pub gaps-shortest-returns-clause-least {𝓁} : gaps-shortest-returns-clause-least-goal {𝓁}
-gaps-shortest-returns-clause-least k o q sound holds t dx dy (T_, T') t0 path near_y near_x =
-    let moved : Moved q (val t) = record { x = dx; y = dy; path = path; near-y = near_y; near-x = near_x } in
+gaps-shortest-returns-clause-least k o q sound holds t T dx dy (T_, T') t0 in_time path near_y near_x =
+    let moved : Moved q (val t) = record { x = dx; y = dy; time = T; in-time = in_time; path = path; near-y = near_y; near-x = near_x } in
     let s = k.args.s.now in
     let U = k.fields_of-s-u in
     let ru = k.ranges-fields_of-s-u in
@@ -759,10 +778,11 @@ gaps-shortest-returns-clause-least k o q sound holds t dx dy (T_, T') t0 path ne
     let sees = (k.view.ensures.sees o q sound holds).0 in
     let (A_, a_up) = ramp_of k.one_ramp.result k.unwrap_or-ramp.result k.unwrap_or-ramp.ensures.chooses
           (λ r is. let alone = k.one_ramp.ensures.alone r is o q sound holds sees in (alone.0.0, ramp_kept q (val t) t0 moved k.view.result r t (T_, T') refl alone)) in
-    elim (k.max-2.ensures.most A_ R_).1 [
+    let (M2, one, _, _) = k.max-2.ensures.most A_ R_ in
+    (M2, elim one [
       | inl is ↦ lin (is & a_up) (reify atom) unfold follows in tt
       | inr is ↦ lin (is & r_up) (reify atom) unfold follows in tt
-    ]
+    ])
   where
     ramp_of : (x : Option Float) (r : Float) → r ≡ elim x [ Some y ↦ y | None ↦ bits 0 ] → ((y : Float) → x ≡ Some y → IsFinite y × (val y ≤ val t)) → IsFinite r × (val r ≤ val t)
     ramp_of (Some y) r is each = subst (λ r. IsFinite r × (val r ≤ val t)) (sym is) (each y refl)
@@ -778,7 +798,7 @@ mod _ (q : Ask) (t : ℚ) (t0 : 𝟘 ≤ t) (sound : Sound q) where
   v_low : 𝟘 ≤ q.v * t
   v_low = let v0 : 𝟘 ≤ q.v = lin sound.0.0 (reify atom) unfold follows in tt in lin (v0 ✕ t0) (reify atom) unfold follows in tt
 
-  rest_low : 𝟘 ≤ (q.b * q.b + q.f * q.f) / q.j
+  pub rest_low : 𝟘 ≤ (q.b * q.b + q.f * q.f) / q.j
   rest_low =
       let e = q.b * q.b + q.f * q.f in
       let positive : 𝟘 < q.j = lin sound.2.0 (reify atom) unfold follows in tt in
@@ -820,17 +840,20 @@ mod _ (q : Ask) (t : ℚ) (t0 : 𝟘 ≤ t) (sound : Sound q) where
       let e = (q.b * q.b + q.f * q.f) / q.j in
       ap (λ z. smaller q.v (z + size q.w + e)) (sym (same_size q.u)) ∙ ap (λ z. smaller q.v (R.size q.u + z + e)) (sym (same_size q.w))
 
-  speed_wide : (x y : ℝ) → Within table q (3 // 4) (real t) x y → C.◌≤◌ (C.abs y) (real (part 43 * q.a * t + part 43 * loose q))
-  speed_wide x y (_, speed, _) = elim speed [
+  speed_wide : (T x y : ℝ) → Within table q (3 // 4) T x y → C.◌≤◌ (C.abs y) (real (part 43 * q.a * t + part 43 * loose q))
+  speed_wide T x y (_, speed, _) = elim speed [
       | inl one ↦
           let le : speeds q ≤ loose q = subst (λ z. z ≤ loose q) speeds_is (small_is q.v (loose q)).2 in
           up_to ((3 // 4) * (part 43 * speeds q)) _ one (lin (le & a_low & loose_low) (reify atom) unfold follows in tt)
       | inr none_ ↦ up_to _ _ none_ (lin (a_low & loose_low) (reify atom) unfold follows in tt)
     ]
 
-  way_wide : (x y : ℝ) → Within table q (3 // 4) (real t) x y → C.◌≤◌ (C.abs x) (real (part 42 * q.v * t))
-  way_wide x y (_, _, place) = elim place [
-      | inl (_, two) ↦ way_in x _ two (lin v_low (reify atom) unfold follows in tt)
+  way_wide : (T x y : ℝ) → C.◌≤◌ T (real t) → Within table q (3 // 4) T x y → C.◌≤◌ (C.abs x) (real (part 42 * q.v * t))
+  way_wide T x y in_time (_, _, place) = elim place [
+      | inl (_, two) ↦
+          let c0 = rat_mono 𝟘 ((3 // 4) * (part 43 * q.v)) (lin sound.0.0 (reify atom) unfold follows in tt) in
+          let more : C.◌≤◌ C.𝟘 (C.◌-◌ (real t) T) = RL.lin in_time (reify RL.atom) unfold RL.follows in tt in
+          way_in x ((3 // 4) * (part 43 * q.v)) (RL.lin (RL.◌&◌ two (RL.◌✕◌ c0 more)) (reify RL.atom) unfold RL.follows in tt) (lin v_low (reify atom) unfold follows in tt)
       | inr (none_, _) ↦ up_to _ _ none_ (lin v_low (reify atom) unfold follows in tt)
     ]
 
@@ -839,19 +862,19 @@ gaps-impl-Checks-for-Near-least-shortest-requires k = held_of k.requires.0 k.arg
 
 pub gaps-impl-Checks-for-Near-least-returns {𝓁} : gaps-impl-Checks-for-Near-least-returns-goal {𝓁}
 gaps-impl-Checks-for-Near-least-returns k (Jerky q) ((o, sound, holds), _) s S_ s0 (x, y, path, near) =
-    k.shortest.ensures.least o q sound holds s x y S_ s0 path (speed_tight q (val s) s0 sound x y near) (way_tight q (val s) s0 sound x y near)
+    (k.shortest.ensures.least o q sound holds s (real (val s)) x y S_ s0 (itself (val s)) path (speed_tight q (val s) s0 sound x y near) (way_tight q (val s) s0 sound x y near)).1
 gaps-impl-Checks-for-Near-least-returns k (Smooth _) never _ _ _ _ = absurd never
 gaps-impl-Checks-for-Near-least-returns k (Uneven _ _) never _ _ _ _ = absurd never
 gaps-impl-Checks-for-Near-least-returns k (Leaning _) never _ _ _ _ = absurd never
 
 -- Within the limits of each direction a motion is within the larger ones.
-moved_wide : (q : Ask) (x : sided-Sided) (t : ℚ) → 𝟘 ≤ t → Sound q → Sided-Fits q x → Sided-Reaches table (real t) q (bounds x) → Moved q t
-moved_wide q x t t0 sound fits (dx, dy, (g, r, z, T_, g0, gt, r0, rt, zt, most, bends, by_g, by_r), _, _, near, _) =
-    let up = rat_mono _ _ fits.2.1 in
-    let down = rat_mono _ _ fits.3.1 in
-    let rise = rat_mono _ _ fits.4.1 in
-    let fall = rat_mono _ _ fits.5.1 in
-    record { x = dx; y = dy; near-y = speed_wide q t t0 sound dx dy near; near-x = way_wide q t t0 sound dx dy near;
+pub moved_wide : (q : Ask) (l : Sides) (T : ℝ) (t : ℚ) → 𝟘 ≤ t → C.◌≤◌ T (real t) → Sound q → (l.up ≤ q.v) × (l.down ≤ q.v) × (l.rise ≤ q.a) × (l.fall ≤ q.a) → Sided-Reaches table T q l → Moved q t
+moved_wide q l T t t0 in_time sound (l1, l2, l3, l4) (dx, dy, (g, r, z, T_, g0, gt, r0, rt, zt, most, bends, by_g, by_r), _, _, near, _) =
+    let up = rat_mono _ _ l1 in
+    let down = rat_mono _ _ l2 in
+    let rise = rat_mono _ _ l3 in
+    let fall = rat_mono _ _ l4 in
+    record { x = dx; y = dy; time = T; in-time = in_time; near-y = speed_wide q t t0 sound T dx dy near; near-x = way_wide q t t0 sound T dx dy in_time near;
       path = (g, r, z, T_, g0, gt, r0, rt, zt,
         (λ s low high. let m = most s low high in
           (RL.lin (RL.◌&◌ m.0 fall) (reify RL.atom) unfold RL.follows in tt, RL.lin (RL.◌&◌ m.1 rise) (reify RL.atom) unfold RL.follows in tt,
@@ -860,8 +883,8 @@ moved_wide q x t t0 sound fits (dx, dy, (g, r, z, T_, g0, gt, r0, rt, zt, most, 
 
 pub sided_group-impl-Checks-for-Near-least-returns {𝓁} : sided_group-impl-Checks-for-Near-least-returns-goal {𝓁}
 sided_group-impl-Checks-for-Near-least-returns k (Uneven q l) (l_is, (o, sound, holds, fits), _) s S_ s0 reach =
-    let it = moved_wide q k.args.self.now.x (val s) s0 sound fits (subst (λ l. Sided-Reaches table (real (val s)) q l) l_is reach) in
-    k.shortest.ensures.least o q sound holds s it.x it.y S_ s0 it.path it.near-y it.near-x
+    let it = moved_wide q (bounds k.args.self.now.x) (real (val s)) (val s) s0 (itself (val s)) sound (fits.2.1, fits.3.1, fits.4.1, fits.5.1) (subst (λ l. Sided-Reaches table (real (val s)) q l) l_is reach) in
+    (k.shortest.ensures.least o q sound holds s it.time it.x it.y S_ s0 it.in-time it.path it.near-y it.near-x).1
 sided_group-impl-Checks-for-Near-least-returns k (Jerky _) never _ _ _ _ = absurd never
 sided_group-impl-Checks-for-Near-least-returns k (Smooth _) never _ _ _ _ = absurd never
 sided_group-impl-Checks-for-Near-least-returns k (Leaning _) never _ _ _ _ = absurd never
