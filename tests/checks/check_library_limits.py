@@ -10,7 +10,8 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
   the end are decided in exact fractions from the input alone (`open_verdict` in stress_library.py); samples are compared with
   the exact state; `check` has a reason exactly for InvalidInput and for a start outside the limits, which `plan` recovers from.
 - loops: replan and the controller follow such motions to their targets, and a changed limit gives a new motion or an error.
-- stops: the protective stop, with each limit infinite or zero.
+- stops: the protective stop, with each limit infinite or zero; and from the edges of what can stop within the limits, where each stop has the words of its
+  formula, worked out again in exact fractions, and those break no promise.
 - joints: joints with such limits next to others.
 - directions: limits that differ by direction. Which rule an input breaks and which limits apply to it is worked out a second time here, in exact
   fractions. The words of every motion and of every stop go through the exact checks of the two solvers: each limit by itself, the target and the
@@ -328,6 +329,91 @@ def stops(rng, count):
         require(not isinstance(through, motion.Error) or type(through) is type(own) and bytes(controller._raw) == before, case, through)
         seen[status] += 1
     require(all(seen[x] for x in ("ok", "ok, the speed limit alone", layer.STUCK, layer.OPEN)), "a kind of stop was not met", seen)
+    return seen
+
+
+def largest(holds):
+    """The largest finite binary64 number from 0 on for which it holds; it holds for 0."""
+    low, high = 0, 0x7FF0000000000000
+    while high - low > 1:
+        half = (low + high)//2
+        low, high = (half, high) if holds(Q(struct.unpack("<d", struct.pack("<Q", half))[0])) else (low, half)
+    return Q(struct.unpack("<d", struct.pack("<Q", low))[0])
+
+
+def least_stop(v, a, up, down, j):
+    """The stop by its formula, for a joint that is pushed up: x is half the square of the peak that the least stop has without a limit."""
+    x = a*a/2 - j*v
+    peak = min(up, largest(lambda p: p*p <= x)) if up*up > x else up
+    ramp = largest(lambda t: j*t <= peak - a)
+    top = a + j*ramp
+    hold = up if -up <= a else top
+    return ramp, largest(lambda t: hold*j*t <= x - hold*hold) if peak == up else Q(0), largest(lambda t: j*t <= max(top, 0))
+
+
+def judged_stop(v, a, up, down, low, high, j, words):
+    """What such a stop breaks: a limit at any time, the end at rest, or the least time. All in exact fractions."""
+    t0, t1, t2 = words
+    top, last = a + j*t0, a + j*t0 - j*t2
+    one = v + (top*top - a*a)/(2*j)
+    two = one + top*t1
+    end = two + (top*top - last*last)/(2*j)
+    turns = [one - top*abs(top)/(2*j) if top < 0 else one, end + last*abs(last)/(2*j)] + ([v - a*a/(2*j)] if a < 0 < top else [])
+    size, whole, trace = max(up, down), t0 + t1 + t2, max(up, down)/2**1000
+    if not all(-down <= x <= up for x in (top, last)):
+        yield "the acceleration"
+    if not all(-low <= x <= high for x in (one, two, end, *turns)):
+        yield "the speed"
+    if abs(last) > 4*size/2**53 + trace or abs(end) > 8*size*whole/2**53 + trace:
+        yield "the end"
+    x = a*a/2 - j*v
+    if up*up <= x:
+        least = (x/up + up - a)/j
+        if whole > least*(1 if -up <= a else 1 + abs(a)/up/2**50):
+            yield "the time"
+    elif j*whole + a > 0 and (j*whole + a)**2 > 4*x:
+        yield "the time"
+
+
+def exact_stops(rng, count):
+    """Stops from the edges of what can stop within the limits, equal or per direction and up to 10^15 times apart: each is answered, with the words
+    of the formula, which breaks nothing."""
+    seen = Counter()
+    limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, math.nextafter(1e9, 0), 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
+    while seen.total() < count:
+        v_hi, hi, j = limit(), limit(), limit()
+        even = rng.random() < 0.5
+        v_lo, lo = (v_hi, hi) if even else (limit(), limit())
+        a = rng.choice((0.0, hi, -lo, rng.uniform(-lo, hi), rng.uniform(-lo, hi)*10**-rng.uniform(0, 20), 5e-324, -1e-310))
+        gained = Q(a)*abs(Q(a))/(2*Q(j))
+        low, high = max(-Q(v_lo), -Q(v_lo) - gained), min(Q(v_hi), Q(v_hi) - gained)
+        if low > high:
+            continue
+        v = float(rng.choice((low, high, -gained + (high - low)*Q(rng.choice((0, 1e-30, 1e-16, -1e-16, 1e-8, -1e-12))), low + (high - low)*Q(rng.random()))))
+        if not velocity.valid_stop((v, a, -v_lo, v_hi, -lo, hi, j)):
+            continue
+        below = {} if even else dict(v_min=-v_lo, a_min=-lo)
+        got = attempt(lambda: motion.stop((0.0, v, a), v_hi, hi, j, **below))
+        case = (v, a, v_lo, v_hi, lo, hi, j)
+        turned = 2*Q(j)*Q(v) + Q(a)*abs(Q(a)) > 0
+        start = (-Q(v), -Q(a), Q(lo), Q(hi)) if turned else (Q(v), Q(a), Q(hi), Q(lo))
+        words = least_stop(*start, Q(j))
+        if sum(words) > 7000:
+            require(type(got) is motion.TrajectoryDuration, "a stop of more than 7000 s", case, got)
+            seen["too long"] += 1
+            continue
+        require(isinstance(got, motion.Trajectory), "a stop is refused", case, got)
+        given = tuple(struct.unpack("<3d", struct.pack("<3Q", *tuple(got._raw.words)[8:11])))
+        require(tuple(map(Q, given)) == words, "not the stop of the formula", case, given)
+        broken = list(judged_stop(*start, *((v_hi, v_lo) if turned else (v_lo, v_hi)), Q(j), words))
+        require(not broken, "a stop breaks", broken, case)
+        seen["equal limits" if even else "limits per direction"] += 1
+    require(len(seen) == 3, "a kind of stop was not met", seen)
+    # The judge sees a stop that is an ulp too long, too short to come to rest, and pushed past the limit.
+    start, wide = (Q(-1), Q(0), Q(2), Q(2)), (Q(4), Q(4), Q(10))
+    good = least_stop(*start, Q(10))
+    for wrong, name in (((good[0], good[1] + Q(1, 2**50), good[2]), "the time"), ((good[0], good[1]/2, good[2]), "the end"), ((2*good[0], good[1], 2*good[2]), "the acceleration")):
+        require(name in judged_stop(*start, *wide, wrong) and not list(judged_stop(*start, *wide, good)), "the judge misses", name)
     return seen
 
 
@@ -1216,7 +1302,7 @@ def main():
     tried, seen = loops(rng, 40)
     blind()
     changes()
-    braked = stops(rng, 1500)
+    braked = stops(rng, 1500) + exact_stops(random.Random(11), 4000)
     joints()
     print(f"{len(jobs)} plans, {tried} motions followed {dict(seen)}, stops {dict(braked)}, joints; {len(wrong)} failures")
     return 1 if wrong or not jobs else 0

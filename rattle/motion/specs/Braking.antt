@@ -1,14 +1,21 @@
 -- The least stop by its formula: a ramp of the acceleration to a peak, a hold, and a ramp to 0, each length rounded down. The state fixes every word
 -- of it, so there is one answer.
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌ as ◌+ₙ◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌ as ◌+ₙ◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
+from RattleFloats.Ieee use binary64
+from RattleFloats.Value use unit_error
 from Rattle.core.specs.Numbers.F64 use to_bits
-from reals.Rational.Rat use ℚ, leb, nat, neg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌ as ◌≺◌
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use abs, ℚ, leb, nat, neg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌ as ◌≺◌
 
 from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, TrajectoryDuration
-from Rattle.motion.specs use Finite, flag, infinity, Limit, signed, Under, value
-from Rattle.motion.specs.Sides use a-low, Inside as Between
+from Rattle.motion.specs use Ends-a, Ends-v, Finite, flag, infinity, Limit, signed, Under, value
+from Rattle.motion.specs.Sides use a-low, a-most, Inside as Between
 from Rattle.motion.specs.Stop use zero
 
 -- The limits that a stop reads are in their ranges, and the acceleration is within its own.
@@ -85,3 +92,32 @@ Braked s l (Ok tr) =
     (down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s l down p w0 w1 w2 × (value w0 + value w1 + value w2 ≤ nat 7000) × (tr ≡ braking-words s l down w0 w1 w2)
 Braked s l (Err e) =
     (e ≡ TrajectoryDuration) × ((down : Bool) × (p w0 w1 w2 : ℕ) × Brakes s l down p w0 w1 w2 × (nat 7000 ≺ value w0 + value w1 + value w2))
+
+-- How near to rest every stop ends, by the larger limit of the acceleration and by the time that it takes.
+abbrev pub Rests : input-Limits → Result sample-Trajectory input-Error → Type 0
+Rests l (Ok tr) =
+    let W = a-most l in
+    let T = value tr.w0 + value tr.w1 + value tr.w2 in
+    Ends-a tr 𝟘 (nat 4 * unit_error binary64 * W + (1 // (2 ^ 1000)) * W) × Ends-v tr 𝟘 (nat 8 * unit_error binary64 * W * T + (1 // (2 ^ 1000)) * W)
+Rests l (Err e) = ⊤
+
+-- ---- No stop is shorter
+
+-- A stop in the time t: the acceleration goes from that of the state to 0 within its limits and changes no faster than the jerk limit, and the
+-- speed goes to 0. No limit of the speed is asked.
+abbrev pub Other-stop : input-State → input-Limits → ℝ → Type 1
+Other-stop s l t =
+    ChangesIn (C.neg (real (value (to_bits s.v)))) (real (value (to_bits s.a))) C.𝟘 (real (value (a-low l))) (real (value (to_bits l.a_max))) (real (value (to_bits l.j_max))) t
+
+-- A stop of the time T is not longer than any other. Only where the first ramp starts farther from 0 than the limit A in the direction of the push
+-- goes, which takes limits that differ by direction, it can be longer, by the share 2⁻⁵⁰ |a| / A.
+abbrev pub Unbeaten : input-State → input-Limits → Bool → ℚ → Type 1
+Unbeaten s l down T =
+    let A = value (most-rate down l) in
+    let a = start-rate down s in
+    (t : ℝ) → Other-stop s l t
+    → (neg A ≤ a → C.◌≤◌ (real T) t) × (C.◌≤◌ (C.◌*◌ (real A) (real T)) (C.◌*◌ (real (A + (1 // (2 ^ 50)) * abs a)) t))
+
+abbrev pub Soonest : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+Soonest s l (Ok tr) = (down : Bool) × Pushed down (settling s l) × Unbeaten s l down (value tr.w0 + value tr.w1 + value tr.w2)
+Soonest s l (Err e) = (down : Bool) × Pushed down (settling s l) × (T : ℚ) × (nat 7000 ≺ T) × Unbeaten s l down T

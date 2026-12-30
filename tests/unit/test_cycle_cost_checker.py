@@ -40,8 +40,6 @@ def rows(change=None, drop=(), extra=()):
                 n.update(calls=1, exact=int(name == "away-0"))
             if part == "share_jerk":
                 n.update(usual=200)
-            if part == "stop":
-                n.update(tried=3)
             if part in check_cycle_cost.BACK:
                 n.update(calls=(3 if "group" in part else 1)*(1 if "duration" in part else 3), usual=200)
             if part in ("vector", "plan"):
@@ -149,8 +147,6 @@ class CycleCostChecker(unittest.TestCase):
                 self.assertEqual(self.failures(rows(set_in(part, steps=most))), [])
                 self.assert_fails(rows(set_in(part, steps=most + 1)), f"{part}: {most + 1} steps in one call")
                 self.assert_fails(rows(set_in(part, steps=0)), f"{part}: no call reported a step")
-        self.assertEqual(self.failures(rows(set_in("stop", tried=279))), [])
-        self.assert_fails(rows(set_in("stop", tried=280)), "280 words tried in one stop")
 
     def test_a_step_more_or_less_in_a_fixed_case_fails(self):
         (name, part), steps = next(iter(check_cycle_cost.PINNED.items()))
@@ -181,9 +177,7 @@ class CycleCostChecker(unittest.TestCase):
             self.assertIn(part, PARTS[kinds[name]])
 
     def test_counts_that_were_never_reported_fail(self):
-        for part in ("follow", "stop"):
-            with self.subTest(part=part):
-                self.assert_fails(rows(set_in(part, tried=0)), f"{part}: no call reported a word tried")
+        self.assert_fails(rows(set_in("follow", tried=0)), "follow: no call reported a word tried")
 
     def test_no_stop_among_the_cases_may_try_more_words(self):
         for line in check_cycle_cost.cases():

@@ -480,9 +480,8 @@ def check(case_text, row_text, pinned=PINNED):
             for most, usual, what in limits:
                 if code == "ok" and counted and n["usual"] > most * usual:
                     failures.append(f"{name} {part}: {n['usual']} ns, over {most} times the {usual:.0f} ns {what}")
-    for part in ("follow", "stop"):
-        if not any(n["tried"] for _, _, n in ran.get(part, [])):
-            failures.append(f"{part}: no call reported a word tried, so the counts were not tested")
+    if not any(n["tried"] for _, _, n in ran.get("follow", [])):
+        failures.append("follow: no call reported a word tried, so the counts were not tested")
     for part in sorted(MOST_STEPS):
         if not any(n["steps"] for _, _, n in ran.get(part, [])):
             failures.append(f"{part}: no call reported a step, so the steps were not tested")
