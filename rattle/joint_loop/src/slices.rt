@@ -51,6 +51,26 @@ fn first_leaves(held: &[Held], cycle: f64) -> Option<usize>
     None
 }
 
+// The place of the joint number m among those that are planned.
+#[total]
+fn place(held: &[Held], joints: &[Joint], now: bool, group: bool, m: usize) -> Option<usize>
+    requires { length joints.now ≤ length held.now }
+    ensures { result ≡ specs.placed (specs.places now group 0 held.now joints.now) (Some m) }
+{
+    let mut left = m;
+    let mut i = 0;
+    'find: while i < joints.len() {
+        if !keeps(&held[i], &joints[i], now, group) {
+            if left == 0 {
+                return Some(i);
+            }
+            left -= 1;
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The motions from this cycle on, one for each of `joints`, when some joint has to be planned. `held` has a motion for each of them.
 #[total]
 pub fn calculate<level l>(head: &Head, held: &[Held], joints: &[Joint], timing: &Timing) -> Result<Vec<Held>, Fault>
@@ -71,13 +91,11 @@ pub fn calculate<level l>(head: &Head, held: &[Held], joints: &[Joint], timing: 
     };
     let now = following && head.size == joints.len() && alike(&head.timing, timing);
     let group = group_stays(held, joints);
-    let mut some = Vec::new();
-    let mut places = Vec::new();
+    let mut some = Vec::with_capacity(joints.len());
     let mut i = 0;
     'pick: while i < joints.len() {
         if !keeps(&held[i], &joints[i], now, group) {
             some.push(joints[i]);
-            places.push(i);
         }
         i += 1;
     }
@@ -85,14 +103,14 @@ pub fn calculate<level l>(head: &Head, held: &[Held], joints: &[Joint], timing: 
         Ok(planned) => planned,
         Err(fault) => {
             let joint = match fault.joint {
-                Some(m) => if m < places.len() { Some(places[m]) } else { None },
+                Some(m) => place(held, joints, now, group, m),
                 None => None,
             };
             return Err(Fault { error: fault.error, joint });
         }
     };
     let motions: &[Motion] = &planned;
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(joints.len());
     let mut m = 0;
     let mut i = 0;
     'weave: while i < joints.len() {
