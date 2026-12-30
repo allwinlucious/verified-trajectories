@@ -1,11 +1,12 @@
 // The one program of one.hpp next to the library and Ruckig.
-//     compare_one LIB answers|time|show JOINTS KIND CASES SEED     KIND: rest, moving, through, accel (all accelerations at the start and the end), tie,
+//     compare_one LIB answers|time|count|show JOINTS KIND CASES SEED     KIND: rest, moving, through, accel (all accelerations at the start and the end), tie,
 // stiff and soft (the jerk limit over many powers of ten), same (accelerations of one sign, where the speed has a gap of its own); with a
 //     compare_one LIB limit CASES SEED                      limit of the jerk, or with "free" in front none, and with "sided" other limits downwards
 //     compare_one LIB speed CASES SEED                      control of the speed
 // answers also follows each motion through its phases in 113 bits: how far it misses the target and passes the limits.
 #include <dlfcn.h>
 #include <quadmath.h>
+#include <valgrind/callgrind.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -148,6 +149,14 @@ template <size_t N> static int run(const std::string &what, const std::string &k
         return plan_all(&joints[N * i], N, nullptr, moves, N, nullptr, nullptr) ? -1 : whole ? (durations(moves, N, &s), s.last) : 0;
     };
     auto ruckigs = [&](size_t i) { return otg.calculate(theirs[i], out) == ruckig::Result::Working ? out.get_duration() : -1; };
+    if (what == "count") {  // for callgrind --collect-atstart=no: the one program alone
+        for (size_t i = 0; i < n; ++i) {
+            CALLGRIND_TOGGLE_COLLECT;
+            one::plan<true>(&all[N * i], N, room, shapes, share);
+            CALLGRIND_TOGGLE_COLLECT;
+        }
+        return 0;
+    }
     if (what == "time") {
         double best[4] = {1e300, 1e300, 1e300, 1e300};
         static volatile double sink;
