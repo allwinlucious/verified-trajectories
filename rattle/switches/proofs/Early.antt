@@ -1,0 +1,223 @@
+-- A joint of a group on the first ramp of its motion.
+from RattleGenerated.Prelude use ThisTarget
+mod Early ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌ as ◌≦◌
+from RattleFloats.Proofs.FloatOps use neg_val
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+use Rattle.motion.specs as M
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.switches.crate.proofs.Rounding use zero
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg, value-one
+from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
+from Rattle.pairs.specs.Lemmas.Sizes use both, sizes
+from Rattle.shared_motion.specs use Fills, Rows-fill, State3, at as states, begins as opening, coded, exact as state, high, low, row, sign, signed, square, value, whole
+from Rattle.shared_motion.specs.Jerk use jolt
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.switches.crate.proofs.Finds use Ranged, Reads, closing, least, read, rounded
+from Rattle.switches.crate.proofs.Firsts use first-numbers
+from Rattle.switches.crate.proofs.Model use first-model, jolt-is
+from Rattle.switches.crate.proofs.Pairs use nothing
+from Rattle.switches.crate.proofs.Parts use as-is
+from Rattle.switches.crate.proofs.Steps use float_stands, inside
+from Rattle.switches.specs use Blurs, Held-by, Lost_product, Rounds, Stands, single
+from Rattle.switches.specs.Group use Opens, Rowed, Sign, Turns, first-rate
+from Rattle.switches.specs.Parts use Allows, Begins, Limit, Rest_of, Weight
+from Rattle.switches.specs.Shared use Finds, Taken, Timely
+from Rattle.switches.specs.Start use Back, Gained, One, Rated, Reaches, Soon, Timed, Unit, against, place-at, rate-of, speed-at
+from RattleFloats.Ieee use Float, binary64, fin, fits, inf, nan, neg as negated, of_bits
+from RattleFloats.Proofs.Exact use fl-val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T as T'
+from native.Rat use inv-pos, mul-inv_of_pos, total
+from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+negated-fits : (x : Float) → T' (fits binary64 x) → T' (fits binary64 (negated x))
+unfolding fits
+negated-fits (fin false _ _) it = it
+negated-fits (fin true _ _) it = it
+negated-fits (inf false) it = it
+negated-fits (inf true) it = it
+negated-fits (nan _ _ _) it = it
+
+-- The rate 1 or -1 times a float is a float.
+turned-product : (r j x : Float) (R : ℚ) → IsFinite r → val r ≡ R → Unit R → IsFinite j → T' (fits binary64 j) → abs (val j) ≤ power 100 → Lost_product r j x
+    → IsFinite x × (val x ≡ R * val j)
+turned-product r j x R RF rv unit J fit size lost =
+    let q : ℚ = val r * val j in
+    let is : q ≡ R * val j = ap (λ r. r * val j) rv in
+    let edge : power 100 ≤ power 1000 = (lin (tt) (reify atom) unfold follows in tt) in
+    let small : abs q ≤ power 1000 = elim unit [
+        | inl a ↦ let e : q ≡ neg (val j) = is ∙ ap (λ r. r * val j) a ∙ (ring (reify atom) (unfold alike in tt)) in (both _ _ (lin (inside _ _ size & e & edge) (reify atom) unfold follows in tt) (lin (inside _ _ size & e & edge) (reify atom) unfold follows in tt))
+        | inr a ↦ let e : q ≡ val j = is ∙ ap (λ r. r * val j) a ∙ (ring (reify atom) (unfold alike in tt)) in (both _ _ (lin (inside _ _ size & e & edge) (reify atom) unfold follows in tt) (lin (inside _ _ size & e & edge) (reify atom) unfold follows in tt))
+      ] in
+    let (X, xv, _) = lost RF J small in
+    (X, xv ∙ elim unit [
+        | inl a ↦
+          let e : q ≡ neg (val j) = is ∙ ap (λ r. r * val j) a ∙ (ring (reify atom) (unfold alike in tt)) in
+          let (N, n) = neg_val j J in
+          ap (fl binary64) (e ∙ sym n) ∙ fl-val binary64 (negated j) (negated-fits j fit) N ∙ n ∙ sym e ∙ is
+        | inr a ↦ let e : q ≡ val j = is ∙ ap (λ r. r * val j) a ∙ (ring (reify atom) (unfold alike in tt)) in ap (fl binary64) e ∙ fl-val binary64 j fit J ∙ sym e ∙ is
+      ])
+
+alone : (b : Float) → exact (single b) ≡ val b
+alone b = (lin (zero) (reify atom) unfold follows in tt)
+
+-- The first phase of a row, in the numbers of the words.
+opens-as : (down : Bool) (n : ℕ) (p z h k b f S W p' z' h' k' b' f' S' W' K : ℚ) → p ≡ p' → z ≡ z' → h ≡ h' → k ≡ k' → b ≡ b' → f ≡ f' → S ≡ S' → W ≡ W'
+    → Fills W (row down n p z h k b f W) × ((x : State3) → x.0 ≡ b → (states (row down n p z h k b f W) S x).0 ≡ M.advance K S x) × (sign (coded (row down n p z h k b f W) S) ≡ K)
+    → Fills W' (row down n p' z' h' k' b' f' W') × ((x : State3) → x.0 ≡ b' → (states (row down n p' z' h' k' b' f' W') S' x).0 ≡ M.advance K S' x)
+      × (sign (coded (row down n p' z' h' k' b' f' W') S') ≡ K)
+opens-as down n p z h k b f S W p' z' h' k' b' f' S' W' K ep ez eh ek eb ef eS eW it =
+    subst (λ (T : Type 0). T) (λ i. let ps = row down n (ep i) (ez i) (eh i) (ek i) (eb i) (ef i) (eW i) in
+      Fills (eW i) ps × ((x : State3) → x.0 ≡ eb i → (states ps (eS i) x).0 ≡ M.advance K (eS i) x) × (sign (coded ps (eS i)) ≡ K)) it
+
+-- The rate of the mix.
+mixes : (ag far : Bool) (b c : ℚ) → ag ≡ far → rate-of ag b c ≡ c * first-rate false far b + (nat 1 - c) * first-rate true far b
+mixes ag true b c is = ap (λ a. rate-of a b c) is ∙ (ring (reify atom) (unfold alike in tt))
+mixes ag false b c is = ap (λ a. rate-of a b c) is ∙ (ring (reify atom) (unfold alike in tt))
+
+pub early-finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P : Float) (s rest : Pair) (most blur edge : Float) (far far2 df uf ag : Bool)
+    (ad qd kd : Pair) (rd : Float) (fd : Bool) (au qu ku : Pair) (ru : Float) (fu : Bool) (o r gain spd plc lean trn trn0 : Pair) (push fast way pr : Float) (plain sure kn sr sr0 : Bool)
+    (ov op oa oj fa fj v p a jk : Float)
+    → Ranged m → J ≡ from_bits m.j → E ≡ from_bits m.t → B ≡ from_bits m.ra → F ≡ from_bits m.raf
+    → P1 ≡ from_bits m.l1 → Z1 ≡ from_bits m.l2 → H1 ≡ from_bits m.l3 → K1 ≡ from_bits m.l4
+    → P2 ≡ from_bits m.h1 → Z2 ≡ from_bits m.h2 → H2 ≡ from_bits m.h3 → K2 ≡ from_bits m.h4
+    → C ≡ from_bits m.weight → V ≡ from_bits m.rv → P ≡ from_bits m.p0
+    → Timely t → Taken m → m.kind ≡ 0 → m.l0 ≦ 5 → exact t < value m.t
+    → Begins J E t s rest most blur edge
+    → Rowed true far m.l0 P1 Z1 H1 K1 B F s rest most blur ad qd kd rd fd → Rowed false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu
+    → Opens true far m.l0 P1 Z1 H1 K1 B F s rest most blur df → Opens false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur uf
+    → far2 ≡ far → (ag ≡ true → (far ≡ true) × Back B s edge) → (ag ≡ false → (far ≡ false) × (df ≡ true) × (uf ≡ true))
+    → Rest_of C o → Rated ag B C o r plain → Gained r plain J t gain sure → Soon gain sure B V P t lean kn spd plc → Reaches J t.0 B V P push fast way
+    → Turns rd ru C o J trn0 sr0 → Lost_product r.0 J pr → (ag ≡ true → (trn ≡ single pr) × (sr ≡ true)) → (ag ≡ false → (trn ≡ trn0) × (sr ≡ sr0))
+    → Allows fast ov → Rounds spd ov v → Allows way op → Rounds plc op p → Allows push oa → fa ≡ cond kn (of_bits binary64 0) oa → Rounds lean fa a
+    → Allows J oj → fj ≡ cond sr (of_bits binary64 0) oj → Rounds trn fj jk → Finds m t p v a jk
+unfolding nothing
+early-finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far2 df uf ag ad qd kd rd fd au qu ku ru fu o r gain spd plc lean trn trn0 push fast way pr plain sure kn sr sr0
+    ov op oa oj fa fj v p a jk range eJ eE eB eF e1 e2 e3 e4 e5 e6 e7 e8 eC eV eP (time, late) taken kind few before
+    begins low-row high-row low-opens high-opens same against' both-near rests rates gains soon reaches turns lost turn-ag turn-near
+    allow-v round-v allow-p round-p allow-a fa-is round-a allow-j fj-is round-j =
+    let ((sa, sb, sc, sd, se, sf), h0, _, t-top, j-low, j-top, weight, num-is, den-is) = taken in
+    let T = exact t in
+    let (JF, jm, jv) = read J m.j eJ range.0 sb.3 in
+    let (EF, em, ev) = read E m.t eE range.1 sb.2 in
+    let (BF, bm, bv) = read B m.ra eB range.2 se.2 in
+    let (FF, fm, fv) = read F m.raf eF range.3 sf in
+    let (P1F, p1m, p1v) = read P1 m.l1 e1 range.4 sc.0 in
+    let (Z1F, z1m, z1v) = read Z1 m.l2 e2 range.5 sc.1 in
+    let (H1F, h1m, h1v) = read H1 m.l3 e3 range.6 sc.2 in
+    let (K1F, k1m, k1v) = read K1 m.l4 e4 range.7 sc.3 in
+    let (P2F, p2m, p2v) = read P2 m.h1 e5 range.8 sd.0 in
+    let (Z2F, z2m, z2v) = read Z2 m.h2 e6 range.9 sd.1 in
+    let (H2F, h2m, h2v) = read H2 m.h3 e7 range.10 sd.2 in
+    let (K2F, k2m, k2v) = read K2 m.h4 e8 range.11 sd.3 in
+    let (CF, _, cv) = read C m.weight eC range.12 (omega only (weight)) in
+    let (VF, vm, vv) = read V m.rv eV range.13 se.1 in
+    let (PF, pm, pv) = read P m.p0 eP range.14 sa.0 in
+    let one : value m.num ≡ nat 1 = ap value num-is ∙ value-one in
+    let one' : value m.den ≡ nat 1 = ap value den-is ∙ value-one in
+    let c0 : 𝟘 ≤ val C = subst (λ x. 𝟘 ≤ x) (sym cv) (nonneg m.weight (omega only (weight))) in
+    let c1 : val C ≤ nat 1 = (lin (cv & mono m.weight 4607182418800017408 weight omega & value-one) (reify atom) unfold follows in tt) in
+    let j0 : part 60 ≤ val J = (lin (jv & least & mono 4336966441157787648 m.j j-low (omega only (j-top))) (reify atom) unfold follows in tt) in
+    let j1 : val J ≤ power 100 = (lin (inside _ _ jm) (reify atom) unfold follows in tt) in
+    let e1' : val E ≤ power 100 = (lin (inside _ _ em) (reify atom) unfold follows in tt) in
+    let TE : T < val E = subst (λ x. T < x) (sym ev) before in
+    let te : T ≤ val E = (lin (TE) (reify atom) unfold follows in tt) in
+    let e0 : part 60 ≤ val E = ≤_trans _ _ _ late te in
+    let limit : Limit J = (JF, j0, j1) in
+    let limit' : Limit E = (EF, e0, e1') in
+    let up : 𝟘 < val J = λ back. (lin (back & j0) (reify atom) unfold follows in tt) in
+    let i = inv (val J) in
+    let ji : val J * i ≡ nat 1 = mul-inv_of_pos (val J) up in
+    let i0 : 𝟘 ≤ i = total _ _ (inv-pos (val J) up) in
+    let W = val J * val E in
+    let S = val J * T in
+    let small : 𝟘 ≤ part 60 = (lin (tt) (reify atom) unfold follows in tt) in
+    let J0 : 𝟘 ≤ val J = total _ _ up in
+    let E0 : 𝟘 ≤ val E = (lin (e0) (reify atom) unfold follows in tt) in
+    let T0 : 𝟘 ≤ T = (lin (late) (reify atom) unfold follows in tt) in
+    let T1 : 𝟘 < T = λ back. (lin (back & late) (reify atom) unfold follows in tt) in
+    let W0 : part 60 * part 60 ≤ W = O.mul_mono₂ ℚ_algebra _ _ _ _ small small j0 e0 in
+    let W1 : W ≤ power 100 * power 100 = O.mul_mono₂ ℚ_algebra _ _ _ _ J0 E0 j1 e1' in
+    let S0 : 𝟘 ≤ S = (lin (J0 ✕ T0) (reify atom) unfold follows in tt) in
+    let SW : S < W = λ back. TE (lin (back ✕ i0 & multiple T ji & multiple (val E) ji) (reify atom) unfold follows in tt) in
+    let least' : part 190 ≤ W = (lin (W0) (reify atom) unfold follows in tt) in
+    let most' : W ≤ power 210 = (lin (W1) (reify atom) unfold follows in tt) in
+    let edge2 : power 100 ≤ power 210 = (lin (tt) (reify atom) unfold follows in tt) in
+    let held = λ (x : Float) (it : abs (val x) ≤ power 100). ≤_trans _ _ _ it edge2 in
+    let (st, rs, (MF, ms), (UF, us, _), edges) = begins T time late limit limit' te in
+    let blurs : Blurs W blur = (least', most', UF, us) in
+    let weight' : Weight C = (CF, c0, c1) in
+    let rest' = rests weight' in
+    let S-is : S ≡ value m.j * T = ap (λ j. j * T) jv in
+    let W-is : W ≡ whole m = ap (λ j. j * val E) jv ∙ ap (λ e. value m.j * e) ev in
+    let over : ag ≡ true → S < abs (val B) = λ yes'. (against' yes').1 S W least' most' BF st edges in
+    let is-ag : (ag ≡ far) = elim (which ag) [ inl y ↦ y ∙ sym (against' y).0 | inr n ↦ n ∙ sym (both-near n).0 ] in
+    let short : far ≡ true → S < abs (val B) = λ y. over (is-ag ∙ y) in
+    let (fill-d, state-d, turn-d) = low-opens S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few
+          short (λ n. (both-near (is-ag ∙ n)).1) in
+    let (fill-u, state-u, turn-u) = subst (λ far. Opens false far m.h0 P2 Z2 H2 K2 B F s rest most blur uf) same high-opens
+          S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0
+          short (λ n. (both-near (is-ag ∙ n)).2) in
+    let Kd = first-rate true far (val B) in
+    let Ku = first-rate false far (val B) in
+    let down = opens-as true m.l0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Kd p1v z1v h1v k1v bv fv S-is W-is (fill-d, state-d, turn-d) in
+    let up' = opens-as false m.h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ku p2v z2v h2v k2v bv fv S-is W-is (fill-u, state-u, turn-u) in
+    let R = rate-of ag (val B) (val C) in
+    let G = R * S in
+    let mix-is : R ≡ value m.weight * Ku + (nat 1 - value m.weight) * Kd = subst (λ c. R ≡ c * Ku + (nat 1 - c) * Kd) cv (mixes ag far (val B) (val C) is-ag) in
+    let (xs, ws, qs) = first-model m T Kd Ku R kind one one' T1 before (down.1 (opening m) refl) (up'.1 (opening m) refl) mix-is in
+    let timed : Timed t T = (time, late, (lin (te & e1') (reify atom) unfold follows in tt)) in
+    let some : ag ≡ true → 𝟘 < abs (val B) = λ y back. over y (lin (back & S0) (reify atom) unfold follows in tt) in
+    let (rst, r-one, r-plain) = rates BF weight' rest' some in
+    let (gst, gx) = gains R T rst r-one limit timed refl in
+    let (nv, np, na) = first-numbers gain t lean spd plc J B V P push fast way ov op oa fa v p a sure kn G T limit (BF, bm) (VF, vm) (PF, pm) timed gst gx soon reaches
+          allow-v round-v allow-p round-p allow-a fa-is round-a in
+    let G-is : G ≡ R * (value m.j * T) = ap (λ s. R * s) S-is in
+    let speeds : speed-at (value m.rv) (value m.ra) (R * (value m.j * T)) T ≡ speed-at (val V) (val B) G T = sym (λ n. speed-at (vv n) (bv n) (G-is n) T) in
+    let places : place-at (value m.p0) (value m.rv) (value m.ra) (R * (value m.j * T)) T ≡ place-at (val P) (val V) (val B) G T = sym (λ n. place-at (pv n) (vv n) (bv n) (G-is n) T) in
+    let leans : value m.ra + R * (value m.j * T) ≡ val B + G = sym (λ n. bv n + G-is n) in
+    let top1 : power 100 ≤ power 900 = (lin (tt) (reify atom) unfold follows in tt) in
+    let edge4 : power 100 * nat 100 ≤ power 800 = (lin (tt) (reify atom) unfold follows in tt) in
+    let (OJ, oj0, _, _) = allow-j JF J0 (≤_trans _ _ _ j1 top1) in
+    let done = λ (X : ℚ) (rounds : Reads jk X) (is : jolt m T ≡ X).
+      let it : Finds m t p v a jk = closing m t v p a jk _ _ _ _ taken kind few one' (subst (λ j. part 60 ≤ j) jv j0) T0 (down.0, up'.0) nv np na rounds
+            (xs ∙ leans) (ws ∙ ap (λ y. value m.j * y) speeds) (qs ∙ ap (λ y. square m * y) places) is in it in
+    elim (which ag) [
+      | inl y ↦
+        let (RF, rv, unit) = r-one (r-plain y) in
+        let (to, sure') = turn-ag y in
+        let (XF, xv) = turned-product r.0 J pr R RF rv unit JF (subst (λ x. T' (fits binary64 x)) (sym eJ) (of_bits-fits binary64 m.j)) jm lost in
+        let size : abs (R * val J) ≤ nat 2 * val J = elim unit [
+            | inl a ↦ let e : R * val J ≡ neg (val J) = ap (λ r. r * val J) a ∙ (ring (reify atom) (unfold alike in tt)) in (both _ _ (lin (e & J0) (reify atom) unfold follows in tt) (lin (e & J0) (reify atom) unfold follows in tt))
+            | inr a ↦ let e : R * val J ≡ val J = ap (λ r. r * val J) a ∙ (ring (reify atom) (unfold alike in tt)) in (both _ _ (lin (e & J0) (reify atom) unfold follows in tt) (lin (e & J0) (reify atom) unfold follows in tt))
+          ] in
+        let lj : Stands 10 26 trn (R * val J) (nat 2 * val J) = subst (λ z. Stands 10 26 z (R * val J) (nat 2 * val J)) (sym to)
+              (as-is 10 26 _ _ _ _ _ xv refl (float_stands 10 26 pr (nat 2 * val J) omega omega XF (subst (λ x. abs x ≤ nat 2 * val J) (sym xv) size))) in
+        let xj : sr ≡ true → exact trn ≡ R * val J = λ _. ap exact to ∙ alone pr ∙ xv in
+        let ks = rounded sr _ _ trn _ _ oj fj jk lj (lin (j1 & edge4 & J0) (reify atom) unfold follows in tt) xj fj-is OJ (lin (oj0 & J0) (reify atom) unfold follows in tt) round-j in
+        done (R * val J) ks (jolt-is m T (neg Kd) Ku kind one before (down.2 ∙ (ring (reify atom) (unfold alike in tt))) (up'.2 ∙ (ring (reify atom) (unfold alike in tt)))
+            ∙ (lin (multiple (value m.j) mix-is & multiple R jv) (reify atom) unfold follows in tt))
+      | inr n ↦
+        let near = (both-near n).0 in
+        let never = λ (yes' : far ≡ true). absurd (false≢true (sym near ∙ yes')) in
+        let (_, _, _, Rd, goes, _, _, _, RDF, rdv, _) = low-row S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few never in
+        let (_, _, _, Ru, goes', _, _, _, RUF, ruv, _) = subst (λ far. Rowed false far m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu) same high-row
+              S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0 never in
+        let (to, sr-is) = turn-near n in
+        let (lj, xj) = turns RDF RUF (subst Sign (sym rdv) goes.5) (subst Sign (sym ruv) goes'.5) weight' rest' limit in
+        let X = (val C * val ru + (val C - nat 1) * val rd) * val J in
+        let ks = rounded sr _ _ trn X _ oj fj jk (subst (λ z. Stands 10 26 z X (nat 2 * val J)) (sym to) lj) (lin (j1 & edge4 & J0) (reify atom) unfold follows in tt)
+              (λ y. ap exact to ∙ xj (sym sr-is ∙ y)) fj-is OJ (lin (oj0 & J0) (reify atom) unfold follows in tt) round-j in
+        let low-code : sign (coded (low m) (value m.j * T)) ≡ signed true Rd = sym (λ n. sign (coded (row true m.l0 (p1v n) (z1v n) (h1v n) (k1v n) (bv n) (fv n) (W-is n)) (S-is n))) ∙ goes.4 in
+        let high-code : sign (coded (high m) (value m.j * T)) ≡ signed false Ru = sym (λ n. sign (coded (row false m.h0 (p2v n) (z2v n) (h2v n) (k2v n) (bv n) (fv n) (W-is n)) (S-is n))) ∙ goes'.4 in
+        done X ks (jolt-is m T Rd Ru kind one before low-code high-code ∙ sym (λ n. (cv n * ruv n + (cv n - nat 1) * rdv n) * jv n))
+    ]

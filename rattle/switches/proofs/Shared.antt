@@ -11,11 +11,15 @@ from Rattle.pairs.specs.Lemmas.Sizes use both
 from Rattle.shared_motion.specs use value
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.switches.crate.needs use shared-during-returns-goal, shared-few-returns-goal, shared-one-returns-goal, shared-part-returns-goal, shared-small-returns-goal, shared-states-returns-goal
+from Rattle.switches.crate.proofs.Early use early-finds
 from Rattle.switches.crate.proofs.Finds use Ranged, fifty, finds, read
 from Rattle.switches.crate.proofs.Rows use first-of, second-of
 from Rattle.switches.crate.proofs.Steps use inside
-from Rattle.switches.specs.Group use Rowed, Sorted
-from Rattle.switches.specs use Each, at, count, differ, on
+from Rattle.switches.specs.Group use Grows, Leans, Moves, Rowed, Sorted, Turns
+from Rattle.switches.specs.Start use Reaches, Soon
+from Rattle.switches.contracts use start-Way-Value
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.switches.specs use Each, Lost_product, at, count, differ, lane, on
 from Rattle.switches.specs.Shared use Answers, Finds, Small, Taken, nth
 from native.Bits use bit_and-two-pow-sub-one
 from RattleFloats.Ieee use Float, binary64, fin, inf, nan, of_bits
@@ -37,7 +41,7 @@ from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from Rattle.pairs.specs.Lemmas.Sizes use off
 from reals.Rational.RatLaws use ≤_trans
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
 
 -- One word of one of four motions.
 pub field : {A B : Type 0} (g : B → A) (a b c d : B) (i : ℕ) → nth (g a) (g b) (g c) (g d) i ≡ g (nth a b c d i)
@@ -62,6 +66,40 @@ then' : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
 then' true b is yes' = is
 then' false b is yes' = absurd (false≢true yes')
 
+-- What holds of the numbers that a choice gives.
+pub moved : (T : Pair → Bool → Pair → Pair → Float → Float → Float → Type 0) (l l' : Pair) (n n' : Bool) (s s' p p' : Pair) (u u' f f' w w' : Float)
+    → (l ≡ l') × (n ≡ n') × (s ≡ s') × (p ≡ p') × (u ≡ u') × (f ≡ f') × (w ≡ w') → T l' n' s' p' u' f' w' → T l n s p u f w
+moved T l l' n n' s s' p p' u u' f f' w w' (a, b, c, d, e, g, h) it =
+    subst (λ (T : Type 0). T) (λ i. T (sym a i) (sym b i) (sym c i) (sym d i) (sym e i) (sym g i) (sym h i)) it
+
+pub chose : (T : Pair → Bool → Pair → Pair → Float → Float → Float → Type 0) (m : Bool) (l x1 y1 : Pair) (n x2 y2 : Bool) (s x3 y3 p x4 y4 : Pair) (u x5 y5 f x6 y6 w x7 y7 : Float)
+    → (l ≡ cond m x1 y1) × (n ≡ cond m x2 y2) × (s ≡ cond m x3 y3) × (p ≡ cond m x4 y4) × (u ≡ cond m x5 y5) × (f ≡ cond m x6 y6) × (w ≡ cond m x7 y7)
+    → (m ≡ true → T x1 x2 x3 x4 x5 x6 x7) → (m ≡ false → T y1 y2 y3 y4 y5 y6 y7) → T l n s p u f w
+chose T true l x1 y1 n x2 y2 s x3 y3 p x4 y4 u x5 y5 f x6 y6 w x7 y7 is one other = moved T l x1 n x2 s x3 p x4 u x5 f x6 w x7 is (one refl)
+chose T false l x1 y1 n x2 y2 s x3 y3 p x4 y4 u x5 y5 f x6 y6 w x7 y7 is one other = moved T l y1 n y2 s y3 p y4 u y5 f y6 w y7 is (other refl)
+
+one-way : {A : Type 0} {r x y : A} (m : Bool) → r ≡ cond m x y → m ≡ true → r ≡ x
+one-way true is _ = is
+one-way false is yes' = absurd (false≢true yes')
+
+other-way : {A : Type 0} {r x y : A} (m : Bool) → r ≡ cond m x y → m ≡ false → r ≡ y
+other-way true is no' = absurd (false≢true (sym no'))
+other-way false is _ = is
+
+-- Which way a lane at the start goes.
+near-by : (fresh ag far df uf : Bool) → fresh ≡ ag || (not far && (df && uf)) → fresh ≡ true → ag ≡ false → (far ≡ false) × (df ≡ true) × (uf ≡ true)
+near-by fresh ag far df uf is yes' no' = both-of far df uf (ap (λ a. a || (not far && (df && uf))) (sym no') ∙ sym is ∙ yes')
+  where
+    both-of : (far df uf : Bool) → (not far && (df && uf)) ≡ true → (far ≡ false) × (df ≡ true) × (uf ≡ true)
+    both-of true df uf is = absurd (false≢true is)
+    both-of false true true is = (refl, refl, refl)
+    both-of false true false is = absurd (false≢true is)
+    both-of false false uf is = absurd (false≢true is)
+
+not-against : (fresh ag b : Bool) → fresh ≡ ag || b → fresh ≡ false → ag ≡ false
+not-against fresh true b is no' = absurd (false≢true (sym no' ∙ is))
+not-against fresh false b is no' = refl
+
 pub shared-states-returns {𝓁} : shared-states-returns-goal {𝓁}
 shared-states-returns k timely i below taken kind few before told =
     let a = k.args.m1.now in
@@ -71,46 +109,116 @@ shared-states-returns k timely i below taken kind few before told =
     let r = k.ranges in
     let word = λ (x : List Float) (g : sample-Shared → ℕ) (is : at x i ≡ from_bits (nth (g a) (g b) (g c) (g d) i)).
       let it : at x i ≡ from_bits (g (nth a b c d i)) = is ∙ ap from_bits (field g a b c d i) in it in
-    let all = sym (k.both-6.ensures.value i below) ∙ told in
-    let left = sym (k.both-2.ensures.value i below) ∙ first-of _ _ all in
-    let right = sym (k.both-5.ensures.value i below) ∙ second-of _ _ all in
+    let all = sym (k.both-8.ensures.value i below) ∙ told in
+    let left = sym (k.both-4.ensures.value i below) ∙ first-of _ _ all in
+    let right = sym (k.both-7.ensures.value i below) ∙ second-of _ _ all in
     let sorts = sym (k.both-sorts.ensures.value i below) ∙ first-of _ _ left in
-    let rows = sym (k.both.ensures.value i below) ∙ second-of _ _ left in
-    let vp = sym (k.both-3.ensures.value i below) ∙ first-of _ _ right in
-    let aj = sym (k.both-4.ensures.value i below) ∙ second-of _ _ right in
-    let same = agree _ _ (sym (k.unless.ensures.value i below ∙ ap not (k.differ.ensures.value i below)) ∙ first-of _ _ sorts) in
-    let near = sym (k.either.ensures.value i below ∙ ap (λ x. x || on k.between.result i) (k.unless-2.ensures.value i below)) ∙ second-of _ _ sorts in
+    let rows = sym (k.both-3.ensures.value i below) ∙ second-of _ _ left in
+    let vp = sym (k.both-5.ensures.value i below) ∙ first-of _ _ right in
+    let aj = sym (k.both-6.ensures.value i below) ∙ second-of _ _ right in
+    let same = agree _ _ (sym (k.unless-2.ensures.value i below ∙ ap not (k.differ.ensures.value i below)) ∙ first-of _ _ sorts) in
+    let F = k.if-any in
+    let far = on k.sorted-low.result.far i in
+    let near = sym (k.either-2.ensures.value i below ∙ ap (λ x. x || on F.value-field-3 i) (k.unless-3.ensures.value i below)) ∙ second-of _ _ sorts in
     let lows : Each λ i. Sorted (nth a b c d i).l0 (on k.sorted-low.result.far i) (on k.sorted-low.result.early i) (on k.sorted-low.result.late i) = λ i below.
       subst (λ n. Sorted n (on k.sorted-low.result.far i) (on k.sorted-low.result.early i) (on k.sorted-low.result.late i))
         (k.words.ensures.value i below ∙ field (λ m. m.l0) a b c d i) (k.sorted-low.ensures.value i below) in
     let highs : Each λ i. Sorted (nth a b c d i).h0 (on k.sorted-high.result.far i) (on k.sorted-high.result.early i) (on k.sorted-high.result.late i) = λ i below.
       subst (λ n. Sorted n (on k.sorted-high.result.far i) (on k.sorted-high.result.early i) (on k.sorted-high.result.late i))
         (k.words-2.ensures.value i below ∙ field (λ m. m.h0) a b c d i) (k.sorted-high.ensures.value i below) in
-    let down = k.one_row-down.ensures.value (λ i. (nth a b c d i).l0) lows i below (first-of _ _ rows) in
-    let up = k.one_row-up.ensures.value (λ i. (nth a b c d i).h0) highs i below (second-of _ _ rows) in
+    let rowed-d = k.one_row-down.ensures.value (λ i. (nth a b c d i).l0) lows i below (first-of _ _ rows) in
+    let rowed-u = k.one_row-up.ensures.value (λ i. (nth a b c d i).h0) highs i below (second-of _ _ rows) in
     let ranged = every Ranged a b c d
           (r.m1-j, r.m1-t, r.m1-ra, r.m1-raf, r.m1-l1, r.m1-l2, r.m1-l3, r.m1-l4, r.m1-h1, r.m1-h2, r.m1-h3, r.m1-h4, r.m1-weight, r.m1-rv, r.m1-p0)
           (r.m2-j, r.m2-t, r.m2-ra, r.m2-raf, r.m2-l1, r.m2-l2, r.m2-l3, r.m2-l4, r.m2-h1, r.m2-h2, r.m2-h3, r.m2-h4, r.m2-weight, r.m2-rv, r.m2-p0)
           (r.m3-j, r.m3-t, r.m3-ra, r.m3-raf, r.m3-l1, r.m3-l2, r.m3-l3, r.m3-l4, r.m3-h1, r.m3-h2, r.m3-h3, r.m3-h4, r.m3-weight, r.m3-rv, r.m3-p0)
           (r.m4-j, r.m4-t, r.m4-ra, r.m4-raf, r.m4-l1, r.m4-l2, r.m4-l3, r.m4-l4, r.m4-h1, r.m4-h2, r.m4-h3, r.m4-h4, r.m4-weight, r.m4-rv, r.m4-p0) i in
-    finds (nth a b c d i) k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
-      (word k.four.result (λ m. m.j) (k.four.ensures.value i below)) (word k.four-2.result (λ m. m.t) (k.four-2.ensures.value i below))
-      (word k.four-3.result (λ m. m.ra) (k.four-3.ensures.value i below)) (word k.four-4.result (λ m. m.raf) (k.four-4.ensures.value i below))
-      (word k.four-5.result (λ m. m.l1) (k.four-5.ensures.value i below)) (word k.four-6.result (λ m. m.l2) (k.four-6.ensures.value i below))
-      (word k.four-7.result (λ m. m.l3) (k.four-7.ensures.value i below)) (word k.four-8.result (λ m. m.l4) (k.four-8.ensures.value i below))
-      (word k.four-9.result (λ m. m.h1) (k.four-9.ensures.value i below)) (word k.four-10.result (λ m. m.h2) (k.four-10.ensures.value i below))
-      (word k.four-11.result (λ m. m.h3) (k.four-11.ensures.value i below)) (word k.four-12.result (λ m. m.h4) (k.four-12.ensures.value i below))
-      (word k.four-c.result (λ m. m.weight) (k.four-c.ensures.value i below)) (word k.four-13.result (λ m. m.rv) (k.four-13.ensures.value i below))
-      (word k.four-14.result (λ m. m.p0) (k.four-14.ensures.value i below)) timely taken kind few before
-      (k.begun-x.ensures.value i below) down up same (λ far. k.between.ensures.value i below (then' _ _ near far))
-      (k.less_one-o.ensures.value i below) (k.joined-square.ensures.value i below) (k.moved-speed.ensures.value i below) (k.bounds-g.ensures.value i below)
-      (k.leaning-lean.ensures.value i below) (k.turning-turn.ensures.value i below)
+    let wJ = (word k.four.result (λ m. m.j) (k.four.ensures.value i below)) in
+    let wE = (word k.four-2.result (λ m. m.t) (k.four-2.ensures.value i below)) in
+    let wB = (word k.four-3.result (λ m. m.ra) (k.four-3.ensures.value i below)) in
+    let wF = (word k.four-4.result (λ m. m.raf) (k.four-4.ensures.value i below)) in
+    let w1 = (word k.four-5.result (λ m. m.l1) (k.four-5.ensures.value i below)) in
+    let w2 = (word k.four-6.result (λ m. m.l2) (k.four-6.ensures.value i below)) in
+    let w3 = (word k.four-7.result (λ m. m.l3) (k.four-7.ensures.value i below)) in
+    let w4 = (word k.four-8.result (λ m. m.l4) (k.four-8.ensures.value i below)) in
+    let w5 = (word k.four-9.result (λ m. m.h1) (k.four-9.ensures.value i below)) in
+    let w6 = (word k.four-10.result (λ m. m.h2) (k.four-10.ensures.value i below)) in
+    let w7 = (word k.four-11.result (λ m. m.h3) (k.four-11.ensures.value i below)) in
+    let w8 = (word k.four-12.result (λ m. m.h4) (k.four-12.ensures.value i below)) in
+    let wC = (word k.four-c.result (λ m. m.weight) (k.four-c.ensures.value i below)) in
+    let wV = (word k.four-13.result (λ m. m.rv) (k.four-13.ensures.value i below)) in
+    let wP = (word k.four-14.result (λ m. m.p0) (k.four-14.ensures.value i below)) in
+    let M = nth a b c d i in
+    let J = at k.four.result i in
+    let Bf = at k.four-3.result i in
+    let V = at k.four-13.result i in
+    let P = at k.four-14.result i in
+    let w = F.value-field-0 in
+    let Old = λ (lean : Pair) (known : Bool) (speed place : Pair) (push fast far : Float).
+      Moves (lane k.joined-square.result.0 i) (lane k.joined-square.result.1 i) J V P k.args.t speed place × Grows J (at k.four-2.result i) Bf V P push fast far
+        × Leans (lane k.one_row-down.result.a i) (on k.one_row-down.result.flat i) (lane k.one_row-up.result.a i) (on k.one_row-up.result.flat i) (at k.four-c.result i) (lane k.less_one-o.result i) lean known in
+    let late : Old (lane k.leaning-lean.result.0 i) (on k.leaning-lean.result.1 i) (lane k.moved-speed.result.0 i) (lane k.moved-speed.result.1 i) (at k.bounds.result.push i) (at k.bounds.result.fast i) (at k.bounds.result.far i) =
+      (k.moved-speed.ensures.value i below, k.bounds.ensures.value i below, k.leaning-lean.ensures.value i below) in
+    let turned = k.turning-turn.ensures.value i below in
+    let Goal = Finds M k.args.t (at k.toward_zero-p.result.0 i) (at k.toward_zero-v.result.0 i) (at k.toward_zero-a.result.0 i) (at k.toward_zero-jerk.result.0 i) in
+    let usual = λ (ways : Old (lane w.lean i) (on w.known i) (lane w.speed i) (lane w.place i) (at w.most.push i) (at w.most.fast i) (at w.most.far i))
+        (trn : lane F.value-field-1 i ≡ lane k.turning-turn.result.0 i) (sr : on F.value-field-2 i ≡ on k.turning-turn.result.1 i) (there : on F.value-field-3 i ≡ on k.between-inside.result i).
+      let it : Goal = finds M k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
+      wJ wE wB wF w1 w2 w3 w4 w5 w6 w7 w8 wC wV wP timely taken kind few before
+      (k.begun-x.ensures.value i below) rowed-d rowed-u same (λ far. k.between-inside.ensures.value i below (sym there ∙ then' _ _ near far))
+      (k.less_one-o.ensures.value i below) (k.joined-square.ensures.value i below) ways.0 ways.1
+      ways.2 (subst₂ (λ t s. Turns (at k.one_row-down.result.rate i) (at k.one_row-up.result.rate i) (at k.four-c.result i) (lane k.less_one-o.result i) J t s) (sym trn) (sym sr) turned)
       (k.off.ensures.value i below) (k.toward_zero-v.ensures.value i below (first-of _ _ vp))
       (k.off-2.ensures.value i below) (k.toward_zero-p.ensures.value i below (second-of _ _ vp))
-      (k.off-3.ensures.value i below) (k.pick.ensures.value i below ∙ ap (λ z. cond (on k.leaning-lean.result.1 i) z (at k.off-3.result i)) (k.all-zero.ensures.value i below))
+      (k.off-3.ensures.value i below) (k.pick.ensures.value i below ∙ ap (λ z. cond (on F.value-field-0.known i) z (at k.off-3.result i)) (k.all-zero.ensures.value i below))
       (k.toward_zero-a.ensures.value i below (first-of _ _ aj))
-      (k.off-4.ensures.value i below) (k.pick-2.ensures.value i below ∙ ap (λ z. cond (on k.turning-turn.result.1 i) z (at k.off-4.result i)) (k.all-zero.ensures.value i below))
+      (k.off-4.ensures.value i below) (k.pick-2.ensures.value i below ∙ ap (λ z. cond (on F.value-field-2 i) z (at k.off-4.result i)) (k.all-zero.ensures.value i below))
+      (k.toward_zero-jerk.ensures.value i below (second-of _ _ aj)) in it in
+    elim F.branch [
+      | inr way ↦
+        usual (subst (λ (w : start-Way-Value). Old (lane w.lean i) (on w.known i) (lane w.speed i) (lane w.place i) (at w.most.push i) (at w.most.fast i) (at w.most.far i)) (sym way.value-field-0-is) late)
+          (ap (λ z. lane z i) way.value-field-1-is) (ap (λ z. on z i) way.value-field-2-is) (ap (λ z. on z i) way.value-field-3-is)
+      | inl way ↦
+        let ag = on k.back-against.result i in
+        let fresh = on k.either-fresh.result i in
+        let fresh-is = k.either-fresh.ensures.value i below ∙ ap (λ b. ag || b) (k.both-2.ensures.value i below ∙ ap₂ (λ a b. a && b) (k.unless.ensures.value i below) (k.both.ensures.value i below)) in
+        let (c1, c2, c3, c4, c5, c6, c7) = way.chosen.ensures.value i below in
+        let W = way.value-field-0-is in
+        let trn = ap (λ z. lane z i) way.value-field-1-is ∙ way.choose.ensures.value i below in
+        let sr = ap (λ z. on z i) way.value-field-2-is ∙ way.either.ensures.value i below in
+        let there = ap (λ z. on z i) way.value-field-3-is ∙ way.either-then-any.ensures.value i below in
+        elim (which fresh) [
+          | inr no' ↦
+            let away = not-against fresh ag _ fresh-is no' in
+            usual (moved Old _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                (ap (λ z. lane z.lean i) W ∙ other-way _ c1 no', ap (λ z. on z.known i) W ∙ other-way _ c2 no', ap (λ z. lane z.speed i) W ∙ other-way _ c3 no', ap (λ z. lane z.place i) W ∙ other-way _ c4 no',
+                  ap (λ z. at z.most.push i) W ∙ other-way _ c5 no', ap (λ z. at z.most.fast i) W ∙ other-way _ c6 no', ap (λ z. at z.most.far i) W ∙ other-way _ c7 no') late)
+              (other-way _ trn away) (sr ∙ ap (λ a. a || on k.turning-turn.result.1 i) away) (there ∙ ap (λ a. a || on k.between-inside.result i) away)
+          | inl yes' ↦
+            let New = λ (lean : Pair) (known : Bool) (speed place : Pair) (push fast far : Float).
+              Soon (lane way.gained-gain.result.0 i) (on way.gained-gain.result.1 i) Bf V P k.args.t lean known speed place × Reaches J k.args.t.0 Bf V P push fast far in
+            let soon : New (lane way.soon.result.lean i) (on way.soon.result.known i) (lane way.soon.result.speed i) (lane way.soon.result.place i) (at way.soon.result.most.push i) (at way.soon.result.most.fast i) (at way.soon.result.most.far i) =
+              (way.soon.ensures.value i below, way.soon.ensures.most i below) in
+            let ways = moved New _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                (ap (λ z. lane z.lean i) W ∙ one-way _ c1 yes', ap (λ z. on z.known i) W ∙ one-way _ c2 yes', ap (λ z. lane z.speed i) W ∙ one-way _ c3 yes', ap (λ z. lane z.place i) W ∙ one-way _ c4 yes',
+                  ap (λ z. at z.most.push i) W ∙ one-way _ c5 yes', ap (λ z. at z.most.fast i) W ∙ one-way _ c6 yes', ap (λ z. at z.most.far i) W ∙ one-way _ c7 yes') soon in
+            early-finds M k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
+              wJ wE wB wF w1 w2 w3 w4 w5 w6 w7 w8 wC wV wP timely taken kind few before
+              (k.begun-x.ensures.value i below) rowed-d rowed-u
+              (k.one_row-down.ensures.opens (λ i. (nth a b c d i).l0) lows i below (first-of _ _ rows)) (k.one_row-up.ensures.opens (λ i. (nth a b c d i).h0) highs i below (second-of _ _ rows))
+              same (k.back-against.ensures.value i below) (near-by fresh ag far _ _ fresh-is yes')
+              (k.less_one-o.ensures.value i below) (way.rated-rate.ensures.value i below) (way.gained-gain.ensures.value i below) ways.0 ways.1 turned
+              (subst (λ z. Lost_product ((lane z i).0) J (at way.product.result i)) (sym way.fields_of-rate.is) (way.product.ensures.value i below))
+              (λ y. (one-way _ trn y ∙ way.exactly.ensures.value i below, sr ∙ ap (λ a. a || on k.turning-turn.result.1 i) y))
+              (λ n. (other-way _ trn n, sr ∙ ap (λ a. a || on k.turning-turn.result.1 i) n))
+      (k.off.ensures.value i below) (k.toward_zero-v.ensures.value i below (first-of _ _ vp))
+      (k.off-2.ensures.value i below) (k.toward_zero-p.ensures.value i below (second-of _ _ vp))
+      (k.off-3.ensures.value i below) (k.pick.ensures.value i below ∙ ap (λ z. cond (on F.value-field-0.known i) z (at k.off-3.result i)) (k.all-zero.ensures.value i below))
+      (k.toward_zero-a.ensures.value i below (first-of _ _ aj))
+      (k.off-4.ensures.value i below) (k.pick-2.ensures.value i below ∙ ap (λ z. cond (on F.value-field-2 i) z (at k.off-4.result i)) (k.all-zero.ensures.value i below))
       (k.toward_zero-jerk.ensures.value i below (second-of _ _ aj))
+        ]
+    ]
 
 -- The size of a word, as `small` compares it.
 pub sized : (w n : ℕ) → leb (bit_and w 9223372036854775807) n ≡ true → w % 2 ^ 63 ≦ n

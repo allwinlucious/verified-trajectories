@@ -17,6 +17,7 @@ use crate::masks::{below, both, either, equal, pick, product, size, turned, unle
 use crate::parts::{from_start, inverse, off, sixth, timed};
 use crate::row::{Added, Row, added};
 use crate::shared::{Four, four, small, words};
+use crate::start::{Way, chosen, gained, soon};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use Proper, Sampled as Sampled };
@@ -87,8 +88,8 @@ fn spanned(r: Lengths, first: f64x4, last: f64x4, hold: f64x4) -> Pair4
 #[total]
 fn follows(down: mask64x4, x: Set, b: f64x4, f: f64x4, s: Pair4) -> (Added, f64x4)
     requires { Wide down × Wide x.early }
-    ensures { Each λ i. on result.0.told i ≡ true → Follows (on down i) (on x.early i) (at x.r.p i, at x.r.z i, at x.r.h i, at x.r.k i, at x.hold i) (at b i) (at f i) (lane s i) (lane result.0.a i) (lane result.0.square i) (lane result.0.cube i) (at result.0.rate i) (on result.0.flat i) (at result.1 i) }
-    ensures wide { Wide result.0.told × Wide result.0.flat }
+    ensures { Each λ i. on result.0.told i ≡ true → Follows (on down i) (on x.early i) (at x.r.p i, at x.r.z i, at x.r.h i, at x.r.k i, at x.hold i) (at b i) (at f i) (lane s i) (lane result.0.a i) (lane result.0.square i) (lane result.0.cube i) (at result.0.rate i) (on result.0.flat i) (on result.0.fresh i) (at result.1 i) }
+    ensures wide { Wide result.0.told × Wide result.0.flat × Wide result.0.fresh }
 {
     let zero = all(0.0);
     let (first, last) = (pick(down, b, turned(b)), pick(down, turned(f), f));
@@ -97,7 +98,7 @@ fn follows(down: mask64x4, x: Set, b: f64x4, f: f64x4, s: Pair4) -> (Added, f64x
     let row = Row { p: x.r.p, z: x.r.z, h: x.r.h, k: x.r.k, first, last, early: x.early, late: below(zero, zero) };
     let g = added(row, s, rest, product(whole.high, all(2.0)), off(whole.high));
     let inside = both(unless(below(x.hold, zero)), below(product(whole.high, all(9.094947017729282e-13)), rest.high));
-    (Added { a: g.a, square: g.square, cube: g.cube, rate: g.rate, told: both(g.told, inside), flat: g.flat }, whole.high)
+    (Added { a: g.a, square: g.square, cube: g.cube, rate: g.rate, told: both(g.told, inside), flat: g.flat, fresh: g.fresh }, whole.high)
 }
 
 #[inline(always)]
@@ -165,16 +166,23 @@ pub fn states(m1: &Trajectory, m2: &Trajectory, m3: &Trajectory, m4: &Trajectory
     let (w2, w3) = (four(m1.w2, m2.w2, m3.w2, m4.w2), four(m1.w3, m2.w3, m3.w3, m4.w3));
     let w4 = four(m1.w4, m2.w4, m3.w4, m4.w4);
     let s = timed(pick(general, j, one), t);
-    let (row, long) = follows(down, arranged(general, w0, w1, w2, w3, w4), b, f, s);
+    let (row, whole) = follows(down, arranged(general, w0, w1, w2, w3, w4), b, f, s);
     let (square, cube) = bent(down, b, s, row.square, row.cube);
     let r = inverse(j);
     let (speed, place) = carried(general, j, r, square, cube, v0, p0, t);
     let (lean, known) = leaned(general, down, row.a, row.flat, j);
-    let end = pick(general, product(long, r.high), long);
-    let g = bounds(j, end, b, v0, p0);
-    let (v, v_told) = toward_zero(speed, off(g.fast));
-    let (p, p_told) = toward_zero(place, off(g.far));
-    let (a, a_told) = toward_zero(lean, pick(known, zero, off(g.push)));
+    let end = pick(general, product(whole, r.high), whole);
+    let long = Way { lean, known, speed, place, most: bounds(j, end, b, v0, p0) };
+    let way = if row.fresh.any() {
+        let every = below(zero, one);
+        let (gain, sure) = gained(exactly(pick(down, turned(one), one)), every, j, t);
+        chosen(row.fresh, soon(gain, sure, j, b, v0, p0, t), long)
+    } else {
+        long
+    };
+    let (v, v_told) = toward_zero(way.speed, off(way.most.fast));
+    let (p, p_told) = toward_zero(way.place, off(way.most.far));
+    let (a, a_told) = toward_zero(way.lean, pick(way.known, zero, off(way.most.push)));
     // 2^-50 and 2^100.
     let usual = both(below(all(8.881784197001252e-16), end), below(end, all(1.2676506002282294e30)));
     Four { p, v, a, jerk: pick(down, turned(row.rate), row.rate), told: both(both(row.told, usual), both(both(v_told, p_told), a_told)) }

@@ -24,8 +24,9 @@ use crate::masks::{ below, both, either, equal, pick, product, size, sum, turned
 use crate::parts::{ Start, first_ramps, from_start, inverse, sixth, timed, weighed };
 use crate::row::{ Added, Row, added };
 ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on };
+ghost { from Rattle.switches.specs.Start use Reaches };
 ghost
-  { from Rattle.switches.specs.Group use Between, Grows, Joins, Leans, Moves, Rowed, Sorted, Turns, Weighted }
+  { from Rattle.switches.specs.Group use Between, Grows, Joins, Leans, Moves, Opens, Rowed, Sorted, Turns, Weighted }
   ;
 #[derive(Copy, Clone, Drop)] pub struct Sort { pub far: mask64x4, pub early: mask64x4, pub late: mask64x4, }
 #[inline(always)] #[total] pub fn same(n: u64x4, x: u64) -> mask64x4
@@ -50,8 +51,13 @@ ghost
   result.told i ≡ true → Rowed down (on sort.far i) (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i)
   (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (lane result.a i) (lane result.square i) (
   lane result.cube i) (at result.rate i) (on result.flat i) }
+  ensures opens
+    { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.far i) (on sort.early i) (on sort.late i)) → Each λ i. on
+  result.told i ≡ true → Opens down (on sort.far i) (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i)
+  (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (on result.fresh i) }
   ensures wide { Wide result.told
-  × Wide result.flat }
+  × Wide result.flat
+  × Wide result.fresh }
 #[inline(always)] #[total] pub fn joined(far: mask64x4, down: Added, up: Added, c: f64x4, o: Pair4, b: f64x4, s
   : Pair4) ->(Pair4, Pair4)
   ensures
@@ -66,6 +72,9 @@ ghost
 #[inline(always)] #[total] pub fn bounds(j: f64x4, end: f64x4, b: f64x4, v0: f64x4, p0: f64x4) -> Bounds
   ensures
     { Each λ i. Grows (at j i) (at end i) (at b i) (at v0 i) (at p0 i) (at result.push i) (at result.fast i) (at
+  result.far i) }
+  ensures sharp
+    { Each λ i. Reaches (at j i) (at end i) (at b i) (at v0 i) (at p0 i) (at result.push i) (at result.fast i) (at
   result.far i) }
 #[inline(always)] #[total] pub fn weighted(up: f64x4, down: f64x4, c: f64x4) ->(Pair4, mask64x4)
   ensures { Each λ i. Weighted (at up i) (at down i) (at c i) (lane result.0 i) (on result.1 i) }
@@ -144,6 +153,7 @@ pub mod parts;
 pub mod row;
 pub mod shared;
 pub mod speed;
+pub mod start;
 
 == rattle/switches/src/masks.rt
 #![dialect(Rattle)]
@@ -247,6 +257,7 @@ use crate::masks::{ below, both, either, equal, pick, product, size, turned, unl
 use crate::parts::{ from_start, inverse, off, sixth, timed };
 use crate::row::{ Added, Row, added };
 use crate::shared::{ Four, four, small, words };
+use crate::start::{ Way, chosen, gained, soon };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use Proper, Sampled as Sampled };
 ghost { from Rattle.pairs.specs use Normal, exact };
@@ -372,7 +383,7 @@ ghost
   ensures wide { Chosen result
   × Wide result.sure }
 #[derive(Copy, Clone, Drop)] pub struct Added { pub a: Pair4, pub square: Pair4, pub cube: Pair4, pub rate:
-  f64x4, pub told: mask64x4, pub flat: mask64x4, }
+  f64x4, pub told: mask64x4, pub flat: mask64x4, pub fresh: mask64x4, }
 #[inline(always)] #[total] pub fn level(r: Row, x: Side, y: Side, g: Passed) ->(Pair4, f64x4)
   ensures
     { Each λ i. Levels (words r i) (lane x.one i) (lane x.two i) (lane y.one i) (lane y.three i) (flags g i) (lane
@@ -382,10 +393,12 @@ ghost
   × Wide r.late }
   ensures
     { Each λ i. on result.told i ≡ true → Added (words r i) (lane s i) (lane rest i) (at most i) (at blur i) (lane
-  result.a i) (lane result.square i) (lane result.cube i) (at result.rate i) (on result.flat i) }
+  result.a i) (lane result.square i) (lane result.cube i) (at result.rate i) (on result.flat i) (on
+  result.fresh i) }
   ensures signs { Each λ i. on result.told i ≡ true → Signs (words r i) (at most i) }
   ensures wide { Wide result.told
-  × Wide result.flat }
+  × Wide result.flat
+  × Wide result.fresh }
 
 == rattle/switches/src/shared.rt
 #![dialect(Rattle)]
@@ -394,9 +407,10 @@ use motion::input::State;
 use pairs::exact::Pair;
 use shared_motion::sample::Shared;
 use crate::group::{ Lengths, between, bounds, joined, leaning, moved, one_row, sorted, turning };
-use crate::lanes::{ all, toward_zero };
-use crate::masks::{ both, differ, either, pick, unless };
+use crate::lanes::{ all, choose, exactly, toward_zero };
+use crate::masks::{ both, differ, either, pick, product, unless };
 use crate::parts::{ begun, less_one, off };
+use crate::start::{ Way, back, chosen, gained, rated, soon };
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits };
 ghost { from Rattle.shared_motion.specs use value };
 ghost { from Rattle.switches.specs use Each, Wide, at, count, on };
@@ -448,15 +462,15 @@ use pairs::exact::Pair;
 use shared_motion::sample::Shared;
 use crate::group::same;
 use crate::lanes::{ Pair4, all, choose, exactly, less, more, negated, past, plus, scaled, times, toward_zero,
-  two_sum };
-use crate::masks::{ below, both, differ, either, pick, product, size, sum, turned, unless };
+  two_prod, two_sum };
+use crate::masks::{ below, both, differ, either, equal, pick, product, size, sum, turned, unless };
 use crate::parts::{ Start, begun, inverse, off, timed };
 use crate::shared::{ Four, four, part, words };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.shared_motion.specs use value };
 ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on, opposite };
 ghost { from Rattle.switches.specs.Shared use Answers, Finds, Small, Taken, Timely, nth };
-ghost { from Rattle.switches.specs.Speed use Ends, Paces, Reaches_to };
+ghost { from Rattle.switches.specs.Speed use Ends, Paces, Reaches_to, Sharpens };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 #[derive(Copy, Clone, Drop)] pub struct Last { pub length: Pair4, pub falls: mask64x4, pub clear: mask64x4, pub
   sizes: f64x4, pub blur: f64x4, pub told: mask64x4, }
@@ -477,16 +491,66 @@ ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
   × (exact t ≺ value m.now.t) }
   ensures { Answers m.now t result }
 
+== rattle/switches/src/start.rt
+#![dialect(Rattle)]
+use std::simd::prelude::*;
+use pairs::exact::Pair;
+use crate::group::{ Bounds, bounds };
+use crate::lanes::{ Pair4, all, choose, exactly, more, negated, plus, scaled, times, two_prod, two_sum };
+use crate::masks::{ below, both, either, equal, pick, size, sum, turned, unless };
+use crate::parts::{ Start, sixth, timed };
+ghost { from Rattle.switches.specs use Each, Wide, at, lane, on };
+ghost { from Rattle.switches.specs.Start use Back, Gained, Rated, Reaches, Soon };
+#[derive(Copy, Clone, Drop)] pub struct Way { pub lean: Pair4, pub known: mask64x4, pub speed: Pair4, pub place
+  : Pair4, pub most: Bounds, }
+#[inline(always)] #[total] pub fn back(far: mask64x4, b: f64x4, x: Start) -> mask64x4
+  requires { Wide far }
+  ensures { Each λ i. on result i ≡ true → (on far i ≡ true)
+  × Back (at b i) (lane x.s i) (at x.edge i) }
+  ensures wide { Wide result }
+#[inline(always)] #[total] pub fn rated(back: mask64x4, b: f64x4, c: f64x4, o: Pair4) ->(Pair4, mask64x4)
+  requires { Wide back }
+  ensures { Each λ i. Rated (on back i) (at b i) (at c i) (lane o i) (lane result.0 i) (on result.1 i) }
+  ensures wide { Wide result.1 }
+#[inline(always)] #[total] pub fn gained(rate: Pair4, plain: mask64x4, j: f64x4, t: Pair) ->(Pair4, mask64x4)
+  requires { Wide plain }
+  ensures { Each λ i. Gained (lane rate i) (on plain i) (at j i) t (lane result.0 i) (on result.1 i) }
+  ensures wide { Wide result.1 }
+#[inline(always)] #[total] pub fn soon(gain: Pair4, sure: mask64x4, j: f64x4, b: f64x4, v0: f64x4, p0: f64x4, t
+  : Pair) -> Way
+  requires { Wide sure }
+  ensures
+    { Each λ i. Soon (lane gain i) (on sure i) (at b i) (at v0 i) (at p0 i) t (lane result.lean i) (on result.known i
+  ) (lane result.speed i) (lane result.place i) }
+  ensures most
+    { Each λ i. Reaches (at j i) t.0 (at b i) (at v0 i) (at p0 i) (at result.most.push i) (at result.most.fast i) (
+  at result.most.far i) }
+  ensures wide { Wide result.known }
+#[inline(always)] #[total] pub fn chosen(mask: mask64x4, x: Way, y: Way) -> Way
+  requires { Wide mask
+  × Wide x.known
+  × Wide y.known }
+  ensures
+    { Each λ i. (lane result.lean i ≡ cond (on mask i) (lane x.lean i) (lane y.lean i))
+  × (on result.known i ≡ cond (on mask i) (on x.known i) (on y.known i))
+  × (lane result.speed i ≡ cond (on mask i) (lane x.speed i) (lane y.speed i))
+  × (lane result.place i ≡ cond (on mask i) (lane x.place i) (lane y.place i))
+  × (at result.most.push i ≡ cond (on mask i) (at x.most.push i) (at y.most.push i))
+  × (at result.most.fast i ≡ cond (on mask i) (at x.most.fast i) (at y.most.fast i))
+  × (at result.most.far i ≡ cond (on mask i) (at x.most.far i) (at y.most.far i)) }
+  ensures wide { Wide result.known }
+
 == rattle/switches/specs/Group.antt
 from Prim.Native.Nat use ℕ, ◌-◌ as ◌∸◌, ◌≤◌ as ◌≦◌
 from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
-from Rattle.shared_motion.specs use Fills, State3, at as states, coded, height, row, sign, signed
+from Rattle.shared_motion.specs use Fills, State3, advance, at as states, coded, height, row, sign, signed
 from Rattle.switches.specs use Blurs, Held-by, Stands
 from Rattle.switches.specs.Parts use Limit, Weight
+from Rattle.switches.specs.Start use against
 from RattleFloats.Ieee use Float
 from native.Bool use eqb, ltb
 from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from std.Bool use Bool, cond, true
+from std.Bool use Bool, cond, false, true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 abbrev pub before : (far down : Bool) → ℚ → ℚ
@@ -557,6 +621,22 @@ Rowed down far n p z h k b f s rest most blur a square cube rate flat =
   × IsFinite rate
   × (val rate ≡ R)
   × (flat ≡ true → exact a ≡ A)
+abbrev pub first-rate : (down far : Bool) → ℚ → ℚ
+first-rate down far b =
+  cond far (against b) (signed down (nat 1))
+abbrev pub Opens : (down far : Bool) → ℕ → (p z h k b f : Float) → (s rest : Pair) → (most blur : Float) → Bool
+  → Type 0
+Opens down far n p z h k b f s rest most blur fresh =
+  (S W : ℚ) → Blurs W blur → Held-by (power 210) p → Held-by (power 210) z → Held-by (power 210) h → Held-by (
+  power 210) k → Held-by (power 210) b → Held-by (power 210) f → IsFinite most → val most ≤ W * (nat 1 - part
+  37 + part 45) → 𝟘 ≤ S → S < W → Stands 12 24 s S W → Stands 12 24 rest (W - S) W → n ≦ 5 → (far ≡ true → S <
+  abs (val b)) → (far ≡ false → fresh ≡ true) → let ps =
+  row down n (val p) (val z) (val h) (val k) (val b) (val f) W in
+  let K =
+  first-rate down far (val b) in
+  Fills W ps
+  × ((x : State3) → x.0 ≡ val b → (states ps S x) .0 ≡ advance K S x)
+  × (sign (coded ps S) ≡ K)
 abbrev pub squares : Bool → (c b S Qd Qu : ℚ) → ℚ
 squares far c b S Qd Qu =
   let r =
@@ -632,6 +712,7 @@ pub mod Own
 pub mod Parts
 pub mod Shared
 pub mod Speed
+pub mod Start
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌≪◌
 use Prim.Native.Nat as N
 from Prim.Native.Nat use ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊛◌
@@ -984,9 +1065,9 @@ gaps r w s =
 abbrev pub both-sides : Words → ℚ
 both-sides r =
   (fronts r) .2 + (backs r) .2
-abbrev pub Added : Words → (s rest : Pair) → (most blur : Float) → (a square cube : Pair) → Float → Bool → Type
-  0
-Added r s rest most blur a square cube rate' flat =
+abbrev pub Added : Words → (s rest : Pair) → (most blur : Float) → (a square cube : Pair) → Float → (flat fresh
+  : Bool) → Type 0
+Added r s rest most blur a square cube rate' flat fresh =
   (S W b : ℚ) → part 190 ≤ W → W ≤ b → Blurs b blur → All-by (power 210) r → IsFinite most → val most ≤ nat 3 *
   W → (𝟘 ≤ S)
   × (S ≤ W) → Stands 12 24 s S b → Stands 12 24 rest (W - S) b → (r.6 ≡ true → r.7 ≡ false) → ((c : ℚ) → c ≤
@@ -1000,7 +1081,8 @@ Added r s rest most blur a square cube rate' flat =
   × IsFinite rate'
   × (val rate' ≡ rate g)
   × (flat ≡ true → (holds g ≡ true)
-  × (exact a ≡ height r.6 r.7 (val r.0) (val r.1) g (gaps r W S))))
+  × (exact a ≡ height r.6 r.7 (val r.0) (val r.1) g (gaps r W S)))
+  × (fresh ≡ true → g.0 ≡ false))
 abbrev pub Signs : Words → Float → Type 0
 Signs r most =
   (b : ℚ) → Broad b → All-by b r → IsFinite most → (𝟘 ≤ val r.0)
@@ -1089,9 +1171,14 @@ Close-to W high =
   IsFinite high
   × (W * (nat 1 - part 45) ≤ val high)
   × (val high ≤ W * (nat 1 + part 45))
-abbrev pub Follows : (down early : Bool) → (r : Five) → (b f : Float) → (s a square cube : Pair) → Float → Bool
-  → Float → Type 0
-Follows down early (p, z, h, k, hold) b f s a square cube rate flat high =
+abbrev pub Starts : Bool → (b S A Q K : ℚ) → Type 0
+Starts down b S A Q K =
+  (signed down A ≡ b + signed down S)
+  × (Q ≡ 𝟘)
+  × (K ≡ 𝟘)
+abbrev pub Follows : (down early : Bool) → (r : Five) → (b f : Float) → (s a square cube : Pair) → Float → (
+  flat fresh : Bool) → Float → Type 0
+Follows down early (p, z, h, k, hold) b f s a square cube rate flat fresh high =
   (S : ℚ) → Held-by (power 100) p → Held-by (power 100) z → Held-by (power 100) h → Held-by (power 100) k →
   Held-by (power 100) hold → Held-by (power 100) b → Held-by (power 100) f → Stands 3 4 s S S → part 130 ≤ S →
   S ≤ power 205 → let W =
@@ -1108,7 +1195,8 @@ Follows down early (p, z, h, k, hold) b f s a square cube rate flat high =
   × Stands 1700 153000 cube K (nat 162 * (W * W * W))
   × IsFinite rate
   × (val rate ≡ R)
-  × (flat ≡ true → exact a ≡ A))
+  × (flat ≡ true → exact a ≡ A)
+  × (fresh ≡ true → Starts down (val b) S A Q K))
   × Close-to W high
 abbrev pub square-of : Bool → (b S Q : ℚ) → ℚ
 square-of d b S Q =
@@ -1369,12 +1457,18 @@ square-at down down' X L S W =
 abbrev pub push-at : (down down' gone late : Bool) → ℚ → ℚ
 push-at down down' gone late J =
   cond late (signed down' J) (cond gone 𝟘 (signed down J))
-abbrev pub Paces : Bool → (first u j : Float) → (s rest length : Pair) → (down' clear : Bool) → (blur : Float)
-  → (speed : Pair) → (known : Bool) → (a : Float) → (square : Pair) → Bool → Type 0
-Paces down first u j s rest length down' clear blur speed known a square told =
+abbrev pub Sharpens : Float → (t s s' : Pair) → Bool → Type 0
+Sharpens j t s s' sharp =
+  (T W : ℚ) → Limit j → Stands 1 0 t T T → part 60 ≤ T → T ≤ power 101 → exact t ≡ T → val j * T ≤ W → Stands
+  12 24 s (val j * T) W → Stands 12 24 s' (val j * T) W
+  × (sharp ≡ true → exact s' ≡ val j * T)
+abbrev pub Paces : Bool → (first u j : Float) → (s : Pair) → (sharp : Bool) → (rest length : Pair) → (down'
+  clear : Bool) → (blur : Float) → (speed : Pair) → (known : Bool) → (a : Float) → (square : Pair) → Bool →
+  Type 0
+Paces down first u j s sharp rest length down' clear blur speed known a square told =
   (L S W Z : ℚ) → Blurred (Z + W) blur → Held-by (power 100) first → Held-by (power 100) u → Limit j → abs (
-  val u) + abs (val first) ≤ Z → 𝟘 ≤ S → S ≤ W → 𝟘 ≤ L → L ≤ W → Stands 12 24 s S W → Stands 12 24 rest (W - S
-  ) W → Stands 4 4 length L Z → told ≡ true → (gone : Bool)
+  val u) + abs (val first) ≤ Z → 𝟘 ≤ S → S ≤ W → 𝟘 ≤ L → L ≤ W → Stands 12 24 s S W → (sharp ≡ true → exact s ≡
+  S) → Stands 12 24 rest (W - S) W → Stands 4 4 length L Z → told ≡ true → (gone : Bool)
   × (late : Bool)
   × Tells gone (S - val first)
   × Tells late (L - (W - S))
@@ -1396,4 +1490,92 @@ Reaches_to square sizes j end u p0 t place off =
   × (s ≤ power 800)
   × (IsFinite off
   × (nat 3852 * part 100 * s ≤ val off))
+
+== rattle/switches/specs/Start.antt
+from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
+from Rattle.shared_motion.specs use back as falling, negative, sign
+from Rattle.switches.specs use Held-by, Stands
+from Rattle.switches.specs.Parts use Limit, Weight
+from RattleFloats.Ieee use Float
+from reals.Rational.Rat use ◌//◌, ℚ, abs, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub Back : (b : Float) → (s : Pair) → (edge : Float) → Type 0
+Back b s edge =
+  (S W : ℚ) → part 190 ≤ W → W ≤ power 210 → IsFinite b → Stands 12 24 s S W → IsFinite edge
+  × (part 41 * W ≤ val edge)
+  × (val edge ≤ W) → S < abs (val b)
+abbrev pub against : ℚ → ℚ
+against b =
+  sign (falling (negative b))
+abbrev pub rate-of : Bool → (b c : ℚ) → ℚ
+rate-of back b c =
+  cond back (against b) (nat 2 * c - nat 1)
+abbrev pub Unit : ℚ → Type 0
+Unit R =
+  (R ≡ neg (nat 1))
+  ⊎ (R ≡ nat 1)
+abbrev pub One : Pair → ℚ → Type 0
+One r R =
+  IsFinite r.0
+  × (val r.0 ≡ R)
+  × Unit R
+abbrev pub Rated : Bool → (b c : Float) → (o r : Pair) → Bool → Type 0
+Rated back b c o r plain =
+  IsFinite b → Weight c → Stands 2 0 o (val c - nat 1) (nat 1) → (back ≡ true → 𝟘 < abs (val b)) → let R =
+  rate-of back (val b) (val c) in
+  Stands 8 6 r R (nat 1)
+  × (plain ≡ true → One r R)
+  × (back ≡ true → plain ≡ true)
+abbrev pub Timed : Pair → ℚ → Type 0
+Timed t T =
+  Stands 1 0 t T T
+  × (part 60 ≤ T)
+  × (T ≤ power 101)
+abbrev pub Gained : (rate : Pair) → Bool → Float → (t gain : Pair) → Bool → Type 0
+Gained rate plain j t gain sure =
+  (R T : ℚ) → Stands 8 6 rate R (nat 1) → (plain ≡ true → One rate R) → Limit j → Timed t T → exact t ≡ T → let
+  G =
+  R * (val j * T) in
+  Stands 13 48 gain G (val j * T)
+  × (sure ≡ true → exact gain ≡ G)
+abbrev pub speed-at : (v b G T : ℚ) → ℚ
+speed-at v b G T =
+  v + (b + (1 // 2) * G) * T
+abbrev pub place-at : (p v b G T : ℚ) → ℚ
+place-at p v b G T =
+  p + v * T + (1 // 6) * (T * T * (G + b * nat 3))
+abbrev pub Soon : (gain : Pair) → Bool → (b v0 p0 : Float) → (t lean : Pair) → Bool → (speed place : Pair) →
+  Type 0
+Soon gain sure b v0 p0 t lean known speed place =
+  (G Y T : ℚ) → Stands 13 48 gain G Y → (sure ≡ true → exact gain ≡ G) → part 130 ≤ Y → Y ≤ power 210 → Held-by
+  (power 100) b → Held-by (power 100) v0 → Held-by (power 100) p0 → Timed t T → let A =
+  abs (val b) + Y in
+  let v =
+  abs (val v0) in
+  (Stands 16 70 lean (val b + G) A
+  × (known ≡ true → exact lean ≡ val b + G))
+  × Stands 30 200 speed (speed-at (val v0) (val b) G T) (v + A * T)
+  × Stands 50 500 place (place-at (val p0) (val v0) (val b) G T) (abs (val p0) + v * T + nat 2 * (A * T * T))
+abbrev pub Reaches : (j end b v0 p0 push fast far : Float) → Type 0
+Reaches j end b v0 p0 push fast far =
+  Limit j → IsFinite end → part 61 ≤ val end → val end ≤ power 102 → Held-by (power 100) b → Held-by (power 100
+  ) v0 → Held-by (power 100) p0 → let E =
+  val end in
+  let W =
+  val j * E in
+  let near =
+  nat 1 - part 40 in
+  let c =
+  abs (val b) in
+  (IsFinite push
+  × ((c + nat 2 * W) * near ≤ val push)
+  × (val push ≤ power 300))
+  × (IsFinite fast
+  × ((abs (val v0) + nat 2 * (c * E) + nat 4 * (W * E)) * near ≤ val fast)
+  × (val fast ≤ power 500))
+  × (IsFinite far
+  × ((abs (val p0) + nat 2 * (E * abs (val v0)) + nat 4 * (c * E * E) + nat 8 * (W * E * E)) * near ≤ val far)
+  × (val far ≤ power 700))
 

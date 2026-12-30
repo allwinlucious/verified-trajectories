@@ -63,12 +63,27 @@ fn agrees(x: &Found, y: &Found) -> bool {
 
 const WRONG: u32 = 100000;
 
-// How many of 1000 times inside the motion are not told, over all four joints together.
-fn untold_shared(m: &[Shared; 4]) -> u32 {
-    let end = f64::from_bits(m[0].t);
+// Which times are asked: 999 over the whole motion, or 100 in its first 5 ms, before it first switches.
+#[derive(Copy, Clone, Drop)]
+enum Part {
+    Whole,
+    Early,
+}
+
+// The first time, the step to the next one and the number of times.
+fn times(part: Part, end: f64) -> (f64, f64, u32) {
+    match part {
+        Part::Whole => (end * 0.00037, end * 0.001, 999),
+        Part::Early => (0.00005, 0.00005, 100),
+    }
+}
+
+// How many of these times are not told, over all four joints together.
+fn untold_shared(m: &[Shared; 4], part: Part) -> u32 {
+    let (first, step, n) = times(part, f64::from_bits(m[0].t));
     let mut count = 0;
-    let mut t = end * 0.00037;
-    for _ in 0..999u32 {
+    let mut t = first;
+    for _ in 0..n {
         if !t.is_finite() {
             return WRONG;
         }
@@ -84,46 +99,47 @@ fn untold_shared(m: &[Shared; 4]) -> u32 {
                 _ => return WRONG,
             }
         }
-        t += end * 0.001;
+        t += step;
     }
     count
 }
 
-fn untold_own(m: &Trajectory) -> u32 {
+fn untold_own(m: &Trajectory, part: Part) -> u32 {
     let end = match motion::sample::duration(m) {
         Ok(end) => end,
         Err(_) => return WRONG,
     };
+    let (first, step, n) = times(part, end);
     let mut count = 0;
-    let mut t = end * 0.00037;
-    for _ in 0..999u32 {
+    let mut t = first;
+    for _ in 0..n {
         match (own::quick(m, t), motion::sample::sample(m, t)) {
             (Some(told), Ok(state)) if same(&told, &state) => {}
             (None, Ok(_)) => count += 1,
             _ => return WRONG,
         }
-        t += end * 0.001;
+        t += step;
     }
     count
 }
 
-fn group(speed: f64, turn: f64, to: f64, j_max: f64) -> u32 {
+fn group(speed: f64, turn: f64, to: f64, j_max: f64, part: Part) -> u32 {
     let motions = planned(Mode::Time, speed, turn, to, j_max);
     if motions.len() != 4 {
         return WRONG;
     }
     match (&motions[0].main, &motions[1].main, &motions[2].main, &motions[3].main) {
-        (Main::Shared(a), Main::Shared(b), Main::Shared(c), Main::Shared(d)) => untold_shared(&[*a, *b, *c, *d]),
+        (Main::Shared(a), Main::Shared(b), Main::Shared(c), Main::Shared(d)) => untold_shared(&[*a, *b, *c, *d], part),
         _ => WRONG,
     }
 }
 
-fn alone(speed: f64, turn: f64, to: f64) -> u32 {
-    let motions = planned(Mode::Independent, speed, turn, to, 7.0);
+fn alone(speed: f64, turn: f64, to: f64, j_max: f64, part: Part) -> u32 {
+    let motions = planned(Mode::Independent, speed, turn, to, j_max);
     let mut most = if motions.len() == 4 { 0 } else { WRONG };
     for m in &motions {
         let count = match &m.main {
-            Main::Own(x) => untold_own(x),
+            Main::Own(x) => untold_own(x, part),
             Main::Shared(_) => WRONG,
         };
         if count > most {
@@ -139,17 +155,30 @@ const NONE: f64 = f64::INFINITY;
 #[test]
 fn groups_seldom_ask_further() {
     for j_max in [NONE, 7.0, 7.3, 8.0, 10.0] {
-        assert!(group(0.2, 0.0, 0.0, j_max) <= 250);
-        assert!(group(0.3, 0.0, 0.2, j_max) <= 250);
-        assert!(group(0.3, 0.4, 0.2, j_max) <= 250);
+        assert!(group(0.2, 0.0, 0.0, j_max, Part::Whole) <= 250);
+        assert!(group(0.3, 0.0, 0.2, j_max, Part::Whole) <= 250);
+        assert!(group(0.3, 0.4, 0.2, j_max, Part::Whole) <= 250);
     }
 }
 
 #[test]
 fn joints_alone_seldom_ask_further() {
-    assert!(alone(0.2, 0.0, 0.0) <= 250);
-    assert!(alone(0.3, 0.0, 0.2) <= 250);
-    assert!(alone(0.3, 0.4, 0.2) <= 250);
+    assert!(alone(0.2, 0.0, 0.0, 7.0, Part::Whole) <= 250);
+    assert!(alone(0.3, 0.0, 0.2, 7.0, Part::Whole) <= 250);
+    assert!(alone(0.3, 0.4, 0.2, 7.0, Part::Whole) <= 250);
+}
+
+// A loop that plans in every cycle asks for the first milliseconds only.
+#[test]
+fn the_start_of_a_motion_seldom_asks_further() {
+    for (speed, turn, to) in [(0.0, 0.0, 0.0), (0.2, 0.0, 0.0), (0.3, 0.0, 0.2), (0.3, 0.4, 0.2)] {
+        for j_max in [NONE, 7.0, 7.3, 8.0, 10.0] {
+            assert!(group(speed, turn, to, j_max, Part::Early) <= 150);
+        }
+        for j_max in [7.0, 7.3, 8.0, 10.0] {
+            assert!(alone(speed, turn, to, j_max, Part::Early) <= 5);
+        }
+    }
 }
 
 #[test]

@@ -6,11 +6,12 @@ from Rattle.shared_motion.specs use
     Fills, Onward, Phase, State3, advance, apart, at, back, coded, height, lengths, mix, negative, ramps, row, sign, signed, up
 from Rattle.shared_motion.specs.Lemmas.Switches use at-more, coded-more, coded-swept, cubed, gone, same3, since, squared, swept
 from Rattle.switches.crate.proofs.Walks use Fit, onward, row-height, row-rate, row-state, rows
-from Rattle.switches.specs.Group use before, begins, behind, inner, lasts, waits
+from Rattle.switches.specs.Group use before, begins, behind, first-rate, inner, lasts, waits
+from Rattle.switches.specs.Start use against
 from Rattle.switches.specs use Flags, Six, Tell, height as level, fold, over, passed, rate
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from native.Bool use eqb, ltb
-from native.Rat use leb→≤
+from native.Rat use leb→≤, total
 from reals.Rational.Rat use ◌//◌, ℚ, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.Bool use Bool, cond, false, false≢true, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -95,6 +96,17 @@ inner-fit down e l p z h k b f w fit =
     (fit.0, fit.1, fit.2, fit.3, lin (fit.0 & none) (reify atom) unfold follows in tt, lin (fit.1 & none) (reify atom) unfold follows in tt,
       lin (fit.6 & none) (reify atom) unfold follows in tt)
 
+-- Such a row lasts as long as its ramps leave.
+apart-fills : (down : Bool) (n : ℕ) (p z h k b f w : ℚ) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → Fit (eqb n 0) (eqb n 2) p z h k (height b) (height f) w → Fills w (apart down n p z h k b f w)
+apart-fills down n p z h k b f w few early late fit =
+    let w' = w - (height b + height f) in
+    let ps = ramps down n p z h k 𝟘 𝟘 w' in
+    let last = (height f, up (negative f)) ∷ [] in
+    let (on, long) = onward down n p z h k 𝟘 𝟘 w' few early late (inner-fit down (eqb n 0) (eqb n 2) p z h k b f w fit) in
+    (((ends b).0, onward-more ps last on ((ends f).0, tt)),
+      ap (λ y. height b + y) (lengths-more ps last ∙ ap (λ y. y + (height f + 𝟘)) long) ∙ (ring (reify atom) (unfold alike in tt)))
+
 between : (down : Bool) (n : ℕ) (p z h k f w s : ℚ) (x : State3) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
     → let e = eqb n 0 in let l = eqb n 2 in
       Fit e l p z h k (height x.0) (height f) w → height x.0 < s → s < w - height f
@@ -115,8 +127,7 @@ between down n p z h k f w s x few early late fit s0 sw =
     let within : s - H ≤ w' = lin sw (reify atom) unfold follows in tt in
     let within' : s - H < w' = λ back. sw (lin back (reify atom) unfold follows in tt) in
     let ((on, long), state) = near down n p z h k 𝟘 w' (s - H) x' few early late (inner-fit down e l p z h k x.0 f w fit) (lin after (reify atom) unfold follows in tt) within in
-    ((((ends x.0).0, onward-more ps last on ((ends f).0, tt)),
-        ap (λ y. H + y) (lengths-more ps last ∙ ap (λ y. y + (G + 𝟘)) long) ∙ ring (reify atom) (unfold alike in tt)),
+    (apart-fills down n p z h k x.0 f w few early late fit,
       ap (λ c. (cond c (advance (sign (back (negative x.0))) s x, back (negative x.0)) (at (ps ++ last) (s - H) (advance (sign (back (negative x.0))) H x))).0)
         (leb_no s H s0)
       ∙ ap (λ x. (at (ps ++ last) (s - H) x).0) (gone-ramp x)
@@ -229,3 +240,60 @@ blend-turns down true (suc (suc (suc (suc zero)))) p z h k b f w s g few is earl
 blend-turns down true (suc (suc (suc (suc (suc zero))))) p z h k b f w s g few is early late fit s0 sw inside t =
     between-rate down (suc (suc zero)) p z h k b f w s g few early late fit (inside refl).0 (inside refl).1 t
 blend-turns down true (suc (suc (suc (suc (suc (suc n)))))) p z h k b f w s g few is early late fit s0 sw inside t = absurd (omega only few)
+
+-- ---- The first ramp
+
+opening : (l : ℚ) (c : ℕ) (ps : List Phase) (s : ℚ) (x : State3) → s < l → ((at ((l, c) ∷ ps) s x).0 ≡ advance (sign c) s x) × (sign (coded ((l, c) ∷ ps) s) ≡ sign c)
+opening l c ps s x less =
+    (ap (λ b. (cond b (advance (sign c) s x, c) (at ps (s - l) (advance (sign c) l x))).0) (leb_yes s l (lin (total _ _ less) (reify atom) unfold follows in tt)),
+      ap (λ b. sign (cond b (coded ps (s - l)) c)) (leb_no l s less))
+
+up-rate : (down : Bool) → sign (up down) ≡ signed down (nat 1)
+up-rate true = (ring (reify atom) (unfold alike in tt))
+up-rate false = (ring (reify atom) (unfold alike in tt))
+
+-- The row begins with a phase of the length l and the rate r.
+abbrev Begun : List Phase → (w s r b : ℚ) → Type 0
+Begun ps w s r b = Fills w ps × ((x : State3) → x.0 ≡ b → (at ps s x).0 ≡ advance r s x) × (sign (coded ps s) ≡ r)
+
+abbrev after : List Phase → List Phase
+after [] = []
+after (_ ∷ ps) = ps
+
+near-begins : (down : Bool) (n : ℕ) (p z h k b f w s : ℚ) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → Fit (eqb n 0) (eqb n 2) p z h k (neg (signed down b)) (signed down f) w → s < p + neg (signed down b)
+    → Begun (ramps down n p z h k b f w) w s (signed down (nat 1)) b
+near-begins down n p z h k b f w s few early late fit less =
+    let less' : s < p - signed down b = λ back. less (lin (back) (reify atom) unfold follows in tt) in
+    let begun = λ (ps : List Phase). let it : ((x : State3) → (at ((p - signed down b, up down) ∷ ps) s x).0 ≡ advance (sign (up down)) s x) × (sign (coded ((p - signed down b, up down) ∷ ps) s) ≡ sign (up down)) =
+            (λ x. (opening _ (up down) ps s x less').0, (opening _ (up down) ps s (𝟘, 𝟘, 𝟘) less').1) in it in
+    let (state, code) = by n few begun in (onward down n p z h k b f w few early late fit, state, code)
+  where
+    by : (n : ℕ) → n ≦ 2
+        → ((ps : List Phase) → ((x : State3) → (at ((p - signed down b, up down) ∷ ps) s x).0 ≡ advance (sign (up down)) s x) × (sign (coded ((p - signed down b, up down) ∷ ps) s) ≡ sign (up down)))
+        → ((x : State3) → x.0 ≡ b → (at (ramps down n p z h k b f w) s x).0 ≡ advance (signed down (nat 1)) s x) × (sign (coded (ramps down n p z h k b f w) s) ≡ signed down (nat 1))
+    by zero _ it = let ps = after (ramps down zero p z h k b f w) in (λ x _. (it ps).0 x ∙ ap (λ r. advance r s x) (up-rate down), (it ps).1 ∙ up-rate down)
+    by (suc zero) _ it = let ps = after (ramps down (suc zero) p z h k b f w) in (λ x _. (it ps).0 x ∙ ap (λ r. advance r s x) (up-rate down), (it ps).1 ∙ up-rate down)
+    by (suc (suc zero)) _ it = let ps = after (ramps down (suc (suc zero)) p z h k b f w) in (λ x _. (it ps).0 x ∙ ap (λ r. advance r s x) (up-rate down), (it ps).1 ∙ up-rate down)
+    by (suc (suc (suc n))) few _ = absurd (omega only few)
+
+apart-begins : (down : Bool) (n : ℕ) (p z h k b f w s : ℚ) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → Fit (eqb n 0) (eqb n 2) p z h k (height b) (height f) w → s < height b
+    → Begun (apart down n p z h k b f w) w s (against b) b
+apart-begins down n p z h k b f w s few early late fit less =
+    (apart-fills down n p z h k b f w few early late fit, λ x _. (opening _ _ _ s x less).0, (opening _ _ _ s (𝟘, 𝟘, 𝟘) less).1)
+
+pub blend-begins : (down far : Bool) (n : ℕ) (p z h k b f w s : ℚ) → inner far n ≦ 2 → (far ≡ ltb 2 n) → (inner far n ≡ 0 → h ≡ 𝟘) → (inner far n ≡ 2 → k ≡ 𝟘)
+    → Fit (eqb (inner far n) 0) (eqb (inner far n) 2) p z h k (before far down b) (behind far down f) w
+    → s < cond far (height b) (p + neg (signed down b)) → Begun (row down n p z h k b f w) w s (first-rate down far b) b
+blend-begins down false zero p z h k b f w s few is early late fit less = near-begins down zero p z h k b f w s few early late fit less
+blend-begins down false (suc zero) p z h k b f w s few is early late fit less = near-begins down (suc zero) p z h k b f w s few early late fit less
+blend-begins down false (suc (suc zero)) p z h k b f w s few is early late fit less = near-begins down (suc (suc zero)) p z h k b f w s few early late fit less
+blend-begins down false (suc (suc (suc n))) p z h k b f w s few is early late fit less = absurd (omega only few)
+blend-begins down true zero p z h k b f w s few is early late fit less = absurd (false≢true (sym is))
+blend-begins down true (suc zero) p z h k b f w s few is early late fit less = absurd (false≢true (sym is))
+blend-begins down true (suc (suc zero)) p z h k b f w s few is early late fit less = absurd (false≢true (sym is))
+blend-begins down true (suc (suc (suc zero))) p z h k b f w s few is early late fit less = apart-begins down zero p z h k b f w s few early late fit less
+blend-begins down true (suc (suc (suc (suc zero)))) p z h k b f w s few is early late fit less = apart-begins down (suc zero) p z h k b f w s few early late fit less
+blend-begins down true (suc (suc (suc (suc (suc zero))))) p z h k b f w s few is early late fit less = apart-begins down (suc (suc zero)) p z h k b f w s few early late fit less
+blend-begins down true (suc (suc (suc (suc (suc (suc n)))))) p z h k b f w s few is early late fit less = absurd (omega only few)

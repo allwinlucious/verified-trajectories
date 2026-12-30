@@ -145,6 +145,21 @@ in a cycle ([how](math.md#decide-exactly-round-once)). Seven joints that arrive 
 | random digits | no | 0.59 | 0.27 | 0.74–0.75 | 0.38 |
 | few digits | no | 0.67–0.68 | 0.43–0.46 | 0.78–0.82 | 0.43–0.45 |
 
+The first 5 ms are what a loop asks for if it plans in every cycle. For these times one sample of one joint takes, in ns, before and after:
+
+| Motion | Limits | Jerk limit | From rest | Moving |
+|---|---|---|---:|---:|
+| in a group | random digits | yes | 327 / 120 | 5514 / 180 |
+| in a group | few digits | yes | 332 / 121 | 5355 / 181 |
+| in a group | random digits | no | 2810 / 70 | 2878 / 70 |
+| in a group | few digits | no | 2748 / 71 | 2824 / 70 |
+| its own | random digits | yes | 333 / 120 | 355 / 120 |
+| its own | few digits | yes | 336 / 120 | 357 / 119 |
+| its own | random digits | no | 315 / 100 | 325 / 96 |
+| its own | few digits | no | 328 / 122 | 326 / 98 |
+
+Here "before" is the library before pairs of floats were used for a joint of a group.
+
 `motion_moves_sample` reads the seven in one call, in 0.20–0.30 µs with a jerk limit and 0.13 µs without one, and with limits of few digits in 0.30–0.41 and
 0.28–0.30 µs. Seven joints that each have their own motion take 1.3–1.6 µs with limits of few digits and a jerk limit, hardly less than a call for each.
 

@@ -495,7 +495,7 @@ Read from the code:
 - A sample of a joint of a group that moves takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
   one pass or two, each with at most two walks over at most 9 phases, with no search.
 - Before these walks `move_sample` and a control cycle that follows sum over [the switches of the motion](math.md#decide-exactly-round-once) for a time
-  strictly inside it, in a fixed number of float operations with no loop and no search. The cycle for several joints does this for up to four of them at once.
+  strictly inside it, and before its first switch take one polynomial, in a fixed number of float operations with no loop and no search. The cycle for several joints does this for up to four of them at once.
 - Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.

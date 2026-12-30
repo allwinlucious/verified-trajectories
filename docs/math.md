@@ -958,7 +958,11 @@ acceleration on a hold and a jerk are often a binary64 number exactly, above all
 for the weight `c` they are computed as `c·(up + down) − down`, each step with what it loses, and are known if that is 0. For a joint of a
 group with a jerk limit whose row takes the first acceleration away at the start and builds the last one up at the end, this holds only
 between these two ramps. Joints under velocity control, on a line at another scale or without a jerk limit on a motion of their own always take the walk.
-Words up to `2¹⁰⁰` in size are read this way, and `j` from `2⁻⁶⁰`. The proofs are in [`Group.antt`](../rattle/switches/proofs/Group.antt), [`Rows.antt`](../rattle/switches/proofs/Rows.antt) and [`Finds.antt`](../rattle/switches/proofs/Finds.antt)
+Before its first switch a motion is one polynomial: with the rate `r` of the first ramp the acceleration is `b + r·j·t`, and so on. There that is
+taken instead of the sum. Its bound is a part of what the numbers are by then and not of the whole motion, so it also tells in the first
+milliseconds after a start from rest, which are all that a loop asks for if it plans in every cycle. The product `j·t` of two floats is a pair
+exactly. So where `r` is 1 or −1, the acceleration there is known without an error, and without a jerk limit the speed on a first ramp from rest.
+Words up to `2¹⁰⁰` in size are read this way, and `j` from `2⁻⁶⁰`. The proofs are in [`Group.antt`](../rattle/switches/proofs/Group.antt), [`Rows.antt`](../rattle/switches/proofs/Rows.antt), [`Start.antt`](../rattle/switches/proofs/Start.antt) and [`Finds.antt`](../rattle/switches/proofs/Finds.antt)
 of `switches`, and for motions of one joint in [`Ones.antt`](../rattle/switches/proofs/Ones.antt).
 
 **On a motion with a way back** the main part begins at the sum of two binary64 numbers, and the time since then is a difference of two pairs.

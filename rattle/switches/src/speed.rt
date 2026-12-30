@@ -10,8 +10,8 @@ use pairs::exact::Pair;
 use shared_motion::sample::Shared;
 
 use crate::group::same;
-use crate::lanes::{Pair4, all, choose, exactly, less, more, negated, past, plus, scaled, times, toward_zero, two_sum};
-use crate::masks::{below, both, differ, either, pick, product, size, sum, turned, unless};
+use crate::lanes::{Pair4, all, choose, exactly, less, more, negated, past, plus, scaled, times, toward_zero, two_prod, two_sum};
+use crate::masks::{below, both, differ, either, equal, pick, product, size, sum, turned, unless};
 use crate::parts::{Start, begun, inverse, off, timed};
 use crate::shared::{Four, four, part, words};
 
@@ -19,7 +19,7 @@ ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.shared_motion.specs use value };
 ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on, opposite };
 ghost { from Rattle.switches.specs.Shared use Answers, Finds, Small, Taken, Timely, nth };
-ghost { from Rattle.switches.specs.Speed use Ends, Paces, Reaches_to };
+ghost { from Rattle.switches.specs.Speed use Ends, Paces, Reaches_to, Sharpens };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 
 /// `-x` where the mask is set.
@@ -29,6 +29,17 @@ fn turn(mask: mask64x4, x: Pair4) -> Pair4
     ensures { Each λ i. lane result i ≡ cond (on mask i) (opposite (lane x i)) (lane x i) }
 {
     choose(mask, negated(x), x)
+}
+
+/// The length s of the time t, without an error where the time is a float.
+#[inline(always)]
+#[total]
+fn sharpened(j: f64x4, t: Pair, s: Pair4) -> (Pair4, mask64x4)
+    ensures { Each λ i. Sharpens (at j i) t (lane s i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let sharp = equal(all(t.low), all(0.0));
+    (choose(sharp, two_prod(j, all(t.high)), s), sharp)
 }
 
 /// The last phase: how long it is, whether the speed falls there and whether that is `clear`, the sum `sizes` of the sizes of the
@@ -78,21 +89,23 @@ pub struct Pace {
 
 #[inline(always)]
 #[total]
-fn pace(down: mask64x4, first: f64x4, u: f64x4, j: f64x4, x: Start, l: Last) -> Pace
-    requires { Wide down × Wide l.falls × Wide l.clear }
-    ensures { Each λ i. Paces (on down i) (at first i) (at u i) (at j i) (lane x.s i) (lane x.rest i) (lane l.length i) (on l.falls i) (on l.clear i) (at l.blur i) (lane result.speed i) (on result.known i) (at result.a i) (lane result.square i) (on result.told i) }
+fn pace(down: mask64x4, first: f64x4, u: f64x4, j: f64x4, x: Start, sharp: mask64x4, l: Last) -> Pace
+    requires { Wide sharp × Wide down × Wide l.falls × Wide l.clear }
+    ensures { Each λ i. Paces (on down i) (at first i) (at u i) (at j i) (lane x.s i) (on sharp i) (lane x.rest i) (lane l.length i) (on l.falls i) (on l.clear i) (at l.blur i) (lane result.speed i) (on result.known i) (at result.a i) (lane result.square i) (on result.told i) }
     ensures wide { Wide result.told }
 {
     let front = past(less(x.s, exactly(first)), l.blur);
     let over = less(l.length, x.rest);
     let end = past(over, l.blur);
     let level = two_sum(u, pick(down, turned(first), first));
-    let rising = more(turn(down, x.s), u);
+    let still = equal(u, all(0.0));
+    let gained = turn(down, x.s);
+    let rising = choose(still, gained, more(gained, u));
     let falling = plus(level, turn(l.falls, over));
     let back = turned(j);
     Pace {
         speed: choose(end.gone, falling, choose(front.gone, level, rising)),
-        known: both(front.gone, unless(end.gone)),
+        known: both(either(front.gone, both(still, sharp)), unless(end.gone)),
         a: pick(end.gone, pick(l.falls, back, j), pick(front.gone, all(0.0), pick(down, back, j))),
         square: plus(turn(down, less(times(x.s, x.s), front.square)), turn(l.falls, end.square)),
         told: both(both(front.sure, end.sure), either(unless(end.gone), l.clear)),
@@ -126,8 +139,9 @@ pub fn states(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> Fo
     let (first, p0) = (four(m1.l0, m2.l0, m3.l0, m4.l0), four(m1.p0, m2.p0, m3.p0, m4.p0));
     let down = same(words(m1.down as u64, m2.down as u64, m3.down as u64, m4.down as u64), 1);
     let x = begun(j, end, t);
+    let (s, sharp) = sharpened(j, t, x.s);
     let l = last(down, first, u, w, x.most, x.blur);
-    let g = pace(down, first, u, j, x, l);
+    let g = pace(down, first, u, j, Start { s, rest: x.rest, most: x.most, blur: x.blur, edge: x.edge }, sharp, l);
     let (place, wide) = reached(g.square, l.sizes, j, end, u, p0, t);
     let (v, v_told) = toward_zero(g.speed, pick(g.known, zero, l.blur));
     let (p, p_told) = toward_zero(place, wide);
