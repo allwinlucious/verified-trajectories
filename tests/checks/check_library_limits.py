@@ -1115,7 +1115,8 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
             eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
-            require(durations.possible_from(eased, max(low, start), Q(T)) is not None or durations.possible_from(eased, Q(T), Q(T)) is not None, "not possible", T)
+            # The motions that are compared may end off the target by their errors, so the first that ends on it can be later by the tolerance.
+            require(durations.possible_from(eased, max(low, start), Q(T)*(1 + Q(1, 2**38)) + Q(1, 2**40)) is not None, "not possible", T)
     for i, (one, got) in enumerate(zip(joints, plan)):
         c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
         if not got.duration:
