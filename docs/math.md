@@ -805,6 +805,18 @@ A piece of time is shut if the function stays below the target on it: a convex p
 counts may miss by more the longer it takes, so the errors are those of the later end of the piece. A piece need not start where the last opening was found exactly. It
 starts a little before, and the reason before it is tested up to there.
 
+**How a piece is tested.** Fix the end speed `w` and a time `T`, and let the *row* of `T` be the motion that ends at `w` and gets furthest: up to `p`,
+held, down to `−z`, held, and up again. Its way is concave in `T`, then convex. So between two times it stays below a line if it does so at both and along
+the tangent at the first. From a time at which the row falls short the test goes on to where the tangent would reach the target, as Newton's rule does, and so on to the end of
+the piece. In floats the row of `w` itself is not known. The program takes one with peaks `q` and `y` of the same time that surely ends a little faster, by `s`:
+
+- it gets no less far than the row of `w`;
+- its halves differ from those of that row by at most `2 g`, for each `g` with `s ≤ g (q + y)`, so what its rate may be off by is known: at most
+  `g (5 |q| + |y| + 2 g)`, counted twice like the way.
+
+This needs that one peak alone ends as fast as `w` at every time of the piece. Such a motion ends least fast where its peak is 0, and
+ever faster before and after. So a test at one end of the piece, on the right side of that, is enough.
+
 **Tested on numbers, not proved:** the three shapes, on millions of random pairs of end states. No joint had more than 2 gaps. The search needs neither for its answers,
 since the test of a piece decides, and it refuses where it does not get through.
 
@@ -813,7 +825,9 @@ shorter would do: if it has no motion in all that its wait leaves of the times b
 seems to need longest is planned by itself, and each of the others is asked for one motion of the time that this leaves it. If one of them cannot,
 that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
 
-**Proved:** in AnTT that one joint is enough, in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt). The proof of the search by openings is in work.
+**Proved:** in AnTT that one joint is enough, in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt). For the search by openings: that no motion that counts takes
+a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.rt). A piece of time is in
+[`RowBeside`](../rattle/fast/proofs/RowBeside.antt), [`RowSpan`](../rattle/fast/proofs/RowSpan.antt) and [`RowStep`](../rattle/fast/proofs/RowStep.antt).
 
 ### Next to a tie, with a jerk limit
 

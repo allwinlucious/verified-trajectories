@@ -24,7 +24,7 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 
 | Status | What |
 |---|---|
-| Proved, with open goals | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. The proof of its new search is not complete: [what is open](docs/trust.md#what-is-proved-crate-by-crate). |
+| Proved | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find [no answer](spec/motion.md#12-what-is-not-proved). |
 | Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
 | Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. |
 | Proved | A stop is refused as too long only if every stop takes more than 7000 s, and no stop is shorter than the one given, also for limits that differ by direction. An acceleration past its limit first goes back to it. |
