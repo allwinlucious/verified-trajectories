@@ -11,7 +11,7 @@ extern "C" double trial_plan(const Given *g, size_t n, double least, double cycl
     gate::One o[16];
     gate::Motion m[16];
     for (size_t i = 0; i < n; i++) {
-        q[i] = {g[i].p0, g[i].v0, g[i].a0, g[i].pf, g[i].vf, g[i].af, g[i].V, g[i].A, 1 / g[i].J, g[i].low, g[i].down, 0};
+        q[i] = {g[i].p0, g[i].v0, g[i].a0, g[i].pf, g[i].vf, g[i].af, g[i].V, g[i].A, 1 / g[i].J, g[i].low, g[i].down, 0, g[i].J};
         const gate::Way w = gate::get_back(q[i]);
         out[i].t1 = w.t1, out[i].t2 = w.t2;
     }

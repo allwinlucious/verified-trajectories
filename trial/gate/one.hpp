@@ -21,10 +21,10 @@ constexpr double U = 0x1p-53, LONGEST = 7000, HAIR = 1 + 0x1p-40;
 #define AIM 0.9  // the share of the row that the search counts
 #endif
 
-struct Ask { double p0, v0, a0, pf, vf, af, V, A, e, low = V, down = A, lead = 0; };
+struct Ask { double p0, v0, a0, pf, vf, af, V, A, e, low = V, down = A, lead = 0, J = 1 / e; };
 
-// One direction. v0, vf: vf with what it may be missed by. v, w, d, s: the ends and the target with their ramps drawn back to 0, the time that this adds. full: from when on the speed at the end can be vf itself.
-struct Side { double v0, vf, way, b, f, V, A, B, e, c, q, brief, v, w, d, s, full; };
+// One direction. v0, vf: vf with what it may be missed by. v, w, d, s: the ends and the target with their ramps drawn back to 0, the time that this adds.
+struct Side { double v0, vf, way, b, f, V, A, B, e, c, q, brief, v, w, d, s; };
 
 enum { FREE, UP = 1, DOWN = 2, CRUISE = 4 };  // which accelerations are held, and whether the speed limit is
 struct Shape { double x, h, k, y; int kind; double over, p, z, speed; bool falls; };  // p, z, speed: the peaks and the speed between them, for the rate
@@ -104,6 +104,18 @@ inline Shape furthest(const Side &o, double T, double A, double B) {
 }
 inline Shape furthest(const Side &o, double T) { return furthest(o, T, o.A, o.B); }
 
+// The time of a motion that goes r past both accelerations at the ends, or to the limit and stays there for what is left of G.
+inline double past(const Side &s, double r, double G) {
+    const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), far = s.A - M;
+    return r <= far ? (2 * r + (M - m)) * s.e : (2 * far + (M - m)) * s.e + (G - far * (2 * M + far)) * s.e / s.A;
+}
+
+// From when on the speed at the end can be vf itself, or 0.
+inline double full(const Side &s) {
+    const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = ((s.vf - s.v0) - (M - m) * (M + m) / 2 * s.e) / s.e, root = M * M + G;
+    return root > 0 && (G > 0 || M < 0) ? past(s, M >= 0 ? G / (M + std::sqrt(root)) : std::sqrt(root) - M, G) : 0;
+}
+
 struct One {
     Side side[2];
     double first, from, to, lead, own, V, A, rest, twice, change, sum, share;  // from, to: the times in which the speed cannot be gained
@@ -114,7 +126,7 @@ struct One {
         const double pushed = std::fmax(std::fmax(steep * T, 2 * change), 4 * std::fabs(twice - sum * T) / T);
         return share * std::fmin(own + std::fmin(pushed, A * T), V) * T + rest;
     }
-    double steep;
+    double steep, slow;  // slow: 1 / V, as far as it says which joint takes long
 };
 
 inline One read(const Ask &q, bool group, bool positions) {
@@ -123,16 +135,15 @@ inline One read(const Ask &q, bool group, bool positions) {
     o.own = std::fabs(q.v0) + std::fabs(q.vf) + (b * b + f * f) * e, o.V = std::fmax(q.V, q.low), o.A = std::fmax(q.A, q.down), o.group = group, o.lead = q.lead;
     o.share = AIM * (group ? 0x1p-42 : 0x1p-43), o.steep = std::fmax(std::fabs(b), std::fabs(f)), o.change = std::fabs(q.vf - q.v0), o.twice = 2 * (q.pf - q.p0), o.sum = q.v0 + q.vf;
     o.rest = positions && o.own > 0 ? AIM * std::fmin(0x1p-49 * (std::fabs(q.p0) + std::fabs(q.pf)), 0x1p-10 * std::fabs(q.pf - q.p0)) : 0;
+    o.slow = 1 / o.V;
     const double k = AIM * 0x1p-43 * std::fmin(o.own, o.V);
     o.first = std::fabs(f - b) * e, o.from = o.to = 0;
     for (int i = 0; i < 2; i++) {
         const double g = i ? -1 : 1;
         Side &s = o.side[i] = side(q, g, k);
         // The speed at the end may be less by k, and s.vf is more by k. The least and the greatest speed of a time are reached by going r past both accelerations at the ends: r^2 + 2 M r = G, no further than the limit.
-        const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = ((s.vf - s.v0 - 2 * k) - (M - m) * (M + m) / 2 * e) / e, root = M * M + G, far = s.A - M;
-        const auto time = [&](double r) { return (r <= far ? 2 * r + (M - m) : 2 * far + (M - m)) * e + (r <= far ? 0 : (G - far * (2 * M + far)) * e / s.A); };
-        const double all = G + 2 * k / e, most = M * M + all;
-        s.full = most > 0 && (all > 0 || M < 0) ? time(M >= 0 ? all / (M + std::sqrt(most)) : std::sqrt(most) - M) : 0;
+        const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = (s.vf - s.v0 - 2 * k) * q.J - (M - m) * (M + m) / 2, root = M * M + G;
+        const auto time = [&](double r) { return past(s, r, G); };
         if (G > 0) o.first = std::fmax(o.first, time(M >= 0 ? G / (M + std::sqrt(root)) : std::sqrt(root) - M));
         else if (M < 0 && root > 0) o.from = time(-G / (std::sqrt(root) - M)), o.to = time(std::sqrt(root) - M);
     }
@@ -147,10 +158,10 @@ inline bool shut(const One &o, const Shape &m, double T) { return m.over < 0 && 
 inline double opening(const One &o, const Side &q, double T, Shape m) {
     double low = T, high = 0;
     bool found = false;
-    if (T < q.full && q.full - T <= 0x1p-20 * T) {  // the speed at the end still grows with the time, up to `full`, so the rate says nothing
-        const Shape n = furthest(q, q.full);
-        if (over(o, n, q.full) >= 0) {
-            high = q.full;
+    if (const double full = (m.x <= 0x1p-20 * m.y) | (m.y <= 0x1p-20 * m.x) ? gate::full(q) : 0; T < full && full - T <= 0x1p-20 * T) {  // the speed at the end still grows with the time, up to `full`, so the rate says nothing
+        const Shape n = furthest(q, full);
+        if (over(o, n, full) >= 0) {
+            high = full;
             double below = over(o, m, low), above = over(o, n, high);
             for (int i = 0; i < 60; i++) {  // the way is nearly a line here
                 const double part = below / (below - above);
@@ -162,7 +173,7 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
             }
             return high;
         }
-        low = T = q.full, m = n;
+        low = T = full, m = n;
     }
     for (int i = 0; i < 50 && m.falls; i++) {  // while the rate falls, Newton's rule from the left does not pass the opening
         const double by = rate(q, m);
@@ -217,6 +228,7 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
 // The limits A and B of a joint whose way is small in a long time: lower ones, so that both of its furthest motions are of its own size.
 inline void gentle(const One &o, double T, Shape *m, double *A, double *B) {
     for (int i = 0; i < 2; i++) A[i] = o.side[i].A, B[i] = o.side[i].B;
+    if (std::fmin(o.A * T, o.V) <= 64 * o.own) return;
     const double pushed = std::fmax(std::fmax(o.steep, 2 * o.change / T), 4 * std::fabs(o.twice - o.sum * T) / (T * T));
     if (std::fmin(o.A * T, o.V) <= 64 * (pushed * T + o.own)) return;
     for (double top = 2 * pushed; top > 0 && top < o.A; top *= 8) {
@@ -236,8 +248,13 @@ struct Motion { Shape m[2]; double A[2], B[2], share; };
 inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, double least = 0, double cycle = 0) {
     double T = least;
     for (size_t i = 0; i < n; i++) o[i] = read(q[i], n > 1, positions), T = std::fmax(T, o[i].lead + o[i].first);
-    size_t fine = 0;
-    for (size_t i = 0, steps = 0; fine < n; i = i + 1 < n ? i + 1 : 0) {
+    size_t fine = 0, start = 0;  // the joint that probably takes longest is asked first
+    double longest = -1;
+    for (size_t i = 0; n > 1 && i < n; i++) {
+        const double about = std::fabs(o[i].twice) * o[i].slow;
+        if (about > longest) longest = about, start = i;
+    }
+    for (size_t i = start, steps = 0; fine < n; i = i + 1 < n ? i + 1 : 0) {
         if (cycle > 0) {
             double k = std::ceil(T / cycle);
             k -= (k - 1) * cycle >= T, T = std::fmax(T, k * cycle);
@@ -246,9 +263,12 @@ inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, 
         const double was = T, lead = o[i].lead;
         const auto leave = [&] { if ((T - lead > o[i].from) & (T - lead < o[i].to)) T = lead + o[i].to; };
         leave();
-        for (int k = 0; k < 2; k++) {
+        for (int j = 0; j < 2; j++) {
+            const int k = j ^ (o[i].twice < o[i].sum * (T - lead));  // the way that is longer than that of the mean speed is the one that may be shut
             Shape &m = out[i].m[k] = furthest(o[i].side[k], T - lead);
-            if (shut(o[i], m, T - lead)) T = std::fmax(lead + opening(o[i], o[i].side[k], T - lead, m), std::nextafter(T, INFINITY)), leave();
+            if (!shut(o[i], m, T - lead)) continue;
+            T = std::fmax(lead + opening(o[i], o[i].side[k], T - lead, m), std::nextafter(T, INFINITY)), leave();
+            break;
         }
         fine = T == was ? fine + 1 : 0;
     }
