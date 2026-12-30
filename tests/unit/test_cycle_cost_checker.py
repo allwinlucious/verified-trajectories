@@ -263,10 +263,10 @@ class CycleCostChecker(unittest.TestCase):
         cases, one = CASES, rows()
         for name in ("share-1", "share-2", "share-costliest"):
             cases += f"{name} share 1 2 3\n"
-            one += f"{name} share ok 5 0 0 7 3 1 5000 900 4000\n{name} share_sample ok 5 0 0 0 0 0 0 900 4000\n{name} share_jerk ok 5 0 0 0 0 0 0 30 4000\n"
+            one += f"{name} share ok 5 0 0 7 3 1 5000 900 4000\n{name} share_sample ok 5 0 0 0 0 0 0 900 4000\n{name} share_jerk ok 5 0 0 0 0 0 0 15 4000\n"
         self.assertEqual(self.failures(one, cases), [])
-        for name, part, usual, slow in (("share-costliest", "share_sample", 900, 90000), ("share-costliest", "share_jerk", 30, 90000),
-                                        ("share-costliest", "share_jerk", 30, 50), ("share-1", "share_sample", 900, 4600), ("share-1", "share_jerk", 30, 1500)):
+        for name, part, usual, slow in (("share-costliest", "share_sample", 900, 90000), ("share-costliest", "share_jerk", 15, 90000),
+                                        ("share-costliest", "share_jerk", 15, 50), ("share-1", "share_sample", 900, 4600), ("share-1", "share_jerk", 15, 1500)):
             with self.subTest(name=name, part=part, slow=slow):
                 text = one.replace(f"{name} {part} ok 5 0 0 0 0 0 0 {usual} 4000", f"{name} {part} ok 5 0 0 0 0 0 0 {slow} 90000")
                 self.assert_fails(text, f"{name} {part}: {slow} ns, over", cases=cases)
@@ -276,18 +276,18 @@ class CycleCostChecker(unittest.TestCase):
             text = text.replace("share-costliest share_sample ok 5 0 0 0 0 0 0 900 4000", "share-costliest share_sample ok 5 0 0 0 0 0 0 360 4000")
             self.assertEqual(self.failures(text, cases), [])
             text = text.replace("share-costliest share_sample ok 5 0 0 0 0 0 0 360 4000", "share-costliest share_sample ok 5 0 0 0 0 0 0 36000 36000")
-            text = text.replace("share-costliest share_jerk ok 5 0 0 0 0 0 0 30 4000", "share-costliest share_jerk ok 5 0 0 0 0 0 0 3000 4000")
+            text = text.replace("share-costliest share_jerk ok 5 0 0 0 0 0 0 15 4000", "share-costliest share_jerk ok 5 0 0 0 0 0 0 3000 4000")
             self.assertEqual(self.failures(text, cases), ["share-costliest share_sample: 36000 ns, over 10 times the 900 ns that its steps take",
                                                           "share-costliest share_jerk: 3000 ns, over 1 times the 900 ns of the median share"])
         with self.subTest("many steps of its own allow no more"):
             text = "\n".join(line.replace(" 5000 900 4000", " 1000 900 4000") if line.split()[1] == "share" else line for line in one.splitlines()) + "\n"
-            text = text.replace("share-costliest share ok 5 0 0 7 3 1 1000 900 4000", "share-costliest share ok 5 0 0 7 3 1 7774 3000000 3000000")
+            text = text.replace("share-costliest share ok 5 0 0 7 3 1 1000 900 4000", "share-costliest share ok 5 0 0 7 3 1 15160 3000000 3000000")
             self.assertEqual(self.failures(text, cases), [])
             text = text.replace("share-costliest share_sample ok 5 0 0 0 0 0 0 900 4000", "share-costliest share_sample ok 5 0 0 0 0 0 0 50000 50000")
             self.assertEqual(self.failures(text, cases), ["share-costliest share_sample: 50000 ns, over 40 times the 900 ns of the median share"])
 
     def test_a_part_that_made_no_call_fails(self):
-        self.assert_fails(rows(set_in("ended", calls=0)), "ended: no call was made")
+        self.assert_fails(rows(set_in("jerk", calls=0)), "jerk: no call was made")
 
     def test_a_part_in_which_nothing_succeeded_fails(self):
         self.assert_fails(rows(set_in("duration", code="InvalidInput")), "duration: no case in which every call succeeded")

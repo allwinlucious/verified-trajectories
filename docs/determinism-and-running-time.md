@@ -247,7 +247,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked |
 | motion | `src/axes.rt` | `common` | loop | 2 | the range | `n` each | a few operations on floats |
 | motion | `src/axes.rt` | `stretched` | loop | 1 | `left` | at most 8 | one sum of floats |
-| motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
 | motion | `src/reason.rt` | `broken_axis` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule |
@@ -329,6 +328,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
 | outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
+| outside_joints | `src/joints.rt` | `surely_strays` | loop | 1 | the joints left | `n`, or up to the first joint that doubles tell is outside | a few doubles |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |
 | outside_joints | `src/joints.rt` | `joined` | loop | 1 | the joints left | `n` | one copy |
 | outside_joints | `src/joints.rt` | `unled` | loop | 1 | the motions left | `n` | one copy |
@@ -436,19 +436,17 @@ Read from the code:
   limbs. It calls nothing that allocates.
 - After a way back both take them first where the time since the main part began is one pair exactly. `jerk` takes them first for
   the same words and times as `sample`, in one pass or two, but for a joint of a group that moves not at the time 0.
-- `joint_modes::clock::sample` does not take them. It starts with the time on the clock as an enclosure of the exact number, then the
-  walk and three searches on enclosures (`near::state_at`, or `near::state` in a group), and takes the exact path only where a comparison cannot
-  tell. Its searches count their words: at most 600 in a call, proved.
-- `ended` asks the enclosures first too (`near::ended`: seven phase lengths, two products, one comparison), and
-  adds the seven exact phase lengths only where that comparison cannot tell. No search, nothing that allocates.
+- `joint_modes::clock::read` does not take them. It starts with the time on the clock as an enclosure of the exact number. One walk on
+  enclosures (`near::read`, or `near::place` in a group) gives the state, with three searches, whether the motion has ended, and the jerk. Only
+  what a comparison cannot tell is read on exact numbers. Its searches for the state count their words: at most 600 in a call, proved.
 - `duration` asks the enclosures first as well (`near::lasts`: seven phase lengths and one search), and adds
   seven exact phase lengths and **one** exact search, of at most 100 words, in buffers, only where they cannot
   tell.
 - The controller's `update`, when it follows, first takes [pairs of floats](math.md#decide-exactly-round-once) for the state, the end and the jerk
   together, also on a motion with a way back and once the cycle time has changed. That is one walk in one pass or two, as for a sample, with no search. Where they do not
-  tell all three, it runs `sample`, `ended` and `jerk` of `outside_joints::clock`. So **a control cycle that
+  tell all three, it runs `outside_joints::clock::read`. So **a control cycle that
   follows runs at most six searches of at most 100 words each, or nine for a motion planned with a timing, in buffers of 340 limbs, and calls
-  nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). With a timing it is at most eight without a way back: six for the state and two that round the jerk, half of them on enclosures and the other half only where those cannot tell. A motion with a way back in whole cycles can also need its end rounded up, one search in each of `sample`, `ended` and `jerk`. That runs only where the enclosures do not tell the time, and then the main part is read on exact numbers alone: seven searches, or on the way back itself, whose state asks the enclosures and whose jerk has no search, nine. `control::follow_counted` returns
+  nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). With a timing it is at most eight without a way back: six for the state and two that round the jerk, half of them on enclosures and the other half only where those cannot tell. A motion with a way back in whole cycles can also need its end rounded up, one search more. `control::follow_counted` returns
   the words of the state's searches and the length of its longest result; it does not count the words of the searches for the jerk and for the end, only their steps, in the number of steps of the whole cycle. When it plans, it runs `plan`
   first, which is not covered.
 - `stop` works out its peak and its three lengths from exact numbers and rounds each down. From an acceleration past its limit, and without a jerk limit, it is a plan to rest.
@@ -500,8 +498,8 @@ enclosure, or one word that a search tries. That each operation passes its whole
 - float code, tests on words and the arithmetic of the enclosures inside one phase or one word tried: straight-line code;
 - the passes of the outer loop of a product in `ramps` (`mul` in [`limbs.rt`](../rattle/ramps/src/limbs.rt) and [`fixed_limbs.rt`](../rattle/ramps/src/fixed_limbs.rt)). Each holds at least one counted pass of an inner loop, so they are fewer
   than the steps;
-- **the copies of buffers in a cycle.** Making a buffer costs one copy of its 2,760 bytes, 345 words, whatever it holds. A cycle on exact numbers makes at most 50, about
-  17,000 words, more than the steps of the longest sample tested. Where the enclosures decide the state and the end, 12 are left, for the jerk. A motion with a timing takes about 100 on exact numbers, and none where the enclosures decide. These numbers are counted in the source, one for each `blank()`;
+- **the copies of buffers in a cycle.** Making a buffer costs one copy of its 2,760 bytes, 345 words, whatever it holds. A cycle on exact numbers makes about 35, about
+  12,000 words, more than the steps of the longest sample tested, and one of a motion with a timing about 130. Where the enclosures decide, there are none. These numbers are counted in the source, one for each `blank()`;
 - the copies of a vector that grows, for numbers on the heap, which no counted call uses;
 - `rotate_left` of the standard library, which drops the low zero limbs of a number in a buffer. It is counted as one step for each limb of the number, which is an assumption:
   the contract of the library does not say how much it does.
@@ -517,18 +515,18 @@ The searches of `motion` count by the rule and the lemmas of `ramps`. What is pr
 | `motion::sample::search` (exact numbers), `motion::near::below` (enclosures), `motion::plan::search` (the heap numbers of `plan`) | `count` | the number returned is the number of brackets on the way to the word returned |
 | `motion::near::below` | `stopped` | where an enclosure cannot tell, the search ends without a word, and the number returned is that of **some** word inside the bracket. Which word it is, no clause says |
 | the three | `most` | that is **at most 100** |
-| `joint_modes::clock::sample` | `most` | the words that all its searches tried are **at most 600** |
+| `joint_modes::clock::read` | `most` | the words that all its searches for the state tried are **at most 600** |
 | the same | `limbs` | its longest exact result has **at most 259** limbs of 64 bits, or **336** for a shared motion |
-| the same | `steps`, `single` | its work is **at most 1,110,000** steps, or for a shared motion **2,433,185**, and **2,433,354** in whole cycles |
-| the same | `least`, `passes` | a step or more for each word reported, and with an answer 6 more |
-| `controller::control::follow_counted` | `most`, `limbs`, `steps` | the same numbers for the state of an `update` that follows, whose whole work, jerk included, is **at most 1,168,340** steps, or **2,675,671** for a motion planned with a timing, and 93,000 more with a way back |
+| the same | `steps` | its work, with the end and the jerk, is **at most 1,103,137** steps, or for a shared motion **2,674,811** |
+| the same | `least` | a step or more for each word reported, and 15 more |
+| `controller::control::follow_counted` | `most`, `limbs`, `steps` | the same numbers for the state of an `update` that follows, whose whole work, jerk included, is **at most 1,103,137** steps, or **2,674,811** for a motion planned with a timing, and 60,000 more with a way back |
 
 The `update` of the controller runs the same `follow` as `follow_counted` and drops the three numbers.
 
-**Where the 600 comes from.** A cycle asks the enclosures first (`near::state_at`: the time `count · cycle` as an
+**Where the 600 comes from.** A cycle asks the enclosures first (`near::read`: the time `count · cycle` as an
 enclosure of the exact product, the seven phases, three searches, which all run). Only where an enclosure
 comparison cannot tell does it compute on exact numbers: the walk through the phases and three more searches. Six
-searches of at most 100 words. `ended` runs no search on either path, but for the end of a motion with a way back in whole cycles, nor does the jerk of a motion planned without a timing.
+searches of at most 100 words. Whether the motion has ended needs no search on either path, but for the end of a motion with a way back in whole cycles, nor does the jerk of a motion planned without a timing: the walk tells both.
 
 **A motion planned with a timing is a shared one**, as in a group (`shared_motion`). It has enclosures too (`near::state`, `near::jerk`), also after a way back: a cycle walks the at most seven phases
 of one or two rows on them and runs three searches for the state and one for the jerk, whose words `follow_counted` does not count. Where they cannot tell, it does the same on exact numbers.
@@ -540,29 +538,28 @@ trajectory of finite words, the ones that `sample` accepts, so nothing is refuse
 ### The work of a following cycle
 
 The steps are those of [a stop](#what-a-step-is), counted by the operations of `ramps::fixed`. The enclosures have no loop
-inside an operation: a cycle adds one step for each word that they try, 18 for the state, as many as two rows have phases, and 7 for the question whether the motion has ended. With a timing it adds 18 for the jerk too. An operation on enclosures is no step.
-A cycle has three parts, in [`rattle/joint_modes/src/clock.rt`](../rattle/joint_modes/src/clock.rt):
+inside an operation: a cycle adds one step for each word that they try and 25 for their walk. An operation on enclosures is no step.
+On exact numbers a cycle has these parts, in [`rattle/joint_modes/src/clock.rt`](../rattle/joint_modes/src/clock.rt):
 
 | Part | Steps at most, a motion of its own | With a timing |
 |---|---:|---:|
+| the enclosures, with their words | 425 | 425 |
 | the time, on exact numbers: `count · cycle`, or 128 bits of the clock after a change of the cycle time | 180 | 425, with the choice of the end |
-| the state (`read` and the time; `sample` of the clock) | 1,102,785; the clause says 1,110,000 | 2,433,354 |
-| whether the motion has ended (`ended`) | 28,193 | 530 |
-| the jerk, its rounding included (`jerk`) | 30,147 | 241,787 |
-| **the cycle (`follow_counted`)** | **1,168,340** | **2,675,671** |
-| the same for a motion with a way back: 31,000 more for each of the last three parts | 1,261,340 | 2,768,671 |
+| the state, whether the motion has ended and the jerk, its rounding included | 1,102,287: one walk | 2,673,961: a walk for the state and one for the jerk |
+| **the cycle (`follow_counted`)** | **1,103,137** | **2,674,811** |
+| the same for a motion with a way back: 60,000 more | 1,163,137 | 2,734,811 |
 
 Which of them applies is `steps-of` in [`rattle/controller/specs/Lib.antt`](../rattle/controller/specs/Lib.antt). A motion with a way back is
-followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/clock.rt), which asks each time whether the main part has begun. For a motion with a timing the enclosures are asked first. On exact numbers it takes at most 29,300 steps, nearly all of them one search
-for the end of the whole rounded up, which only a motion in whole cycles needs. The rest up to 31,000 is for the times of the main part, which can be one limb longer.
+followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/clock.rt), which asks first whether the main part has begun, on enclosures and where those do not tell on exact numbers. That takes at most 29,300 steps, nearly all of them one search
+for the end of the whole rounded up, which only a motion in whole cycles needs. Before the main part up to 29,000 more tell whether that has ended, and after its start its times can be one limb longer, for 1,340.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,095 steps, or 3,132 with a timing, and a sample of arbitrary words at most 6,456, or 7,774 for a shared motion.
+following cycle took at most 1,771 steps, or 3,114 with a timing (3,116 in a group), and a cycle on arbitrary words at most 6,463, or 15,160 for a shared motion.
 
 ### What these clauses do not say
 
-- `most`, `limbs` and `steps` say "at most". A `sample` of the clock that reports 0 words, a length
-  of 0 and 6 steps meets the clauses, and so does an exact path that leaves out the words of one search, or a search on enclosures that reports 1 wherever it stops without a word: the three are kept as **accepted** trials in
+- `most`, `limbs` and `steps` say "at most". A `read` of the clock that reports 0 words, a length
+  of 0 and 15 steps meets the clauses, and so does an exact path that leaves out the words of one search, or a search on enclosures that reports 1 wherever it stops without a word: the three are kept as **accepted** trials in
   [`tests/refused/cycle_refused.sh`](../tests/refused/cycle_refused.sh). Only the number of a search that returns a word is
   bound from both sides.
 - That the cycle's number of words is the sum of the searches for its state is read from
@@ -582,22 +579,22 @@ small moves under limits near `1e9`, changes down to `5e-324`, trajectories of a
 `plan` never returned, and every motion stopped within its first cycles. The checker fails on **any request** in a row that has to be free of them, and also when a
 row is missing, when a counter is stuck, when a cycle reports more than its proved limit, or when no counted cycle ran on exact numbers, which are the rare case.
 
-Result (2026-12-27; 6,792 cases, 40,689 rows; natively on x86-64):
+Result (2026-12-30; 12,792 cases, 45,633 rows; natively on x86-64):
 
 | Part | Cases | Calls | Requests for memory | Counted cycles that reported an exact number |
 |---|---:|---:|---:|---:|
-| `update` that follows | 2,818 | 200,598 | **0** | 1,367 |
-| `update` that follows after a protective stop | 1,906 | 71,480 | **0** | 734 |
+| `update` that follows | 2,818 | 200,598 | **0** | 324 |
+| `update` that follows after a protective stop | 1,906 | 71,480 | **0** | 9 |
 | a cycle of the loop for several joints that follows, three joints, each on its own motion | 2,818 | 200,598 | **0** | not reported |
-| the same, three joints that are to arrive together | 2,818 | 199,159 | **0** | 914 |
-| a sample of a shared motion of arbitrary words | 1,081 | 5,405 | **0** | 450 |
+| the same, three joints that are to arrive together | 2,818 | 199,159 | **0** | 862 |
+| a cycle on a shared motion of arbitrary words | 1,081 | 5,405 | **0** | 450 |
 | a cycle of a motion with a way back, planned in whole cycles, at its end and with a jerk past the largest number | 2 | 10 | **0** | 5 |
-| `sample` of the clock | 1,654 | 77,240 | **0** | 340 |
-| `ended`, and the same number of `sample` | 1,654 | 77,240 | **0** | not reported |
-| `jerk` | 1,654 | 77,240 | **0** | every call: it has no enclosures |
+| a cycle on a motion of arbitrary words or of `plan` | 1,654 | 77,240 | **0** | 311 |
+| `sample` | 1,654 | 77,240 | **0** | not reported |
+| `jerk` | 1,654 | 77,240 | **0** | not reported |
 | `duration` | 1,654 | 3,254 | **0** | not reported |
-| `protective_stop` (reported, not required) | 2,614 | 5,158 | 150,665, at most 1,707 in a call | |
-| `plan` (reported, not required) | 255 | 1,275 | 108,880, at most 211 in a call | |
+| `protective_stop` (reported, not required) | 2,614 | 5,158 | 228,155, at most 359 in a call | |
+| `plan` (reported, not required) | 255 | 1,275 | 3,825, at most 31 in a call | |
 
 The same test limits how often the [way back into the limits](math.md#decide-exactly-round-once) needs exact numbers (the part `way`): in 1 of 1000 of its steps at
 most, on 3,000 random starts, 1,000 round ones, 1,000 a hair past a limit and 1,000 at positions up to `1e15`. `back_counted` counts them in the call itself. It was 20 of 26,784 on
@@ -615,7 +612,7 @@ of `queries`, whose legs are handed out in vectors.
   width of its bracket.
 - **Numbers on the heap.** `replan`, `stop` and the checks of `motion::plan` compute with the vectors of `ramps::nat`. Each operation bounds
   the length of its result (`limbs`). The allocator's work is no step,
-  and a refusal by it aborts. `sample`, `duration`, `ended` and an `update` that follows do not use it.
+  and a refusal by it aborts. `sample`, `duration`, `jerk` and an `update` that follows do not use it.
 - **The planner in floats.** Every loop of `fast` has a range or a counter, as the table shows, and no number is given for a whole call.
 - **Several joints.** `plan_axes` and the planner for several joints are linear in a length that only `ffi` bounds, and no one
   number is given for a cycle of the loop for several joints.
