@@ -3,7 +3,7 @@
 //! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take.
 //!
 //! No joint is shorter than its one ramp. From the longest of these on, each step leaves one blocked stretch of a joint for good, and there are
-//! two for a joint. Each step is proved before it is taken, so the stretches themselves are trusted for nothing.
+//! two for a joint. Only a proved step is taken, so the stretches themselves are trusted for nothing.
 
 use pairs::once::{by, larger, minus, size};
 
@@ -90,24 +90,23 @@ fn ramps<level l>(all: &[Arch]) -> f64
 }
 
 /// Asks each joint once, from `time` on, and leaves each stretch that it finds. Nothing counts before `sure`, and `time` is no more than a
-/// rounding after it. If a step is not proved there is no answer.
+/// few roundings after it. A step that is not proved is not taken: the joint opens so soon that it can come already, or its motion will fail.
 #[inline(always)]
 #[total]
-fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> Option<(f64, f64)>
+fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> (f64, f64)
     where l >= 1, logic l
     requires { specs.Each-fits all.now × specs.Gone-by all.now sure time }
-    ensures swept { (r : _) → result ≡ Some r → specs.Gone-by all.now r.0 r.1 }
+    ensures swept { specs.Gone-by all.now result.0 result.1 }
 {
     let (mut sure, mut time) = (sure, time);
     for i in 0..all.len() {
         if let Some(to) = all[i].gap(time) {
-            if !all[i].shut(sure, to) {
-                return None;
+            if all[i].shut(sure, to) {
+                (sure, time) = (to, to);
             }
-            (sure, time) = (to, to);
         }
     }
-    Some((sure, time))
+    (sure, time)
 }
 
 /// The first time that all joints can take, and their motions.
@@ -120,14 +119,15 @@ pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
     ensures same { length out.new ≡ length out.old }
 {
     let least = ramps(all);
-    let (mut sure, mut time) = (least, by(1.0000000000000004, least));
+    // More than `least` takes off, so that the longest ramp fits.
+    let (mut sure, mut time) = (least, by(1.0000000000000018, least));
     if !(sound(time) & (time >= 0.0) & (time <= 8192.0)) {
         return None;
     }
     // Two stretches for a joint, so no more sweeps than that find one.
     'steps: for _ in 0..all.len() {
         for _ in 0..2usize {
-            let next = sweep(all, sure, time)?;
+            let next = sweep(all, sure, time);
             let still = next.1 == time;
             (sure, time) = next;
             if still {

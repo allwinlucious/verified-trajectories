@@ -494,6 +494,7 @@ pub mod one_answer;
 pub mod one_check;
 pub mod pace;
 pub mod parabola;
+pub mod parabola_group;
 pub mod plain;
 pub mod plain_answer;
 pub mod plain_check;
@@ -1094,6 +1095,7 @@ use crate::plain_near::{ added, beyond, course, hair, joined, product, scaled };
   × specs.Tolerance p.now k }
   requires fits { specs.Leaning-Fits p.now up down }
   ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) time m }
+  ensures ends { (m : _) → result ≡ Some m → m.end ≡ p.now.vf }
 #[total] pub fn least<level l>(p: &Plain, up: f64, down: f64, k: f64) -> Option<Bow>
   where l >= 1, logic l
   requires { specs.Sane p.now
@@ -1101,6 +1103,43 @@ use crate::plain_near::{ added, beyond, course, hair, joined, product, scaled };
   requires fits { specs.Leaning-Fits p.now up down }
   ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) m.time m }
   ensures least { (m : _) → result ≡ Some m → specs.Bow-Least up down k (specs.request p.now) m.time }
+
+== rattle/fast/src/parabola_group.rt
+#![dialect(Rust)]
+use pairs::once::{ by, larger, minus, size };
+use crate::one_check::sound;
+use crate::parabola::{ self, Bow };
+use crate::plain_check::Plain;
+#[derive(Copy, Clone, Drop)] pub struct Arch { pub p: Plain, pub up: f64, pub down: f64, pub k: f64, pub gaps:
+  [(f64, f64); 2], }
+impl Arch {
+  #[inline(always)] #[total] pub fn new(p: &Plain, up: f64, down: f64, k: f64) -> Arch
+    ensures same { (result.p ≡ p.now)
+    × (result.up ≡ up)
+    × (result.down ≡ down)
+    × (result.k ≡ k) }
+  #[inline(always)] #[total] pub fn least<level l>(&self) -> f64
+    where l >= 1, logic l
+    requires { specs.Arch-Fits self.now }
+    ensures least { specs.Lasts result
+    × specs.Arch-Least self.now result }
+  #[inline(always)] #[total] pub fn gap(&self, time: f64) -> Option<f64>
+  #[inline(always)] #[total] pub fn shut<level l>(&self, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Arch-Fits self.now }
+    ensures shut { result ≡ true → specs.Lasts to
+    × specs.Arch-Shut self.now from to }
+  #[inline(always)] #[total] pub fn moves(&self, time: f64) -> Option<Bow>
+    requires { specs.Arch-Fits self.now }
+    ensures lands { (m : _) → result ≡ Some m → specs.Arch-Lands self.now time m }
+}
+#[total] pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
+  where l >= 1, logic l
+  requires { specs.Each-fits all.now
+  × (length out.old ≡ length all.now) }
+  ensures lands { (t : _) → result ≡ Some t → specs.Each-lands all.now out.new t }
+  ensures first { (t : _) → result ≡ Some t → specs.First-of all.now t }
+  ensures same { length out.new ≡ length out.old }
 
 == rattle/fast/src/plain.rt
 #![dialect(Rust)]
@@ -26462,6 +26501,9 @@ pub mod Parabola
 pub from Rattle.fast.specs.Parabola use Bow-Arrives, Bow-Away, Bow-Behind, Bow-Brief, Bow-Brisk, Bow-Drives,
   Bow-Ending, Bow-Far, Bow-Lands, Bow-Least, Bow-Left, Bow-Long, Bow-Lost, Bow-Miss, Bow-Short, Bow-Shut,
   Bow-Side, Bow-Slow, Bow-Soon, Bow-Speeds, Counted-by, Slips, Tolerance, ended-at, lost-by
+pub mod ParabolaGroup
+pub from Rattle.fast.specs.ParabolaGroup use Arch-Counts, Arch-Fits, Arch-Lands, Arch-Least, Arch-Shut,
+  Each-counts, Each-fits, Each-lands, Each-lands-until, First-of, Gone-by, None-before
 
 == rattle/fast/specs/Near.antt
 from Prim.Native.Nat use ◌^◌, ℕ
@@ -28255,6 +28297,66 @@ Bow-Speeds c ramp =
   × (Normal ramp
   × (𝟘 ≤ exact ramp)
   × (exact ramp ≤ power 32))
+
+== rattle/fast/specs/ParabolaGroup.antt
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use List, Some, length, ◌≡◌
+from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Shut, Counted-by, Tolerance
+from Rattle.fast.specs.Plain use Lasts, Sane, request
+from Rattle.fast.specs.PlainGroup use Leaning-Fits
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.types use parabola-Bow, parabola_group-Arch
+from Rattle.pairs.specs use part
+from native.List use get_elem?
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use 𝟘, nat, ◌*◌, ◌-◌, ◌≤◌
+abbrev pub Arch-Fits : parabola_group-Arch → Type 0
+Arch-Fits x =
+  Sane x.p
+  × Tolerance x.p x.k
+  × Leaning-Fits x.p x.up x.down
+abbrev pub Arch-Counts : parabola_group-Arch → ℝ → Type 1
+Arch-Counts x s =
+  Counted-by (val x.up) (val x.down) (val x.k) 𝟘 (request x.p) s
+abbrev pub Arch-Least : parabola_group-Arch → Float → Type 1
+Arch-Least x t =
+  (s : ℝ) → Arch-Counts x s → C.◌≤◌ (real (val t)) s
+abbrev pub Arch-Shut : parabola_group-Arch → (from to : Float) → Type 1
+Arch-Shut x from to =
+  (s : ℝ) → C.◌≤◌ (real (val from)) s → C.◌≤◌ s (real (val to)) → ¬ (Arch-Counts x s)
+abbrev pub Arch-Lands : parabola_group-Arch → Float → parabola-Bow → Type 0
+Arch-Lands x t m =
+  Bow-Lands x.up x.down x.k (request x.p) t m
+  × (m.end ≡ x.p.vf)
+abbrev pub Each-fits : List parabola_group-Arch → Type 0
+Each-fits all =
+  (i : ℕ) (x : parabola_group-Arch) → get_elem? all i ≡ Some x → Arch-Fits x
+abbrev pub Each-counts : List parabola_group-Arch → ℝ → Type 1
+Each-counts all s =
+  (i : ℕ) (x : parabola_group-Arch) → get_elem? all i ≡ Some x → Arch-Counts x s
+abbrev pub None-before : List parabola_group-Arch → Float → Type 1
+None-before all t =
+  (s : ℝ) → C.◌≤◌ (real 𝟘) s → Each-counts all s → C.◌≤◌ (real (val t)) s
+abbrev pub Gone-by : List parabola_group-Arch → (sure time : Float) → Type 1
+Gone-by all sure time =
+  Lasts sure
+  × Lasts time
+  × ((nat 1 - part 48) * val time ≤ val sure)
+  × None-before all sure
+abbrev pub First-of : List parabola_group-Arch → Float → Type 1
+First-of all t =
+  (s : ℝ) → C.◌≤◌ (real 𝟘) s → Each-counts all s → C.◌≤◌ (real ((nat 1 - part 48) * val t)) s
+abbrev pub Each-lands-until : List parabola_group-Arch → List parabola-Bow → Float → ℕ → Type 0
+Each-lands-until all out t n =
+  (i : ℕ) (x : parabola_group-Arch) (m : parabola-Bow) → i <ℕ n → get_elem? all i ≡ Some x → get_elem? out i ≡
+  Some m → Arch-Lands x t m
+abbrev pub Each-lands : List parabola_group-Arch → List parabola-Bow → Float → Type 0
+Each-lands all out t =
+  Each-lands-until all out t (length all)
 
 == rattle/fast/specs/Plain.antt
 from Prim.Native.Nat use ◌^◌, ℕ
