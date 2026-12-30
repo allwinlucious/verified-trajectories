@@ -7,7 +7,7 @@ from Rattle.attack_outside_joints.crate.needs use
     waiting-impatient-returns-goal, waiting-unfollowed-returns-then-is_none-goal, waiting-unfollowed-rounded-requires-clause-positive-goal
 from Rattle.attack_outside_joints.specs use At-some-waits
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use Apart-at, Arranged, bare, den, num, Proper, Refused
+from Rattle.group_motion.specs use Apart-at, Arranged, bare, den, num, First-refused, inputs, lines, Proper, Refused
 from Rattle.fast.specs.Group use Binary64
 from Rattle.group_motion.specs.Lines use key, part
 from Rattle.group_motion.specs.Pace use Left
@@ -16,9 +16,9 @@ from RattleFloats.Support.Numbers use pow_mono, pow_pos
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from RattleFloats.Proofs.Fractions use //_mono
-from Rattle.group_motion.types use AtLeast, Cycles, Fastest, group-Pace, group-Plan, line-Member
-from Rattle.joint_modes.specs use free, lonely, Motions-at, unwaited
-from Rattle.joint_modes.types use joints-Joint, joints-Plan
+from Rattle.group_motion.types use AtLeast, Cycles, Fastest, group-Pace, group-Plan, line-Error, line-Member, InvalidInput as Unfit, LimitRange as Outranged, Line as Unlined, TrajectoryDuration as Overlong
+from Rattle.joint_modes.specs use Fails, Motions-at, Place, Stuck-at, Unplanned, boundless-at, crowd, free, lonely, no-group, unwaited, waiting
+from Rattle.joint_modes.types use joints-Error, joints-Joint, joints-Plan, InvalidInput as Invalid
 from Rattle.motion.specs.Lemmas.Facts use to_path
 from Rattle.motion.specs use Rounded, value
 from Rattle.motion.specs.Lemmas.Rounding use toward-one
@@ -35,7 +35,7 @@ from RattleFloats.Proofs.Compare use eq_iff
 from RattleFloats.Proofs.FloatOps use val-zero
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, List, None, Ok, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?, replicate
 from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌
 from std.Bool use false≢true
@@ -95,6 +95,37 @@ too-long-in-range is ws pace h = h.1
 pub no-invalid-group : (is : List input-Input) (ws : List Pair) (pace : group-Pace) → Proper pace → 0 < length is → ¬ (Refused is ws pace InvalidInput None)
 no-invalid-group is ws pace proper some (_, inl off) = off proper
 no-invalid-group is ws pace proper some (_, inr none) = absurd (grind (some, none))
+
+-- Nor is a joint named for its line if no other one has to stay on it.
+pub no-split-alone : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (n : Option ℕ) → lines ms ≤ₙ 1 → ¬ (Arranged ms ws pace (Err (record { error = Unlined; joint = n })))
+no-split-alone ms ws pace None few h = h.lower
+no-split-alone ms ws pace (Some n) few h = omega only (few, h.lower.0)
+
+-- Without a line a setting out of range has one error, unless a joint has one of its own: that of the setting, or that of a joint which the group does not take.
+abbrev Named-by-setting : List joints-Joint → joints-Error → Option ℕ → Type 1
+Named-by-setting js e n =
+    ◌⊎◌ {1, 0} (Fails js e n)
+      (((e ≡ Invalid) × (n ≡ None)) ⊎ ((m k : ℕ) × (n ≡ Some m) × Place js k m × First-refused (inputs (crowd js)) k))
+
+pub setting-is-named : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (e : joints-Error) (n : Option ℕ) → ¬ (Proper pace) → lines (crowd js) ≤ₙ 1
+    → Stuck-at js ws pace e n → Named-by-setting js e n
+setting-is-named js ws pace e n out few (inl h) = inr (inl (h.lower.1, h.lower.2))
+setting-is-named js ws pace e n out few (inr (inl fails)) = inl fails
+setting-is-named js ws pace e n out few (inr (inr (_, _, inl (_, _, _, is, _)))) = absurd (out (free-in-range pace is))
+setting-is-named js ws pace e n out few (inr (inr (_, _, inr h))) = go n h.lower.0 h.lower.1 h.lower.3
+  where
+    many : {A : Type 1} → 1 < lines (crowd js) → A
+    many two = absurd (omega only (few, two))
+    go : (n : Option ℕ) (e' : line-Error) → e ≡ no-group (boundless-at js n) e' → Unplanned js (waiting js ws) pace e' n → Named-by-setting js e n
+    go None Unfit is h = inr (inl (is, refl))
+    go None Overlong is (inl (_, (_, proper, _))) = absurd (out proper)
+    go None Overlong is (inr (_, _, _, _, _, (two, _, _, _, _), _, _)) = many two
+    go None Outranged is (_, _, _, _, (two, _, _, _, _), _) = many two
+    go None Unlined is h = absurd h
+    go (Some m) Unfit is (k, place, first) = inr (inr (m, k, refl, place, first))
+    go (Some m) Overlong is (k, place, h) = absurd h
+    go (Some m) Outranged is (k, place, (_, (_, proper, _))) = absurd (out proper)
+    go (Some m) Unlined is (k, place, (two, _, _)) = many two
 
 -- A joint that begins after the wait w has what w leaves of the common time t for its main part, the largest number d. What the wait and that part take
 -- together is t again, rounded up: every joint has the same duration, the same word.
