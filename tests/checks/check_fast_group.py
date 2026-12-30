@@ -267,6 +267,40 @@ def fresh(rng, kind, jerk, first):
             return x
 
 
+def mixed(planner, joints):
+    """The code of the planner for joints of both kinds, all its answers, and whether they are under raised limits."""
+    n = len(joints)
+    moves, ramps, waits, cycles, tries = (Move * n)(), (Ramps * n)(), (ctypes.c_double * (2 * n))(), ctypes.c_double(), ctypes.c_uint32()
+    code = planner.call("fast_mixed_group", joints, moves, ramps, ctypes.c_size_t(n), waits, ctypes.c_size_t(2 * n), ctypes.c_double(0), ctypes.c_double(0),
+                        ctypes.byref(cycles), ctypes.byref(tries))
+    return code, moves, ramps, tries.value == 2
+
+
+def written_twice(planner, rng, count):
+    """How often limits that are written out for both directions, and equal, change an answer; and what is wrong where the group gets raised limits
+    beside a joint that keeps its own, since these differ by direction."""
+    wrong, raised = 0, 0
+    jump = [0, 1, 0, .37499999999996, .5, 0, 1, 1, INF]
+    for i in range(count):
+        kind, many = rng.choice(KINDS[:3]), rng.choice((1, 2, 3))
+        joints = (Joint * many)(*[joint(jump if i == 0 else fresh(rng, kind, rng.random() < .5, False)) for _ in range(many)])
+        twice = (Joint * many)(*joints)
+        for q in twice:
+            q.limits.v_min, q.limits.a_min = -q.limits.v_max, -q.limits.a_max
+        a, b = mixed(planner, joints), mixed(planner, twice)
+        wrong += a[0] != b[0] or bytes(a[1]) + bytes(a[2]) != bytes(b[1]) + bytes(b[2]) or (i == 0 and (a[0] != 0 or not a[3]))
+        raised += a[3]
+    for fall in (0.0, -1.0):
+        own = joint([0, 0, 0, .05, 0, 0, 10, 1, INF])
+        own.limits.v_min, own.limits.a_min = -5.0, fall
+        code, _, ramps, over = mixed(planner, (Joint * 2)(joint(jump), own))
+        r = ramps[1]
+        speed, t1, t2, t3 = F(r.w), F(r.t1), F(r.t2), F(r.t3)
+        far = abs(speed * (t1 + t3) / 2 + speed * t2 - F(.05)) > 8 * abs(speed) * F(r.time) / 2 ** 53
+        wrong += code != 0 or not over or far or max(abs(t1 - abs(speed)), abs(t3 - abs(speed))) > abs(speed) / 2 ** 51
+    return wrong, raised
+
+
 def main():
     count, seed = [int(x) for x in sys.argv[2:4]] + [20000, 1][len(sys.argv) - 2:]
     if count < 1:
@@ -303,6 +337,10 @@ def main():
         if code or not answers[0].time <= time * (1 + 2.0 ** -38) + 2.0 ** -40 or bad_answer(planner, joints, answers, True):
             failed = True
             print("a detour or no right answer for", what)
+
+    wrong, raised = written_twice(planner, rng, count)
+    failed |= wrong > 0
+    print("limits for both directions,", wrong, "wrong of", count + 2, "groups,", raised, "under raised limits")
 
     for jerk in (True, False):
         for kind in KINDS:
