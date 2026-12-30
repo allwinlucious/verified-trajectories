@@ -28,7 +28,7 @@ from Rattle.fast.crate.proofs.PlainRamp use undo
 from Rattle.fast.crate.proofs.PlainSide use grown
 from Rattle.fast.crate.proofs.PlainWords use difference_size
 from Rattle.fast.crate.proofs.PlainPlan use apart
-from Rattle.fast.specs.Clause use Ask, Asks-for, NoLater, places, Right, smaller, speeds, table, words
+from Rattle.fast.specs.Clause use Ask, Asks-for, NoLater, places, Right, smaller, speeds, table, Within as Counts-within, words
 from Rattle.fast.specs.Group use Told
 from Rattle.fast.specs.Lemmas.Floats use divided, divided_low, product
 from Rattle.fast.specs.Near use Answered, Done, forwards, Lasts-as, Planned, Planned-raised, row-lasts, Time-of
@@ -331,7 +331,7 @@ one-judge-unbeaten-requires k = held _ _ _ k.in-Ok.field-0 (k.accept-s.ensures.a
 
 -- ---- From rest to rest
 
-still_side : (q : Ask) → q.u ≡ 𝟘 → q.b ≡ 𝟘 → q.w ≡ 𝟘 → q.f ≡ 𝟘 → (down back : Bool) → let σ = side q down back in
+pub still_side : (q : Ask) → q.u ≡ 𝟘 → q.b ≡ 𝟘 → q.w ≡ 𝟘 → q.f ≡ 𝟘 → (down back : Bool) → let σ = side q down back in
     (σ.l ≡ 𝟘) × (σ.r ≡ 𝟘) × (σ.b ≡ 𝟘) × (σ.f ≡ 𝟘) × (σ.x ≡ nat 2 * turned down (q.d * (q.j * q.j)))
 still_side q u0 b0 w0 f0 down back = subst (λ q. let σ = side q down back in (σ.l ≡ 𝟘) × (σ.r ≡ 𝟘) × (σ.b ≡ 𝟘) × (σ.f ≡ 𝟘) × (σ.x ≡ nat 2 * turned down (q.d * (q.j * q.j))))
     (λ i. record { d = q.d; u = sym u0 i; b = sym b0 i; w = sym w0 i; f = sym f0 i; v = q.v; a = q.a; j = q.j }) (by q.d q.v q.a q.j down back)
@@ -468,9 +468,10 @@ still_speeds q rest = subst (λ z. smaller q.v z ≤ 𝟘) (sym nothing) (least 
         by true is = leb→≤ x 𝟘 (subst Holds-true (sym is) tt)
         by false _ = lin tt (reify atom) unfold follows in tt
 
--- Between two states at rest an answer may miss nothing.
-rest_unbeaten : (q : Ask) → Sound q → (down : Bool) → Still q down → (T L : ℝ) → Quickest q T → C.◌≤◌ C.𝟘 T → C.◌≤◌ (C.◌*◌ (real q.j) L) (C.◌+◌ T (C.◌*◌ (C.rat (part 50)) T)) → NoLater table q L
-rest_unbeaten q sound down rest T L quickest T0 long x y s path (_, miss-speed, miss-way) =
+-- Between two states at rest a motion that counts misses nothing.
+pub rest_exact : (q : Ask) → (down : Bool) → Still q down → (x y s : ℝ) → Motion (C.◌+◌ (real q.d) x) (real q.u) (real q.b) (C.◌+◌ (real q.w) y) (real q.f) (real q.v) (real q.a) (real q.j) s
+    → Counts-within table q (3 // 4) s x y → Motion (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s
+rest_exact q down rest x y s path (_, miss-speed, miss-way) =
     let s0 = path.3 in
     let none = still_speeds q rest in
     let y0 : C.◌≤◌ (C.abs y) C.𝟘 = elim miss-speed [
@@ -481,8 +482,19 @@ rest_unbeaten q sound down rest T L quickest T0 long x y s path (_, miss-speed, 
         | inl h ↦ RL.lin (RL.◌&◌ h.0 (RL.◌✕◌ (rat_mono (3 // 4 * (part 43 * speeds q)) 𝟘 (lin none (reify atom) unfold follows in tt)) s0)) (reify RL.atom) unfold RL.follows in tt
         | inr h ↦ RL.lin (RL.◌&◌ h.0 (rat_mono (3 // 4 * 𝟘) 𝟘 (lin tt (reify atom) unfold follows in tt))) (reify RL.atom) unfold RL.follows in tt
       ] in
-    let path' = subst (λ z. Motion z (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s) (unmoved (real q.d) x x0)
-                  (subst (λ z. Motion (C.◌+◌ (real q.d) x) (real q.u) (real q.b) z (real q.f) (real q.v) (real q.a) (real q.j) s) (unmoved (real q.w) y y0) path) in
+    subst (λ z. Motion z (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s) (unmoved (real q.d) x x0)
+                  (subst (λ z. Motion (C.◌+◌ (real q.d) x) (real q.u) (real q.b) z (real q.f) (real q.v) (real q.a) (real q.j) s) (unmoved (real q.w) y y0) path)
+  where
+    unmoved : (a z : ℝ) → C.◌≤◌ (C.abs z) C.𝟘 → C.◌+◌ a z ≡ a
+    unmoved a z small =
+        let (one, two) = of_abs_le _ _ small in
+        ≤_antisymmᵣ _ _ (RL.lin two (reify RL.atom) unfold RL.follows in tt) (RL.lin one (reify RL.atom) unfold RL.follows in tt)
+
+-- Between two states at rest an answer may miss nothing.
+rest_unbeaten : (q : Ask) → Sound q → (down : Bool) → Still q down → (T L : ℝ) → Quickest q T → C.◌≤◌ C.𝟘 T → C.◌≤◌ (C.◌*◌ (real q.j) L) (C.◌+◌ T (C.◌*◌ (C.rat (part 50)) T)) → NoLater table q L
+rest_unbeaten q sound down rest T L quickest T0 long x y s path counts =
+    let s0 = path.3 in
+    let path' = rest_exact q down rest x y s path counts in
     let (i, ji) = inverse_of q sound in
     let best = (quickest i ji).1 s path' in
     let j0 : C.◌≤◌ C.𝟘 (real q.j) = RL.lin (jerk_pos q sound) (reify RL.atom) unfold RL.follows in tt in
@@ -490,11 +502,7 @@ rest_unbeaten q sound down rest T L quickest T0 long x y s path (_, miss-speed, 
     let A : C.◌≤◌ T (C.◌*◌ (real q.j) s) = RL.lin (RL.◌&◌ (RL.◌✕◌ j0 best) (RL.multiple T (RL.of_≡ ji))) (reify RL.atom) unfold RL.follows in tt in
     let B : C.◌≤◌ (C.◌*◌ (real q.j) L) (C.◌*◌ (C.rat (nat 1 + part 50)) (C.◌*◌ (real q.j) s)) = RL.lin (RL.◌&◌ long A) (reify RL.atom) unfold RL.follows in tt in
     RL.lin (RL.◌&◌ (RL.◌&◌ (RL.◌✕◌ i0' B) s0) (RL.◌&◌ (RL.multiple L (RL.of_≡ ji)) (RL.multiple s (RL.of_≡ ji)))) (reify RL.atom) unfold RL.follows in tt
-  where
-    unmoved : (a z : ℝ) → C.◌≤◌ (C.abs z) C.𝟘 → C.◌+◌ a z ≡ a
-    unmoved a z small =
-        let (one, two) = of_abs_le _ _ small in
-        ≤_antisymmᵣ _ _ (RL.lin two (reify RL.atom) unfold RL.follows in tt) (RL.lin one (reify RL.atom) unfold RL.follows in tt)
+
 
 mod _ (o : ℚ) (q : Ask) (s : level-Sums) (sound : Sound q) (holds : Holds o q s) (v0 v : level-View) (at : one_check-Stretch) (t : Pair)
     (rest : Still q v0.down) (sees0 : Sees q v0) (onward : Ordered (Side-of q v0) → Enters (Side-of q v0) (val (bits 0)) → at.why ≡ 0 → Goes q v at) (why : at.why ≡ 0)
