@@ -1,4 +1,4 @@
-"""Motion planning over the proved solvers: `plan` one joint, or `plan_axes` several, then `sample`.
+"""Motion planning over a proved planner: `plan` one joint, or `plan_axes` several, then `sample`.
 
     import motion
     trajectory = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=2, j_max=10)
@@ -897,8 +897,8 @@ def span(motions):
     `motions` is what `plan_joints` or `plan_axes` returned, or any other list of trajectories, at least one, that start together.
     It is read to its end first, so an iterator has to end.
     `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
-    is off or at its target already, which ends at 0. The joints of a moving group have the same duration, as the same number.
-    Those of a group from rest to rest arrive together too, but their durations can differ by rounding: do not ask
+    is off or at its target already, which ends at 0. The joints of a group of `plan_joints` have the same duration, as the same number.
+    Those of `plan_axes` arrive together too, but their durations can differ by rounding: do not ask
     first == last to learn whether joints arrived together. The motions are compared exactly.
     """
     motions = _items("motions", motions)
