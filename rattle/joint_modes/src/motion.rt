@@ -2,12 +2,9 @@
 
 // The motion of one joint among several: a trajectory of its own, or one that takes the common duration of its group.
 
-use crate::clock::cycled;
 use group_motion::group::Pace;
-use motion::cycles;
-use motion::input::{Error, State};
+use motion::input::Error;
 use motion::sample::{self, Trajectory};
-use ramps::fixed::{at_most, blank, set_constant, set_decode, set_times};
 use ramps::nat::{D, decode};
 use shared_motion::sample::{self as shared, Shared};
 
@@ -17,33 +14,6 @@ const ONE: u64 = 4607182418800017408;
 pub enum Motion {
     Own(Trajectory),
     Shared(Shared),
-}
-
-/// The state at the time t ≥ 0, as `motion::sample::sample` and `shared_motion::sample::sample` give it.
-#[total]
-pub fn sample(motion: &Motion, t: f64) -> Result<State, Error>
-    ensures { specs.Sampled motion.now t result }
-{
-    match motion {
-        Motion::Own(x) => sample::sample(x, t),
-        Motion::Shared(x) => shared::sample(x, t),
-    }
-}
-
-/// The state at the time count · cycle, a product that is not rounded.
-#[total]
-pub fn sample_cycle(motion: &Motion, count: u64, cycle: f64) -> Result<State, Error>
-    ensures exact { specs.SampledCycle motion.now count cycle result }
-    ensures bounds { specs.CycleBounds motion.now count cycle result }
-    ensures arrives { specs.CycleArrives motion.now count cycle result }
-{
-    if let Some(state) = cycled(motion, count, cycle) {
-        return Ok(state);
-    }
-    match motion {
-        Motion::Own(x) => cycles::sample_cycle(x, count, cycle),
-        Motion::Shared(x) => shared::sample_cycle(x, count, cycle),
-    }
 }
 
 /// The duration in seconds. The common duration of a group is one binary64 number, that of a joint's own motion is rounded toward zero.
@@ -77,29 +47,5 @@ pub fn rate(motion: &Motion) -> u64
     match motion {
         Motion::Own(x) => x.j,
         Motion::Shared(_) => ONE,
-    }
-}
-
-/// Whether the motion has ended by the time count · cycle, compared exactly.
-#[total]
-pub fn ended(motion: &Motion, count: u64, cycle: f64) -> bool
-    ensures { result ≡ true → specs.Ended motion.now count cycle }
-    ensures back { result ≡ false → specs.Underway motion.now count cycle }
-{
-    match motion {
-        Motion::Own(x) => cycles::ended(x, count, cycle),
-        Motion::Shared(x) => {
-            let mut end = blank();
-            let mut n = blank();
-            let mut step = blank();
-            let mut time = blank();
-            // Nobody asks for the steps here.
-            let mut work = 0;
-            set_decode(&mut end, x.t, &mut work);
-            set_constant(&mut n, count, 0, &mut work);
-            set_decode(&mut step, cycle.to_bits(), &mut work);
-            set_times(&mut time, &n, &step, &mut work);
-            at_most(&end, &time, &mut work)
-        }
     }
 }

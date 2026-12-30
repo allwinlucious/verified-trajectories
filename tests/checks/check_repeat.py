@@ -123,6 +123,25 @@ def joints_job(library, joints, *settings):
     return run
 
 
+def moves_job(library, joints, *settings):
+    """All joints of a plan in one call of motion_moves_sample, or None if the library is from before this function."""
+    def run():
+        if not hasattr(library, "motion_moves_sample"):
+            return None
+        sample = library.motion_moves_sample
+        sample.restype = ctypes.c_uint32
+        sample.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double, ctypes.c_void_p, ctypes.c_size_t]
+        record = Record()
+        count = len(joints)
+        raw = room(motion._Move * count)
+        library.motion_plan_joints(motion._requests(joints), count, ctypes.byref(motion._Settings(*settings)), raw, count, None, None)
+        for t in (0.0, 0.3, 1e9):
+            states = room(motion._State * count)
+            record.call(sample(raw, count, t, states, count), states)
+        return record.done()
+    return run
+
+
 def stop_job(library, state, limits):
     def run():
         record = Record()
@@ -264,6 +283,7 @@ def jobs(library):
             out.append((f"axes {i} line {line}", axes_job(library, m, line)))
     for i, joints in enumerate(itertools.chain(check_joint_modes.FIXED, check_joint_modes.calls(rng, 60))):
         out.append((f"joints {i}", joints_job(library, joints)))
+        out.append((f"moves {i}", moves_job(library, joints)))
         if not isinstance(check_joint_modes.expected(joints), set) and i % 3 == 0:
             out.append((f"loop {i}", joint_loop_job(library, joints, 2.0 ** -7, (0.25, 0.0, 0.0))))
     for i in range(40):
@@ -445,13 +465,13 @@ def one_answer(library, made, rng):
         record.call(library.motion_controller_init(ctypes.byref(memory), 2.0 ** -7))
         for k in range(12):
             if k == 9:
-                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.motion)
+                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.place[0].now.motion)
             out, timing, asked = room(online._Output), online._Timing(least, whole), junk(rng, now)
-            if rng and memory.mode == online._STOPPING:  # then nothing is read
+            if rng and memory.head.mode == online._STOPPING:  # then nothing is read
                 ctypes.memmove(ctypes.byref(asked), rng.randbytes(ctypes.sizeof(asked)), ctypes.sizeof(asked))
                 timing = online._Timing(math.nan, rng.getrandbits(64))
             code = library.motion_controller_update_timed(ctypes.byref(memory), ctypes.byref(asked), ctypes.byref(timing), ctypes.byref(out))
-            if record.call(code, out, memory.motion) == 0 and memory.mode != online._STOPPING:
+            if record.call(code, out, memory.place[0].now.motion) == 0 and memory.head.mode != online._STOPPING:
                 now.current = out.state
     return *record.done(), planned, not any(record.codes[loops:])
 

@@ -66,19 +66,120 @@ Ramp q r =
     ((q.u ≤ q.w) × (r ≡ x)) ⊎ ((q.w ≤ q.u) × (r ≡ 𝟘 - x))
 
 -- The target is past the end of that ramp in the direction of the first ramp, by more than a part of the terms.
-abbrev pub Past : Plain-Ask → Bool → Type 0
-Past q up =
+abbrev pub Gap : ℚ → Plain-Ask → Bool → Type 0
+Gap n q up =
     let ad = q.a * q.d in
-    let least = part 72 * (half q + size ad) in
+    let least = n * (half q + size ad) in
     (r : ℚ) → Ramp q r → cond up (least < ad - r) (least < r - ad)
 
+abbrev pub Past : Plain-Ask → Bool → Type 0
+Past = Gap (part 72)
+
+-- The target is behind the start, and the speed at both ends the same. Then the first ramp goes against that speed, however short the way is.
+abbrev pub Backwards : Plain-Ask → Bool → Type 0
+Backwards q up = (q.u ≡ q.w) × cond up ((𝟘 < q.a * q.d) × (q.u ≤ 𝟘)) ((q.a * q.d < 𝟘) × (𝟘 ≤ q.u))
+
 abbrev pub Plain-Sides : plain_check-Plain → plain_check-Side → Type 0
-Plain-Sides p s = s.direct ≡ false → s.why ≡ 0 → Past (request p) s.up
+Plain-Sides p s = s.direct ≡ false → s.why ≡ 0 → Past (request p) s.up ⊎ Backwards (request p) s.up
+
+-- Far from the end of the one ramp the errors of the pairs do not count.
+abbrev pub Far : Plain-Ask → Bool → Type 0
+Far q up = Gap ((15 // 16) * part 40) q up ⊎ Backwards q up
+
+abbrev pub Plain-Far : plain_check-Plain → plain_check-Side → Type 0
+Plain-Far p s = s.direct ≡ false → s.near ≡ false → Far (request p) s.up
+
+-- All speeds together.
+abbrev pub spread : (b c w : ℚ) → ℚ
+spread b c w = w + size b + size c
+
+-- The speeds b and c at the ends, w the one between the ramps, v its limit, and P the time with the two speeds back in it, all times multiplied by the
+-- acceleration and turned so that the first ramp goes up. g is what w * w is without a hold.
+pub record Peaked (b c w v g P : ℚ) : Type 0 where
+  pub w0 : 𝟘 ≤ w
+  pub w_top : w ≤ (nat 1 + part 80) * v
+  pub b_top : size b ≤ v
+  pub c_top : size c ≤ v
+  pub b_up : b ≤ w
+  pub c_up : c ≤ w
+  pub long : (9 // 8) * part 42 * spread b c w ≤ P - b - c
+  pub line : size (P * w - (g + w * w)) ≤ part 97 * (w * (P - b - c) + nat 4 * (spread b c w * spread b c w))
+
+-- The same for the way d at the acceleration a in the time t. twice is no more than the sum of the two sides of the exact peak.
+pub record Plain-Shape (b c d w v a t : ℚ) : Type 0 where
+  pub P : ℚ
+  pub twice : ℚ
+  pub peaked : Peaked b c w v ((1 // 2) * (b * b + c * c) + a * d) P
+  pub kind : (P ≡ w + w) ⊎ (w ≡ v)
+  pub low : part 202 ≤ w
+  pub apart : ((c ≤ b) × (b * b + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d))
+      ⊎ (((b ≤ c) × (c * c + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d)) ⊎ ((b ≡ c) × (b ≤ 𝟘) × (𝟘 < a * d)))
+  pub time : size (a * t - (P - b - c)) ≤ (4 // 5) * part 98 * (P - b - c + spread b c w)
+  pub least : ((twice ≤ 𝟘) ⊎ (twice * twice ≤ nat 4 * ((1 // 2) * (b * b + c * c) + a * d)))
+      ⊎ ((v * v ≤ (1 // 2) * (b * b + c * c) + a * d) × (twice * v ≤ (1 // 2) * (b * b + c * c) + a * d + v * v))
+  pub half_of : w + w ≤ (nat 1 + part 30) * twice
+  pub close : P ≤ twice + part 57 * (P - b - c)
+
+abbrev pub Plain-Shaped : plain_check-Plain → plain_check-Peak → Type 0
+Plain-Shaped p k =
+    let q = request p in
+    let turn : ℚ → ℚ = λ x. cond k.down (neg x) x in
+    k.direct ≡ false → k.near ≡ false → Normal k.w × Plain-Shape (turn q.u) (turn q.w) (turn q.d) (turn (exact k.w)) q.v q.a (exact k.time)
 
 abbrev pub Plain-Timed : plain_check-Plain → plain_check-Peak → Type 1
 Plain-Timed p k =
     let q = request p in
     Normal k.time × ((T : ℝ) × (Plain-Fastest q T ⊎ Plain-Soonest q T) × About (part 57) T (exact k.time))
+
+-- ---- The words of the fastest motion
+
+abbrev pub Rated : Float → Type 0
+Rated a = IsFinite a × Ranged (val a)
+
+-- r is 1 / a up to its rounding.
+abbrev pub Reciprocal : Float → Float → Type 0
+Reciprocal a r = IsFinite r × (size (val r * val a - nat 1) ≤ part 52)
+
+abbrev pub Plain-Pairs : plain_check-Peak → Type 0
+Plain-Pairs k = Within 520 k.time × Within 205 k.w
+
+-- r is what a rounding with the error e leaves of t, or 0 where t is not above 0 by more than that.
+abbrev pub Cut : (e r t : ℚ) → Type 0
+Cut e r t = (𝟘 ≤ r) × ((size (r - t) ≤ e) ⊎ ((r ≡ 𝟘) × (t ≤ e)))
+
+abbrev pub Plain-First : Pair → Float → Float → Float → Type 0
+Plain-First change more a r =
+    let t = exact change + val more in
+    IsFinite r × Cut (part 53 * size t + part 101 * size (exact change) + nat 5 * part 53 * size (val more) + part 1000) (val a * val r) t
+
+abbrev pub Plain-Last : Float → Pair → Float → Float → Type 0
+Plain-Last t1 change a r =
+    let t = val a * val t1 - exact change in
+    IsFinite r × Cut ((nat 1 + part 40) * part 53 * size t + part 101 * size (exact change) + part 1000) (val a * val r) t
+
+abbrev pub Plain-Rest : Pair → Pair → Float → Type 0
+Plain-Rest time ramps r =
+    let t = exact time - exact ramps in
+    IsFinite r × Cut ((nat 1 + part 40) * part 53 * size t + part 101 * (size (exact time) + size (exact ramps))) (val r) t
+
+-- Turned so that the first ramp goes up: b and c are the speeds at the ends, w the one between the ramps.
+abbrev pub Plain-Written : plain_check-Plain → plain_check-Peak → plain_check-Ramps → Type 0
+Plain-Written p k r =
+    let q = request p in
+    let turn : ℚ → ℚ = λ x. cond k.down (neg x) x in
+    let b = turn q.u in
+    let c = turn q.w in
+    let w = turn (exact k.w) in
+    let all = size w + size b + size c in
+    let x = q.a * val r.t1 in
+    let left = exact k.time - val r.t1 - val r.t3 in
+    (IsFinite r.time × IsFinite r.w × IsFinite r.t1 × IsFinite r.t2 × IsFinite r.t3) × (val r.w ≡ val k.w.0)
+    × Cut (part 53 * size (w - b) + (5 // 8) * part 100 * all + part 1000) x (w - b)
+    × Cut ((nat 1 + part 40) * part 53 * size (x - (c - b)) + (5 // 8) * part 100 * all + part 1000) (q.a * val r.t3) (x - (c - b))
+    × (size (lasted r - val r.time) ≤ (nat 1 + part 20) * part 53 * lasted r)
+    × (((val r.t2 ≡ 𝟘) × (turn (val k.w.0) < q.v))
+      ⊎ ((q.v ≤ turn (val k.w.0))
+        × Cut ((nat 1 + part 40) * part 53 * size left + part 101 * (size (exact k.time) + val r.t1 + val r.t3)) (val r.t2) left))
 
 -- ---- The words
 

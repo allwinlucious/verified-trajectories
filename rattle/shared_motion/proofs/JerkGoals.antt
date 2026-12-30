@@ -2,32 +2,29 @@ from RattleGenerated.Prelude use ThisTarget
 mod JerkGoals ⦃this_target : ThisTarget⦄ where
 
 -- What src/jerk.rt leaves to prove beside its loop.
-from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs.Lemmas.Settling use timed, wider_float
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Solve.Rat use ◌&◌
-from Rattle.shared_motion.specs.Quick use Shows, veer
+from Rattle.motion.specs use overflow
+from Rattle.motion.specs.Lemmas.Words use mag-pos, nonneg, strict, zero-word
+use native.Rat
 from RattleFloats.Solve.Rat use follows
-from Rattle.shared_motion.crate.needs use jerk-jerk-returns-in-Some-goal
-from Rattle.shared_motion.crate.needs use jerk-jerk-turn-requires-goal
-from Rattle.shared_motion.crate.needs use jerk-jerk-jerk_of-requires-goal
+from Rattle.shared_motion.crate.needs use jerk-jerk-returns-then-formed-goal
 from RattleFloats.Solve.Rat use lin
-from Prim.Native.Nat use suc, zero, ◌^◌
-from RattleGenerated.Prelude use Bool, List, Some, drop, eqb, false, length, take, true, ℕ, ◌∷◌, ◌*◌, ◌%◌, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, inl, inr
+from RattleGenerated.Prelude use List, Some, drop, eqb, false, take, ℕ, ◌∷◌, ◌+◌, ◌≡◌, ◌<◌, inl, inr
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
 from Rattle.shared_motion.crate.needs use
     jerk-jerk_at-returns-goal, jerk-jerk_near-returns-goal, jerk-turning-returns-then-not-at_most-goal, jerk-turning-loop-i-preserved-goal, jerk-turning-set_sub-requires-clause-room-goal,
     jerk-exact-returns-then-at_most-goal, jerk-exact-returns-goal
 from Rattle.shared_motion.specs.Lemmas.Slopes use driven-as, drives
 from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, sized-at, strip-next, which
-from Rattle.shared_motion.specs use Held, Phase, Sized, Toward, sign, strip, value
+from Rattle.shared_motion.specs use Held, Phase, strip, value
 from Rattle.shared_motion.specs.Jerk use JerkAt, Worded, driven, jolt, coded
 from Rattle.shared_motion.specs.Lemmas.JerkLimit use jerk-under
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use alike, atom, ring
-from RattleLanguage.Target use address_space
 from native.Bool use eqb-eq-false_iff
 from native.List use get_elem?
-from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from std.Bool use cond
 from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -140,24 +137,33 @@ jerk-turning-set_sub-requires-clause-room k =
     let held : Held k.element-ps.value.0 = sized-at ps k.loop-i.i k.requires.1 found in
     omega (held.1, held.2, h.3, h.4, k.loop-i-test.is, k.requires.0)
 
-pub jerk-jerk-turn-requires {𝓁} : jerk-jerk-turn-requires-goal {𝓁}
-jerk-jerk-turn-requires k =
-    let low : to_bits k.args.t ≤ 5057542381537067008 = omega only (k.to_bits-bits.ensures.value, k.if-bits-le5057542381537067008.is) in
-    let (up, word, (_, t0)) = timed k.args.t k.ranges.t.0 low in
-    let (normal, is) = k.exactly.ensures.number in
-    (normal, lin (is & word & t0) (reify atom) unfold follows in tt, lin is (reify atom) unfold follows in tt, wider_float 100 1000 _ (lin tt (reify atom) unfold follows in tt) up)
+-- Without a jerk limit the jerk is 0.
+no-turn : (m : sample-Shared) (t : ℚ) → 1 < m.kind → Q0 ≡ jolt m t
+no-turn m t h = elim (which (leb (value m.t) t)) as (λ _. Q0 ≡ jolt m t) [
+    | inl yes' ↦ ap (λ c. cond c Q0 (value m.num ⊠ driven m (value m.j ⊠ t))) (sym yes')
+    | inr no' ↦
+      ring (reify atom) (unfold alike in tt) ∙ ap (λ x. value m.num ⊠ x) (sym (other-kind m (value m.j ⊠ t) h))
+      ∙ ap (λ c. cond c Q0 (value m.num ⊠ driven m (value m.j ⊠ t))) (sym no')
+  ]
 
-pub jerk-jerk-jerk_of-requires {𝓁} : jerk-jerk-jerk_of-requires-goal {𝓁}
-jerk-jerk-jerk_of-requires k =
-    let low : to_bits k.args.t ≤ 5057542381537067008 = omega only (k.to_bits-bits.ensures.value, k.if-bits-le5057542381537067008.is) in
-    let (_, word, (_, t0)) = timed k.args.t k.ranges.t.0 low in
-    let is = k.exactly.ensures.number.1 ∙ word in
-    let (plain, formed, _, shows) = k.turn.ensures.value _ k.in-Some.is in
-    (plain, formed, t0, subst (λ z. Shows k.args.m.now k.in-Some.field-0 (veer k.args.m.now z)) is shows)
+-- The word 0 stands for 0.
+worded-none : (y : ℚ) → Q0 ≺ y → Worded y Q0 (from_bits 0)
+worded-none y y0 =
+    let one : Q0 ≺ value 1 = subst (λ z. z ≺ value 1) zero-word (strict 0 1 omega omega) in
+    let most : Q0 ≺ overflow =
+        λ back. lin (back & strict 0 9218868437227405311 omega omega & zero-word & nonneg 8975249000899010560 omega) (reify atom) unfold follows in tt in
+    let size = sym (mag-pos Q0 (lin tt (reify atom) unfold follows in tt)) in
+    (0, refl, inl (0, omega, subst (λ x. value 0 ⊠ y ≼ x) size (subst (λ z. z ⊠ y ≼ Q0) (sym zero-word) (lin tt (reify atom) unfold follows in tt)),
+      inr (subst (λ x. x ≺ value 1 ⊠ y) size (native.Rat.mul-pos (value 1) y one y0)), subst (λ x. x ≺ overflow ⊠ y) size (native.Rat.mul-pos overflow y most y0),
+      inl (lin tt (reify atom) unfold follows in tt, refl)))
 
-pub jerk-jerk-returns-in-Some {𝓁} : jerk-jerk-returns-in-Some-goal {𝓁}
-jerk-jerk-returns-in-Some k =
-    let low : to_bits k.args.t ≤ 5057542381537067008 = omega only (k.to_bits-bits.ensures.value, k.if-bits-le5057542381537067008.is) in
-    let (_, _, time) = timed k.args.t k.ranges.t.0 low in
-    let (_, formed, _, _) = k.turn.ensures.value _ k.in-Some.is in
-    (time, formed, k.jerk_of.ensures.value _ k.in-Some-jerk_of.is)
+pub jerk-jerk-returns-then-formed {𝓁} : jerk-jerk-returns-then-formed-goal {𝓁}
+jerk-jerk-returns-then-formed k =
+    let m = k.args.m.now in
+    let t = value (to_bits k.args.t) in
+    let low : to_bits k.args.t < 9218868437227405312 = omega only (k.to_bits-bits.ensures.value, k.if-bits-lt9218868437227405312.is) in
+    let t0 = nonneg (to_bits k.args.t) (omega only low) in
+    let form = k.formed.ensures.value k.if-formed.is in
+    let word = subst (λ q. Worded (value m.den) q (from_bits 0)) (no-turn m t k.if-kind-ge2.is) (worded-none (value m.den) form.9) in
+    let line = drives m t form.8 t0 in
+    ((omega only low, t0), form, (word, line, jerk-under m t (from_bits 0) form.9 t0 word line))

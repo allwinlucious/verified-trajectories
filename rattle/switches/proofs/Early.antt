@@ -4,27 +4,27 @@ mod Early ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌≤◌ as ◌≦◌
 from RattleFloats.Proofs.FloatOps use neg_val
-from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits
 use Rattle.motion.specs as M
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.switches.crate.proofs.Rounding use same, zero
 from Rattle.motion.specs.Lemmas.Words use mono, nonneg, value-one
 from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
-from Rattle.pairs.specs.Lemmas.Sizes use both, sizes
-from Rattle.shared_motion.specs use Fills, Rows-fill, State3, at as states, begins as opening, coded, exact as state, high, low, row, sign, signed, square, value, whole
+from Rattle.pairs.specs.Lemmas.Sizes use both
+from Rattle.shared_motion.specs use Fills, State3, at as states, begins as opening, coded, exact as state, row, sign, square, value, whole
 from Rattle.shared_motion.specs.Jerk use jolt
 from Rattle.shared_motion.types use sample-Shared
-from Rattle.switches.crate.proofs.Finds use Ranged, Reads, closing, least, read, rounded
+from Rattle.switches.crate.proofs.Finds use Ranged, Reads, closing, counts, counts-as, least, read, rounded
 from Rattle.switches.crate.proofs.Firsts use first-numbers
-from Rattle.switches.crate.proofs.Model use first-model, jolt-is
+from Rattle.switches.crate.proofs.Model use first-model, jolt-is, nil, weighed, weightless
 from Rattle.switches.crate.proofs.Pairs use nothing
 from Rattle.switches.crate.proofs.Parts use as-is
 from Rattle.switches.crate.proofs.Steps use float_stands, inside
-from Rattle.switches.specs use Blurs, Held-by, Lost_product, Rounds, Stands, single
+from Rattle.switches.specs use Blurs, Lost_product, Rounds, Stands, single
 from Rattle.switches.specs.Group use Between, Inside, Opens, Rowed, Sign, Turns, first-rate
 from Rattle.switches.specs.Parts use Allows, Begins, Limit, Rest_of, Weight
 from Rattle.switches.specs.Shared use Finds, Taken, Timely
-from Rattle.switches.specs.Start use Back, Gained, One, Rated, Reaches, Soon, Timed, Unit, against, place-at, rate-of, speed-at
+from Rattle.switches.specs.Start use Back, Gained, Rated, Reaches, Soon, Timed, Unit, place-at, rate-of, speed-at
 from RattleFloats.Ieee use Float, binary64, eq, fin, fits, inf, nan, neg as negated, of_bits
 from RattleFloats.Proofs.Exact use fl-val
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
@@ -35,7 +35,7 @@ from native.Rat use inv-pos, mul-inv_of_pos, total
 from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
 use reals.Solver.Order as O
-from std.Bool use Bool, cond, false, false≢true, true
+from std.Bool use Bool, cond, false, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -73,21 +73,32 @@ nothing-in b B is = same b _ B tt is ∙ zero
 alone : (b : Float) → exact (single b) ≡ val b
 alone b = (lin (zero) (reify atom) unfold follows in tt)
 
--- The first phase of a row, in the numbers of the words.
-opens-as : (down : Bool) (n : ℕ) (p z h k b f S W p' z' h' k' b' f' S' W' K : ℚ) → p ≡ p' → z ≡ z' → h ≡ h' → k ≡ k' → b ≡ b' → f ≡ f' → S ≡ S' → W ≡ W'
-    → Fills W (row down n p z h k b f W) × ((x : State3) → x.0 ≡ b → (states (row down n p z h k b f W) S x).0 ≡ M.advance K S x) × (sign (coded (row down n p z h k b f W) S) ≡ K)
-    → Fills W' (row down n p' z' h' k' b' f' W') × ((x : State3) → x.0 ≡ b' → (states (row down n p' z' h' k' b' f' W') S' x).0 ≡ M.advance K S' x)
-      × (sign (coded (row down n p' z' h' k' b' f' W') S') ≡ K)
-opens-as down n p z h k b f S W p' z' h' k' b' f' S' W' K ep ez eh ek eb ef eS eW it =
-    subst (λ (T : Type 0). T) (λ i. let ps = row down n (ep i) (ez i) (eh i) (ek i) (eb i) (ef i) (eW i) in
-      Fills (eW i) ps × ((x : State3) → x.0 ≡ eb i → (states ps (eS i) x).0 ≡ M.advance K (eS i) x) × (sign (coded ps (eS i)) ≡ K)) it
+-- What the first phase of a row with the weight w adds.
+abbrev Opened : (w : ℚ) (down : Bool) (n : ℕ) (p z h k b f S W K : ℚ) → Type 0
+Opened w down n p z h k b f S W K =
+    let ps = row down n p z h k b f W in
+    Fills W ps × ((x : State3) → x.0 ≡ b → weighed w (states ps S x).0 ≡ weighed w (M.advance K S x)) × (w * sign (coded ps S) ≡ w * K)
+
+-- A row whose sort is not `far` has no weight.
+opened : (w : ℚ) (down own far : Bool) (n : ℕ) (p z h k b f S W K : ℚ) → (own ≡ far) ⊎ (w ≡ 𝟘) → let ps = row down n p z h k b f W in Fills W ps
+    → (own ≡ far → Fills W ps × ((x : State3) → x.0 ≡ b → (states ps S x).0 ≡ M.advance K S x) × (sign (coded ps S) ≡ K)) → Opened w down n p z h k b f S W K
+opened w down own far n p z h k b f S W K (inl same) fill it =
+    let (_, state, turn) = it same in (fill, λ x is. ap (weighed w) (state x is), ap (λ y. w * y) turn)
+opened w down own far n p z h k b f S W K (inr none) fill it =
+    (fill, λ x is. weightless w _ _ none, ap (λ w. w * _) none ∙ nil _ _ ∙ sym (ap (λ w. w * _) none))
+
+-- The same in the numbers of the words.
+opened-as : (down : Bool) (n : ℕ) (w p z h k b f S W w' p' z' h' k' b' f' S' W' K : ℚ) → w ≡ w' → p ≡ p' → z ≡ z' → h ≡ h' → k ≡ k' → b ≡ b' → f ≡ f' → S ≡ S' → W ≡ W'
+    → Opened w down n p z h k b f S W K → Opened w' down n p' z' h' k' b' f' S' W' K
+opened-as down n w p z h k b f S W w' p' z' h' k' b' f' S' W' K ew ep ez eh ek eb ef eS eW it =
+    subst (λ (T : Type 0). T) (λ i. Opened (ew i) down n (ep i) (ez i) (eh i) (ek i) (eb i) (ef i) (eS i) (eW i) K) it
 
 -- The rate of the mix.
 mixes : (ag : Bool) (b c : ℚ) → rate-of ag b c ≡ c * first-rate false ag b + (nat 1 - c) * first-rate true ag b
 mixes true b c = (ring (reify atom) (unfold alike in tt))
 mixes false b c = (ring (reify atom) (unfold alike in tt))
 
-pub early-finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P : Float) (s rest : Pair) (most blur edge : Float) (far far2 df uf ag : Bool)
+pub early-finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P : Float) (s rest : Pair) (most blur edge : Float) (far far1 far2 df uf ag : Bool)
     (ad qd kd : Pair) (rd : Float) (fd : Bool) (au qu ku : Pair) (ru : Float) (fu : Bool) (o r gain spd plc lean trn trn0 : Pair) (push fast way pr : Float) (plain sure kn sr sr0 : Bool)
     (ov op oa oj fa fj v p a jk : Float)
     → Ranged m → J ≡ from_bits m.j → E ≡ from_bits m.t → B ≡ from_bits m.ra → F ≡ from_bits m.raf
@@ -96,17 +107,17 @@ pub early-finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K
     → C ≡ from_bits m.weight → V ≡ from_bits m.rv → P ≡ from_bits m.p0
     → Timely t → Taken m → m.kind ≡ 0 → m.l0 ≦ 5 → exact t < value m.t
     → Begins J E t s rest most blur edge
-    → Rowed true far m.l0 P1 Z1 H1 K1 B F s rest most blur ad qd kd rd fd → Rowed false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu
-    → Opens true far m.l0 P1 Z1 H1 K1 B F s rest most blur df → Opens false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur uf
-    → far2 ≡ far → (ag ≡ true → (far ≡ true) × Back B s edge) → (ag ≡ false → (far ≡ true → (eq B (of_bits binary64 0) ≡ true) × Between B F s rest edge) × (df ≡ true) × (uf ≡ true))
+    → Rowed true far1 m.l0 P1 Z1 H1 K1 B F s rest most blur ad qd kd rd fd → Rowed false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu
+    → Opens true far1 m.l0 P1 Z1 H1 K1 B F s rest most blur df → Opens false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur uf
+    → (far1 ≡ far) ⊎ (IsFinite C → val C ≡ nat 1) → (far2 ≡ far) ⊎ (IsFinite C → val C ≡ 𝟘) → (ag ≡ true → (far ≡ true) × Back B s edge) → (ag ≡ false → (far ≡ true → (eq B (of_bits binary64 0) ≡ true) × Between B F s rest edge) × (df ≡ true) × (uf ≡ true))
     → Rest_of C o → Rated ag B C o r plain → Gained r plain J t gain sure → Soon gain sure B V P t lean kn spd plc → Reaches J t.0 B V P push fast way
     → Turns rd ru C o J trn0 sr0 → Lost_product r.0 J pr → (ag ≡ true → (trn ≡ single pr) × (sr ≡ true)) → (ag ≡ false → (trn ≡ trn0) × (sr ≡ sr0))
     → Allows fast ov → Rounds spd ov v → Allows way op → Rounds plc op p → Allows push oa → fa ≡ cond kn (of_bits binary64 0) oa → Rounds lean fa a
     → Allows J oj → fj ≡ cond sr (of_bits binary64 0) oj → Rounds trn fj jk → Finds m t p v a jk
 unfolding nothing
-early-finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far2 df uf ag ad qd kd rd fd au qu ku ru fu o r gain spd plc lean trn trn0 push fast way pr plain sure kn sr sr0
+early-finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far1 far2 df uf ag ad qd kd rd fd au qu ku ru fu o r gain spd plc lean trn trn0 push fast way pr plain sure kn sr sr0
     ov op oa oj fa fj v p a jk range eJ eE eB eF e1 e2 e3 e4 e5 e6 e7 e8 eC eV eP (time, late) taken kind few before
-    begins low-row high-row low-opens high-opens same against' both-near rests rates gains soon reaches turns lost turn-ag turn-near
+    begins low-row high-row low-opens high-opens low-same high-same against' both-near rests rates gains soon reaches turns lost turn-ag turn-near
     allow-v round-v allow-p round-p allow-a fa-is round-a allow-j fj-is round-j =
     let ((sa, sb, sc, sd, se, sf), h0, _, t-top, j-low, j-top, weight, num-is, den-is) = taken in
     let T = exact t in
@@ -166,15 +177,19 @@ early-finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far 
     let short : ag ≡ true → (far ≡ true) × (S < abs (val B)) = λ y. ((against' y).0, over y) in
     let inner = λ (n : ag ≡ false) (y : far ≡ true). ((both-near n).0 y).1 S W least' most' (BF, held B bm) (FF, held F fm) st rs edges in
     let still : ag ≡ false → far ≡ true → (val B ≡ 𝟘) × Inside (val B) (val F) S W = λ n y. (nothing-in B BF ((both-near n).0 y).0, inner n y) in
-    let (fill-d, state-d, turn-d) = low-opens S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few
-          ag short (λ n. ((both-near n).1, still n)) in
-    let (fill-u, state-u, turn-u) = subst (λ far. Opens false far m.h0 P2 Z2 H2 K2 B F s rest most blur uf) same high-opens
-          S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0
-          ag short (λ n. ((both-near n).2, still n)) in
+    let (_, _, _, Rd, fill-d, _, sign-d, goes-d, _, _, _, RDF, rdv, _) = low-row S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few in
+    let (_, _, _, Ru, fill-u, _, sign-u, goes-u, _, _, _, RUF, ruv, _) = high-row S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0 in
+    let low-none : (far1 ≡ far) ⊎ (1 // 1 - val C ≡ 𝟘) = elim low-same [ inl same ↦ inl same | inr one ↦ inr (lin (one CF) (reify atom) unfold follows in tt) ] in
+    let high-none : (far2 ≡ far) ⊎ (val C ≡ 𝟘) = elim high-same [ inl same ↦ inl same | inr none ↦ inr (none CF) ] in
     let Kd = first-rate true ag (val B) in
     let Ku = first-rate false ag (val B) in
-    let down = opens-as true m.l0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Kd p1v z1v h1v k1v bv fv S-is W-is (fill-d, state-d, turn-d) in
-    let up' = opens-as false m.h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ku p2v z2v h2v k2v bv fv S-is W-is (fill-u, state-u, turn-u) in
+    let other = ap (λ c. 1 // 1 - c) cv in
+    let down = opened-as true m.l0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Kd other p1v z1v h1v k1v bv fv S-is W-is (opened (1 // 1 - val C) true far1 far m.l0 _ _ _ _ _ _ S W Kd low-none fill-d
+          (λ same. subst (λ far. Opens true far m.l0 P1 Z1 H1 K1 B F s rest most blur df) same low-opens S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few
+            ag short (λ n. ((both-near n).1, still n)))) in
+    let up' = opened-as false m.h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ku cv p2v z2v h2v k2v bv fv S-is W-is (opened (val C) false far2 far m.h0 _ _ _ _ _ _ S W Ku high-none fill-u
+          (λ same. subst (λ far. Opens false far m.h0 P2 Z2 H2 K2 B F s rest most blur uf) same high-opens S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0
+            ag short (λ n. ((both-near n).2, still n)))) in
     let R = rate-of ag (val B) (val C) in
     let G = R * S in
     let mix-is : R ≡ value m.weight * Ku + (nat 1 - value m.weight) * Kd = subst (λ c. R ≡ c * Ku + (nat 1 - c) * Kd) cv (mixes ag (val B) (val C)) in
@@ -211,15 +226,14 @@ early-finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far 
         done (R * val J) ks (jolt-is m T (neg Kd) Ku kind one before (down.2 ∙ (ring (reify atom) (unfold alike in tt))) (up'.2 ∙ (ring (reify atom) (unfold alike in tt)))
             ∙ (lin (multiple (value m.j) mix-is & multiple R jv) (reify atom) unfold follows in tt))
       | inr n ↦
-        let (_, _, _, Rd, goes, _, _, _, RDF, rdv, _) = low-row S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few (inner n) in
-        let (_, _, _, Ru, goes', _, _, _, RUF, ruv, _) = subst (λ far. Rowed false far m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu) same high-row
-              S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0 (inner n) in
         let (to, sr-is) = turn-near n in
-        let (lj, xj) = turns RDF RUF (subst Sign (sym rdv) goes.5) (subst Sign (sym ruv) goes'.5) weight' rest' limit in
+        let (lj, xj) = turns RDF RUF (subst Sign (sym rdv) sign-d) (subst Sign (sym ruv) sign-u) weight' rest' limit in
         let X = (val C * val ru + (val C - nat 1) * val rd) * val J in
         let ks = rounded sr _ _ trn X _ oj fj jk (subst (λ z. Stands 10 26 z X (nat 2 * val J)) (sym to) lj) (lin (j1 & edge4 & J0) (reify atom) unfold follows in tt)
               (λ y. ap exact to ∙ xj (sym sr-is ∙ y)) fj-is OJ (lin (oj0 & J0) (reify atom) unfold follows in tt) round-j in
-        let low-code : sign (coded (low m) (value m.j * T)) ≡ signed true Rd = sym (λ n. sign (coded (row true m.l0 (p1v n) (z1v n) (h1v n) (k1v n) (bv n) (fv n) (W-is n)) (S-is n))) ∙ goes.4 in
-        let high-code : sign (coded (high m) (value m.j * T)) ≡ signed false Ru = sym (λ n. sign (coded (row false m.h0 (p2v n) (z2v n) (h2v n) (k2v n) (bv n) (fv n) (W-is n)) (S-is n))) ∙ goes'.4 in
+        let low-code = (counts-as true far m.l0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Rd other p1v z1v h1v k1v bv fv S-is W-is
+              (counts (1 // 1 - val C) true far1 far m.l0 _ _ _ _ _ _ S W _ _ _ Rd low-none (inner n) fill-d goes-d)).3 in
+        let high-code = (counts-as false far m.h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ru cv p2v z2v h2v k2v bv fv S-is W-is
+              (counts (val C) false far2 far m.h0 _ _ _ _ _ _ S W _ _ _ Ru high-none (inner n) fill-u goes-u)).3 in
         done X ks (jolt-is m T Rd Ru kind one before low-code high-code ∙ sym (λ n. (cv n * ruv n + (cv n - nat 1) * rdv n) * jv n))
     ]

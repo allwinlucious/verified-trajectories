@@ -6,39 +6,31 @@
 
 use std::mem::MaybeUninit;
 
-use controller::control::{self, Controller, Mode, Output};
-use joint_modes::clock::{Clock, START};
-use joint_modes::motion::Motion as Main;
+use controller::control::{Mode, Output};
+use joint_loop::places::Place;
+use joint_loop::several;
+use joint_modes::joints::{Joint, Mode as Kind};
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::input::{Control, Input, Limits, State};
+use motion::input::{Input, Limits, State};
 use outside::parts;
 use outside::stop::stop;
-use outside_joints::motion::Motion;
 
-use crate::joints::{Move, NO_LEAD, NO_OWN, motion_into, motion_of, packed};
+use crate::joints::code as fault_code;
+use crate::joints_online::{Cell, Head, load, store};
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, Request, code, input_of};
 
-ghost {
-    from Rattle.motion_ffi.specs.Online use flag-meant as flag_meant, CycleCall, TimedCall, high-word as high_word, low-word as low_word, timing-meant as timing_meant, HaltCall, InitCall, Read, ReleaseCall, StopCall, UpdateCall, given, meant, stored
-};
+ghost { from Rattle.motion_ffi.specs.Online use flag-meant as flag_meant, HaltCall, Read, given, high-word as high_word, low-word as low_word, meant, timing-meant as timing_meant };
+ghost { from Rattle.motion_ffi.specs.JointsOnline use stored };
+ghost { from Rattle.controller.types use Stopping };
+ghost { from Rattle.motion_ffi.specs.Single use CycleCall, InitCall, ReleaseCall, StopCall, TimedCall, Turned, UpdateCall };
 
-/// `motion_controller`: a `Controller` with its two enums as numbers.
+/// `motion_controller`: the loop for several joints with one joint, which waits for no other.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Memory {
-    pub cycle: f64,
-    pub count: u64,
-    pub passed_low: u64,
-    pub passed_high: u64,
-    pub least: f64,
-    pub whole: u64,
-    pub mode: u32,
-    pub control: u32,
-    pub current: State,
-    pub target: State,
-    pub limits: Limits,
-    pub motion: Move,
+    pub head: Head,
+    pub place: [Place<Cell, Cycle>; 1],
 }
 
 /// `motion_timing`
@@ -95,125 +87,6 @@ pub(crate) fn whole_of(whole: u64) -> Option<bool>
     }
 }
 
-#[total]
-fn load(m: &Memory) -> Option<Controller>
-    ensures { Read stored m.now result }
-{
-    let mode = if m.mode == 0 {
-        Mode::Idle
-    } else if m.mode == 1 {
-        Mode::Following
-    } else if m.mode == 2 {
-        Mode::Stopping
-    } else if m.mode == 3 {
-        Mode::Released
-    } else {
-        return None;
-    };
-    let control = if m.control == 0 {
-        Control::Position
-    } else if m.control == 1 {
-        Control::Velocity
-    } else {
-        return None;
-    };
-    let expected = Input { control, current: m.current, target: m.target, limits: m.limits };
-    let (Some(whole), Some(motion)) = (whole_of(m.whole), motion_of(&m.motion)) else {
-        return None;
-    };
-    Some(Controller {
-        cycle: m.cycle,
-        clock: Clock { count: m.count, passed: passed_of(m.passed_low, m.passed_high) },
-        mode,
-        timing: Timing { least: m.least, whole },
-        expected,
-        motion,
-    })
-}
-
-// Where `fill` puts a controller.
-static ROOM: Controller = Controller {
-    cycle: 0.0,
-    clock: START,
-    mode: Mode::Idle,
-    timing: LEAST_TIME,
-    expected: Input {
-        control: Control::Position,
-        current: State { p: 0.0, v: 0.0, a: 0.0 },
-        target: State { p: 0.0, v: 0.0, a: 0.0 },
-        limits: Limits { v_max: 0.0, a_max: 0.0, j_max: 0.0, v_min: 0.0, a_min: 0.0 },
-    },
-    motion: Motion { main: Main::Own(NO_OWN), lead: NO_LEAD },
-};
-
-// `load` into a controller that is there: each cycle calls this, and returning a controller copies it once more.
-#[total]
-fn fill(c: &mut Controller, m: &Memory) -> bool
-    ensures { result ≡ true → m.now ≡ stored c.new }
-    ensures none { result ≡ false → Read stored m.now None }
-{
-    let mode = if m.mode == 0 {
-        Mode::Idle
-    } else if m.mode == 1 {
-        Mode::Following
-    } else if m.mode == 2 {
-        Mode::Stopping
-    } else if m.mode == 3 {
-        Mode::Released
-    } else {
-        return false;
-    };
-    let control = if m.control == 0 {
-        Control::Position
-    } else if m.control == 1 {
-        Control::Velocity
-    } else {
-        return false;
-    };
-    let Some(whole) = whole_of(m.whole) else {
-        return false;
-    };
-    if !motion_into(&mut c.motion, &m.motion) {
-        return false;
-    }
-    c.cycle = m.cycle;
-    c.clock = Clock { count: m.count, passed: passed_of(m.passed_low, m.passed_high) };
-    c.mode = mode;
-    c.timing = Timing { least: m.least, whole };
-    c.expected = Input { control, current: m.current, target: m.target, limits: m.limits };
-    true
-}
-
-#[total]
-fn store(c: &Controller) -> Memory
-    ensures { result ≡ stored c.now }
-{
-    let mode: u32 = match c.mode {
-        Mode::Idle => 0,
-        Mode::Following => 1,
-        Mode::Stopping => 2,
-        Mode::Released => 3,
-    };
-    let control: u32 = match c.expected.control {
-        Control::Position => 0,
-        Control::Velocity => 1,
-    };
-    Memory {
-        cycle: c.cycle,
-        count: c.clock.count,
-        passed_low: low(c.clock.passed),
-        passed_high: high(c.clock.passed),
-        least: c.timing.least,
-        whole: if c.timing.whole { 1 } else { 0 },
-        mode,
-        control,
-        current: c.expected.current,
-        target: c.expected.target,
-        limits: c.expected.limits,
-        motion: packed(c.motion),
-    }
-}
-
 // The input that a request asks for; a null one asks for none.
 #[total]
 fn heard(request: Option<&Request>) -> Option<Input>
@@ -249,12 +122,12 @@ pub extern "C" fn motion_controller_init(out: Option<&mut MaybeUninit<Memory>>, 
     let Some(out) = out else {
         return INVALID_INPUT;
     };
-    match control::controller(cycle) {
+    match several::start(cycle) {
         Ok(c) => {
-            *out = MaybeUninit::new(store(&c));
+            *out = MaybeUninit::new(Memory { head: store(&c), place: [several::place()] });
             OK
         }
-        Err(error) => code(error),
+        Err(fault) => fault_code(fault.error),
     }
 }
 
@@ -269,6 +142,25 @@ fn timing_of(settings: Option<&Settings>) -> Option<Timing>
             None => None,
         },
         None => Some(LEAST_TIME),
+    }
+}
+
+// One cycle of the loop that `c`, read from the head, and the place stand for.
+#[total]
+fn turn<level l>(memory: &mut Memory, c: &several::Head, joints: &[Joint], timing: &Timing, out: &mut MaybeUninit<Cycle>) -> u32
+    where l >= 1, logic l
+    requires { memory.old.head ≡ stored c.now }
+    requires one { (length joints.now ≡ 1) ⊎ (c.now.mode ≡ Stopping) }
+    ensures { Turned memory.old c.now joints.now timing.now out.old memory.new out.new result }
+{
+    let mut c = *c;
+    match several::update(&mut c, &mut memory.place, joints, false, timing) {
+        Ok(_) => {
+            memory.head = store(&c);
+            *out = MaybeUninit::new(memory.place[0].answer);
+            OK
+        }
+        Err(fault) => fault_code(fault.error),
     }
 }
 
@@ -293,35 +185,16 @@ fn serve<level l>(
     let (Some(memory), Some(out)) = (memory, out) else {
         return INVALID_INPUT;
     };
-    let mut c = ROOM;
-    if !fill(&mut c, memory) {
+    let Some(c) = load(&memory.head) else {
         return INVALID_INPUT;
-    }
-    // A stop goes on without the request, whatever it is: `update` ignores the input it gets then.
-    let (input, timing) = if let Mode::Stopping = c.mode {
-        (c.expected, LEAST_TIME)
-    } else {
-        match (heard(input), timing_of(settings)) {
-            (Some(input), Some(timing)) => (input, timing),
-            _ => return INVALID_INPUT,
-        }
     };
-    let answer = control::update_timed(&mut c, &input, &timing);
-    // A cycle that follows changes the clock and the commanded state alone, and an error nothing.
-    match answer {
-        Ok(answer) => {
-            if answer.new_calculation {
-                *memory = store(&c);
-            } else {
-                memory.count = c.clock.count;
-                memory.passed_low = low(c.clock.passed);
-                memory.passed_high = high(c.clock.passed);
-                memory.current = c.expected.current;
-            }
-            *out = MaybeUninit::new(answer_of(&answer));
-            OK
-        }
-        Err(error) => code(error),
+    // A stop goes on without the request, whatever it is.
+    if let Mode::Stopping = c.mode {
+        return turn(memory, &c, &[], &LEAST_TIME, out);
+    }
+    match (heard(input), timing_of(settings)) {
+        (Some(input), Some(timing)) => turn(memory, &c, &[Joint { mode: Kind::Time, input }], &timing, out),
+        _ => INVALID_INPUT,
     }
 }
 
@@ -382,14 +255,15 @@ pub extern "C" fn motion_controller_set_cycle(memory: Option<&mut Memory>, cycle
     let Some(memory) = memory else {
         return INVALID_INPUT;
     };
-    let Some(mut c) = load(memory) else {
+    let Some(mut c) = load(&memory.head) else {
         return INVALID_INPUT;
     };
-    let answer = control::set_cycle(&mut c, cycle);
-    *memory = store(&c);
-    match answer {
-        Ok(()) => OK,
-        Err(error) => code(error),
+    match several::set_cycle(&mut c, &mut memory.place, cycle) {
+        Ok(()) => {
+            memory.head = store(&c);
+            OK
+        }
+        Err(fault) => fault_code(fault.error),
     }
 }
 
@@ -410,14 +284,15 @@ pub extern "C" fn motion_controller_stop<level l>(memory: Option<&mut Memory>, l
     let (Some(memory), Some(limits)) = (memory, limits) else {
         return INVALID_INPUT;
     };
-    let Some(mut c) = load(memory) else {
+    let Some(mut c) = load(&memory.head) else {
         return INVALID_INPUT;
     };
-    let answer = control::protective_stop(&mut c, limits);
-    *memory = store(&c);
-    match answer {
-        Ok(()) => OK,
-        Err(error) => code(error),
+    match several::protective_stop(&mut c, &mut memory.place, &[*limits]) {
+        Ok(()) => {
+            memory.head = store(&c);
+            OK
+        }
+        Err(fault) => fault_code(fault.error),
     }
 }
 
@@ -432,11 +307,11 @@ pub extern "C" fn motion_controller_release(memory: Option<&mut Memory>) -> u32
     let Some(memory) = memory else {
         return INVALID_INPUT;
     };
-    let Some(mut c) = load(memory) else {
+    let Some(mut c) = load(&memory.head) else {
         return INVALID_INPUT;
     };
-    control::release(&mut c);
-    *memory = store(&c);
+    several::release(&mut c);
+    memory.head = store(&c);
     OK
 }
 

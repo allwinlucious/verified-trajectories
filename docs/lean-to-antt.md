@@ -132,8 +132,8 @@ pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, trie
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 ```
 
-`Planned-after` is `Answers` with the duration of the row, or the same under limits that are raised by a hair: next to a jump where that saves
-enough, or, after 3 `tries`, where no motion was found under those given.
+`Planned-after` is `Answers` with the duration of the row, or, next to a jump, the same under limits that are raised by a hair, where that saves enough or
+nothing was found under the limits as given.
 
 ## Without a jerk limit
 

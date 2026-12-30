@@ -2,14 +2,14 @@
 
 // The jerk of one joint's motion at a time, with the way back: "the jerk of the moment" in spec/motion.md. That of a loop is `clock::jerk`.
 
+use joint_modes::clock::reading_at;
 use joint_modes::motion::Motion as Main;
 use motion::input::Error;
 use outside::parts::{self, led, start};
-use pairs::pair::below;
+use pairs::pair::{above, below, exactly};
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference};
 use ramps::input::finite;
 use shared_motion::jerk as shared;
-use shared_motion::quick;
 use shared_motion::sample::{Shared, formed};
 
 use crate::motion::{Motion, past};
@@ -40,16 +40,20 @@ fn later(m: &Shared, t: &F, from: &F) -> Result<f64, Error>
 pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
     ensures { Jerked m.now.main m.now.lead t result }
 {
-    // Nobody asks for the steps here.
-    let mut work = 0;
     let group = match m.main {
         Main::Own(main) => return outside::jerk::jerk(&parts::Motion { main, lead: m.lead }, t),
         Main::Shared(group) => group,
     };
+    let bits = t.to_bits();
     if m.lead.kind == 0 {
+        // Without a jerk limit `shared::jerk` is quicker.
+        if group.kind < 2 && 0 < bits && bits < 9218868437227405312 {
+            if let Some(found) = reading_at(&m.main, exactly(t), false) {
+                return Ok(found.2);
+            }
+        }
         return shared::jerk(&group, t);
     }
-    let bits = t.to_bits();
     if !finite(bits) || !parts::formed(&m.lead) {
         return Err(Error::InvalidInput);
     }
@@ -57,12 +61,14 @@ pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
         if below(time, 0.0) {
             return motion::jerk::jerk(&led(&m.lead), t);
         }
-        if let Some(found) = quick::turn(&group, time, t) {
-            if let Some(out) = quick::jerk_of(&group, found) {
-                return Ok(out);
+        if above(time, 0.0) {
+            if let Some(found) = reading_at(&m.main, time, false) {
+                return Ok(found.2);
             }
         }
     }
+    // Nobody asks for the steps here.
+    let mut work = 0;
     if let Some(time) = past(&m.lead, bits) {
         if formed(&group) {
             if let Some(found) = shared::jerk_near(&group, &time, &mut work) {
