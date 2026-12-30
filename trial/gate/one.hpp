@@ -119,7 +119,7 @@ inline double full(const Side &s) {
 struct One {
     Side side[2];
     double first, from, to, lead, own, V, A, rest, twice, change, sum, share;  // from, to: the times in which the speed cannot be gained
-    bool group;
+    bool group, mirror;  // mirror: at rest at both ends under equal limits, so the furthest motions of both directions are one
     // What the end may miss of the way.
     double may(double T) const {
         if (!group) return share * std::fmin(own, V) * T + rest;
@@ -135,12 +135,13 @@ inline One read(const Ask &q, bool group, bool positions) {
     o.own = std::fabs(q.v0) + std::fabs(q.vf) + (b * b + f * f) * e, o.V = std::fmax(q.V, q.low), o.A = std::fmax(q.A, q.down), o.group = group, o.lead = q.lead;
     o.share = AIM * (group ? 0x1p-42 : 0x1p-43), o.steep = std::fmax(std::fabs(b), std::fabs(f)), o.change = std::fabs(q.vf - q.v0), o.twice = 2 * (q.pf - q.p0), o.sum = q.v0 + q.vf;
     o.rest = positions && o.own > 0 ? AIM * std::fmin(0x1p-49 * (std::fabs(q.p0) + std::fabs(q.pf)), 0x1p-10 * std::fabs(q.pf - q.p0)) : 0;
-    o.slow = 1 / o.V;
+    o.slow = 1 / o.V, o.mirror = o.own == 0 && q.V == q.low && q.A == q.down;
     const double k = AIM * 0x1p-43 * std::fmin(o.own, o.V);
     o.first = std::fabs(f - b) * e, o.from = o.to = 0;
     for (int i = 0; i < 2; i++) {
         const double g = i ? -1 : 1;
         Side &s = o.side[i] = side(q, g, k);
+        if (o.own == 0) continue;
         // The speed at the end may be less by k, and s.vf is more by k. The least and the greatest speed of a time are reached by going r past both accelerations at the ends: r^2 + 2 M r = G, no further than the limit.
         const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = (s.vf - s.v0 - 2 * k) * q.J - (M - m) * (M + m) / 2, root = M * M + G;
         const auto time = [&](double r) { return past(s, r, G); };
@@ -225,6 +226,13 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
     return high;
 }
 
+// The furthest motion of a joint at rest in the other direction.
+inline Shape mirrored(const One &o, const Shape &m, int k) {
+    Shape n = m;
+    n.over += o.side[k].way - o.side[k ^ 1].way;
+    return n;
+}
+
 // The limits A and B of a joint whose way is small in a long time: lower ones, so that both of its furthest motions are of its own size.
 inline void gentle(const One &o, double T, Shape *m, double *A, double *B) {
     for (int i = 0; i < 2; i++) A[i] = o.side[i].A, B[i] = o.side[i].B;
@@ -234,7 +242,7 @@ inline void gentle(const One &o, double T, Shape *m, double *A, double *B) {
     for (double top = 2 * pushed; top > 0 && top < o.A; top *= 8) {
         Shape n[2];
         double a[2], b[2];
-        for (int i = 0; i < 2; i++) a[i] = std::fmin(top, A[i]), b[i] = std::fmin(top, B[i]), n[i] = furthest(o.side[i], T, a[i], b[i]);
+        for (int i = 0; i < 2; i++) a[i] = std::fmin(top, A[i]), b[i] = std::fmin(top, B[i]), n[i] = i && o.mirror ? mirrored(o, n[0], 0) : furthest(o.side[i], T, a[i], b[i]);
         if (over(o, n[0], T) >= 0 && over(o, n[1], T) >= 0) {
             for (int i = 0; i < 2; i++) m[i] = n[i], A[i] = a[i], B[i] = b[i];
             return;
@@ -265,7 +273,7 @@ inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, 
         leave();
         for (int j = 0; j < 2; j++) {
             const int k = j ^ (o[i].twice < o[i].sum * (T - lead));  // the way that is longer than that of the mean speed is the one that may be shut
-            Shape &m = out[i].m[k] = furthest(o[i].side[k], T - lead);
+            Shape &m = out[i].m[k] = j && o[i].mirror ? mirrored(o[i], out[i].m[k ^ 1], k ^ 1) : furthest(o[i].side[k], T - lead);
             if (!shut(o[i], m, T - lead)) continue;
             T = std::fmax(lead + opening(o[i], o[i].side[k], T - lead, m), std::nextafter(T, INFINITY)), leave();
             break;
