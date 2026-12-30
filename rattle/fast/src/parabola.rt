@@ -298,6 +298,16 @@ fn soon(p: &Plain, k: f64, time: f64) -> bool
     (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(p.a, time) <= sum(by(size(minus(p.vf, p.v0)), 1.0000000000000002), by(0.25, k))
 }
 
+/// Whether the speed changes by no more than three times the tolerance in this time.
+#[inline(always)]
+#[total]
+fn brisk(p: &Plain, k: f64, time: f64) -> bool
+    requires { specs.Sane p.now × specs.Tolerance p.now k }
+    ensures brisk { result ≡ true → specs.Bow-Brisk p.now k time }
+{
+    (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(p.a, time) <= by(3.0, k)
+}
+
 /// The shortest motion.
 #[total]
 pub fn least<level l>(p: &Plain, up: f64, down: f64, k: f64) -> Option<Bow>
@@ -308,17 +318,20 @@ pub fn least<level l>(p: &Plain, up: f64, down: f64, k: f64) -> Option<Bow>
     ensures least { (m : _) → result ≡ Some m → specs.Bow-Least up down k (specs.request p.now) m.time }
 {
     let gaps = gaps(p, up, down, k);
-    let first = ramped(p, p.vf);
-    let one = after(&gaps, first);
-    if (one == first) && soon(p, k, first) {
-        return motion(p, up, down, k, first);
+    // Each direction blocks one stretch of time, so two looks are enough.
+    let one = after(&gaps, ramped(p, p.vf));
+    let two = after(&gaps, one);
+    if soon(p, k, two) {
+        return motion(p, up, down, k, two);
     }
     if let Some(m) = slipped(p, up, down, k) {
         return Some(m);
     }
-    // Each direction blocks one stretch of time, so two looks are enough.
-    let two = after(&gaps, one);
     let slip = halve(k);
+    // In so short a time the speed may miss as much as it changes, and `shut` has no room right at the end of the gap.
+    if brisk(p, k, two) && shut(p, up, down, k, slip, 0.0, by(0.6875, two)) {
+        return motion(p, up, down, k, two);
+    }
     if !shut(p, up, down, k, slip, 0.0, one) || (two > one) && !shut(p, up, down, k, slip, one, two) {
         return None;
     }
