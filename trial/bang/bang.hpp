@@ -54,7 +54,26 @@ struct Motion { double T, lead, w, A, vf; };
 
 // The way may be missed by 32 units of 2^-53 of the greatest speed times the duration. The formulas aim at half of that, which is
 // more than the 6 units within which a shorter motion counts, by more than what they lose themselves.
-constexpr double AIM = 16 * U;
+#ifndef BANG_AIM
+#define BANG_AIM 16
+#endif
+constexpr double AIM = BANG_AIM * U;
+
+// For a narrower row than 32 units, -DBANG_CAREFUL: each formula gets one step of Newton's rule, whose remainder is summed in pairs of floats. Without it
+// the plain formulas.
+#ifdef BANG_CAREFUL
+constexpr bool CAREFUL = true;
+#else
+constexpr bool CAREFUL = false;
+#endif
+
+struct Pair { double h, l; };
+inline Pair sum(double a, double b) { double h = a + b, t = h - a; return {h, (a - (h - t)) + (b - t)}; }
+inline Pair product(double a, double b) { double h = a * b; return {h, std::fma(a, b, -h)}; }
+inline Pair plus(Pair a, Pair b) { Pair s = sum(a.h, b.h); s.l += a.l + b.l; return {s.h + s.l, s.l - ((s.h + s.l) - s.h)}; }
+inline Pair times(Pair a, double b) { Pair s = product(a.h, b); s.l += a.l * b; return s; }
+inline Pair square(Pair a) { Pair s = product(a.h, a.h); s.l += 2 * a.h * a.l; return s; }
+inline Pair minus(Pair a) { return {-a.h, -a.l}; }
 
 inline bool in(double x, double low, double end) { return (x >= low) & (x < end); }  // false for a NaN
 
@@ -67,6 +86,7 @@ struct Joint {
     double A, each, V, v0, vf, lead, hi, lo, dv, m, first;
     double hair;  // the time in which the speed changes by 8 units of the greater of its ends
     double from[2], to[2];  // the blocked times
+    Pair way;  // the way, only if careful
 };
 
 // Where z^2 - 4 e z + 4 n is negative by more than what the aim forgives. e is the slower speed of the ends in this direction, n what is left of the way.
@@ -78,6 +98,31 @@ inline void block(Joint &j, double e, double n, double k, int i) {
     if (b > 0) low = 2 * c / (b + r), high = 2 * (b + r);  // low is below 0 if the ramp alone is too long
     else low = 2 * (b - r), high = -2 * c / (r - b);
     if (r > j.V) high = 2 * (e + j.V) + (g - j.V * j.V) / j.V;
+    if (CAREFUL) {
+        const double g1 = i ? -1 : 1;
+        Pair b2 = sum(e, -k), dv = sum(j.hi, -j.lo);
+        Pair c2 = plus(times(times(j.way, j.A), g1), times(plus(square({j.hi, 0}), minus(square({j.lo, 0}))), -0.5 * g1));
+        c2 = plus(c2, product(k, j.dv));
+        auto better = [&](double z) {
+            Pair f = plus(square({z, 0}), plus(times(times(b2, z), -4), times(c2, 4)));
+            return z - (f.h + f.l) / (2 * z - 4 * b);
+        };
+        auto time = [&](double z) {
+            Pair a = plus(dv, {z, 0});
+            const double q = a.h * j.each;
+            return j.lead + (q + (std::fma(-q, j.A, a.h) + a.l) * j.each);
+        };
+        low = better(low);
+        if (!(r > j.V)) high = better(high);
+        else {
+            Pair f = plus(square(b2), plus(minus(c2), times(square({j.V, 0}), -1)));
+            Pair a = plus(times(sum(e, j.V), 2), {f.h / j.V, 0});
+            const double rest = (std::fma(-(f.h / j.V), j.V, f.h) + f.l) / j.V;
+            high = a.h + (a.l + rest);
+        }
+        j.from[i] = time(low), j.to[i] = time(high);
+        return;
+    }
     j.from[i] = j.lead + (j.dv + low) * j.each;
     j.to[i] = j.lead + (j.dv + high) * j.each;
 }
@@ -93,6 +138,15 @@ inline Joint read(const Request &r) {
             j.v0 = std::copysign(r.V, r.v0);
             d -= (r.v0 + j.v0) * 0.5 * j.lead;
         }
+    }
+    if (CAREFUL) {
+        j.way = sum(r.pf, -r.p0);
+        if (j.lead > 0) {
+            const Pair n = plus(square({r.v0, 0}), minus(square({r.V, 0})));  // the way while it brakes: (v0^2 - V^2) / (2 A)
+            const double q = n.h * 0.5 * j.each, rest = (std::fma(-2 * q, j.A, n.h) + n.l) * 0.5 * j.each;
+            j.way = plus(j.way, {-std::copysign(q, r.v0), -std::copysign(1, r.v0) * rest});
+        }
+        d = j.way.h;
     }
     j.hi = std::fmax(j.v0, r.vf), j.lo = std::fmin(j.v0, r.vf), j.dv = j.hi - j.lo;
     j.m = std::fma(r.A, d, -(j.hi + j.lo) * 0.5 * j.dv);
@@ -124,6 +178,15 @@ inline double level(const Joint &j, double T) {
         double g = up > 0 ? up : down, h = z * z - 4 * g, x = h > 0 ? 2 * g / (z + std::sqrt(h)) : 0.5 * z;
         w = up > 0 ? j.hi + x : j.lo - x;
     } else w = z > 0 ? j.m / z : j.lo;
+    if (CAREFUL) {  // A d = A T w - (w - v0) |w - v0| / 2 - (w - vf) |w - vf| / 2
+        const double steep = std::fabs(w - j.v0) + std::fabs(w - j.vf) - z - j.dv;
+        if (steep < -0x1p-20 * (z + j.dv)) {
+            Pair t = sum(T, -j.lead), a = sum(w, -j.v0), b = sum(w, -j.vf);
+            Pair f = plus(times(j.way, j.A), minus(times(times(t, j.A), w)));
+            f = plus(f, plus(times(square(a), a.h < 0 ? -0.5 : 0.5), times(square(b), b.h < 0 ? -0.5 : 0.5)));
+            w -= (f.h + f.l) / steep;
+        }
+    }
     return std::fmin(std::fmax(w, -j.V), j.V);
 }
 

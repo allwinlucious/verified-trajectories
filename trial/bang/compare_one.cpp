@@ -1,6 +1,8 @@
 // The one program of one.hpp next to the library and Ruckig.
-//     compare_one LIB answers|time|count|show JOINTS KIND CASES SEED     KIND: rest, moving, through, accel (all accelerations at the start and the end), tie,
-// stiff and soft (the jerk limit over many powers of ten), same (accelerations of one sign, where the speed has a gap of its own); with a
+//     compare_one LIB answers|least|cycles|time|count|show JOINTS KIND CASES SEED     least, cycles: with a least duration, or a whole number of cycles
+// KIND: rest, moving, through, accel (all accelerations at the start and the end), tie, stiff and soft (the jerk limit over many powers of ten), same (accelerations
+// of one sign, where the speed has a gap of its own), wide (all limits over ten powers of ten), onway (asked again from a state on the way), back (a start outside of
+// the limits), noaccel, nospeed, jumps (a speed limit alone), mixed (any of these in one group, and joints that only change their speed); with a
 //     compare_one LIB limit CASES SEED                      limit of the jerk, or with "free" in front none, and with "sided" other limits downwards
 //     compare_one LIB speed CASES SEED                      control of the speed
 // answers also follows each motion through its phases in 113 bits: how far it misses the target and passes the limits.
@@ -28,6 +30,7 @@ static decltype(&motion_plan) plan_one;
 static decltype(&motion_duration) duration;
 static decltype(&motion_plan_joints) plan_all;
 static decltype(&motion_moves_duration) durations;
+static decltype(&motion_sample) sample;
 
 static double now() {
     timespec t;
@@ -41,6 +44,28 @@ struct Draw {
     Ask joint(std::string kind) {
         bool free = kind.rfind("free", 0) == 0;
         if (free) kind = kind.substr(4);
+        if (kind == "mixed") {
+            const char *any[] = {"moving", "through", "accel", "back", "noaccel", "nospeed", "jumps", "freethrough", "freerest", "stiff", "speed", "freespeed", "sidedaccel", "same"};
+            return joint(any[random() % 14]);
+        }
+        if (kind == "jumps") {
+            Ask q = joint("freerest");
+            q.A = q.down = INFINITY;
+            return q;
+        }
+        if (kind == "speed" || kind == "noaccel" || kind == "nospeed") {
+            Ask q = joint(free ? "freethrough" : random() & 1 ? "accel" : "through");
+            if (kind == "speed") q.speed = true;
+            if (kind == "noaccel") q.A = q.down = INFINITY;
+            if (kind == "nospeed") q.V = q.low = INFINITY;
+            return q;
+        }
+        if (kind == "back") {
+            Ask q = joint(free ? "freethrough" : random() & 1 ? "accel" : "through");
+            if (free || random() & 1) q.v0 = std::copysign(q.V * in(1.01, 3), q.v0);
+            else q.a0 = std::copysign(q.A * in(1.01, 2), q.a0 + q.v0);
+            return q;
+        }
         bool sided = kind.rfind("sided", 0) == 0;  // other limits downwards
         if (sided) kind = kind.substr(5);
         for (;;) {
@@ -48,6 +73,13 @@ struct Draw {
             q.V = in(.5, 3), q.A = in(1, 10), q.e = free ? 0 : 1 / in(5, 100), q.p0 = in(-3, 3), q.pf = in(-3, 3);
             q.low = q.V, q.down = q.A;
             if (sided) q.low *= in(.3, 2), q.down *= in(.3, 2);
+            if (kind == "wide") {
+                q.V = q.low = std::pow(10, in(-5, 5)), q.A = q.down = q.V * std::pow(10, in(-2, 3)), q.e = free ? 0 : q.A * q.A < 1e10 * q.V ? std::pow(10, in(-4, 2)) * q.V / (q.A * q.A) : 0;
+                if (!free && !(q.e > 1e-9 && q.e < 1e6)) continue;
+                if (!(q.A > 1e-6 && q.A < 1e9)) continue;
+                q.pf = q.p0 + in(-1, 1) * std::pow(10, in(-6, 2)) * q.V * q.V / q.A;
+                if (!free && random() & 1) q.a0 = in(-.9, .9) * std::fmin(q.A, std::sqrt(q.V / q.e)), q.af = in(-.9, .9) * std::fmin(q.A, std::sqrt(q.V / q.e));
+            }
             if (kind != "rest") q.v0 = in(-.8, .8) * q.V;
             if (kind != "rest" && kind != "moving") q.vf = in(-.8, .8) * q.V;
             if (kind == "accel") q.a0 = in(-.8, .8) * q.A, q.af = in(-.8, .8) * q.A;
@@ -71,7 +103,7 @@ struct Draw {
 
 static motion_joint told(const Ask &q) {
     motion_joint j{};
-    j.mode = MOTION_TIME, j.control = MOTION_POSITION, j.current = {q.p0, q.v0, q.a0}, j.target = {q.pf, q.vf, q.af};
+    j.mode = MOTION_TIME, j.control = q.speed ? MOTION_VELOCITY : MOTION_POSITION, j.current = {q.p0, q.v0, q.a0}, j.target = {q.pf, q.vf, q.af};
     j.limits.v_max = q.V, j.limits.a_max = q.A, j.limits.j_max = q.e > 0 ? 1 / q.e : INFINITY;
     if (q.low != q.V || q.down != q.A) j.limits.v_min = -q.low, j.limits.a_min = -q.down;
     return j;
@@ -115,7 +147,7 @@ static End follow(const Ask &q, const one::Shape &m, double g, double T) {
 
 template <size_t N> static int run(const std::string &what, const std::string &kind, size_t n, uint64_t seed) {
     Draw draw{std::mt19937_64(seed)};
-    std::vector<Ask> all;
+    std::vector<Ask> all, ready;  // ready: from the end of the way back
     std::vector<motion_joint> joints;
     std::vector<motion_input> inputs;
     std::vector<ruckig::InputParameter<N>> theirs;
@@ -124,7 +156,15 @@ template <size_t N> static int run(const std::string &what, const std::string &k
     for (size_t i = 0; i < n; ++i) {
         ruckig::InputParameter<N> x;
         for (size_t k = 0; k < N; ++k) {
-            Ask q = draw.joint(kind);
+            Ask q = draw.joint(kind == "onway" ? k % 3 ? "through" : "accel" : kind);
+            if (kind == "onway") {  // from a rounded state on the way of the library's own motion
+                motion_joint j = told(q);
+                motion_input in{j.control, j.current, j.target, j.limits};
+                motion_trajectory t;
+                double T;
+                motion_state now;
+                if (!plan_one(&in, &t) && !duration(&t, &T) && !sample(&t, T * draw.in(0, 1), &now)) q.p0 = now.p, q.v0 = now.v, q.a0 = now.a;
+            }
             all.push_back(q), joints.push_back(told(q));
             inputs.push_back({MOTION_POSITION, joints.back().current, joints.back().target, joints.back().limits});
             x.current_position[k] = q.p0, x.current_velocity[k] = q.v0, x.current_acceleration[k] = q.a0;
@@ -137,6 +177,13 @@ template <size_t N> static int run(const std::string &what, const std::string &k
         }
         theirs.push_back(x);
     }
+    ready = all;
+    auto prepare = [&](size_t i) {
+        for (size_t k = 0; k < N; ++k) ready[N * i + k] = all[N * i + k], one::get_back(ready[N * i + k]);
+        return &ready[N * i];
+    };
+    motion_joints_settings asked{0, 0};
+    const bool timed = what == "least" || what == "cycles";
     static one::One room[16];
     static one::Shape shapes[16][2];
     static double share[16];
@@ -144,15 +191,15 @@ template <size_t N> static int run(const std::string &what, const std::string &k
     static motion_trajectory trajectory;
     auto library = [&](size_t i, bool whole) {
         double T = 0;
-        if (N == 1) return plan_one(&inputs[i], &trajectory) ? -1 : whole ? (duration(&trajectory, &T), T) : 0;
+        if (N == 1 && !timed) return plan_one(&inputs[i], &trajectory) ? -1 : whole ? (duration(&trajectory, &T), T) : 0;
         motion_span s;
-        return plan_all(&joints[N * i], N, nullptr, moves, N, nullptr, nullptr) ? -1 : whole ? (durations(moves, N, &s), s.last) : 0;
+        return plan_all(&joints[N * i], N, timed ? &asked : nullptr, moves, N, nullptr, nullptr) ? -1 : whole ? (durations(moves, N, &s), s.last) : 0;
     };
     auto ruckigs = [&](size_t i) { return otg.calculate(theirs[i], out) == ruckig::Result::Working ? out.get_duration() : -1; };
     if (what == "count") {  // for callgrind --collect-atstart=no: the one program alone
         for (size_t i = 0; i < n; ++i) {
             CALLGRIND_TOGGLE_COLLECT;
-            one::plan<true>(&all[N * i], N, room, shapes, share);
+            one::plan<true>(prepare(i), N, room, shapes, share);
             CALLGRIND_TOGGLE_COLLECT;
         }
         return 0;
@@ -167,47 +214,68 @@ template <size_t N> static int run(const std::string &what, const std::string &k
                 for (int a = 0; a < again; ++a)
                     for (size_t i = 0; i < n; ++i)
                         sum += k == 0   ? library(i, false)
-                               : k == 1 ? one::plan<true>(&all[N * i], N, room, shapes, share)
-                               : k == 2 ? one::plan<false>(&all[N * i], N, room, shapes, share)
+                               : k == 1 ? one::plan<true>(prepare(i), N, room, shapes, share)
+                               : k == 2 ? one::plan<false>(prepare(i), N, room, shapes, share)
                                         : ruckigs(i);
                 best[k] = std::min(best[k], (now() - start) / (n * again)), sink = sink + sum;
             }
         std::printf("%zu %-12s library %7.1f  one, formulas %7.1f  one, halving %8.1f  ruckig %7.1f ns\n", N, kind.c_str(), best[0], best[1], best[2], best[3]);
         return 0;
     }
-    size_t none[4] = {}, longer = 0, shorter = 0, apart = 0, theirs_longer = 0, bad = 0;
+    const double allowed = std::getenv("ROOM") ? std::atof(std::getenv("ROOM")) * 0x1p-53 : 0;
+    auto tell = [](const Ask *q) {
+        for (size_t k = 0; k < N; ++k) std::printf("   {%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g}%s lead %.17g\n", q[k].p0, q[k].v0, q[k].a0, q[k].pf, q[k].vf, q[k].af, q[k].V, q[k].A, q[k].e, q[k].low, q[k].down, q[k].speed ? " speed" : "", q[k].lead);
+    };
+    size_t odd = 0, later = 0, sooner = 0, none[4] = {}, longer = 0, shorter = 0, apart = 0, theirs_longer = 0, bad = 0;
     double off = 0, miss = 0, fast = 0, steep = 0, back = 0;
     for (size_t i = 0; i < n; ++i) {
-        const Ask *q = &all[N * i];
-        double L = library(i, true), S = one::plan<false>(q, N, room, shapes, share), F = one::plan<true>(q, N, room, shapes, share), R = ruckigs(i);
+        const Ask *q = prepare(i);
+        if (timed) {
+            asked = {0, 0};
+            const double T = one::plan<true>(q, N, room, shapes, share);
+            if (T < 0) continue;
+            asked = what == "least" ? motion_joints_settings{T * draw.in(.9, 2), 0} : motion_joints_settings{0, std::fmin(std::fmax(T * draw.in(.003, .4), 1e-6), 1000)};
+        }
+        double L = library(i, true), S = one::plan<false>(q, N, room, shapes, share, asked.min_duration, asked.cycle, allowed), F = one::plan<true>(q, N, room, shapes, share, asked.min_duration, asked.cycle, allowed), R = ruckigs(i);
         none[0] += L < 0, none[1] += F < 0, none[2] += S < 0, none[3] += R < 0;
         if (F >= 0 && S >= 0) apart += std::fabs(F - S) > 1e-9 * F + 1e-12;
         if (F >= 0)
             for (size_t k = 0; k < N; ++k) {
-                End a = follow(q[k], shapes[k][0], 1, F), b = follow(q[k], shapes[k][1], -1, F);
+                const double t = F - q[k].lead;
+                if (q[k].speed || !(t > 0) || (q[k].e == 0 && !(q[k].A < INFINITY))) continue;
+                End a = follow(q[k], shapes[k][0], 1, t), b = follow(q[k], shapes[k][1], -1, t);
                 Q x = share[k], p = x * a.p + (1 - x) * b.p, v = x * a.v + (1 - x) * b.v;
-                double m = (double)(fabsq(p - ((Q)q[k].pf - q[k].p0)) / (q[k].V * F)), w = (double)(fabsq(v - q[k].vf) / q[k].V);
+                const double ends = std::fabs(q[k].v0) + std::fabs(q[k].vf) + (q[k].a0 * q[k].a0 + q[k].af * q[k].af) * q[k].e, far = std::fmax(ends, 2 * std::fabs(q[k].pf - q[k].p0) / t);
+                double m = (double)(fabsq(p - ((Q)q[k].pf - q[k].p0)) / (far * t)), w = (double)(fabsq(v - q[k].vf) / far);
+                if (a.least < -1e-6 * t || b.least < -1e-6 * t) ++odd;
                 miss = std::max({miss, m, w}), fast = std::max(fast, (double)(fmaxq(a.fast, b.fast) - 1)), steep = std::max(steep, (double)(fmaxq(a.steep, b.steep) - 1));
                 if (what == "show" && (a.least < -1e-9 || b.least < -1e-9))
-                    std::printf("phase %.3g %.3g share %.3g T %.17g L %.17g p %.6g z %.6g w %.6g | %.6g %.6g %.6g\n   {%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g}\n", (double)a.least, (double)b.least, share[k], F, L, shapes[k][0].p, shapes[k][0].z, shapes[k][0].w,
-                                shapes[k][1].p, shapes[k][1].z, shapes[k][1].w, q[k].p0, q[k].v0, q[k].a0, q[k].pf, q[k].vf, q[k].af, q[k].V, q[k].A, q[k].e);
+                    std::printf("phase %.3g %.3g share %.3g T %.17g L %.17g p %.6g z %.6g w %.6g | %.6g %.6g %.6g\n   {%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g}\n", (double)a.least, (double)b.least, share[k], F, L, shapes[k][0].p, shapes[k][0].z, shapes[k][0].w,
+                                shapes[k][1].p, shapes[k][1].z, shapes[k][1].w, q[k].p0, q[k].v0, q[k].a0, q[k].pf, q[k].vf, q[k].af, q[k].V, q[k].A, q[k].e, q[k].low, q[k].down);
                 back = std::max(back, (double)-fminq(a.least, b.least)), bad += m > 1e-11 || w > 1e-11;
             }
-        if (L < 0 || F < 0) continue;
+        if (L < 0 || F < 0) {
+            if (what == "show" && (L < 0) != (F < 0)) {
+                std::printf("library %.17g one %.17g halving %.17g ruckig %.17g\n", L, F, S, R);
+                tell(q);
+            }
+            continue;
+        }
         if (R >= 0) theirs_longer += R > F * (1 + 1e-9);
         double by = (F - L) / std::max(L, 1e-9);
+        ++(F > L ? later : sooner), later -= F > L && F - L <= 0x1p-37 * L + 0x1p-39, sooner -= F <= L && L - F <= 0x1p-37 * L + 0x1p-39;
         if (std::fabs(by) <= 1e-9) off = std::max(off, std::fabs(by));
         else {
             ++(by > 0 ? longer : shorter);
             if (what == "show") {
                 std::printf("library %.17g one %.17g halving %.17g ruckig %.17g\n", L, F, S, R);
-                for (size_t k = 0; k < N; ++k) std::printf("   {%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g}\n", q[k].p0, q[k].v0, q[k].a0, q[k].pf, q[k].vf, q[k].af, q[k].V, q[k].A, q[k].e);
+                tell(q);
             }
         }
     }
     std::printf("%zu %-12s %zu | refused: library %zu one %zu halving %zu ruckig %zu | one against library: longer %zu, shorter %zu, else within %.0e; formulas and halving apart %zu | "
-                "misses by %.0e of V T (%zu past 1e-11), past V by %.0e, past A by %.0e, a phase of %.0e s | ruckig longer %zu\n",
-                N, kind.c_str(), n, none[0], none[1], none[2], none[3], longer, shorter, off, apart, miss, bad, fast, steep, -back, theirs_longer);
+                "by more than 2^-37: %zu, %zu | misses by %.1f units (%zu past 1e-11), past V by %.0e, past A by %.0e, a phase of %.0e s (%zu odd) | ruckig longer %zu\n",
+                N, kind.c_str(), n, none[0], none[1], none[2], none[3], longer, shorter, off, apart, later, sooner, miss * 0x1p53, bad, fast, steep, -back, odd, theirs_longer);
     return 0;
 }
 
@@ -298,7 +366,7 @@ int main(int argc, char **a) {
     void *h = argc > 4 ? dlopen(a[1], RTLD_NOW) : nullptr;
     if (!h) return std::fprintf(stderr, "compare_one LIB answers|time|show JOINTS KIND CASES SEED, or LIB limit CASES SEED\n"), 1;
     plan_one = (decltype(plan_one))dlsym(h, "motion_plan"), duration = (decltype(duration))dlsym(h, "motion_duration");
-    plan_all = (decltype(plan_all))dlsym(h, "motion_plan_joints"), durations = (decltype(durations))dlsym(h, "motion_moves_duration");
+    plan_all = (decltype(plan_all))dlsym(h, "motion_plan_joints"), durations = (decltype(durations))dlsym(h, "motion_moves_duration"), sample = (decltype(sample))dlsym(h, "motion_sample");
     if (!std::strcmp(a[2], "speed")) return speed(std::atol(a[3]), std::atol(a[4]));
     if (!std::strcmp(a[2], "limit")) return limit(std::atol(a[3]), std::atol(a[4]));
     return (std::atoi(a[3]) == 1 ? run<1> : run<7>)(a[2], a[4], std::atol(a[5]), std::atol(a[6]));
