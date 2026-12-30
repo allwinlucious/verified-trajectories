@@ -36,39 +36,23 @@ abbrev pub Sound : input-Input → Type 0
 Sound i = (s : reason-Rule) → Holds i s
 
 -- A joint that goes on as it is has to be in range for that; any other one keeps the rules, and has a limit on its rate if it goes at one.
-abbrev pub Fits : input-Input → Type 0
-Fits i = cond (not (sided i) && inert i) (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))
-
--- And its limits are the same in both directions: no planner takes others yet.
 abbrev pub Taken : input-Input → Type 0
-Taken i = Fits i × (sided i ≡ false)
+Taken i = cond (not (sided i) && inert i) (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))
 
 abbrev pub All-taken : List input-Input → Type 0
 All-taken is = (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → Taken i
 
--- Joint n is the first that the group does not take, and P holds for it.
-abbrev pub First-refused : (input-Input → Type 0) → List input-Input → ℕ → Type 0
-First-refused P is n =
-    ((i : input-Input) × (get_elem? is n ≡ Some i) × (¬ (Taken i)) × P i)
+-- Joint n is the first that the group does not take.
+abbrev pub First-refused : List input-Input → ℕ → Type 0
+First-refused is n =
+    ((i : input-Input) × (get_elem? is n ≡ Some i) × (¬ (Taken i)))
     × ((k : ℕ) (i : input-Input) → k < n → get_elem? is k ≡ Some i → Taken i)
 
 abbrev pub All-coast : List input-Input → Type 0
 All-coast is = (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → inert i ≡ true → Coasts i
 
-abbrev pub Unfit : input-Input → Type 0
-Unfit i = ¬ (Fits i)
-
-abbrev pub Uneven : input-Input → Type 0
-Uneven i = Fits i × (sided i ≡ true)
-
--- Why the group does not take a joint.
-abbrev pub Unfit-for : input-Input → input-Error → Type 0
-Unfit-for i InvalidInput = Unfit i
-Unfit-for i LimitRange = Uneven i
-Unfit-for i _ = ⊥
-
 abbrev pub Refused-one : List input-Input → group-Fault → Type 0
-Refused-one is f = (n : ℕ) × (f.joint ≡ Some n) × First-refused (λ i. Unfit-for i f.error) is n
+Refused-one is f = (n : ℕ) × (f.joint ≡ Some n) × (f.error ≡ InvalidInput) × First-refused is n
 
 -- ---- The answer
 
@@ -97,12 +81,11 @@ Endless-at is n =
 -- Why there is no answer: a joint that the group does not take, the first one; a pace that is out of range or no joint at all; or no motion was found up
 -- to 7000 s, with the name of a joint if a limit that it does not have might be needed.
 abbrev pub Refused : List input-Input → List Pair → group-Pace → input-Error → Option ℕ → Type 0
-Refused is ws pace InvalidInput (Some n) = First-refused Unfit is n
+Refused is ws pace InvalidInput (Some n) = First-refused is n
 Refused is ws pace InvalidInput None = All-taken is × ((¬ (Proper pace)) ⊎ (is ≡ []))
 Refused is ws pace TrajectoryDuration None = All-taken is × Proper pace × (0 < length is)
 Refused is ws pace TrajectoryDuration (Some n) = ⊥
-Refused is ws pace LimitRange (Some n) =
-    First-refused Uneven is n ⊎ (All-taken is × Proper pace × (Delayed-at is ws n ⊎ Endless-at is n))
+Refused is ws pace LimitRange (Some n) = All-taken is × Proper pace × (Delayed-at is ws n ⊎ Endless-at is n)
 Refused is ws pace LimitRange None = ⊥
 -- Those of `plan` for one joint.
 Refused is ws pace _ n = ⊥
@@ -201,18 +184,17 @@ Straight raised ms ws pace plan =
        × (plan.motions ≡ woven c r.input g ms gs))
 
 abbrev pub Unarranged : List line-Member → List Pair → group-Pace → line-Error → Option ℕ → Type 0
-Unarranged ms ws pace Invalid (Some n) = First-refused Unfit (inputs ms) n
+Unarranged ms ws pace Invalid (Some n) = First-refused (inputs ms) n
 Unarranged ms ws pace Invalid None = ((lines ms ≤ 1) × Refused (inputs ms) ws pace InvalidInput None) ⊎ Jammed ms ws pace InvalidInput
 Unarranged ms ws pace Longer (Some n) = ⊥
 Unarranged ms ws pace Longer None =
     ((lines ms ≤ 1) × Refused (inputs ms) ws pace TrajectoryDuration None) ⊎ Jammed ms ws pace TrajectoryDuration
 -- One joint, or on a line the group.
-Unarranged ms ws pace Outranged (Some n) =
-    ((lines ms ≤ 1) × Refused (inputs ms) ws pace LimitRange (Some n)) ⊎ First-refused Uneven (inputs ms) n
+Unarranged ms ws pace Outranged (Some n) = (lines ms ≤ 1) × Refused (inputs ms) ws pace LimitRange (Some n)
 Unarranged ms ws pace Outranged None =
     (c k : ℕ) × (r : line-Member) × (is : List input-Input) × Problem ms c k r is
     × (((n : ℕ) × (w : Pair) × (get_elem? ws k ≡ Some w) × Refused is (behind w ms ws) pace LimitRange (Some n))
-       ⊎ ((i : input-Input) × (get_elem? is 0 ≡ Some i) × (¬ (Taken i)) × ((sided i ≡ true) ⊎ Doubtful i)))
+       ⊎ ((i : input-Input) × (get_elem? is 0 ≡ Some i) × (¬ (Taken i)) × Doubtful i))
 Unarranged ms ws pace Line (Some n) = Strays ms ws n
 Unarranged ms ws pace Line None = ⊥
 
