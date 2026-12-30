@@ -3,12 +3,20 @@
 // A motion in two parts: the way back into the limits, if there is one, and the main part. Times are compared and taken apart
 // exactly, so the main part begins at d1 + d2 and not at a rounded time.
 
+use motion::cycles::reading;
 use motion::input::{Error, State};
 use motion::sample::{self, Trajectory, at, summed, toward, wellformed};
+use pairs::exact::Pair;
+use pairs::pair::{above, below, exactly};
+use pairs::watched::{Watched, add, negative, sum_of};
 use ramps::input::finite;
 use ramps::fixed::{F, at_most, blank, limbs, set_constant, set_decode, set_difference, set_plus, set_sum, set_times};
 
-ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use Time };
+ghost { from Rattle.pairs.specs use Normal, Upto, Within, exact, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use 𝟘, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
 
 // The sign bit: a word below it is a number that is not negative.
@@ -16,6 +24,8 @@ const SIGN: u64 = 9223372036854775808;
 const ONE: u64 = 4607182418800017408;
 // The word of the largest number.
 const LARGEST: u64 = 9218868437227405311;
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
 
 /// The way back into the limits, from the state p0, v0, a0. `formed` says which words are one.
 #[derive(Copy, Clone, Drop)]
@@ -102,6 +112,45 @@ pub fn start(out: &mut F, lead: &Lead, s0: &mut F, s1: &mut F, work: &mut u64)
     set_decode(s0, lead.d1, work);
     set_decode(s1, lead.d2, work);
     set_sum(out, s0, s1, work);
+}
+
+/// `start` as a pair of floats. `None` for words that are not numbers from 0 to 2^100.
+#[inline(always)]
+#[total]
+pub fn paired(lead: &Lead) -> Option<Watched>
+    ensures { Each result λ from. Within 101 from.at × (exact from.at ≡ specs.begins lead.now) × (from.sure ≡ true) }
+{
+    if lead.d1 > TOP || lead.d2 > TOP {
+        return None;
+    }
+    Some(sum_of(f64::from_bits(lead.d1), f64::from_bits(lead.d2), true))
+}
+
+/// The time `at` less `from`, where a pair of floats is that exactly.
+#[inline(always)]
+#[total]
+pub fn since(at: Pair, from: Watched) -> Option<Pair>
+    requires { Normal at × (𝟘 ≼ exact at) × Within 101 from.at }
+    ensures { Each result λ past. Normal past × (exact past ≡ exact at ⊟ exact from.at) }
+{
+    if above(at, f64::from_bits(TOP)) {
+        return None;
+    }
+    let past = add(Watched { at, sure: true }, negative(from));
+    if past.sure { Some(past.at) } else { None }
+}
+
+/// The time t, from 0 to 2^100, less the start of the main part, where a pair of floats is that exactly.
+#[inline(always)]
+#[total]
+pub fn passed(lead: &Lead, t: f64) -> Option<Pair>
+    requires { specs.Formed lead.now }
+    ensures { Each result λ past. (Normal past × (exact past ≡ specs.value (to_bits t) ⊟ specs.begins lead.now)) × (exact past ≼ val t) × Upto 1000 t × Time (to_bits t) }
+{
+    if t.to_bits() > TOP {
+        return None;
+    }
+    since(exactly(t), paired(lead)?)
 }
 
 // The longer of two lengths.
@@ -209,6 +258,14 @@ pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
     let bits = t.to_bits();
     if !finite(bits) || !formed(&m.lead) {
         return Err(Error::InvalidInput);
+    }
+    if let Some(past) = passed(&m.lead, t) {
+        if below(past, 0.0) {
+            return sample::sample(&led(&m.lead), t);
+        }
+        if let Some(found) = reading(&m.main, past, t) {
+            return Ok(found.0);
+        }
     }
     let mut time = blank();
     let mut from = blank();
