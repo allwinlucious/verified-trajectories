@@ -898,26 +898,57 @@ fn look<level l>(o: &Bow, t: f64) -> Look
     Look { fast, past, pace, hair, mist: mist(o, t, square, run, 5.329070518200751e-15), haze: product(4.0, hair) }
 }
 
+/// By how much the first ramp up to the peak and the last one down from it change the acceleration, in twice the digits.
+#[inline(always)]
+#[total]
+fn legs<level l>(o: &Bow, t: f64) -> (Pair, Pair)
+    where l >= 1, logic l
+    requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures sizes { specs.Within 60 result.0 × specs.Within 60 result.1 }
+    ensures legs { specs.Bow-fair o.now (specs.val t) → specs.Legs o.now (specs.val t) (specs.exact result.0) (specs.exact result.1) }
+{
+    let long = exactly(t);
+    let (before, after) = (two_sum(o.cap, -o.b), two_sum(o.cap, -o.f));
+    if above(subtract(long, add(before, after)), 0.0) {
+        return (before, after);
+    }
+    let off = two_sum(o.b, -o.f);
+    let half = exactly(0.5);
+    (multiply(subtract(long, off), half), multiply(add(long, off), half))
+}
+
+/// Twice how far such ramps get in the time t from the acceleration b on, without the speed at the start.
+#[inline(always)]
+#[total]
+fn bent<level l>(b: f64, t: f64, first: Pair, last: Pair) -> Pair
+    where l >= 1, logic l
+    requires { specs.Upto 31 b × specs.Moment t × specs.Within 60 first × specs.Within 60 last }
+    ensures bent { specs.Within 260 result × specs.Bent-near (specs.val b) (specs.val t) (specs.exact first) (specs.exact last) (specs.exact result) }
+{
+    let long = exactly(t);
+    let square = multiply(long, long);
+    let rest = subtract(long, first);
+    let up = multiply(first, add(square, multiply(rest, add(long, rest))));
+    let down = multiply(last, multiply(last, last));
+    add(multiply(square, exactly(b)), divide(subtract(up, down), exactly(3.0)))
+}
+
 /// The same look with the place in twice the digits: only what the numbers of the request are rounded by is left of its rounding.
 #[inline(never)]
 #[total]
 fn closely<level l>(o: &Bow, t: f64, y: &Look) -> Look
     where l >= 1, logic l
     requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures sizes { specs.Look-sized y.now → specs.Look-sized result }
+    ensures looks {
+        (q : _) (down : _) → specs.Sound q → specs.Bowed q down o.now → specs.From-ramp q (specs.val t) → specs.Looks q down (specs.val t) y.now
+        → specs.Looks q down (specs.val t) result
+    }
 {
-    let (b, long) = (exactly(o.b), exactly(t));
-    let (before, after) = (two_sum(o.cap, -o.b), two_sum(o.cap, -o.f));
-    let hold = subtract(long, add(before, after));
-    let off = two_sum(o.b, -o.f);
-    let half = |x: Pair| Pair { high: product(0.5, x.high), low: product(0.5, x.low) };
-    let (first, last) = if above(hold, 0.0) { (before, after) } else { (half(subtract(long, off)), half(add(long, off))) };
-    let rest = subtract(long, first);
-    let square = two_prod(t, t);
-    let cubes = subtract(multiply(first, add(square, multiply(rest, add(long, rest)))), multiply(last, multiply(last, last)));
-    let bend = add(multiply(b, square), divide(cubes, exactly(3.0)));
-    let past = add(subtract(two_prod(product(2.0, o.u), t), exactly(o.way)), bend);
-    let run = product(product(2.0, o.u), t);
-    Look { past: past.high, mist: mist(o, t, product(t, t), run, 6.661338147750939e-16), ..*y }
+    let (first, last) = legs(o, t);
+    let run = multiply(exactly(product(2.0, o.u)), exactly(t));
+    let past = add(subtract(run, exactly(o.way)), bent(o.b, t, first, last));
+    Look { past: past.high, mist: mist(o, t, product(t, t), run.high, 6.661338147750939e-16), ..*y }
 }
 
 /// Whether the target is surely faster than this motion by more than `may`.
