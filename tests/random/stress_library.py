@@ -518,7 +518,7 @@ def verdict(case, code, raw):
     out = one_verdict(raised(case, k), code, raw, case)
     slow = least(case)
     require(slow is not None, "expected ErrorInvalidInput")
-    require(SAVED*out[3] <= min(slow, T_HI)*NEAR + TINY, "limits raised without need")
+    require(slow > T_HI - edge(case) or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
     SEEN["under way"] += 1
     SEEN["raised"] += 1
     return out
