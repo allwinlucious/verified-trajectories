@@ -1,8 +1,9 @@
 -- Limits that differ by direction: what the rules say of them, and what the planner's limits are back from its units.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs.Clause use Counts, Limit, Settles, settled, ten12
-from Rattle.fast.specs.Lemmas.Floats use plain, product
+from Rattle.fast.specs.Clause use Ask, Counts, Limit, Settles, settled, ten12
+from Rattle.fast.specs.Lemmas.Floats use both, plain, product
+from Rattle.fast.specs.Sided use Bounds, Sided-Asks-jerk
 from Rattle.fast.specs.PlainSided use Below, other-limit
 from Rattle.fast.types use one_check-Limits, one_check-State
 from Rattle.motion.specs use Finite, Limit as Word-limit, Size, mag, sign-bit, value, zero?
@@ -15,6 +16,7 @@ from Rattle.motion.specs.Lemmas.Floats use word
 from Rattle.motion.specs.Lemmas.Formed use Fit
 from Rattle.motion.specs.Lemmas.JerkSafe use beside-off, read-as
 from Rattle.motion.specs.Lemmas.Levels use times-size
+from Rattle.motion.specs.Lemmas.Moderate use below-top, sided-ends
 from Rattle.motion.specs.Lemmas.Kinds use word-is
 from Rattle.motion.specs.Lemmas.Limits use cancel
 from Rattle.motion.specs.Lemmas.Words use either, negated, zero-of, zero-word
@@ -36,7 +38,7 @@ from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 from reals.Solver.Order use abs-neg
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 use RattleFloats.Ieee as F
 
 is-true : {b : Bool} → b ≡ true → T b
@@ -483,6 +485,41 @@ pub inside-top : (g c p X M : ℚ) → 𝟘 ≤ g → 𝟘 ≤ X → X ≤ M →
 inside-top g c p X M g0 X0 XM M-low top less =
     let gap : 𝟘 ≤ (nat 1 + part 51) * c - p = lin less (reify atom) unfold follows in tt in
     lin (g0 ✕ gap & top & XM & M-low) (reify atom) unfold follows in tt
+
+-- What the request with the limits lim says of them against those that the planner was asked with: they are hardly more, or a rate of the start.
+pub asked-tops : (s e : one_check-State) (l m : one_check-Limits) (ask : Ask) (lim : Bounds) → (m ≡ l) ⊎ Sided-raised s l m
+    → Limit l.v_max × Limit (fneg l.v_min) × Limit l.a_max × Limit (fneg l.a_min) → Sided-Asks-jerk s e m ask lim
+    → (size (val s.a) ≤ nat (2 ^ 31)) × (size (val e.a) ≤ nat (2 ^ 31)) × Share (val l.a_max) (val s.a) lim.rise × Share (𝟘 - val l.a_min) (𝟘 - val s.a) lim.fall
+      × (lim.up + part 43 * ask.v ≤ val m.v_max + part 38 * (val m.v_max + (𝟘 - val m.v_min)))
+      × (lim.down + part 43 * ask.v ≤ 𝟘 - val m.v_min + part 38 * (val m.v_max + (𝟘 - val m.v_min)))
+asked-tops s e l m ask lim held (LV, LVd, LA, LAd) asks =
+    let ((V-up, Vd-up, A-up, Ad-up), a-from, ad-from) = room s l m held in
+    let b-is = asks.7 in
+    let f-is = asks.9 in
+    let vm : val m.v_max ≤ nat 1000000000 = lin asks.2.2.2 (reify atom) unfold follows in tt in
+    let am : val m.a_max ≤ nat 1000000000 = lin asks.2.3.2 (reify atom) unfold follows in tt in
+    let fd : 𝟘 < 𝟘 - val m.v_min = above (positive-low l.v_min LVd) Vd-up in
+    let ad : 𝟘 < 𝟘 - val m.a_min = above (positive-low l.a_min LAd) Ad-up in
+    let down-is = below-is _ _ _ asks.3 fd in
+    let fall-is = below-is _ _ _ asks.4 ad in
+    let small-b = subst (λ x. size x ≤ nat (2 ^ 31)) b-is (sided-ends _ _ _ _ _ am (below-top _ _ _ am asks.4) asks.13 asks.14) in
+    let small-f = subst (λ x. size x ≤ nat (2 ^ 31)) f-is
+          (both _ _ (lin (asks.15 & am) (reify atom) unfold follows in tt) (lin (asks.16 & below-top _ _ _ am asks.4) (reify atom) unfold follows in tt)) in
+    let vu = val m.v_max in
+    let vd = 𝟘 - val m.v_min in
+    let u0 : 𝟘 ≤ vu = lin asks.2.2.1 (reify atom) unfold follows in tt in
+    let d0 : 𝟘 ≤ vd = at-most _ _ fd in
+    let up-top : lim.up ≤ vu + part 39 * vu = lin (asks.17.3 & u0) (reify atom) unfold follows in tt in
+    let down-top : lim.down ≤ vd + part 39 * vd = lin (asks.18.3 & down-is & multiple (nat 1000000000001) down-is & d0) (reify atom) unfold follows in tt in
+    let most : ask.v ≤ nat 2 * (vu + vd) = elim asks.11.2 [ | inl e ↦ lin (e & up-top & u0 & d0) (reify atom) unfold follows in tt | inr e ↦ lin (e & down-top & u0 & d0) (reify atom) unfold follows in tt ] in
+    (small-b, small-f,
+     subst (λ b. Share (val l.a_max) b lim.rise) b-is (own-rate _ _ _ _ (positive-of _ LA.1) (subst (λ b. (val m.a_max ≡ val l.a_max) ⊎ (val m.a_max ≡ b)) (sym b-is) a-from) asks.13),
+     subst (λ x. Share (𝟘 - val l.a_min) x lim.fall) (turn _ _ b-is) (own-rate _ _ _ _ (positive-low l.a_min LAd)
+        (subst₂ (λ r b. (r ≡ 𝟘 - val l.a_min) ⊎ (r ≡ b)) (sym fall-is) (sym (turn _ _ b-is)) ad-from) asks.14),
+     lin (up-top & most & u0 & d0) (reify atom) unfold follows in tt, lin (down-top & most & u0 & d0) (reify atom) unfold follows in tt)
+  where
+    turn : (x y : ℚ) → x ≡ y → neg x ≡ 𝟘 - y
+    turn x y e = lin e (reify atom) unfold follows in tt
 
 -- The limits up, down, rise and fall that a motion of the planner keeps, back in units of the request: those of the request, and hardly more of the larger one.
 -- The planner was asked with m, which are the limits l in its units, or those that the start needs.
