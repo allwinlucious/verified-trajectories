@@ -21,8 +21,8 @@ use crate::plain_joint::Turn;
 use crate::plain_sided;
 use crate::plain_near::{added, joined};
 use crate::plain_answer::words_in;
-use crate::raise_all::widen;
-use crate::pace::Pace;
+use crate::raise::{even, raised};
+use crate::pace::{Pace, SOON};
 use crate::waiting::NONE;
 use crate::why;
 
@@ -96,8 +96,10 @@ pub extern "C" fn fast_plain_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
     if (n > 16) | (out.len() != n) {
         return why::INPUT;
     }
-    let code = plain_group::plan_group(joints, &mut turns[..n]);
-    if code == why::DONE { ramps(joints, &turns, out) } else { code }
+    match plain_group::on_pace(joints, &SOON, &mut turns[..n], &mut false) {
+        Ok(_) => ramps(joints, &turns, out),
+        Err(code) => code,
+    }
 }
 
 /// The times of the ramps, which the measurements draw the motion from.
@@ -105,7 +107,7 @@ pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32 {
     for i in 0..joints.len() {
         let q = &joints[i];
         let p = if plain_sided::equal(&q.limits) {
-            accept(&q.current, &q.target, &q.limits)
+            accept(&q.current, &q.target, &even(q).limits)
         } else {
             plain_group_sided::accept(&q.current, &q.target, &q.limits).map(|x| x.p)
         };
@@ -119,7 +121,10 @@ pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_group(joints: &[Joint], out: &mut [Move]) -> u32 {
-    group_all::plan_group(joints, out)
+    match group_all::on_pace(joints, &SOON, out, &mut false) {
+        Ok(_) => why::DONE,
+        Err(code) => code,
+    }
 }
 
 /// Whether an answer is packed as `told` packs one to this request.
@@ -239,11 +244,11 @@ pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], t
     if (n > 16) | (out.len() != n) {
         return why::INPUT;
     }
-    let code = plain_group::plan_group_raised(joints, &mut turns[..n], tries);
+    let code = plain_group::plan_paced(joints, &SOON, &mut turns[..n], &mut 0.0, tries);
     if code == why::DONE { ramps_under(joints, *tries, &turns, out) } else { code }
 }
 
-/// The ramps under the limits of the answer: `tries` is 2 where those are raised.
+/// The ramps under the limits of the answer: `tries` is 2 where those are raised. A joint whose limits differ by direction keeps its own.
 fn ramps_under(joints: &[Joint], tries: u32, turns: &[Turn; 16], out: &mut [Ramps]) -> u32
     requires { length joints.now ≤ 16 }
 {
@@ -251,12 +256,21 @@ fn ramps_under(joints: &[Joint], tries: u32, turns: &[Turn; 16], out: &mut [Ramp
         return ramps(joints, turns, out);
     }
     let mut wide = [joints[0]; 16];
-    if widen(joints, &mut wide) { ramps(&wide[..joints.len()], turns, out) } else { why::CHECK }
+    for i in 0..joints.len() {
+        wide[i] = if !plain_sided::equal(&joints[i].limits) {
+            joints[i]
+        } else if let Some(q) = raised(&even(&joints[i])) {
+            q
+        } else {
+            return why::CHECK;
+        };
+    }
+    ramps(&wide[..joints.len()], turns, out)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_raised_group(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
-    group_all::plan_group_raised(joints, out, tries)
+    group_all::plan_paced(joints, &SOON, out, &mut 0.0, tries)
 }
 
 /// Not before `least`, and after a whole number of cycles if `cycle` is not 0.
@@ -321,32 +335,11 @@ pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32 {
     }
 }
 
-/// 0 if the first joint surely cannot arrive from one time to another, in seconds, and 1 if that is not decided.
+/// 0 if surely no motion of a time between these two gets to the target: in the direction `sign` it gains too little speed, or it falls short.
 #[unsafe(no_mangle)]
-pub extern "C" fn fast_shut(joints: &[Joint], from: f64, to: f64) -> u32 {
-    if (joints.len() == 0) | !((from >= 0.0) & (from <= 7000.0)) | !((to >= 0.0) & (to <= 7000.0)) {
-        return 256;
-    }
-    let q = &joints[0];
-    match crate::one_check::accept(&q.current, &q.target, &q.limits, true) {
-        Ok(s) => if crate::group_near::shut(&s, from, to) { 0 } else { 1 },
+pub extern "C" fn fast_shut(input: &Request, sign: f64, speed: u32, from: f64, to: f64) -> u32 {
+    match crate::one_check::accept(&input.current, &input.target, &input.limits, false) {
+        Ok(s) => if crate::gaps::closed(&s, sign, speed != 0, from, to) { 0 } else { 1 },
         Err(_) => 256,
     }
-}
-
-/// 0 if surely no common time that is shorter than `time` by more than a 2^-38th of its own and 2^-40 s would do for the group, and 1 if that is not decided.
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_group_unbeaten(joints: &[Joint], time: f64) -> u32 {
-    let mut all = [crate::group::EMPTY; 16];
-    let n = joints.len();
-    if (n == 0) | (n > 16) | !((time >= 0.0) & (time <= 7000.0)) {
-        return 256;
-    }
-    for i in 0..n {
-        match crate::group::known(&joints[i]) {
-            Ok((k, _)) => all[i] = k,
-            Err(_) => return 256,
-        }
-    }
-    if crate::group_near::unbeaten(&all, n, 0, time) { 0 } else { 1 }
 }

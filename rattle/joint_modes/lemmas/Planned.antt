@@ -2,9 +2,9 @@
 from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Limit
-from Rattle.fast.specs.Group use Lands-window, lift, TOP, Wants, Widened
+from Rattle.fast.specs.Group use even, Lands-window, lift, TOP, Wants, Widened
 from Rattle.fast.specs.Clause use Window
-from Rattle.fast.specs.Paced use Jerky, Plain-Place, Kind, Last-until, Leaning, Mixed-Drives, Mixed-Wants, Smooth, Uneven
+from Rattle.fast.specs.Paced use Jerky, Plain-Place, Kind, Last-until, Leaning, Mixed-Drives, Mixed-Wants, One-number, Smooth, Uneven
 from Rattle.fast.specs.PlainGroup use Plain-Wants
 from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.fast.types use Jerk, mixed-Either, one_check-Limits, one_check-State, Plain, plain-Joint
@@ -21,6 +21,7 @@ from Rattle.joint_modes.specs.Lemmas.Jerky use jerky-keeps
 from Rattle.joint_modes.specs.Lemmas.Lasting use lasting
 from Rattle.joint_modes.specs.Lemmas.PlainKept use position-keeps, velocity-keeps
 from Rattle.joint_modes.specs.Lemmas.Rode use M
+from Rattle.joint_modes.specs.Lemmas.Tied use tied-keeps, tied-level
 from Rattle.joint_modes.specs.Lemmas.UnevenKept use Speeds-close, leaning-keeps, rates-both, speeds-both, uneven-keeps
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs.Sides use a-low, a-room, HoldsSided, v-low, v-room
@@ -94,9 +95,9 @@ higher x y worded V A J (inr wide) = higher-wide x y worded V A J wide
 
 -- Every request names limits up in range.
 limits-of : (x : plain-Joint) (k : Kind) → Mixed-Wants x k → Limit x.limits.v_max × Limit x.limits.a_max × ((x.limits.j_max ≡ inf false) ⊎ Limit x.limits.j_max)
-limits-of x (Jerky q) (_, wants) = (wants.2.2, wants.2.3, inr wants.2.4)
+limits-of x (Jerky q) (_, wants, _) = (wants.2.2, wants.2.3, inr wants.2.4)
 limits-of x (Uneven q l) (_, _, _, asks, _) = (asks.2.2, asks.2.3, inr asks.2.4)
-limits-of x (Smooth q) (_, wants) = (wants.2.1.0, wants.2.1.1, inl wants.2.1.2)
+limits-of x (Smooth q) (_, wants, _) = (wants.2.1.0, wants.2.1.1, inl wants.2.1.2)
 limits-of x (Leaning q) (none, _, _, asks, _, _) = (asks.1.0, asks.1.1, inl none)
 
 -- ---- The rules
@@ -249,6 +250,15 @@ jerk-none full i r t x plain even (_, _, (l, held, kinds)) =
       | inr h ↦ h.3 ∙ g.0
     ]
 
+jerk-none-sided : (full : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → plainly i ≡ true → sided i ≡ true → Sees full i r t x → x.limits.j_max ≡ inf false
+jerk-none-sided full i r t x plain uneven (_, _, (l, held, kinds)) =
+    let (_, given) = subst (λ b. cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l))
+          plain kinds in
+    let g = subst (λ b. cond b (Given-plain-sides full (top i.control i.limits) (lower-of i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l)
+              (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l)) uneven given in
+    let (_, held') = subst (λ b. cond b (All-limits l × ((x.limits ≡ l) ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)) uneven held in
+    elim held' [ | inl e ↦ ap (λ l. l.j_max) e ∙ g.0 | inr h ↦ h.4 ∙ g.0 ]
+
 -- With equal limits in both directions the lower ones of the request are 0.
 low-none : (full : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → sided i ≡ false → Sees full i r t x → (val x.limits.v_min ≡ 𝟘) × (val x.limits.a_min ≡ 𝟘)
 low-none full i r t x even (_, _, (l, held, kinds)) =
@@ -287,6 +297,26 @@ same-lows x y (inl is) = (ap (λ y. y.limits.v_min) is, ap (λ y. y.limits.a_min
 same-lows x y (inr (inl (_, _, is))) = (ap (λ y. y.limits.v_min) is, ap (λ y. y.limits.a_min) is)
 same-lows x y (inr (inr (_, is))) = (ap (λ y. y.limits.v_min) is, ap (λ y. y.limits.a_min) is)
 
+-- The joint y is also one with a single number for both directions, where those of x are the same.
+abbrev pub Close-to : plain-Joint → plain-Joint → Type 0
+Close-to x y = Beside-of x y ⊎ Widened (even x) y
+
+close-ends : (x y : plain-Joint) → Close-to x y → (y.current ≡ x.current) × (y.target ≡ x.target)
+close-ends x y (inl beside) = same-ends x y beside
+close-ends x y (inr wide) = same-ends (even x) y (inr wide)
+
+close-words : (x y : plain-Joint) → Worded x.limits → Close-to x y → Worded y.limits
+close-words x y worded (inl beside) = still-worded x y worded beside
+close-words x y worded (inr wide) = wide-words (even x) y worded wide
+
+close-higher : (x y : plain-Joint) → Worded x.limits → Limit x.limits.v_max → Limit x.limits.a_max → Limit x.limits.j_max → Close-to x y → Higher x.limits y.limits
+close-higher x y worded V A J (inl beside) = higher x y worded V A J beside
+close-higher x y worded V A J (inr wide) = higher (even x) y worded V A J (inr wide)
+
+close-plain : (x y : plain-Joint) → Worded x.limits → Limit x.limits.v_max → Limit x.limits.a_max → x.limits.j_max ≡ inf false → y.limits.j_max ≡ inf false → Close-to x y → Higher x.limits y.limits
+close-plain x y worded V A jx jy (inl beside) = higher-plain x y worded V A jx jy beside
+close-plain x y worded V A jx jy (inr wide) = higher-plain (even x) y worded V A jx jy (inr wide)
+
 equal-zero : (l : one_check-Limits) → IsFinite l.v_min → IsFinite l.a_min → val l.v_min ≡ 𝟘 → val l.a_min ≡ 𝟘 → Equal-limits l
 equal-zero l V A v a = (inl (zero-eq _ V v), inl (zero-eq _ A a))
   where
@@ -301,7 +331,7 @@ walks : (u : ℚ) (d : ℕ) (T : Float) (m : sample-Shared) (J : ℚ) → value 
 walks u d T m J j-is t-is J0 lasts = lin (multiple (value m.t) j-is & multiple J (ap value t-is)) (reify atom) unfold follows in tt
 
 pub even-planned : (full : Bool) (i : input-Input) (d : ℕ) (x y : plain-Joint) (k k' : Kind) (W : Window) (T : Float) (e : mixed-Either) (m : sample-Shared) (u r t : ℚ)
-    → Fit i → Taken i → planned i ≡ true → sided i ≡ false → Unit u r → u ≤ nat 1 → Sees full i r t x → Worded x.limits → Beside-of x y → Mixed-Wants x k → Mixed-Wants y k' → Mixed-Drives W T k' e
+    → Fit i → Taken i → planned i ≡ true → sided i ≡ false → Unit u r → u ≤ nat 1 → Sees full i r t x → Worded x.limits → Close-to x y → Mixed-Wants x k → Mixed-Wants y k' → Mixed-Drives W T k' e
     → Lasting u d T → Said-as u r i d (y, e) m → S.Formed m → Bounded-as i m × Below-end i m
 even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees worded beside asked wants drives lasts said formed = by k' e wants drives said
   where
@@ -313,29 +343,34 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
     rules = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken not-both).0 s)
     thawed : frozen i ≡ false
     thawed = (none-of _ _ not-both).0
-    lows : (val y.limits.v_min ≡ 𝟘) × (val y.limits.a_min ≡ 𝟘)
-    lows = let (v, a) = low-none full i r t x even sees in let (v', a') = same-lows x y beside in (ap val v' ∙ v, ap val a' ∙ a)
+    -- The limits down are 0, so the planner for one number answers.
+    lone : IsFinite y.limits.v_min → IsFinite y.limits.a_min → Equal-limits y.limits
+    lone V A = elim beside [
+        | inl near ↦ let (v, a) = low-none full i r t x even sees in let (v', a') = same-lows x y near in equal-zero y.limits V A (ap val v' ∙ v) (ap val a' ∙ a)
+        | inr (inl (_, _, is)) ↦ subst (λ y. Equal-limits y.limits) (sym is) (inl refl, inl refl)
+        | inr (inr (_, is)) ↦ subst (λ y. Equal-limits y.limits) (sym is) (inl refl, inl refl)
+      ]
     tops : Limit x.limits.v_max × Limit x.limits.a_max × ((x.limits.j_max ≡ inf false) ⊎ Limit x.limits.j_max)
     tops = limits-of x k asked
     ends : (y.current ≡ x.current) × (y.target ≡ x.target)
-    ends = same-ends x y beside
+    ends = close-ends x y beside
     words : Worded y.limits
-    words = still-worded x y worded beside
+    words = close-words x y worded beside
     by : (k' : Kind) (e : mixed-Either) → Mixed-Wants y k' → Mixed-Drives W T k' e → Said-as u r i d (y, e) m → Bounded-as i m × Below-end i m
     by (Jerky q) (Plain _) wants drives said = absurd drives.lower
     by (Smooth q) (Jerk _) wants drives said = absurd drives.lower
     by (Uneven q l) (Plain _) wants drives said = absurd drives.lower
     by (Leaning q) (Jerk _) wants drives said = absurd drives.lower
-    by (Uneven q l) (Jerk _) (_, _, _, asks, differ) drives said = absurd (differ (equal-zero y.limits asks.3.0 asks.4.0 lows.0 lows.1))
-    by (Leaning q) (Plain _) (_, _, _, asks, _, differ) drives said = absurd (differ (equal-zero y.limits asks.5.1.0 asks.2.0 lows.0 lows.1))
-    by (Jerky q) (Jerk mv) (_, wants) drives (jerky, said) =
+    by (Uneven q l) (Jerk _) (_, _, _, asks, differ) drives said = absurd (differ (lone asks.3.0 asks.4.0))
+    by (Leaning q) (Plain _) (_, _, _, asks, _, differ) drives said = absurd (differ (lone asks.5.1.0 asks.2.0))
+    by (Jerky q) (Jerk mv) (_, wants, _) drives (jerky, said) =
         let there : placed i ≡ true = none-of-not (placed i) _ jerky in
         let is : i.control ≡ Position = control-of i.control true there in
         let some : unlimited i ≡ false = second-false (not (placed i)) _ jerky in
         let limJ : Limit-word (to_bits i.limits.j_max) = some-limit _ (rules JerkLimit) some (jerk-some i thawed) in
         let jx = jerk-is full i r t x jerky sees in
         let LJ : Limit x.limits.j_max = elim tops.2 [ | inr L ↦ L | inl none ↦ absurd (false≢true (sym some ∙ sym (ap (λ j. eqb (to_bits j) infinity) (sym none ∙ jx)))) ] in
-        let up = higher x y worded tops.0 tops.1 LJ beside in
+        let up = close-higher x y worded tops.0 tops.1 LJ beside in
         let yj = wants.2.4 in
         let j-word : value m.j ≡ q.j = ap value said.3 ∙ word y.limits.j_max (yj.0, words.2) ∙ sym wants.2.14 in
         let j0 : 𝟘 ≤ q.j = lin (wants.2.14 & yj.1) (reify atom) unfold follows in tt in
@@ -348,7 +383,7 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
         ((subst (Accelerates (Shared m)) (a-even i even) pulled, (λ _. subst (Speeds (Shared m)) (v-even i even) sped), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
          (λ _. jerk-kept i m formed said.4 (λ _. (lin (ap value said.6.0 & said.6.1 & drives.1.1) (reify atom) unfold follows in tt, lin (ap value said.6.0 & said.6.1 & drives.1.2) (reify atom) unfold follows in tt))
            (λ two. omega only (said.0, two)) (total _ _ (limit-pos _ limJ)) (lin (j-word & wants.2.14 & up.3 & j-i) (reify atom) unfold follows in tt))), (capped.0, λ _. capped.1))
-    by (Smooth q) (Plain mv) (_, wants) drives (plain, said) = elim (which (placed i)) [
+    by (Smooth q) (Plain mv) (_, wants, _) drives (plain, said) = elim (which (placed i)) [
         | inl there ↦
           let is : i.control ≡ Position = control-of i.control true there in
           let free : unlimited i ≡ true = ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) (sym there) ∙ plain in
@@ -370,7 +405,7 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
       ]
       where
         up : Higher x.limits y.limits
-        up = higher-plain x y worded tops.0 tops.1 (jerk-none full i r t x plain even sees) wants.2.1.2 beside
+        up = close-plain x y worded tops.0 tops.1 (jerk-none full i r t x plain even sees) wants.2.1.2 beside
 
 -- The request of a joint whose limits differ names the one down.
 pub lows-some : (full : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → sided i ≡ true → Sees full i r t x → 𝟘 < 𝟘 - val x.limits.v_min
@@ -391,10 +426,14 @@ lean-rate full i r t x plain uneven is (_, _, (l, held, kinds)) some =
       | inr e ↦ absurd (some (lin (e & seen.4) (reify atom) unfold follows in tt))
     ]
 
-pub sided-planned : (full : Bool) (i : input-Input) (d : ℕ) (x : plain-Joint) (k : Kind) (W : Window) (T : Float) (e : mixed-Either) (m : sample-Shared) (u r t : ℚ)
-    → Fit i → Lows i → Taken i → sided i ≡ true → Unit u r → u ≤ nat 1 → Sees full i r t x → Worded x.limits → Mixed-Wants x k → Mixed-Drives W T k e
-    → Lasting u d T → Said-as u r i d (x, e) m → S.Formed m → Bounded-as i m
-sided-planned full i d x k W T e m u r t fit lows taken uneven unit u1 sees worded wants drives lasts said formed = by k e wants drives said
+-- The joint y that the planner answers for: x, or x with one number for both directions where its limits are the same, and that hardly higher.
+abbrev pub Beside-sided : plain-Joint → plain-Joint → Type 0
+Beside-sided x y = (y ≡ x) ⊎ (Equal-limits x.limits × Widened (even x) y)
+
+pub sided-planned : (full : Bool) (i : input-Input) (d : ℕ) (x y : plain-Joint) (k k' : Kind) (W : Window) (T : Float) (e : mixed-Either) (m : sample-Shared) (u r t : ℚ)
+    → Fit i → Lows i → Taken i → sided i ≡ true → Unit u r → u ≤ nat 1 → Sees full i r t x → Worded x.limits → Beside-sided x y → Mixed-Wants x k → Mixed-Wants y k' → Mixed-Drives W T k' e
+    → Lasting u d T → Said-as u r i d (y, e) m → S.Formed m → Bounded-as i m
+sided-planned full i d x y k k' W T e m u r t fit lows taken uneven unit u1 sees worded beside asked wants drives lasts said formed = by k' e wants drives said
   where
     rules : Keeps-sided i
     rules = (sided-of i taken uneven).2
@@ -408,12 +447,63 @@ sided-planned full i d x k W T e m u r t fit lows taken uneven unit u1 sees word
     d0 = total _ _ formed.9
     j0 : 𝟘 ≤ value m.j
     j0 = total _ _ formed.8
-    by : (k : Kind) (e : mixed-Either) → Mixed-Wants x k → Mixed-Drives W T k e → Said-as u r i d (x, e) m → Bounded-as i m
-    by (Jerky q) _ (_, wants) drives said = absurd (lows-some full i r t x uneven sees (lin wants.2.5 (reify atom) unfold follows in tt))
-    by (Smooth q) _ (_, wants) drives said = absurd (lows-some full i r t x uneven sees (lin wants.2.2.0.1 (reify atom) unfold follows in tt))
+    asked-limits : Limit x.limits.v_max × Limit x.limits.a_max × ((x.limits.j_max ≡ inf false) ⊎ Limit x.limits.j_max)
+    asked-limits = limits-of x k asked
+    -- The planner for one number answers only where the limits are the same.
+    tied : One-number y.limits → Equal-limits x.limits × Close-to x y
+    tied one = elim beside [
+        | inl is ↦ elim (subst (λ y. One-number y.limits) is one) [
+            | inl equal ↦ (equal, inl (inl is))
+            | inr (none, _) ↦ absurd (lows-some full i r t x uneven sees (lin none (reify atom) unfold follows in tt))
+          ]
+        | inr (equal, wide) ↦ (equal, inr wide)
+      ]
+    -- With one number for both directions the limits are the same, so the planner for limits that differ answers for x itself.
+    apart : ¬ (Equal-limits y.limits) → y ≡ x
+    apart differ = elim beside [
+        | inl is ↦ is
+        | inr (_, inl (_, _, is)) ↦ absurd (differ (subst (λ y. Equal-limits y.limits) (sym is) (inl refl, inl refl)))
+        | inr (_, inr (_, is)) ↦ absurd (differ (subst (λ y. Equal-limits y.limits) (sym is) (inl refl, inl refl)))
+      ]
+    own : (y ≡ x) → (k' : Kind) (e : mixed-Either) → Mixed-Wants y k' → Said-as u r i d (y, e) m → Mixed-Wants x k' × Said-as u r i d (x, e) m
+    own is k' e wants said = (subst (λ y. Mixed-Wants y k') is wants, subst (λ y. Said-as u r i d (y, e) m) is said)
+    by : (k' : Kind) (e : mixed-Either) → Mixed-Wants y k' → Mixed-Drives W T k' e → Said-as u r i d (y, e) m → Bounded-as i m
+    by (Jerky q) (Plain _) wants drives said = absurd drives.lower
+    by (Smooth q) (Jerk _) wants drives said = absurd drives.lower
+    by (Jerky q) (Jerk mv) (_, wants, one) drives (jerky, said) =
+        let is : i.control ≡ Position = control-of i.control true (none-of-not (placed i) _ jerky) in
+        let (equal, near) = tied one in
+        let jx = jerk-is full i r t x jerky sees in
+        let LJ : Limit x.limits.j_max = elim asked-limits.2 [ | inr L ↦ L | inl none ↦ absurd (false≢true (sym j-number ∙ sym (ap (λ j. eqb (to_bits j) infinity) (sym none ∙ jx)))) ] in
+        let up = close-higher x y worded asked-limits.0 asked-limits.1 LJ near in
+        let yj = wants.2.4 in
+        let j-word : value m.j ≡ q.j = ap value said.3 ∙ word y.limits.j_max (yj.0, (close-words x y worded near).2) ∙ sym wants.2.14 in
+        let q0 : 𝟘 ≤ q.j = lin (wants.2.14 & yj.1) (reify atom) unfold follows in tt in
+        let q1 : q.j ≤ nat 2000000000 = lin (wants.2.14 & total _ _ yj.2) (reify atom) unfold follows in tt in
+        let (d1, dur0, T0, off) = lasts in
+        let whole-is : S.whole m ≡ q.j * value d = ap (λ t. value m.j * value t) said.2 ∙ ap (λ j. j * value d) j-word in
+        let (rates, speeds, slow) = tied-keeps full i d x y q mv m u r t 𝟘 T (Lands-window W) fit lows rules is uneven jerky unit u1 sees equal (asked-limits.0, asked-limits.1, LJ) up (close-ends x y near)
+              (close-words x y worded near).2 wants T0 drives said formed
+              (subst (λ w. w ≤ M) (sym whole-is) (walk-short q.j (value d) q0 q1 dur0 d1)) (subst (λ w. In (astray q.j (u * (q.j * val T))) (w - u * (q.j * val T))) (sym whole-is) (off q.j q0)) in
+        let j-i : val x.limits.j_max ≡ j-limit i = ap val jx ∙ sym (word i.limits.j_max (finite-is _ fit.8 (limit-finite _ limJ), fit.8)) in
+        (rates-both i m uneven d0 rates.1, (λ _. speeds-both i m uneven d0 j0 speeds.1), (λ _. ((rates, λ _. speeds), λ _. slow)),
+         (λ _. jerk-kept i m formed said.4 (λ _. (lin (ap value said.6.0 & said.6.1 & drives.1.1) (reify atom) unfold follows in tt, lin (ap value said.6.0 & said.6.1 & drives.1.2) (reify atom) unfold follows in tt))
+           (λ two. omega only (said.0, two)) (total _ _ (limit-pos _ limJ)) (lin (j-word & wants.2.14 & up.3 & j-i) (reify atom) unfold follows in tt)))
+    by (Smooth q) (Plain mv) (none, wants, one) drives (plain, said) =
+        let moving : placed i ≡ false = not-true _ (first-false _ _ plain j-number) in
+        let is : i.control ≡ Velocity = control-of i.control false moving in
+        let (equal, near) = tied one in
+        let up = close-plain x y worded asked-limits.0 asked-limits.1 (jerk-none-sided full i r t x plain uneven sees) none near in
+        let rates = tied-level full i d x y q mv m u r t T (Plain-Place W) fit lows rules is uneven plain unit u1 sees equal (asked-limits.0, asked-limits.1) up (close-ends x y near) wants drives said formed in
+        let (l, _, level) = said in
+        let (levelled, _) = subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) moving level in
+        (rates-both i m uneven d0 rates.1, (λ at. absurd (false≢true (sym moving ∙ placed-by i.control at))), (λ _. ((rates, λ at. absurd (velocity-not i.control is at)), λ at. absurd (velocity-not i.control is at))),
+         (λ _. jerk-kept i m formed levelled.5 (λ zero'. absurd (omega only (levelled.0, zero'))) (λ two. omega only (levelled.0, two)) (total _ _ (limit-pos _ limJ))
+            (lin (ap value levelled.3 & word y.limits.a_max (wants.2.1.1.0, (close-words x y worded near).1) & up.1 & lean-rate full i r t x plain uneven is sees (positive-of _ asked-limits.1.1) & limit-pos-is & word i.limits.j_max (finite-is _ fit.8 (limit-finite _ limJ), fit.8)) (reify atom) unfold follows in tt)))
     by (Uneven q l) (Plain _) wants drives said = absurd drives.lower
     by (Leaning q) (Jerk _) wants drives said = absurd drives.lower
-    by (Uneven q l) (Jerk mv) (_, _, _, asks, _) (drives, keeps) (jerky, said) =
+    by (Uneven q l) (Jerk mv) wanted (drives, keeps) told =
+        let ((_, _, _, asks, _), (jerky, said)) = own (apart wanted.4) (Uneven q l) (Jerk mv) wanted told in
         let is : i.control ≡ Position = control-of i.control true (none-of-not (placed i) _ jerky) in
         let LJ = asks.2.4 in
         let j-word : value m.j ≡ q.j = ap value said.3 ∙ word x.limits.j_max (LJ.0, worded.2) ∙ sym asks.10 in
@@ -427,7 +517,8 @@ sided-planned full i d x k W T e m u r t fit lows taken uneven unit u1 sees word
         (rates-both i m uneven d0 rates.1, (λ _. speeds-both i m uneven d0 j0 speeds.1), (λ _. ((rates, λ _. speeds), λ _. slow)),
          (λ _. jerk-kept i m formed said.4 (λ _. (lin (ap value said.6.0 & said.6.1 & drives.1.1) (reify atom) unfold follows in tt, lin (ap value said.6.0 & said.6.1 & drives.1.2) (reify atom) unfold follows in tt))
            (λ two. omega only (said.0, two)) (total _ _ (limit-pos _ limJ)) (lin (j-word & asks.10 & j-i & limit-pos-is) (reify atom) unfold follows in tt)))
-    by (Leaning q) (Plain mv) (_, _, _, asks, _, _) drives (plain, said) =
+    by (Leaning q) (Plain mv) wanted drives told =
+        let ((_, _, _, asks, _, _), (plain, said)) = own (apart wanted.5) (Leaning q) (Plain mv) wanted told in
         let moving : placed i ≡ false = not-true _ (first-false _ _ plain j-number) in
         let is : i.control ≡ Velocity = control-of i.control false moving in
         let rates = leaning-keeps full i d x q mv m u r t fit lows rules is uneven plain unit u1 sees asks drives.1 said formed in
