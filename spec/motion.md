@@ -1300,8 +1300,8 @@ from that joint on stay as they were. An empty list, or an output of another len
 
 For a motion with a way back `t` counts from the start of the way back, and `sample` reads the part that `t` is in.
 
-- **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `motion sample_cycle_counted: exact, bounds,
-  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample: exact, bounds, arrives`;
+- **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `shared_motion sample: exact` (`exact`, `opened`, `lifted`);
+  `joint_modes sample: exact, bounds, arrives`, also for a joint alone at the product of a count and a cycle time;
   `ffi motion_moves_sample` (`SamplesCall`).
 
 ### Promise: the duration
@@ -1552,7 +1552,7 @@ This is proved where the contract of a function admits one answer only:
 | `plan`, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
-- **Contract:** `motion sample: only`, `motion duration: only`, `motion sample_cycle_counted: only`, `controller
+- **Contract:** `motion sample: only`, `motion duration: only`, `joint_modes sample: only`, `controller
   update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `ffi motion_joints_controller_init` (`InitCall`),
   `joint_loop release`; `outside stop: only`, `controller protective_stop: only`, `joint_loop protective_stop`.
 - **Theorem:** `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
@@ -1601,15 +1601,15 @@ The planner itself computes in floating point, without exact numbers and without
 numbers that its lengths come from, with all the numbers that are tried for them.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
-3,130 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+3,132 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
 the source; tests ask for the exact count of some calls. For the controller for several joints each joint keeps to these limits,
 but no clause adds them up.
 
-- **Contract:** `controller follow_counted: most, limbs, steps`; `motion sample_cycle_counted: most, limbs, steps`;
-  `shared_motion sample_cycle_counted: most, limbs, steps`; `motion stop_counted: work, ready, nearly,
+- **Contract:** `controller follow_counted: most, limbs, steps`; `joint_modes sample: most, limbs, steps, single`;
+  `motion stop_counted: work, ready, nearly,
   open, free, least`.
 
 ### Promise: no memory while following

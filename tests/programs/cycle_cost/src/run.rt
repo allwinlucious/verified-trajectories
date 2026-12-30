@@ -13,11 +13,10 @@ use outside::plan::{back_counted, outside};
 use outside_joints::clock::{command, sample as sample_motion};
 use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{self as led, Motion as Led};
-use joint_modes::clock::Clock;
+use joint_modes::clock::{Clock, ended as ended_at, sample as sample_at};
 use joint_modes::joints::{Error as JointError, Joint, Mode};
 use joint_modes::motion::Motion;
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::cycles::{ended_counted, sample_cycle_counted};
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::jerk::jerk;
 use motion::plan::plan;
@@ -249,7 +248,7 @@ fn timed(id: &str, cycle: f64, first: &Input, steps: u64) {
     }
 }
 
-/// A joint on its own motion, in the least time, followed after a change of the cycle time: `sample_tick` and `ended_tick`.
+/// A joint on its own motion, in the least time, followed after a change of the cycle time.
 fn own_recycled(id: &str, cycle: f64, first: &Input, steps: u64) {
     let part = "own-recycled";
     let mut request = *first;
@@ -552,6 +551,7 @@ pub fn lines() {
             }
             row(id, "jerk", code, &mut m);
             // The same motion read by cycles, without a controller.
+            let own = Motion::Own(tr);
             let cycle = 2.0 * total / (samples as f64);
             let mut m = meter(samples as usize);
             let mut over = meter(samples as usize);
@@ -559,7 +559,7 @@ pub fn lines() {
             let mut i = 0;
             while i < samples {
                 let from = before();
-                let answer = sample_cycle_counted(&tr, i, cycle);
+                let answer = sample_at(&own, &Clock { count: i, passed: 0 }, cycle, false);
                 after(&mut m, from);
                 counted(&mut m, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
@@ -567,7 +567,7 @@ pub fn lines() {
                 }
                 let mut end = 0;
                 let from = before();
-                ended_counted(&tr, i, cycle, &mut end);
+                ended_at(&own, &Clock { count: i, passed: 0 }, cycle, false, &mut end);
                 after(&mut over, from);
                 counted(&mut over, 0, 0, end);
                 i += 1;
@@ -622,6 +622,8 @@ pub fn lines() {
             let t = number(&fields, 17);
             let count = word(&fields, 18);
             let cycle = number(&fields, 19);
+            let own = Motion::Own(tr);
+            let clock = Clock { count, passed: 0 };
             let repeats = word(&fields, 20);
             let mut m = meter(repeats as usize);
             let mut code = "ok";
@@ -655,7 +657,7 @@ pub fn lines() {
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = sample_cycle_counted(&tr, count, cycle);
+                let answer = sample_at(&own, &clock, cycle, false);
                 after(&mut m, from);
                 counted(&mut m, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
@@ -663,7 +665,7 @@ pub fn lines() {
                 }
                 let mut end = 0;
                 let from = before();
-                ended_counted(&tr, count, cycle, &mut end);
+                ended_at(&own, &clock, cycle, false, &mut end);
                 after(&mut over, from);
                 counted(&mut over, 0, 0, end);
                 i += 1;
@@ -688,13 +690,15 @@ pub fn lines() {
             let motion = shared_words(&fields, 2);
             let count = word(&fields, 30);
             let cycle = number(&fields, 31);
+            let shared = Motion::Shared(motion);
+            let clock = Clock { count, passed: 0 };
             let repeats = word(&fields, 32);
             let mut m = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = shared::sample_cycle_counted(&motion, count, cycle);
+                let answer = sample_at(&shared, &clock, cycle, false);
                 after(&mut m, from);
                 counted(&mut m, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {

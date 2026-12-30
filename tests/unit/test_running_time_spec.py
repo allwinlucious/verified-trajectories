@@ -47,11 +47,11 @@ def bound(crate, function, clause, form):
     return int(found.group(1))
 
 
-def controller_bounds(name):
-    """What a definition of the controller's contract says of a motion of its own and of a shared one."""
-    text = (ROOT / "statements" / "controller.txt").read_text()
-    return [int(n) for n in re.search(
-        rf"^{name} \(Own tr\) =\s+(\d+)\n{name} \(Shared m\) =\s+(\d+)$", text, re.M).groups()]
+def bounds(crate, name):
+    """What a definition of a crate's contract says of a motion of its own and of a shared one."""
+    text = (ROOT / "statements" / f"{crate}.txt").read_text()
+    said = r"(?: n)? =\s+(?:n ≤ )?(\d+)"
+    return [int(n) for n in re.search(rf"^{name} \(Own tr\){said}\n{name} \(Shared m\){said}$", text, re.M).groups()]
 
 
 def expected_work():
@@ -61,15 +61,14 @@ def expected_work():
     follow = contract("controller", "follow_counted")
     if "ensures steps { result.3 ≤ specs.steps-of c.now }" not in follow or "ensures limbs { result.2 ≤ specs.longest-of c.now }" not in follow:
         raise AssertionError("controller follow_counted has other clauses")
-    own, shared = controller_bounds("steps-as")
-    short, long = controller_bounds("longest-as")
+    own, shared = bounds("controller", "steps-as")
+    short, long = bounds("controller", "longest-as")
     back = int(re.search(r"^steps-of c =\s+cond \(eqb c\.motion\.lead\.kind 0\) \(steps-as c\.motion\.main\) "
                          r"\(steps-as c\.motion\.main \+ (\d+)\)$", text, re.M).group(1))
     tried = bound("controller", "follow_counted", "most", "result.1 ≤ N")
 
-    def sample(crate):
-        return [bound(crate, "sample_cycle_counted", clause, f"result.{i} ≤ N")
-                for clause, i in (("steps", 3), ("most", 1), ("limbs", 2))]
+    steps, numbers, words = (bounds("joint_modes", name) for name in ("sampling", "Tried", "Reached"))
+    single = bound("joint_modes", "sample", "single", "whole ≡ false → result.3 ≤ N")
 
     def stop(clause, form):
         return bound("motion", "stop_counted", clause, form)
@@ -84,8 +83,8 @@ def expected_work():
         ("a cycle of a controller for one joint that follows a motion", own, tried, short),
         ("the same, planned with a timing", shared, tried, long),
         ("the same two for a motion with a way back", f"{back:,} more", tried, "as above"),
-        ("a sample at a cycle, one joint", *sample("motion")),
-        ("a sample at a cycle, a joint in a group in motion", *sample("shared_motion")),
+        ("a sample at a cycle, one joint", steps[0], numbers[0], words[0]),
+        ("a sample at a cycle, a joint in a group in motion", single, numbers[1], words[1]),
         ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "in the steps", ""),
         ("a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding", max(ready, nearly), "in the steps", ""),
         ("a `stop` with a jerk limit and `a_max = ∞`", unlimited, "in the steps", ""),

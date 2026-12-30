@@ -154,38 +154,25 @@ refused "a bound of 87 words for every bracket" "sample-search-returns-clause-mo
 refused "a step that grows fourfold" "sample-probe-returns" src/sample.rt \
   "{ step * 8 } else { step }" "{ step * 4 } else { step }"
 
-# ---- The answers of a cycle on enclosures. No clause has an allowance: the time is the exact product.
-# The rounded product is another time than count · cycle for most counts.
-refused "a cycle at the rounded time" "near-state_at-returns" src/near.rt \
-  "    given(tr, &moment(count, bits))" \
-  "    given(tr, &decode(((count as f64) * cycle).to_bits()))"
-# At count 0 the time is 0 whatever the sign of the cycle time, and SampledCycle allows no state for a
-# negative one.
-refused "a cycle that takes a negative cycle time" "near-state_at-returns" src/near.rt \
-  "    match at_most(&zero(), &decode(bits)) {
-        Some(true) => {}
-        _ => return (None, 0),
+# ---- The answers at an exact time, on enclosures and on exact numbers. No clause has an allowance.
+refused "a state on enclosures of words with a phase of negative length" "near-state_at-returns" src/near.rt \
+  "    if !wellformed(tr) {
+        return (None, 0);
     }
-    given(tr, &moment(count, bits))" "    given(tr, &moment(count, bits))"
-# A motion whose last phase is not empty has not ended when the first six are over.
-refused "an end that leaves out the last phase" "near-ended-returns" src/near.rt \
-  "    at_most(&t6, &left)
-}" "    at_most(&t5, &left)
-}"
-# Where the enclosures do not tell, the motion may still be underway.
-refused "an end that says yes where the enclosures do not tell" "cycles-ended_counted-returns" src/cycles.rt \
+    given(tr, t)" "    given(tr, t)"
+# The sum of the phase lengths is the duration times the jerk.
+refused "an end at that sum taken for a time" "near-ended-returns" src/near.rt \
+  "    at_most(&sum, &times(&j, t))" "    at_most(&sum, t)"
+refused "an end that says yes at any time" "sample-ended-returns" src/sample.rt \
   "    at_most(&total, &left, work)
 }" "    let _ = at_most(&total, &left, work);
     true
 }"
-# The state at the start is not the state at count · cycle: a cycle that stands still.
-refused "an exact cycle that stands still at the start" "cycles-read" src/cycles.rt \
-  "    moment(&mut time, count, bits, &mut s1, &mut s2, work);" "    moment(&mut time, 0, bits, &mut s1, &mut s2, work);"
 # The exact numbers are written into numbers that the caller lends. The scale of the position, 6 j², written
 # into the number that the search then takes as its scratch space, leaves the scale of the acceleration, 1,
 # where the search reads it.
-refused "an exact cycle that writes the scale of the position into the wrong number" "cycles-" src/cycles.rt \
-  "    set_times(&mut y, s2, s1, work);" "    set_times(&mut m, s2, s1, work);"
+refused "an exact cycle that writes the scale of the position into the wrong number" "sample-read" src/sample.rt \
+  "    set_times(&mut y, &s2, &s1, work);" "    set_times(&mut m, &s2, &s1, work);"
 
 # ---- The duration, on enclosures first. Its published clause `exact` (specs.Lasts) has no allowance either.
 # A motion whose last phase is not empty lasts longer than its first six phases.
@@ -213,10 +200,6 @@ refused "an exact sum of phase lengths that takes the sixth phase twice and leav
   "    phase(&mut len, &mut acc, tr, 6, &mut s0, &mut s1, &mut s2, &mut s3, work);" \
   "    phase(&mut len, &mut acc, tr, 5, &mut s0, &mut s1, &mut s2, &mut s3, work);"
 
-# ---- The counts of a cycle from below. `passes` asks for a step for each word reported and for each of the seven phases.
-refused "a counted cycle that reports 0 for everything" "cycles-sample_cycle_counted-returns-clause-passes" src/cycles.rt \
-  "    (state, tried, longest, work)" "    (state, 0, 0, 0)"
-
 # ---- What is no trajectory. `sample` refuses words with a phase of negative length (specs.Proper).
 refused "a sample that takes words with a phase of negative length" "sample-wellformed-returns" src/sample.rt \
   "    tr.j == 0 || tr.j >= SIGN || forward(tr)" "    let _ = forward(tr);
@@ -225,10 +208,7 @@ refused "a sample that takes words with a phase of negative length" "sample-well
 # ---- What the bounds of the counted cycle do not say. `most` and `limbs` say "at most": they bind the numbers
 # from above only, and `passes` binds the steps from below only as far as the words reported. That the numbers are the work is
 # read from the bodies (docs/determinism-and-running-time.md).
-change src/cycles.rt "    (state, tried, longest, work)" "    (state, 0, 0, 7)" || failures=$((failures + 1))
-accepted "a counted cycle that reports 0 words, a length of 0 and 7 steps"
-change src/cycles.rt "    let tried = before + got_a.1 + got_v.1 + got_p.1;" \
-  "    let tried = before + got_v.1 + got_p.1;" || failures=$((failures + 1))
+change src/sample.rt "    let tried = got_a.1 + got_v.1 + got_p.1;" "    let tried = got_v.1 + got_p.1;" || failures=$((failures + 1))
 accepted "an exact cycle that leaves out the words of one search"
 
 # `stopped` names no word: the comparison claims nothing where it does not tell. A search that gave up after 20 words
@@ -308,9 +288,21 @@ refused "a limit just below 1e-6" "input-limit_counted-returns" src/input.rt \
 # ---- The clock of rattle/joint_modes. The last of a whole number of cycles is at the end of a motion, whose duration is rounded up.
 next_package joint_modes
 
-refused "a last cycle on enclosures at its own time" "clock-near_place-returns" src/clock.rt \
+refused "a last cycle on enclosures at its own time" "clock-near_snap-returns" src/clock.rt \
   "    if near::at_most(&at, &end)? { Some(end) } else { Some(at) }" "    Some(at)"
 
+# The rounded product is another time than count · cycle for most counts.
+refused "a cycle at the rounded time" "clock-near_time-returns" src/clock.rt \
+  "near::times(&near::constant(clock.count, 0), &near::decode(cycle.to_bits()))" "near::decode(((clock.count as f64) * cycle).to_bits())"
+# The state at the start is not the state at count · cycle: a cycle that stands still.
+refused "an exact cycle that stands still at the start" "clock-time-returns" src/clock.rt \
+  "        set_constant(s0, clock.count, 0, work);" "        set_constant(s0, 0, 0, work);"
+# `passes` asks for a step for each word reported and for six more.
+refused "a counted cycle that reports 0 for everything" "clock-sample-returns-clause-passes" src/clock.rt \
+  "    (got.0, tried + got.1, got.2, work)" "    (got.0, 0, 0, 0)"
+change src/clock.rt "    (got.0, tried + got.1, got.2, work)" "    (got.0, 0, 0, 6)" || failures=$((failures + 1))
+sed -i 's/(sym w.got-field-0-is)/(sym (ap (λ p. p.0) w.got-is))/' "$package/proofs/Clock.antt"
+accepted "a counted cycle that reports 0 words, a length of 0 and 6 steps"
 # Three cycles are not two.
 refused "a sample one cycle early" "clock-reading-returns" src/clock.rt \
   "reading_at(m, paired(clock, cycle)?, whole)" "reading_at(m, paired(&Clock { count: if clock.count == 3 { 2 } else { clock.count }, passed: clock.passed }, cycle)?, whole)"

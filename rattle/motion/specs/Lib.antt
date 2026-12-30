@@ -19,21 +19,17 @@ pub mod Special
 -- What `plan`, `sample` and `duration` of the motion library promise. Everything here is over
 -- the rationals: each binary64 word stands for its exact value.
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ltb, leb as leb-n, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
-from RattleFloats.Ieee use Float, binary64, eq, fits, neg
-from RattleFloats.Value use IsFinite, val
+    Bool, Err, Ok, Option, Result, Some, None, eqb, false, true, ltb, leb as leb-n, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌,
+    ◌≢◌, ◌⊎◌, ◌/◌
+from RattleFloats.Ieee use Float, binary64, fits
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits, from_bits
 from std.Bool use cond
-from std.Option use none, some
-from Prim.Native.Nat use ◌^◌, zero, suc
-from reals.Rational.Rat use ℚ, leb, abs, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-from reals.Dedekind.Real use ℝ_field
-from reals.Dedekind use ℝ
-from reals.Field.CompleteField use rat
+from std.Option use none
+from Prim.Native.Nat use ◌^◌, zero
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 pub from Rattle.ramps.specs use counted, room, value, Finite, Limit, Within
-from Rattle.fast.specs.LeastTime.Contract use Turns
 
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, input-State, sample-Trajectory
@@ -635,21 +631,6 @@ Timely tr = Forward tr × Brief tr
 abbrev pub moment : ℕ → ℕ → ℚ
 moment k cycle = (k // (2 ^ 0)) ⊠ value cycle
 
-abbrev pub SampledCycle : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
-SampledCycle tr k cycle (Ok out) =
-    Time (to_bits cycle) × Scale tr × Given out tr (exact tr (moment k (to_bits cycle))) × Proper tr
-SampledCycle tr k cycle (Err InvalidInput) =
-    (¬ (Proper tr))
-    ⊎ ((¬ (Time (to_bits cycle)))
-       ⊎ ((¬ (Scale tr)) ⊎ (Time (to_bits cycle) × Beyond tr (exact tr (moment k (to_bits cycle))))))
-SampledCycle tr k cycle (Err _) = ⊥
-
--- The answer at the time t of words that are a motion.
-abbrev pub Decided : sample-Trajectory → ℚ → Result input-State input-Error → Type 0
-Decided tr t (Ok out) = Given out tr (exact tr t)
-Decided tr t (Err InvalidInput) = Beyond tr (exact tr t)
-Decided tr t (Err _) = ⊥
-
 -- ---- A time that is counted in ticks of 2⁻⁷² s, of which every cycle time from 1e-6 to 1e3 s is a whole number. The control
 -- loops hold the time on a motion so once the cycle time has changed.
 
@@ -676,59 +657,6 @@ SampledAt tr t (Ok out) = Scale tr × Given out tr (exact tr t) × Proper tr
 SampledAt tr t (Err InvalidInput) = (¬ (Proper tr)) ⊎ ((¬ (Scale tr)) ⊎ Beyond tr (exact tr t))
 SampledAt tr t (Err _) = ⊥
 
-abbrev pub SampledTick : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
-SampledTick tr n r = SampledAt tr (tick n) r
-
-abbrev pub EndedTick : sample-Trajectory → ℕ → Type 0
-EndedTick tr n = length-of tr ≼ value tr.j ⊠ tick n
-
-abbrev pub UnderwayTick : sample-Trajectory → ℕ → Type 0
-UnderwayTick tr n = value tr.j ⊠ tick n ≺ length-of tr
-
--- The time k·δ is at or past the end of the motion, or before it.
-abbrev pub Ended : sample-Trajectory → ℕ → Float → Type 0
-Ended tr k cycle = length-of tr ≼ value tr.j ⊠ moment k (to_bits cycle)
-
-abbrev pub Underway : sample-Trajectory → ℕ → Float → Type 0
-Underway tr k cycle = value tr.j ⊠ moment k (to_bits cycle) ≺ length-of tr
-
--- The same as a test.
-abbrev pub ended-by : sample-Trajectory → ℕ → Float → Bool
-ended-by tr k cycle = leb (length-of tr) (value tr.j ⊠ moment k (to_bits cycle))
-
--- A sample at k·δ is within every bound that the motion keeps to.
-abbrev pub CycleBounds : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
-CycleBounds tr k cycle (Ok out) =
-    ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
-    × ((V : ℚ) → Speeds tr V → Unramped tr (moment k (to_bits cycle)) → Size (value (to_bits out.v)) V)
-CycleBounds tr k cycle (Err e) = ⊤
-
 -- For a target of binary64 numbers.
 abbrev pub Fit-target : input-Input → Type 0
 Fit-target i = T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
-
--- A sample at k·δ, at or past the end, is the target, as `Holds-target` says, for k > 0 and δ > 0.
-abbrev pub CycleArrives : sample-Trajectory → ℕ → Float → Result input-State input-Error → Type 0
-CycleArrives tr k cycle (Ok out) =
-    (i : input-Input) → Fit-target i → Holds-exact i tr → 0 < k → IsFinite cycle → Q0 ≺ val cycle → Ended tr k cycle
-    → (value (to_bits out.a) ≡ a-target i)
-      × (a-target i ≡ Q0
-         → (value (to_bits out.v) ≡ v-target i)
-           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
-CycleArrives tr k cycle (Err e) = ⊤
-
--- The same for a time in ticks.
-abbrev pub TickBounds : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
-TickBounds tr n (Ok out) =
-    ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
-    × ((V : ℚ) → Speeds tr V → Unramped tr (tick n) → Size (value (to_bits out.v)) V)
-TickBounds tr n (Err e) = ⊤
-
-abbrev pub TickArrives : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
-TickArrives tr n (Ok out) =
-    (i : input-Input) → Fit-target i → Holds-exact i tr → 0 < n → EndedTick tr n
-    → (value (to_bits out.a) ≡ a-target i)
-      × (a-target i ≡ Q0
-         → (value (to_bits out.v) ≡ v-target i)
-           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
-TickArrives tr n (Err e) = ⊤
