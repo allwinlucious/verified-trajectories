@@ -9,7 +9,7 @@ from Rattle.fast.crate.proofs.PlainBase use sizes
 from Rattle.fast.crate.proofs.SidedBeaten use cleared
 from Rattle.fast.crate.proofs.SidedTurned use cleared_turned, covers, slack_turned
 from Rattle.fast.specs.PlainClause use larger, toward
-from Rattle.fast.specs.PlainSided use area, Sided-free, Sided-held, Sided-knee, Sided-past, Sided-Sane, Sided-turned, sided
+from Rattle.fast.specs.PlainSided use area, Sided-Ask, Sided-free, Sided-held, Sided-knee, Sided-past, Sided-Sane, Sided-turned, Sided-turns, sided
 from Rattle.fast.types use plain_sided-Sided
 from Rattle.pairs.specs use part, size
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
@@ -87,7 +87,9 @@ plain_sided-miss-returns-clause-miss k =
     ]
 
 pub plain_sided-first-returns-clause-first {𝓁} : plain_sided-first-returns-clause-first-goal {𝓁}
-plain_sided-first-returns-clause-first k = grind_qf
+plain_sided-first-returns-clause-first k q view =
+    let it : (k.after-if-not-still.value ≡ 𝟘) ⊎ (k.after-if-not-still.value ≡ k.args.short.now) = grind_qf in
+    elim it [ inl it ↦ inl it | inr it ↦ inr (inl it) ]
 
 pub plain_sided-clear-ramp-r-requires {𝓁} : plain_sided-clear-ramp-r-requires-goal {𝓁}
 plain_sided-clear-ramp-r-requires k = (Sided-turned k.args.flip (sided k.args.p.now), k.view-v.ensures.view)
@@ -97,6 +99,12 @@ sane_side : (flip : Bool) (p : plain_sided-Sided) → Sided-Sane p
     → let q = Sided-turned flip (sided p) in (𝟘 < q.rise) × (𝟘 < q.fall) × (𝟘 ≤ q.up) × (q.u ≤ q.up) × (q.w ≤ q.up)
 sane_side false p (_, rise, fall, up, down) = (rise, fall, up.0, up.1, up.2)
 sane_side true p (_, rise, fall, up, down) = (fall, rise, down.0, down.1, down.2)
+
+-- Where the test starts, with the numbers of the one ramp.
+begins_at : (q : Sided-Ask) (speed place twice most ramp short start : ℚ) → short ≡ ramp - twice * speed
+    → (start ≡ 𝟘) ⊎ ((start ≡ short) ⊎ ((𝟘 < q.d) × (start ≡ Sided-turns q speed place most ramp)))
+    → (start ≡ 𝟘) ⊎ ((start ≡ ramp - twice * speed) ⊎ ((𝟘 < q.d) × (start ≡ Sided-turns q speed place most ramp)))
+begins_at q speed place twice most ramp short start is it = subst (λ z. (start ≡ 𝟘) ⊎ ((start ≡ z) ⊎ ((𝟘 < q.d) × (start ≡ Sided-turns q speed place most ramp)))) is it
 
 pub plain_sided-clear-returns-then-not-under-clause-clear {𝓁} : plain_sided-clear-returns-then-not-under-clause-clear-goal {𝓁}
 plain_sided-clear-returns-then-not-under-clause-clear k ok =
@@ -110,7 +118,8 @@ plain_sided-clear-returns-then-not-under-clause-clear k ok =
       k.sub-short.ensures.value ∙ ap (λ z. k.ramp-r.result.time - z) k.times.ensures.value in
     cleared_turned flip (sided p) k.args.time.now (cleared q rise fall up0 u_up w_up k.args.time.now
       (k.miss-m.result.speed, k.miss-m.result.place, k.ramp-r.result.twice, k.ramp-r.result.most, k.ramp-r.result.time, slack_turned flip (sided p) _ _ k.miss-m.ensures.miss,
-       k.ramp-r.ensures.ramp q view, inl (rw (sym whole, sym short) (k.under-then-not-under.ensures.under ok))))
+       k.ramp-r.ensures.ramp q view, (k.first-start.result,
+       begins_at q _ _ _ _ _ _ _ short (k.first-start.ensures.first q view), inl (rw (sym whole) (k.under-then-not-under.ensures.under ok)))))
 
 pub plain_sided-clear-returns-clause-clear {𝓁} : plain_sided-clear-returns-clause-clear-goal {𝓁}
 plain_sided-clear-returns-clause-clear k ok =
@@ -131,12 +140,11 @@ plain_sided-clear-returns-clause-clear k ok =
     let knee : k.plus-knee.result ≡ Sided-knee q speed r.most r.time =
       rw (k.plus-knee.ensures.value, k.times-9.ensures.value, k.times-8.ensures.value, k.constant-4.ensures.value, k.plus-2.ensures.value, k.times-7.ensures.value, k.constant-3.ensures.value,
           k.sub-left.ensures.value, view.4, view.8) refl in
-    let begin : (k.first-start.result ≡ 𝟘) ⊎ (k.first-start.result ≡ r.time - r.twice * speed) = elim k.first-start.ensures.first [ inl it ↦ inl it | inr it ↦ inr (it ∙ short) ] in
     let one : Sided-free q speed place r.most r.time k.first-start.result < Sided-past q r.time =
       rw (sym past) (subst (λ z. z < k.sub-past.result) (k.free.ensures.free q view shared) (k.less.ensures.less k.if-not-less.is)) in
     cleared_turned flip (sided p) k.args.time.now (cleared q rise fall up0 u_up w_up k.args.time.now
       (speed, place, r.twice, r.most, r.time, slack_turned flip (sided p) _ _ k.miss-m.ensures.miss, k.ramp-r.ensures.ramp q view,
-       inr (k.first-start.result, begin, one, elim k.if-under.branch [
+       (k.first-start.result, begins_at q _ _ _ _ _ _ _ short (k.first-start.ensures.first q view), inr (one, elim k.if-under.branch [
          | inl way ↦ elim way.after-if-less.branch [
            | inl it ↦ inr (
                rw (sym past, sym knee) (subst (λ z. z < k.sub-past.result) (way.free-then-under.ensures.free q view shared) (way.less-then-under.ensures.less it.if-less.is)),
@@ -145,4 +153,4 @@ plain_sided-clear-returns-clause-clear k ok =
          ]
          | inr way ↦ inl (
              rw (sym past, sym whole) (subst (λ z. z < k.sub-past.result) (way.free-else-under.ensures.free q view shared) (way.less-else-under.ensures.less (sym way.value-is ∙ ok))))
-       ])))
+       ]))))

@@ -90,13 +90,18 @@ def soonest(d, u, w, speeds, rates, share):
     s = 1 if w >= u else -1
     (top, _), (a, _) = (speeds, rates) if s == 1 else (speeds[::-1], rates[::-1])
     # A single ramp comes first. It may end before the target's speed or behind it.
-    first, last = max(abs(w - u) - rooms[0], F(0)) / a, min(abs(w - u) + rooms[0], top - s * u) / a
+    first = max(abs(w - u) - rooms[0], F(0)) / a
     beside = d - first * u - s * a * first**2 / 2
     if abs(beside) <= rooms[1] * first:
         return decimal(first)
     up = 1 if beside > 0 else -1
-    found = [root(F(s, 2) * a, u + up * rooms[1], d, sign) for sign in (1, -1)]
-    ramps = [x for x in found if x is not None and decimal(first) <= x <= decimal(last)]
+    ramps = []
+    for s in {s, up}:
+        # Between two speeds that differ by less than the errors it may go either way.
+        (top, _), (a, _) = (speeds, rates) if s == 1 else (speeds[::-1], rates[::-1])
+        last = min(s * (w - u) + rooms[0], top - s * u) / a
+        found = [root(F(s, 2) * a, u + up * rooms[1], d, sign) for sign in (1, -1)]
+        ramps += [x for x in found if x is not None and decimal(first) <= x <= decimal(last)]
     # Then one over a peak or a dip, to the nearest corner of the errors.
     (top, _), (a, b) = (speeds, rates) if up == 1 else (speeds[::-1], rates[::-1])
     start, end, way = up * u, min(up * w + rooms[0], top), up * d
@@ -125,14 +130,14 @@ def upwards(q, r):
                + abs(u + s * F(r.t1) * (rise if s == 1 else fall) - w))
 
 
-def clauses(q, r):
-    """The clauses of the contract that the answer r to the request q breaks."""
+def clauses(q, r, s=None):
+    """The clauses of the contract that the answer r to the request q breaks, with its first ramp up if s is 1 and down if it is -1."""
     numbers = [getattr(r, n) for n, _ in Ramps._fields_]
     if not all(abs(x) < float("inf") for x in numbers):
         return {"keeps"}
     time, w, t1, t2, t3 = map(F, numbers)
     d, u, vf, speeds, rates = asked(q)
-    s = upwards(q, r)
+    s = s or upwards(q, r)
     a, b = rates if s == 1 else rates[::-1]
     peak = u + s * a * t1
     end = peak - s * b * t3
@@ -314,7 +319,7 @@ def main():
                 wrong["not admitted"] += 1
             if apart:
                 other = changed(rng, r)
-                if any(admits(library, q, other)) and clauses(q, other):
+                if any(yes and clauses(q, other, s) for s, yes in zip((1, -1), admits(library, q, other))):
                     wrong["a wrong one admitted"] += 1
             elif len(given) == 6:
                 own = Ramps()
