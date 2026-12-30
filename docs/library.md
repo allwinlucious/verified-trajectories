@@ -236,6 +236,45 @@ motion.plan_joints([
 
 The motion is the fastest one there is, and it keeps each limit within a tolerance of the larger of the two. A stop from a state from which a stop within all limits exists keeps `v_min` and `v_max` exactly. The [spec](../spec/motion.md#promise-the-library-takes-limits-per-direction) has the rules, and [one list](../spec/motion.md#what-is-refused-with-limits-per-direction) says what is refused and why.
 
+## How near the target is near enough
+
+By default a motion ends on its target, as near as floating point gets: after 3 s at 1 m/s within 0.0000001 µm. **With `tolerance` a joint may end beside it,** which can save a long detour: a joint in motion that would
+just pass its target then need not turn back. It is a distance, in the unit of the positions, and the same however long the motion takes.
+
+```python
+# positions in mm: from 1000 to 2000 mm/s, and a target 1 mm nearer than one ramp gets
+motion.plan((0, 1000, 0), (1499, 2000, 0), v_max=3000, a_max=1000)                 # turns back first: 5 s
+motion.plan((0, 1000, 0), (1499, 2000, 0), v_max=3000, a_max=1000, tolerance=3)    # 1 s, and up to 3 mm beside the target
+# each joint of several has its own
+motion.plan_joints([
+    motion.Joint((0, 1000, 0), (1499, 2000, 0), v_max=3000, a_max=1000, tolerance=3),
+    motion.Joint((0, 0, 0), (100, 0, 0), v_max=1000, a_max=2000, tolerance=0.01),
+])
+```
+
+| | Where they stand | Not given |
+|---|---|---|
+| Python | `tolerance=` and `speed_tolerance=` of `plan`, `replan`, `check` and `Joint` | leave them out |
+| C | the last two fields of `motion_input` and of `motion_joint` | 0 |
+| C++ | the same fields | 0, set already from C++14 on |
+| Rust | the last two fields, `tolerance: f64, speed_tolerance: f64`, of the structs that a program declares by hand | `0.0` |
+
+```c
+motion_input input = {MOTION_POSITION, {0, 1000, 0}, {1499, 2000, 0}, {3000, 1000, INFINITY}}; /* both are 0: on the target */
+input.tolerance = 3;                                                                           /* mm, as the positions here */
+```
+
+- **`speed_tolerance` is how much the speed at the end may differ.** Most programs leave it at 0: the speed steps to that of the target at the end, so a target at rest is a dead stop from up to that speed.
+- **It saves time only next to a detour.** An ordinary move over 1 m at 1 m/s gets 0.01 ms shorter with 0.01 mm, and it uses the tolerance all the same: it may end that much short.
+- **After its end a joint stays where it has arrived** and does not jump onto the target. `sample(duration)` gives the place. `finished` is true there, and `first_time_at(target)` can be `None`.
+- **A joint that is within the tolerance already does not move,** if it has the speed of its target: its motion takes 0 s. A target that creeps moves nothing until it is further away than the tolerance.
+- **The miss does not add up:** a loop that asks again ends within the same distance of the target each time.
+- **On a line** the strictest joint decides, so each joint of it needs a tolerance.
+- **Velocity control** reads only `speed_tolerance`. `stop` and `plan_axes` have neither.
+- **What is refused:** a negative number and one that is not finite. `motion.check` names it.
+
+What is promised is in the [spec](../spec/motion.md#the-tolerance).
+
 ## Why an input is refused
 
 `motion.check` takes the arguments of `plan` and names the first rule that they break, with the value concerned, or
