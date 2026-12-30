@@ -283,7 +283,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/checked.rt` | `jerk` | loop | 1 | `left + (2 - finer)` | at most 5 | one plan of a joint, in floats |
 | motion | `src/checked.rt` | `briefly` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
 | motion | `src/checked.rt` | `uneven` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
-| motion | `src/checked.rt` | `uneven_velocity` | loop | 1 | `left` | at most 3 | one plan of a joint without a jerk limit, in floats |
+| motion | `src/checked.rt` | `slid_sides` | loop | 1 | `left` | at most 3 | one plan of a joint without a jerk limit, in floats |
 | motion | `src/checked.rt` | `slid` | loop | 1 | `left` | at most 3, for each of at most 2 units | one plan of a joint without a jerk limit, in floats |
 | motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
