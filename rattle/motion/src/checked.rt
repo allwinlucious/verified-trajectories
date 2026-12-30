@@ -18,7 +18,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to, Serves-both as Serves_both, Sided-raised as Sided_raised };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
 ghost { from std.Bool use cond };
@@ -789,22 +789,30 @@ fn below(low: f64, high: f64) -> f64 {
     if low == 0.0 { high } else { -low }
 }
 
+// The limit that counts for the speed x of a start, and for y, which is left without its acceleration and is off by up to `lost`.
+#[total]
+fn lifted(x: f64, y: f64, limit: f64, lost: f64) -> f64
+    ensures over { Clause.Limit result → IsFinite x → IsFinite limit → (val limit ≼ val result) × (val x ≼ val result) }
+    ensures near { Clause.Limit result → IsFinite x → IsFinite limit → Fair y → Modest lost → Lifted_to (val x) (val y) (val limit) (val lost) (val result) }
+{
+    let own = most(limit, x);
+    if y + lost < own { own } else { up(most(own, y + lost)) }
+}
+
 /// `wider` for limits that differ: a start that `check` lets pass is past a limit by no more than a hair of the larger one of the two.
 #[total]
-pub fn wider_sides(start: &State, l: &Limits) -> Limits {
+pub fn wider_sides(start: &State, l: &Limits) -> Limits
+    ensures raised { Serves_both l.now → Serves_both result → IsFinite start.now.v → IsFinite start.now.a → Sided_raised start.now l.now result }
+{
     if l.j_max.to_bits() == INFINITY {
         return Limits { v_max: most(l.v_max, start.v), v_min: -most(-l.v_min, -start.v), ..*l };
     }
     let left = start.v + start.a * start.a.abs() / (2.0 * l.j_max);
     // The speeds in `left` are as large as the larger limit, and so is what it loses.
     let lost = 2e-15 * most(l.v_max, -l.v_min);
-    let speed = |x: f64, y: f64, limit: f64| {
-        let own = most(limit, x);
-        if y + lost < own { own } else { up(most(own, y + lost)) }
-    };
     Limits {
-        v_max: speed(start.v, left, l.v_max), a_max: most(l.a_max, start.a), j_max: l.j_max,
-        v_min: -speed(-start.v, -left, -l.v_min), a_min: -most(-l.a_min, -start.a),
+        v_max: lifted(start.v, left, l.v_max, lost), a_max: most(l.a_max, start.a), j_max: l.j_max,
+        v_min: -lifted(-start.v, -left, -l.v_min, lost), a_min: -most(-l.a_min, -start.a),
     }
 }
 
@@ -920,7 +928,7 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
     let limit = |x: f64| counted(over(over(x, by.length, 1), by.time, 1));
     let (up, low, a) = (limit(l.a_max), limit(below(l.a_min, l.a_max)), over(l.j_max, by.length, 1));
     if !missing(up) && !missing(low) {
-        if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: 0.0 }, by) {
+        if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: -a }, by) {
             return Some(tr);
         }
     }
@@ -929,7 +937,7 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
     while left > 0 {
         let need = reach(start.v, target.v, a, t);
         let (top, bottom) = (instead(up, need), instead(low, need));
-        t = match ramps_sides(input, &start, &target, &Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: -bottom, a_min: 0.0 }, by) {
+        t = match ramps_sides(input, &start, &target, &Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: -bottom, a_min: -a }, by) {
             Ok((tr, time)) => {
                 let (near, far) = (reach(start.v, target.v, a, time), reach(start.v, target.v, a, 8.0 * time));
                 if does(up, top, near) && does(low, bottom, near) && !loose(up, top, far) && !loose(low, bottom, far) {

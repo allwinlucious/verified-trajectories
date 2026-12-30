@@ -55,7 +55,8 @@ ghost
   as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest,
   Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as
   In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as
-  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by }
+  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to
+  , Serves-both as Serves_both, Sided-raised as Sided_raised }
   ;
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -175,6 +176,9 @@ const ONE: u64 =
 #[total] pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits
 #[total] pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
 #[total] pub fn wider_sides(start: &State, l: &Limits) -> Limits
+  ensures raised
+    { Serves_both l.now → Serves_both result → IsFinite start.now.v → IsFinite start.now.a → Sided_raised start.now
+  l.now result }
 #[total] pub fn shrunk_sides(given: &Given, unit: f64) -> Given
 #[total] pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
@@ -2831,7 +2835,7 @@ HoldsEven i =
 == rattle/motion/specs/Seen.antt
 from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from RattleTriples.Tests use T
-from RattleFloats.Ieee use Float, binary64, fits, inf, lt, of_bits, with_sign
+from RattleFloats.Ieee use Float, binary64, fits, inf, lt, neg, of_bits, with_sign
 from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
@@ -2973,6 +2977,10 @@ Modest x =
   IsFinite x
   × (𝟘 ≤ val x)
   × (val x ≤ nat (2 ^ 100))
+abbrev pub Fair : Float → Type 0
+Fair x =
+  IsFinite x
+  × (size (val x) ≤ nat (2 ^ 200))
 abbrev pub Ordinary : Float → Type 0
 Ordinary x =
   IsFinite x
@@ -3079,13 +3087,18 @@ Rate-raised l b m =
   (l ≤ m)
   × ((m ≡ l)
   ⊎ (m ≡ size b))
-abbrev pub Speed-raised-up : (l u b : ℚ) → (j : Float) → ℚ → Type 0
-Speed-raised-up l u b j m =
+abbrev pub A-bit : (R y x : ℚ) → Type 0
+A-bit R y x =
+  y ≤ x + (1 // (2 ^ 46)) * R
+abbrev pub Speed-raised-up : (l other u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised-up l other u b j m =
+  let R =
+  l + other + size u + m in
   (l ≤ m)
-  × (A-little m l
-  ⊎ (A-little m u
+  × (A-bit R m l
+  ⊎ (A-bit R m u
   ⊎ (IsFinite j
-  × A-little (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
+  × A-bit (nat 2 * (val j * R)) (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
 abbrev pub Rate-raised-up : (l b m : ℚ) → Type 0
 Rate-raised-up l b m =
   (l ≤ m)
@@ -3093,11 +3106,30 @@ Rate-raised-up l b m =
   ⊎ (m ≡ b))
 abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Limits → Type 0
 Sided-raised s l m =
-  Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max)
-  × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
+  let up =
+  val l.v_max in
+  let down =
+  𝟘 - val l.v_min in
+  Speed-raised-up up down (val s.v) (val s.a) l.j_max (val m.v_max)
+  × Speed-raised-up down up (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
   × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max)
   × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
   × (m.j_max ≡ l.j_max)
+abbrev pub Lifted-to : (x y l lost r : ℚ) → Type 0
+Lifted-to x y l lost r =
+  let e =
+  (34 // (2 ^ 52)) * r in
+  (r ≤ l + e)
+  ⊎ ((r ≤ x + e)
+  ⊎ ((r ≤ y + lost + e)
+  × (y ≤ r + e)))
+abbrev pub Serves-both : one_check-Limits → Type 0
+Serves-both l =
+  Limit l.v_max
+  × Limit (neg l.v_min)
+  × Limit l.a_max
+  × Limit (neg l.a_min)
+  × Allowed l.j_max
 abbrev pub Holding : input-Input → one_check-State → one_check-Limits → one_check-Limits → Type 0
 Holding i s l m =
   (m ≡ l)
