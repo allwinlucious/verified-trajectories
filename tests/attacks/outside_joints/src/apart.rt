@@ -1,0 +1,32 @@
+#![dialect(Rust)]
+
+use group_motion::group::Pace;
+use joint_modes::joints::Mode;
+use joint_modes::motion::Motion as Main;
+use outside_joints::joints::plan_joints_at;
+
+use crate::waiting::{impatient, joint};
+
+fn time(main: &Main) -> f64 {
+    match main {
+        Main::Shared(x) => f64::from_bits(x.t),
+        Main::Own(_) => -1.0,
+    }
+}
+
+#[test]
+fn arrives_apart() {
+    // From 2 m/s to 1 m/s in two seconds, for limits of 1.
+    let joints = [joint(Mode::Time, 2.0, 5.0), joint(Mode::Time, 0.0, 1.0)];
+    match plan_joints_at(&joints, Pace::Fastest) {
+        Ok(plan) => {
+            let back = f64::from_bits(plan.motions[0].lead.d1) + f64::from_bits(plan.motions[0].lead.d2);
+            assert!(back > 1.0 && (time(&plan.motions[1].main) - time(&plan.motions[0].main) - back).abs() < 1e-9);
+        }
+        Err(_) => assert!(false),
+    }
+    match impatient(&[joint(Mode::Time, 1.0, 5.0), joints[1]], Pace::Fastest) {
+        Some(plan) => assert!(time(&plan.motions[0]) > 0.0 && time(&plan.motions[0]) == time(&plan.motions[1])),
+        None => assert!(false),
+    }
+}
