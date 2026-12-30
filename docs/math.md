@@ -520,9 +520,8 @@ reached.
 
 - `Listed-from`: from a later duration on, for a window whose four bounds are continuous functions of the duration. That
   duration is found by halving an interval, so the bounds have to be rational at rational durations.
-- `Listed-group`: the same for what a joint of a group may miss by. Its share of the speed is an acceleration times the
-  duration, and where that acceleration is the one needed to cover the way, it falls as `1/t`.
-- `Listed`: from the start on, for fixed speeds and positions between two lines.
+- `Listed`: from the start on, for fixed speeds and positions between two lines. So it holds for a joint of a group too: what
+  counts against its answer is measured by the speeds of its request, as for one joint alone.
 
 Their list is that of `search`, and says more of which side a motion is on. A corner at `w2`, `d1` counts only as the
 end of the furthest motion of its duration to that speed, one at `w1`, `d2` only as the end of the nearest. Motion 3

@@ -13,10 +13,10 @@ use pairs::pair::{add, multiply, subtract};
 use crate::group::{Known, alone, arrives_in, certify, known_of, lands, roughly, spanned};
 use crate::group_answer::settle;
 use crate::group_check::{Move, NO_MOVE, fair, one_ramp, rests, strays_alone, strays_closely, whole};
-use crate::group_near::{rooms, shut_from, some};
+use crate::group_near::{shut_from, some};
 use crate::level::{Row, Sums, view};
 use crate::one_check::turned;
-use crate::near::{reach, room};
+use crate::near::{COUNTS, reach, room};
 use crate::search::{Checks, Reason};
 use crate::sided::{Sided, may};
 use crate::twice::{max, min};
@@ -46,15 +46,14 @@ pub struct Seen {
     aim: f64,
     /// The share of the errors of one joint alone that is all of them here.
     of: f64,
-    /// For limits that differ, what a motion that counts against an answer may miss of the speed and, for each second, of the way: that is not the
-    /// share of a group. Else -1.
+    /// What a motion that counts against an answer may miss of the speed and, for each second, of the way.
     pub counts: f64,
 }
 
 #[total]
 fn seen(s: &Sums) -> Seen
     requires { specs.Held s.now }
-    ensures viewed { specs.Viewed s.now result }
+    ensures looks { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Looks-at result q (specs.both-ways q) }
 {
     let both = add(s.u, s.w);
     let limits = twofold(s.speed);
@@ -76,16 +75,16 @@ fn seen(s: &Sums) -> Seen
         room: 0.0,
         aim: AIM,
         of: 1.0,
-        counts: -1.0,
+        counts: 0.0,
     }
 }
 
-/// The same for one joint alone, where the errors count: the share `part` of what an answer may miss.
+/// The same with the errors that count: the share `part` of what the speeds of the joint itself allow.
 #[total]
-pub fn seen_alone<level l>(s: &Sums, part: f64) -> Seen
+pub fn seen_even<level l>(s: &Sums, part: f64) -> Seen
     where l >= 1, logic l
     requires { specs.Held s.now × specs.Share-of part }
-    ensures counted { specs.With-errors s.now result }
+    ensures counted { specs.Standing s.now result }
     ensures viewed { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Stands s.now result q (specs.both-ways q) }
 {
     Seen { counts: room(s, part), ..seen(s) }
@@ -104,7 +103,7 @@ pub fn seen_sided(x: &Sided) -> Seen
         fall: x.fall,
         above: by(0.5, subtract(up, q.both).high),
         under: by(0.5, add(down, q.both).high),
-        counts: may(x, 0.7505),
+        counts: may(x, COUNTS),
         ..q
     }
 }
@@ -272,17 +271,14 @@ fn change_by(x: f64, cap: f64) -> (f64, f64) {
 const AIM: f64 = 0.86;
 const HIGH: f64 = 0.92;
 
-/// The errors that an answer may have, of which the search counts a share: never below those that count against an answer (`counts`) and a little
-/// more, since such an answer is proved with the errors of the joint itself.
+/// The errors that an answer may have, of which the search counts a share: those by the time, and those by the speeds that the joint has to do
+/// with itself, 0.99 of them as in `group_check::room`, of which `counts` is `COUNTS`.
 #[inline(always)]
 #[total]
 fn allowed(q: &Seen, span: f64, left: f64) -> (f64, f64) {
     let (may, pace) = windows(q, span, left);
-    if q.counts < 0.0 {
-        return (may, pace);
-    }
-    let up = |x: f64| max(x, 1.3 * q.counts);
-    (up(may), up(pace))
+    let own = 0.99 / COUNTS * q.counts;
+    (min(may + own, 1.1368683772161603e-13 * q.speed), min(pace + 2.0 * own, 2.2737367544323206e-13 * q.speed))
 }
 
 #[inline(always)]
@@ -460,30 +456,30 @@ fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64
 
 /// The change of the acceleration alone.
 #[total]
-fn ramp<level l>(s: &Sums, time: f64, span: f64, own: f64) -> Option<Move>
+fn ramp<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Paced-at s.now time span × specs.Own own }
-    ensures drives { (m : _) → result ≡ Some m → specs.Rides-own s.now time span own m }
+    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Paced-at s.now time span }
+    ensures drives { (m : _) → result ≡ Some m → specs.Rides-by s.now time span m }
 {
     let v = view(s, s.a0 < s.af);
     let row = turned(v.back, &Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 });
     let q = Move { time, cap: max(s.a0.abs(), s.af.abs()), mix: if v.down { 0.0 } else { 1.0 }, low: row, high: row, kinds: 2 };
-    if strays_alone(s, &v, time, span, &q, own) == 0 { Some(q) } else { None }
+    if strays_alone(s, &v, time, span, &q) == 0 { Some(q) } else { None }
 }
 
 /// The motion next to an opening: of the two furthest ones that end with the errors that the search counts, the mix that gets to the target.
 #[total]
-pub fn edge<level l>(s: &Sums, q: &Seen, time: f64, own: f64) -> Option<Move>
+pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Ready q.now × specs.Own own }
-    ensures drives { (m : _) → result ≡ Some m → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives-own own time q m }
+    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Ready q.now }
+    ensures drives { (m : _) → result ≡ Some m → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q m }
 {
     let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
     let mix = if up.over <= 0.0 { 1.0 } else if down.over <= 0.0 { 0.0 } else { down.over / (up.over + down.over) };
     let span = spanned(s, time);
     let long = span + s.a0.abs() + s.af.abs();
-    if span <= (s.a0 - s.af).abs() * 1.0000000000001 {
-        if let Some(q) = ramp(s, time, span, own) {
+    if span <= (s.a0 - s.af).abs() + 1.5e-14 * long {
+        if let Some(q) = ramp(s, time, span) {
             return Some(q);
         }
     }
@@ -494,7 +490,7 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64, own: f64) -> Option<Move>
     let (high, low) = (within(&up.row, 1.0), within(&down.row, -1.0));
     let cap = max(max(max(high.p, high.z), max(low.p, low.z)), max(s.a0.abs(), s.af.abs()));
     let q = Move { time, cap, mix, low, high, kinds: 0 };
-    if strays_closely(s, &whole(s, span), time, span, &q, own) == 0 {
+    if strays_closely(s, &whole(s, span), time, span, &q) == 0 {
         return Some(q);
     }
     if (mix != 1.0) & (mix != 0.0) {
@@ -502,7 +498,7 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64, own: f64) -> Option<Move>
     }
     let one = if mix == 1.0 { high } else { low };
     let q = Move { low: one, high: one, kinds: 2, ..q };
-    if strays_alone(s, &view(s, mix == 0.0), time, span, &q, own) == 0 { Some(q) } else { None }
+    if strays_alone(s, &view(s, mix == 0.0), time, span, &q) == 0 { Some(q) } else { None }
 }
 
 
@@ -631,8 +627,6 @@ fn gained(x: &Course) -> (f64, f64)
 }
 
 const LOW: f64 = 0.83;
-/// A little more than the three quarters of the errors that count, and than what the roundings of `furthest` are worth beside them.
-const SHARE: f64 = 0.751;
 /// 2^-49.
 const GRAIN: f64 = 1.7763568394002505e-15;
 const WIDE: f64 = 1.7763568394002505e-15;
@@ -654,10 +648,10 @@ fn room_over(counts: f64, x: f64) -> f64
     larger(plus(by(1.004, counts), if (more > 0.0) & (more < 1e20) { more } else { 0.0 }), FLOOR)
 }
 
-/// What a motion that counts may miss where the limits of the two directions differ.
+/// What a motion that takes a time between these two and counts may miss of the speed, and of the way for each second, and more than that.
 #[inline(always)]
 #[total]
-fn sided_rooms(q: &Seen, sign: f64, from: f64, to: f64) -> (f64, f64)
+fn counted(q: &Seen, sign: f64, from: f64, to: f64) -> (f64, f64)
     requires { specs.Ready q.now × specs.Misses-by q.now.counts × specs.Timely from × specs.Timely to }
     ensures over { specs.Rooms-over result.0 result.1 }
     ensures more { specs.Over-counts q.now.counts result.0 × specs.Over-counts q.now.counts result.1 }
@@ -667,27 +661,6 @@ fn sided_rooms(q: &Seen, sign: f64, from: f64, to: f64) -> (f64, f64)
     let top = min((if sign > 0.0 { q.above } else { q.under }).abs(), q.caps(sign).0 * to * q.jerk);
     let most = 1.1368683772161603e-13 * (q.ends + q.b * q.b + q.f * q.f + top);
     (room_over(q.counts, min(max(a.0, b.0), most)), room_over(q.counts, min(max(a.1, b.1), 2.0 * most)))
-}
-
-/// What a motion that takes a time between these two and counts may miss of the speed, and of the way for each second. None if both are next to 0.
-#[inline(always)]
-#[total]
-fn counted<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> Option<(f64, f64)>
-    where l >= 1, logic l
-    requires { specs.Standing s.now q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to }
-    ensures rooms { (r : _) → result ≡ Some r → specs.Rooms-over r.0 r.1 × ((a : _) (l : _) → specs.Stands s.now q.now a l → specs.Covers-between q.now a l from to r.0 r.1) }
-{
-    if q.counts >= 0.0 {
-        return Some(sided_rooms(q, sign, from, to));
-    }
-    let first = by(by(from, s.jerk), LESS);
-    let last = by(by(to, s.jerk), 1.0000000000000009);
-    // 2^-91.
-    if last < 4.0389678347315804e-28 {
-        return None;
-    }
-    let (may, pace) = rooms(s, if first < 4.0389678347315804e-28 { 0.0 } else { first }, last, SHARE);
-    Some((larger(may, FLOOR), larger(pace, FLOOR)))
 }
 
 /// Whether no motion of the time ends as fast as the target, but for this.
@@ -711,9 +684,7 @@ fn slow<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
     if !(timely(from) & timely(to) & (from <= to)) {
         return false;
     }
-    let Some((may, _)) = counted(s, q, sign, from, to) else {
-        return false;
-    };
+    let (may, _) = counted(q, sign, from, to);
     lacks(q, sign, from, may) && lacks(q, sign, to, may)
 }
 
@@ -1087,9 +1058,7 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
     if !(timely(from) & timely(to) & (from <= to)) {
         return false;
     }
-    let Some((may, pace)) = counted(s, q, sign, from, to) else {
-        return false;
-    };
+    let (may, pace) = counted(q, sign, from, to);
     let least = end_over(q, sign, may);
     // Below the time of the ramp from one acceleration to the other there is no motion.
     let first = ramp_below(q);
@@ -1199,7 +1168,7 @@ pub fn easy(s: &Sums, q: &Seen, time: f64) -> bool
 pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
     requires { specs.Held s.now }
 {
-    (timely(from) & timely(to)) && shut(s, &seen(s), &Reason { sign, speed }, from, to)
+    (timely(from) & timely(to)) && shut(s, &seen_even(s, COUNTS), &Reason { sign, speed }, from, to)
 }
 
 /// The first motions of one joint alone, one in each direction, if `aim` is the share of what it is allowed alone that counts. Nothing is
@@ -1209,7 +1178,7 @@ pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
 pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
     requires { specs.Held s.now }
 {
-    opening(s, seen(s), aim)
+    opening(s, seen_even(s, COUNTS), aim)
 }
 
 /// The same for limits that differ by direction.
@@ -1274,8 +1243,8 @@ fn ahead<level l>(s: &Sums, q: &Seen, reason: &Reason, from: f64, opens: f64, to
 #[total]
 pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64) -> bool
     where l >= 1, logic l
-    requires { specs.With-errors s.now q.now }
-    ensures unbeaten { result ≡ true → (a : _) (b : _) → specs.Stands s.now q.now a b → specs.Unbeaten-seen q.now a b time }
+    requires { specs.Standing s.now q.now }
+    ensures unbeaten { result ≡ true → (a : _) (b : _) → specs.Stands s.now q.now a b → specs.Unbeaten-seen a b time }
 {
     if !((time >= 0.0) & (time <= 1e13)) {
         return false;
@@ -1322,7 +1291,7 @@ fn reasons(s: &Sums, q: &Seen, first: f64, to: f64) -> Option<[(Reason, f64); 8]
 #[total]
 fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64) -> Option<bool>
     where l >= 1, logic l
-    requires { specs.With-errors s.now q.now × specs.Seconds to }
+    requires { specs.Standing s.now q.now × specs.Seconds to }
     ensures barred { result ≡ Some true → specs.Barred s.now q.now specs.zero to }
 {
     let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..*q };
@@ -1387,7 +1356,7 @@ impl Near {
         requires { specs.Held s.now }
         ensures { (result.s ≡ s.now) × specs.Viewed s.now result.q }
     {
-        Near { s: *s, q: seen(s) }
+        Near { s: *s, q: seen_even(s, COUNTS) }
     }
 }
 
@@ -1464,10 +1433,10 @@ impl<level l> Checks<l> for Near where l >= 1 {
         if arrives_in(&self.s, time, &mut q) {
             return Some(q);
         }
-        if let Some(q) = edge(&self.s, &self.q, time, 0.0) {
+        if let Some(q) = edge(&self.s, &self.q, time) {
             return Some(q);
         }
         q = some(&self.s, time).unwrap_or(q);
-        if lands(&self.s, time, &mut q, 0.0) { Some(q) } else { None }
+        if lands(&self.s, time, &mut q) { Some(q) } else { None }
     }
 }

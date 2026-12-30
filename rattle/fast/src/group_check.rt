@@ -287,19 +287,32 @@ fn loosened(slack: f64, span: f64, own: f64) -> f64
     if (own > 0.0) & (span > 0.0) { sum(slack, own) } else { slack }
 }
 
-/// The errors that the table allows: of the speed, and of twice the way. `own`: what counts besides
-/// the slack of the group, a speed times the jerk limit.
+/// The speeds that a joint has to do with itself, times the jerk limit: its errors are a share of them too. A little less, for the roundings.
 #[inline(always)]
 #[total]
-pub fn room(s: &Sums, all: Pair, span: f64, own: f64) -> (f64, f64)
-    requires { (time : _) × specs.Paced-at s.now time span × specs.Lasts-exactly s.now time all × specs.Own own }
+fn own<level l>(s: &Sums) -> f64
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures own { specs.Own result }
+    ensures share { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Own-by q result }
+{
+    by(0.99, smaller(sum(sum(size(s.u.high), size(s.w.high)), sum(s.q0.high, s.q1.high)), s.speed.high))
+}
+
+/// The errors that the table allows: of the speed, and of twice the way.
+#[inline(always)]
+#[total]
+pub fn room<level l>(s: &Sums, all: Pair, span: f64) -> (f64, f64)
+    where l >= 1, logic l
+    requires { (time : _) × specs.Paced-at s.now time span × specs.Lasts-exactly s.now time all }
     ensures allows {
         (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span → specs.Lasts-exactly s.now t all
-        → specs.Allows q (specs.val t) (specs.val own) result
+        → specs.Allows-own q (specs.val t) result
     }
 {
+    let extra = own(s);
     let (u, w, speed) = (s.u.high, s.w.high, s.speed.high);
-    let slack = loosened(clear(by(needed(s, all, span), span)), span, own);
+    let slack = loosened(clear(by(needed(s, all, span), span)), span, extra);
     let may = by(SPEED, smaller(slack, speed));
     let ends = by(8.881784197001252e-16, sum(size(u), size(w)));
     let rate = smaller(sum(by(WAY, slack), ends), by(WAY, speed));
@@ -348,16 +361,16 @@ fn hits(mix: f64, a: &Path, x: f64, c: &Path, y: f64, bulk: f64, far: f64) -> bo
 /// it lands on the target, and it keeps the limits.
 #[inline(always)]
 #[total]
-pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move, own: f64) -> u32
+pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
-    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) × specs.Own own }
-    ensures drives { result ≡ 0 → specs.Rides-own s.now time span own q.now }
+    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) }
+    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let speed = s.speed.high;
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, speed);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, speed);
-    let (may, far) = room(s, two_prod(time, s.jerk), span, own);
+    let (may, far) = room(s, two_prod(time, s.jerk), span);
     let shares = mixes(q);
     let mix = if shares { q.mix } else { 0.0 };
     broken(
@@ -493,10 +506,10 @@ fn peaked(q: &Row) -> f64
 /// short ramp at speed may miss less than the speeds round.
 #[inline(never)]
 #[total]
-pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move, own: f64) -> u32
+pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Paced-at s.now time span × specs.Own own }
-    ensures drives { result ≡ 0 → specs.Rides-own s.now time span own q.now }
+    requires { specs.Seen s.now v.now × specs.Paced-at s.now time span }
+    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
     let fine = fitting(&row, v.b, v.f, s.cap);
@@ -505,7 +518,7 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move,
     let x = run(s, v.down, &turned(v.back, &row), all);
     let (speed, way) = (x.off, x.way);
     let top = add(x.top, if v.down { neg(s.u) } else { s.u });
-    let (may, far) = room(s, all, span, own);
+    let (may, far) = room(s, all, span);
     let whole = around(s, span);
     let a = follow(&row, v.l, v.r, v.b, v.f, span, whole, s.cap, s.speed.high);
     let alone = single(s, v.b, v.f, v.cap, time, whole, &row) & (max(v.l, v.r) <= s.speed.high);
@@ -559,17 +572,17 @@ pub fn onwards(s: &Sums, down: bool) -> Exact
 /// `strays` for a whole motion, in twice the digits.
 #[inline(never)]
 #[total]
-pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move, own: f64) -> u32
+pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
-    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) × specs.Own own }
-    ensures drives { result ≡ 0 → specs.Rides-own s.now time span own q.now }
+    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) }
+    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let fine = fitting(&q.high, s.a0, s.af, s.cap) & fitting(&q.low, -s.a0, -s.af, s.cap) & mixes(q);
     let (high, low, mix) = if fine { (q.high, q.low, q.mix) } else { (NO_ROW, NO_ROW, 0.0) };
     let all = two_prod(time, s.jerk);
     let Run { off: v, way: x, .. } = run(s, false, &high, all);
     let Run { off: w, way: y, .. } = run(s, true, &low, all);
-    let (may, far) = room(s, all, span, own);
+    let (may, far) = room(s, all, span);
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, s.speed.high);
