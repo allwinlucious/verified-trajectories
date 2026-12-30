@@ -1,0 +1,123 @@
+-- When a motion that the loop follows has `finished`: from the first cycle at or past its end on, and with whole cycles and one cycle time in the
+-- cycle that was planned, the way back included, and not before. "A minimum duration and whole cycles in the loop" and "passing the state back is
+-- enough" in spec/motion.md, from the contracts of `update` and the planner alone.
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from Rattle.controller.specs use Answers, Told, is-first
+from Rattle.controller.types use control-Output
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.types use AtLeast, Cycles, Fastest as Soonest
+from Rattle.joint_loop.crate.proofs.Passed use from-the-plan
+from Rattle.joint_loop.specs use Controller, Output, current
+from Rattle.joint_loop.specs.Runs use From-the-plan, Passed-back, elapsed
+from Rattle.joint_modes.specs use stands, zero as zero-least
+from Rattle.joint_modes.specs.Clock use Regular
+from Rattle.joint_modes.specs.Timing use by-itself
+from Rattle.joint_modes.types use joints-Joint, timing-Timing
+from Rattle.motion.specs use moment, value
+from Rattle.motion.types use input-Input
+from Rattle.outside_joints.specs use EndedOn, UnderwayOn
+from Rattle.outside_joints.specs.Clock use Placed
+from Rattle.outside_joints.specs.Lemmas.Whole use Comes-to-rest, Ends-cycles, Result-of, cycles-turn, each-ends
+from Rattle.outside_joints.specs.Timing use Each
+from Rattle.outside_joints.types use motion-Motion
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Fractions use add-//
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleGenerated.Prelude use Bool, List, Ok, Some, [], cond, false, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+not-yet : (b : Bool) (m : motion-Motion) (t : ℚ) → (b ≡ true → EndedOn m t) → UnderwayOn m t → b ≡ false
+not-yet false m t over under = refl
+not-yet true m t over under = absurd (under (over refl))
+
+by-now : (b : Bool) (m : motion-Motion) (t : ℚ) → (b ≡ false → UnderwayOn m t) → EndedOn m t → b ≡ true
+by-now true m t under over = refl
+by-now false m t under over = absurd (under refl over)
+
+-- An answer at a time at or past the end has `finished`.
+arrived : (m : motion-Motion) (whole fresh : Bool) (t : ℚ) (o : control-Output) → Answers m whole t fresh o
+    → ((s : ℚ) → Placed whole m t s → EndedOn m s) → o.finished ≡ true
+arrived m whole fresh t o ((s, at, (_, _, under, _)), _) over = by-now o.finished m s under (over s at)
+
+-- Each joint of a caller that passes the states back.
+pub passed-back-arrives : (N : ℕ) (c d : ℕ → Controller) (i : ℕ → List joints-Joint) (w : ℕ → timing-Timing) (out : ℕ → Output)
+    → (some : 0 < N) (new : current (c 0) (i 0) (w 0) ≡ false) (h : Passed-back N c d i w out)
+    → (k : ℕ) (less : k < length (i 0)) (n : ℕ) (inside : n < N)
+    → let joint = (from-the-plan N c d i w out some new h).2 k less in
+      ((s : ℚ) → Placed (w 0).whole joint.0 (elapsed c n) s → EndedOn joint.0 s) → (joint.2 n inside).0.finished ≡ true
+passed-back-arrives N c d i w out some new h k less n inside over =
+    let joint = (from-the-plan N c d i w out some new h).2 k less in
+    let answer = joint.2 n inside in
+    arrived joint.0 (w 0).whole (is-first n) (elapsed c n) answer.0 answer.2 over
+
+-- ---- With one cycle time.
+
+one-cycle : (b : ℕ) → value b ≡ moment 1 b
+one-cycle b = ring (reify atom) (unfold alike in tt)
+
+next-moment : (k b : ℕ) → moment (k + 1) b ≡ moment k b ⊞ value b
+next-moment k b =
+    ap (λ x. x ⊠ value b) (add-// k 1 (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
+
+-- The time at the end of call n is n + 1 cycles.
+pub counted : (c : ℕ → Controller) (δ : Float) (N n : ℕ) → ((k : ℕ) → k < N → (c k).cycle ≡ δ) → n < N → elapsed c n ≡ moment (n + 1) (to_bits δ)
+counted c δ N nought steady less = ap (λ x. value (to_bits x)) (steady 0 less) ∙ one-cycle (to_bits δ)
+counted c δ N (suc n) steady less =
+    let on-it : n + 1 ≡ suc n = omega in
+    ap (λ x. x ⊞ value (to_bits (c (suc n)).cycle)) (counted c δ N n steady omega)
+    ∙ ap (λ x. moment (n + 1) (to_bits δ) ⊞ value (to_bits x)) (steady (suc n) less)
+    ∙ sym (next-moment (n + 1) (to_bits δ)) ∙ ap (λ k. moment (k + 1) (to_bits δ)) on-it
+
+-- `finished` in the call whose end is n cycles after the plan, for a motion of k cycles.
+abbrev pub Ends-with : ℕ → ℕ → Bool → Type 0
+Ends-with k n finished = (n < k → finished ≡ false) × (n ≡ k → finished ≡ true)
+
+answered : (m : motion-Motion) (k n : ℕ) (δ least : Float) (fresh : Bool) (o : control-Output) → Regular δ → Ends-cycles k δ least m
+    → 0 < n → Answers m true (moment n (to_bits δ)) fresh o → Ends-with k n o.finished
+answered m k n δ least fresh o cycle ends some ((s, at, says), _) =
+    let turns = cycles-turn k n δ least m s cycle some ends at in
+    ((λ less. not-yet o.finished m s says.1 (turns.0 less)), λ is. by-now o.finished m s says.2 (turns.1 is))
+
+-- One joint that waits for no other. k is the number of cycles that the planner has chosen: k δ is at least the minimum, and the motion lasts k δ,
+-- rounded up.
+pub ends-in-its-cycle : (N : ℕ) (c d : ℕ → Controller) (i : ℕ → List joints-Joint) (w : ℕ → timing-Timing) (out : ℕ → Output) (j : input-Input)
+    → 0 < N → current (c 0) (i 0) (w 0) ≡ false → Passed-back N c d i w out
+    → i 0 ≡ by-itself j → (w 0).whole ≡ true → stands j ≡ false → Regular (c 0).cycle
+    → ((n : ℕ) → n < N → (c n).cycle ≡ (c 0).cycle)
+    → ◌⊎◌ {0, 1} ((k : ℕ) × (m : motion-Motion) × Ends-cycles k (c 0).cycle (w 0).least m
+        × ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints 0 ≡ Some o) × Ends-with k (n + 1) o.finished))
+      ((m : motion-Motion) × Comes-to-rest j m)
+ends-in-its-cycle N c d i w out j some new h alone whole goes cycle steady = elim lasts.2 [
+      | inl x ↦ inl (x.0, lasts.0, x.1, each x.0 x.1)
+      | inr rest ↦ inr (lasts.0, rest)
+    ]
+  where
+    plan : From-the-plan N c i w out
+    plan = from-the-plan N c d i w out some new h
+
+    δ : Float
+    δ = (c 0).cycle
+
+    asked : Each (by-itself j) (Cycles (δ, (w 0).least)) (Ok plan.0)
+    asked = subst (λ js. Each js (Cycles (δ, (w 0).least)) (Ok plan.0)) alone
+        (subst (λ b. Each (i 0) (cond b (Cycles (δ, (w 0).least)) (cond (zero-least (w 0).least) Soonest (AtLeast (w 0).least))) (Ok plan.0)) whole plan.1)
+
+    lasts : (m : motion-Motion) × (plan.0 ≡ [ m ]) × Result-of j δ (w 0).least m
+    lasts = each-ends j δ (w 0).least plan.0 goes asked
+
+    first : 0 < length (i 0)
+    first = subst (λ js. 0 < length js) (sym alone) omega
+
+    each : (k : ℕ) → Ends-cycles k δ (w 0).least lasts.0
+        → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints 0 ≡ Some o) × Ends-with k (n + 1) o.finished
+    each k ends n less =
+        let joint = plan.2 0 first in
+        let same : lasts.0 ≡ joint.0 = some-injective _ _ (ap (λ ms. get_elem? ms 0) (sym lasts.1) ∙ joint.1) in
+        let o = joint.2 n less in
+        (o.0, o.1, answered joint.0 k (n + 1) δ (w 0).least (is-first n) o.0 cycle (subst (Ends-cycles k δ (w 0).least) same ends) omega
+          (subst (λ t. Answers joint.0 true t (is-first n) o.0) (counted c δ N n steady less)
+            (subst (λ b. Answers joint.0 b (elapsed c n) (is-first n) o.0) whole o.2)))
