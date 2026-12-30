@@ -233,24 +233,24 @@ inline Shape mirrored(const One &o, const Shape &m, int k) {
     return n;
 }
 
-// The limits A and B of a joint whose way is small in a long time: lower ones, so that both of its furthest motions are of its own size.
-inline void gentle(const One &o, double T, Shape *m, double *A, double *B) {
-    for (int i = 0; i < 2; i++) A[i] = o.side[i].A, B[i] = o.side[i].B;
-    if (std::fmin(o.A * T, o.V) <= 64 * o.own) return;
-    const double pushed = std::fmax(std::fmax(o.steep, 2 * o.change / T), 4 * std::fabs(o.twice - o.sum * T) / (T * T));
-    if (std::fmin(o.A * T, o.V) <= 64 * (pushed * T + o.own)) return;
-    for (double top = 2 * pushed; top > 0 && top < o.A; top *= 8) {
-        Shape n[2];
-        double a[2], b[2];
-        for (int i = 0; i < 2; i++) a[i] = std::fmin(top, A[i]), b[i] = std::fmin(top, B[i]), n[i] = i && o.mirror ? mirrored(o, n[0], 0) : furthest(o.side[i], T, a[i], b[i]);
-        if (over(o, n[0], T) >= 0 && over(o, n[1], T) >= 0) {
-            for (int i = 0; i < 2; i++) m[i] = n[i], A[i] = a[i], B[i] = b[i];
-            return;
-        }
-    }
-}
-
 struct Motion { Shape m[2]; double A[2], B[2], share; };
+
+// Whether a joint whose way is small in a long time has a motion under lower limits. Then both of its furthest motions are of its own size, and with
+// more acceleration it has one all the more.
+inline bool gently(const One &o, double T, Motion &r) {
+    if (std::fmin(o.A * T, o.V) <= 64 * o.own) return false;
+    const double by = 1 / T, pushed = std::fmax(std::fmax(o.steep, 2 * o.change * by), 4 * std::fabs(o.twice - o.sum * T) * by * by);
+    if (std::fmin(o.A * T, o.V) <= 64 * (pushed * T + o.own)) return false;
+    for (double top = 2 * pushed; top > 0 && top < o.A; top *= 8) {
+        for (int i = 0; i < 2; i++) {
+            const Side &s = o.side[i];
+            r.A[i] = std::fmin(top, s.A), r.B[i] = std::fmin(top, s.B), r.m[i] = i && o.mirror ? mirrored(o, r.m[0], 0) : furthest(s, T, r.A[i], r.B[i]);
+        }
+        if (r.m[0].over >= 0 && r.m[1].over >= 0) return true;
+        if (top * T > o.V) break;
+    }
+    return false;
+}
 
 // The least common time, or -1, and for each joint its two furthest motions and the share of the first in their mixture.
 inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, double least = 0, double cycle = 0) {
@@ -271,6 +271,11 @@ inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, 
         const double was = T, lead = o[i].lead;
         const auto leave = [&] { if ((T - lead > o[i].from) & (T - lead < o[i].to)) T = lead + o[i].to; };
         leave();
+        if (n > 1 && T > lead + o[i].first && gently(o[i], T - lead, out[i])) {
+            fine = T == was ? fine + 1 : 0;
+            continue;
+        }
+        for (int k = 0; k < 2; k++) out[i].A[k] = o[i].side[k].A, out[i].B[k] = o[i].side[k].B;
         for (int j = 0; j < 2; j++) {
             const int k = j ^ (o[i].twice < o[i].sum * (T - lead));  // the way that is longer than that of the mean speed is the one that may be shut
             Shape &m = out[i].m[k] = j && o[i].mirror ? mirrored(o[i], out[i].m[k ^ 1], k ^ 1) : furthest(o[i].side[k], T - lead);
@@ -282,8 +287,6 @@ inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, 
     }
     for (size_t i = 0; i < n; i++) {
         Motion &r = out[i];
-        if (n > 1) gentle(o[i], T - o[i].lead, r.m, r.A, r.B);
-        else for (int k = 0; k < 2; k++) r.A[k] = o[i].side[k].A, r.B[k] = o[i].side[k].B;
         const double a = std::fmax(r.m[0].over, 0), b = std::fmax(r.m[1].over, 0);
         r.share = a + b > 0 ? b / (a + b) : r.m[0].over >= r.m[1].over ? 1 : 0;
     }
