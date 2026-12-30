@@ -65,13 +65,16 @@ inline Shape furthest(const Side &o, double T, double A, double B) {
             else z = B, p = std::fmin(first, A), kind = DOWN;
         }
         x = kind & UP ? most_x : p - a, y = kind & DOWN ? most_y : z + f;
+        if (t == 0) x = -1;  // one ramp is all
         if ((x < 0) | (y < 0)) {  // the ramps leave no time to miss the speed at the end by all that is allowed: it is what they give
             rigid = true, kind = FREE;
             const double all = sum - a + f;
             if (x < 0) x = 0, y = all; else y = 0, x = all;
-            if (y >= most_y) y = most_y, kind = DOWN;
-            if (x >= most_x) x = most_x, kind = UP;
+            if (y >= most_y) y = most_y, kind |= DOWN;
+            if (x >= most_x) x = most_x, kind |= UP;
             p = x + a, z = y - f;
+            const double hold = std::fmax(t - 2 * (p + z) * e, 0);
+            if (kind == (UP | DOWN)) h = std::fmin(std::fmax(both / A - A * e, 0), hold), k = hold - h;
         }
         if (kind == UP) h = std::fmax(t - 2 * (p + z) * e, 0);
         if (kind == DOWN) k = std::fmax(t - 2 * (p + z) * e, 0);
@@ -83,7 +86,7 @@ inline Shape furthest(const Side &o, double T, double A, double B) {
         D = gain - z * (z * e + k), d -= (D - was) * f * e;
     }
     const double speed = v + gain;
-    if (T >= o.brief && speed > o.V && p > 0 && z > 0) {
+    if (T >= o.brief && speed > (rigid ? o.V * HAIR : o.V) && p > 0 && z > 0) {
         const double up = o.V - v, down = o.V - w, first = tau(up, A, e), last = tau(down, B, e);
         kind = CRUISE;
         if (up < A * A * e) p = std::sqrt(std::fmax(up, 0) / e), x = p - a, h = 0; else p = A, x = most_x, h = up / A - A * e, kind |= UP;
@@ -147,7 +150,7 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
         else { found = true, high = x; break; }
     }
     if (!found) {
-        const double r = o.may(low) / low, d = q.d, V = q.V + r, up = q.V - q.v, down = q.V - q.w, e = q.e;
+        const double r = o.share * std::fmin(o.own, o.V), d = q.d, V = q.V + r, up = q.V - q.v, down = q.V - q.w, e = q.e;
         const double t1 = tau(up, q.A, e), t3 = tau(down, q.B, e), t = (d + r * q.s + (up * t1 + down * t3) / 2) / V;
         if (t >= t1 + t3) high = t - q.s;
         else {  // both accelerations are held: c w^2 + 2 h w = R
@@ -166,7 +169,7 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
         const double by = m.falls ? 0 : rate(q, m), t = std::cbrt(32 * q.e * std::fmax(q.d, 0)) - q.s;
         high = by > 0 ? std::fmin(low - over(o, m, low) / by, 2 * low) : low * 1.25;
         if (t > low && (t < high || !(by > 0))) high = t;
-        if (!(high > low)) high = low * (1 + 0x1p-20);
+        if (!(high > low)) high = low * (1 + 0x1p-20) + 0x1p-60;
         for (; high < 1e5; high += 4 * (high - T)) {
             m = furthest(q, high);
             if (over(o, m, high) >= 0) break;
