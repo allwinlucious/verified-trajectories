@@ -4,10 +4,10 @@ mod BrakingGoals ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use Bool, false, not, true, ℕ, ◌≡◌, ◌<◌, ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌*◌ as ◌⋅ₙ◌, ◌%◌
+from RattleGenerated.Prelude use Bool, eqb, false, not, true, ℕ, ◌≡◌, ◌<◌, ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌*◌ as ◌⋅ₙ◌, ◌%◌
 from Rattle.motion.crate.needs use
-    braking-braked-lengths-else-not-down-requires-clause-start-goal, braking-braked-lengths-else-not-down-requires-clause-unnamed-1-goal, braking-braked-lengths-requires-clause-start-goal,
-    braking-braked-lengths-requires-clause-unnamed-1-goal, braking-braked-returns-goal, braking-braked-returns-then-not-at_most_counted-goal, braking-hold-below-requires-clause-low-goal, braking-hold-returns-goal,
+    braking-course-lengths-p-else-not-down-requires-clause-start-goal, braking-course-lengths-p-else-not-down-requires-clause-unnamed-1-goal, braking-course-lengths-p-requires-clause-start-goal,
+    braking-course-lengths-p-requires-clause-unnamed-1-goal, braking-course-returns-goal, braking-braked-returns-goal, braking-braked-returns-then-p-top-goal, braking-braked-returns-then-not-at_most_counted-goal, braking-hold-below-requires-clause-low-goal, braking-hold-returns-goal,
     braking-lengths-below-w0-requires-clause-low-goal, braking-lengths-below-w2-requires-clause-low-goal, braking-lengths-hold-w1-requires-clause-room-goal, braking-lengths-peak-p-requires-clause-zero-goal,
     braking-squares-returns-clause-steps-goal
 from Rattle.motion.specs use Fits, flag, infinity, Limit, mag, value
@@ -15,7 +15,7 @@ from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
 from Rattle.motion.specs.Sides use a-low
 from Rattle.motion.types use input-Limits, input-State
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs.Braking use Brakes, Floor, held-rate, Lengths, most-rate, needed, Peak, settling, Slowable, Squares, start-rate, Startable
+from Rattle.motion.specs.Braking use Brakes, Clear, Floor, gap, Lengths, most-rate, needed, Peak, settling, Slowable, Squares, start-rate, Startable
 from Rattle.motion.specs.Lemmas.Braking use Down, E, reached
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Words use cleared, close, either, mag-neg, mag-of, mag-pos, mono, nonneg, tiny, tiny-pos, zero-word
@@ -102,52 +102,31 @@ reached-high a j x top w0 t ((j-low, j-high, A-low, A-high, a-low, a-top), _, _)
     top-of : (j : ℚ) → j ≤ nat 1000000000 → 𝟘 ≤ nat 1000000000 - j
     top-of j h = lin h (reify atom) unfold follows in tt
 
--- Twice the square of what the hold is computed with is still in x.
-held-square : (A q x : ℚ) → 𝟘 ≤ q → q ≤ A → nat 2 * (A * A) ≤ x → (b : Bool) → nat 2 * (cond b A q * cond b A q) ≤ x
-held-square A q x q0 top h true = h
-held-square A q x q0 top h false =
-    let g : 𝟘 ≤ A - q = lin top (reify atom) unfold follows in tt in
-    lin (h & g ✕ q0 & g ✕ q0 & g ✕ g) (reify atom) unfold follows in tt
-
 pub braking-lengths-hold-w1-requires-clause-room {𝓁} : braking-lengths-hold-w1-requires-clause-room-goal {𝓁}
-braking-lengths-hold-w1-requires-clause-room k =
-    let a = k.args.a.now.0 in
-    let A = value k.args.top in
-    let j = k.args.j.now.0 in
-    let q = k.plus_counted-q.result.0 in
-    let (square, _) = k.peak-p.ensures.value in
-    let square' : Squares k.args.top k.args.x.now.0 = subst (λ p. Squares p k.args.x.now.0) k.if-p-top.is square in
-    let q-is : q ≡ a + value k.below-w0.result.0 * j =
-          k.plus_counted-q.ensures.value ∙ ap (λ z. a + z) (k.product.ensures.value ∙ ap (λ z. z * j) k.decode_counted-2.ensures.value) in
-    let gap-is : k.sub_counted.result.0 ≡ A - a = k.sub_counted.ensures.value ∙ ap (λ z. z - a) (k.decode_counted.ensures.value ∙ ap value k.if-p-top.is) in
-    let floor : Floor (A - a) j k.below-w0.result.0 = subst (λ m. Floor m j k.below-w0.result.0) gap-is k.below-w0.ensures.value in
-    let (half, under) = reached-high a j k.args.x.now.0 _ _ k.requires.unnamed-1.1 k.requires.start floor in
-    let A-low = k.requires.start.0.2 in
-    held-square A q k.args.x.now.0 (lin (half & q-is & A-low) (reify atom) unfold follows in tt) (lin (under & q-is) (reify atom) unfold follows in tt) square' (leb (neg A) a)
+braking-lengths-hold-w1-requires-clause-room k = subst (λ p. Squares p k.args.x.now.0) k.if-p-top.is k.peak-p.ensures.value.0
 
 -- ---- The hold
+
+-- What is left for it, and what each second takes.
+left-is : (x A d s r m : ℚ) → s ≡ x - m → m ≡ r * d → r ≡ (2 // (2 ^ 0)) * d → d ≡ A → s ≡ x - nat 2 * (A * A)
+left-is x A d s r m es em er ed =
+    es ∙ ap (λ z. x - z) (em ∙ ap (λ z. z * d) er ∙ ap (λ z. (2 // (2 ^ 0)) * z * z) ed) ∙ ring (reify atom) (unfold alike in tt)
 
 pub braking-hold-returns {𝓁} : braking-hold-returns-goal {𝓁}
 braking-hold-returns k =
     let A = value k.args.top in
-    let a = k.args.a.now.0 in
-    let q = k.args.q.now.0 in
-    let j = k.args.j.now.0 in
     let limit-is = k.decode_counted-limit.ensures.value in
-    let low-is : k.minus_counted.result.0 ≡ neg A = k.minus_counted.ensures.value ∙ ap neg (k.copy_counted.ensures.value ∙ limit-is) in
-    let r-is : k.if-at_most_counted.r.0 ≡ held-rate a A q = elim k.if-at_most_counted.branch [
-          | inl w ↦ ap (λ d. d.0) w.r-is ∙ limit-is ∙ sym (ap (λ b. cond b A q) (leb_yes _ _ (lin (k.at_most_counted.ensures.value w.if-at_most_counted.is & low-is) (reify atom) unfold follows in tt)))
-          | inr w ↦ ap (λ d. d.0) w.r-is ∙ w.copy_counted-r.ensures.value ∙ sym (ap (λ b. cond b A q) (leb_no _ _ (λ le. k.at_most_counted.ensures.back w.if-at_most_counted.is (lin (le & low-is) (reify atom) unfold follows in tt))))
-        ] in
-    quotient-is k.args.x.now.0 j _ _ r-is k.below.result.0
-      (subst₂ (λ m y. Floor m y k.below.result.0)
-        (k.sub_counted.ensures.value ∙ ap (λ z. k.args.x.now.0 - z) (k.product.ensures.value ∙ ap (λ z. z * k.if-at_most_counted.r.0) (k.product-twice.ensures.value ∙ ap (λ z. z * k.if-at_most_counted.r.0) k.constant_counted-two.ensures.value)))
-        (k.product-2.ensures.value ∙ ap (λ z. z * j) (k.product-twice.ensures.value ∙ ap (λ z. z * k.if-at_most_counted.r.0) k.constant_counted-two.ensures.value))
-        k.below.ensures.value)
-  where
-    quotient-is : (x j r r' : ℚ) → r ≡ r' → (w : ℕ) → Floor (x - (2 // (2 ^ 0)) * r * r) ((2 // (2 ^ 0)) * r * j) w → Floor (x - nat 2 * (r' * r')) (nat 2 * r' * j) w
-    quotient-is x j r r' e w h =
-        subst (λ r. Floor (x - nat 2 * (r * r)) (nat 2 * r * j) w) e (subst (λ m. Floor m (nat 2 * r * j) w) (ring (reify atom) (unfold alike in tt)) h)
+    let twice-is = k.product-twice.ensures.value ∙ ap (λ z. z * k.decode_counted-limit.result.0) k.constant_counted.ensures.value in
+    subst₂ (λ m y. Floor m y k.below.result.0)
+      (left-is k.args.x.now.0 A _ _ _ _ k.sub_counted.ensures.value k.product.ensures.value twice-is limit-is)
+      (k.product-2.ensures.value ∙ ap (λ z. z * k.args.j.now.0) (twice-is ∙ ap (λ z. (2 // (2 ^ 0)) * z) limit-is))
+      k.below.ensures.value
+
+pub braking-hold-below-requires-clause-low {𝓁} : braking-hold-below-requires-clause-low-goal {𝓁}
+braking-hold-below-requires-clause-low k =
+    let A = value k.args.top in
+    let twice-is = k.product-twice.ensures.value ∙ ap (λ z. z * k.decode_counted-limit.result.0) k.constant_counted.ensures.value in
+    none-below _ _ (lin (k.requires.room & left-is k.args.x.now.0 A _ _ _ _ k.sub_counted.ensures.value k.product.ensures.value twice-is k.decode_counted-limit.ensures.value) (reify atom) unfold follows in tt)
 
 -- ---- The request
 
@@ -213,23 +192,23 @@ flipped : (x y : Bool) → x ≡ not y → (x ≡ false → y ≡ true) × (x �
 flipped x true e = (λ _. refl, λ h. absurd (false≢true (sym e ∙ h)))
 flipped x false e = (λ h. absurd (false≢true (sym h ∙ e)), λ _. refl)
 
-pub braking-braked-lengths-requires-clause-unnamed-1 {𝓁} : braking-braked-lengths-requires-clause-unnamed-1-goal {𝓁}
-braking-braked-lengths-requires-clause-unnamed-1 k =
+pub braking-course-lengths-p-requires-clause-unnamed-1 {𝓁} : braking-course-lengths-p-requires-clause-unnamed-1-goal {𝓁}
+braking-course-lengths-p-requires-clause-unnamed-1 k =
     let la : Limit k.to_bits-then-not-down.result = subst Limit (sym k.to_bits-then-not-down.ensures.value) k.requires.1.1 in
     let (some, end) = limit-word _ la in
-    (some, end, k.decode_counted-2.ensures.size, k.decode_counted-3.ensures.size,
-     omega (k.sub_counted.ensures.size, k.product-square.ensures.size, k.product-speed.ensures.size, k.product.ensures.size, k.constant_counted-2.ensures.size, k.decode_counted.ensures.size, k.decode_counted-2.ensures.size, k.decode_counted-3.ensures.size))
+    (some, end, k.decode_counted.ensures.size, k.decode_counted-2.ensures.size,
+     omega (k.sub_counted.ensures.size, k.product-square.ensures.size, k.product-speed.ensures.size, k.product.ensures.size, k.constant_counted-2.ensures.size, k.sub_counted-v.ensures.size, k.decode_counted-3.ensures.size, k.decode_counted-4.ensures.size, k.decode_counted.ensures.size, k.decode_counted-2.ensures.size))
 
-pub braking-braked-lengths-else-not-down-requires-clause-unnamed-1 {𝓁} : braking-braked-lengths-else-not-down-requires-clause-unnamed-1-goal {𝓁}
-braking-braked-lengths-else-not-down-requires-clause-unnamed-1 k =
+pub braking-course-lengths-p-else-not-down-requires-clause-unnamed-1 {𝓁} : braking-course-lengths-p-else-not-down-requires-clause-unnamed-1-goal {𝓁}
+braking-course-lengths-p-else-not-down-requires-clause-unnamed-1 k =
     let ll : Limit k.rate_low.result = subst Limit (sym k.rate_low.ensures.value) k.requires.1.0 in
     let (some, end) = limit-word _ ll in
-    (some, end, omega (k.minus_counted.ensures.size, k.decode_counted-2.ensures.size), k.decode_counted-3.ensures.size,
-     omega (k.plus_counted.ensures.size, k.product-square.ensures.size, k.product-speed.ensures.size, k.product.ensures.size, k.constant_counted-2.ensures.size, k.decode_counted.ensures.size, k.decode_counted-2.ensures.size, k.decode_counted-3.ensures.size))
+    (some, end, omega (k.minus_counted.ensures.size, k.decode_counted.ensures.size), k.decode_counted-2.ensures.size,
+     omega (k.plus_counted.ensures.size, k.product-square.ensures.size, k.product-speed.ensures.size, k.product.ensures.size, k.constant_counted-2.ensures.size, k.sub_counted-v.ensures.size, k.decode_counted-3.ensures.size, k.decode_counted-4.ensures.size, k.decode_counted.ensures.size, k.decode_counted-2.ensures.size))
 
-pub braking-braked-lengths-requires-clause-start {𝓁} : braking-braked-lengths-requires-clause-start-goal {𝓁}
-braking-braked-lengths-requires-clause-start k =
-    let b = k.decode_counted-2.result.0 in
+pub braking-course-lengths-p-requires-clause-start {𝓁} : braking-course-lengths-p-requires-clause-start-goal {𝓁}
+braking-course-lengths-p-requires-clause-start k =
+    let b = k.decode_counted.result.0 in
     let u = k.product-speed.result.0 in
     let zero-is : k.constant_counted.result.0 ≡ 𝟘 = k.constant_counted.ensures.value in
     let sum-is : k.if-at_most_counted.settled.0 ≡ u + cond (leb 𝟘 b) (b * b) (neg (b * b)) = elim k.if-at_most_counted.branch [
@@ -239,14 +218,14 @@ braking-braked-lengths-requires-clause-start k =
               ∙ sym (ap (λ c. cond c (b * b) (neg (b * b))) (leb_no _ _ (λ le. k.at_most_counted.ensures.back w.if-at_most_counted.is (lin (le & zero-is) (reify atom) unfold follows in tt)))))
         ] in
     let low = k.at_most_counted-2.ensures.value ((flipped _ _ k.down.is).0 k.if-not-down.is) in
-    subst (Startable b k.decode_counted-3.result.0 k.sub_counted.result.0) (sym k.to_bits-then-not-down.ensures.value)
-      (ready-up k.args.state.now k.args.limits.now b k.decode_counted-3.result.0 u k.sub_counted.result.0 k.to_bits-2.result k.to_bits-2.range k.requires k.decode_counted-2.ensures.value k.to_bits-2.ensures.value
-        (k.decode_counted-3.ensures.value ∙ ap value k.to_bits-3.ensures.value) (k.sub_counted.ensures.value ∙ ap (λ z. z - u) k.product-square.ensures.value)
+    subst (Startable b k.decode_counted-2.result.0 k.sub_counted.result.0) (sym k.to_bits-then-not-down.ensures.value)
+      (ready-up k.args.state.now k.args.limits.now b k.decode_counted-2.result.0 u k.sub_counted.result.0 k.to_bits.result k.to_bits.range k.requires k.decode_counted.ensures.value k.to_bits.ensures.value
+        (k.decode_counted-2.ensures.value ∙ ap value k.to_bits-2.ensures.value) (k.sub_counted.ensures.value ∙ ap (λ z. z - u) k.product-square.ensures.value)
         (lin (low & sum-is & zero-is) (reify atom) unfold follows in tt))
 
-pub braking-braked-lengths-else-not-down-requires-clause-start {𝓁} : braking-braked-lengths-else-not-down-requires-clause-start-goal {𝓁}
-braking-braked-lengths-else-not-down-requires-clause-start k =
-    let b = k.decode_counted-2.result.0 in
+pub braking-course-lengths-p-else-not-down-requires-clause-start {𝓁} : braking-course-lengths-p-else-not-down-requires-clause-start-goal {𝓁}
+braking-course-lengths-p-else-not-down-requires-clause-start k =
+    let b = k.decode_counted.result.0 in
     let u = k.product-speed.result.0 in
     let zero-is : k.constant_counted.result.0 ≡ 𝟘 = k.constant_counted.ensures.value in
     let sum-is : k.if-at_most_counted.settled.0 ≡ u + cond (leb 𝟘 b) (b * b) (neg (b * b)) = elim k.if-at_most_counted.branch [
@@ -256,26 +235,10 @@ braking-braked-lengths-else-not-down-requires-clause-start k =
               ∙ sym (ap (λ c. cond c (b * b) (neg (b * b))) (leb_no _ _ (λ le. k.at_most_counted.ensures.back w.if-at_most_counted.is (lin (le & zero-is) (reify atom) unfold follows in tt)))))
         ] in
     let high = k.at_most_counted-2.ensures.back ((flipped _ _ k.down.is).1 k.if-not-down.is) in
-    subst (Startable k.minus_counted.result.0 k.decode_counted-3.result.0 k.plus_counted.result.0) (sym k.rate_low.ensures.value)
-      (ready-down k.args.state.now k.args.limits.now b k.minus_counted.result.0 k.decode_counted-3.result.0 u k.plus_counted.result.0 k.to_bits-2.result k.to_bits-2.range k.requires k.decode_counted-2.ensures.value k.to_bits-2.ensures.value
-        k.minus_counted.ensures.value (k.decode_counted-3.ensures.value ∙ ap value k.to_bits-3.ensures.value) (k.plus_counted.ensures.value ∙ ap (λ z. z + u) k.product-square.ensures.value)
+    subst (Startable k.minus_counted.result.0 k.decode_counted-2.result.0 k.plus_counted.result.0) (sym k.rate_low.ensures.value)
+      (ready-down k.args.state.now k.args.limits.now b k.minus_counted.result.0 k.decode_counted-2.result.0 u k.plus_counted.result.0 k.to_bits.result k.to_bits.range k.requires k.decode_counted.ensures.value k.to_bits.ensures.value
+        k.minus_counted.ensures.value (k.decode_counted-2.ensures.value ∙ ap value k.to_bits-2.ensures.value) (k.plus_counted.ensures.value ∙ ap (λ z. z + u) k.product-square.ensures.value)
         (λ le. high (lin (le & sum-is & zero-is) (reify atom) unfold follows in tt)))
-
-pub braking-hold-below-requires-clause-low {𝓁} : braking-hold-below-requires-clause-low-goal {𝓁}
-braking-hold-below-requires-clause-low k =
-    let A = value k.args.top in
-    let a = k.args.a.now.0 in
-    let q = k.args.q.now.0 in
-    let limit-is = k.decode_counted-limit.ensures.value in
-    let low-is : k.minus_counted.result.0 ≡ neg A = k.minus_counted.ensures.value ∙ ap neg (k.copy_counted.ensures.value ∙ limit-is) in
-    let r-is : k.if-at_most_counted.r.0 ≡ held-rate a A q = elim k.if-at_most_counted.branch [
-          | inl w ↦ ap (λ d. d.0) w.r-is ∙ limit-is ∙ sym (ap (λ b. cond b A q) (leb_yes _ _ (lin (k.at_most_counted.ensures.value w.if-at_most_counted.is & low-is) (reify atom) unfold follows in tt)))
-          | inr w ↦ ap (λ d. d.0) w.r-is ∙ w.copy_counted-r.ensures.value ∙ sym (ap (λ b. cond b A q) (leb_no _ _ (λ le. k.at_most_counted.ensures.back w.if-at_most_counted.is (lin (le & low-is) (reify atom) unfold follows in tt))))
-        ] in
-    none-below _ _ (lin (k.requires.room & sized k.args.x.now.0 k.args.a.now.0 _ k.args.q.now.0 _ r-is _ (k.sub_counted.ensures.value ∙ ap (λ z. k.args.x.now.0 - z) (k.product.ensures.value ∙ ap (λ z. z * k.if-at_most_counted.r.0) (k.product-twice.ensures.value ∙ ap (λ z. z * k.if-at_most_counted.r.0) k.constant_counted-two.ensures.value)))) (reify atom) unfold follows in tt)
-  where
-    sized : (x a A q r : ℚ) → r ≡ held-rate a A q → (m : ℚ) → m ≡ x - (2 // (2 ^ 0)) * r * r → m ≡ x - nat 2 * (held-rate a A q * held-rate a A q)
-    sized x a A q r e m is = is ∙ ring (reify atom) (unfold alike in tt) ∙ ap (λ r. x - nat 2 * (r * r)) e
 
 -- ---- The answer
 
@@ -283,9 +246,9 @@ moved : (a a' j j' x x' : ℚ) (top top' p w0 w1 w2 : ℕ) → a ≡ a' → j �
 moved a a' j j' x x' top top' p w0 w1 w2 ea ej ex et h =
     subst (λ top. Lengths a' j' x' top p w0 w1 w2) et (subst₂ (λ (r : ℚ × ℚ) x. Lengths r.0 r.1 x top p w0 w1 w2) (λ n. (ea n, ej n)) ex h)
 
-pub braking-braked-returns-then-not-at_most_counted {𝓁} : braking-braked-returns-then-not-at_most_counted-goal {𝓁}
-braking-braked-returns-then-not-at_most_counted k =
-    let b = k.decode_counted-2.result.0 in
+pub braking-course-returns {𝓁} : braking-course-returns-goal {𝓁}
+braking-course-returns k =
+    let b = k.decode_counted.result.0 in
     let u = k.product-speed.result.0 in
     let zero-is : k.constant_counted.result.0 ≡ 𝟘 = k.constant_counted.ensures.value in
     let sum-is : k.if-at_most_counted.settled.0 ≡ u + cond (leb 𝟘 b) (b * b) (neg (b * b)) = elim k.if-at_most_counted.branch [
@@ -295,74 +258,79 @@ braking-braked-returns-then-not-at_most_counted k =
               ∙ sym (ap (λ c. cond c (b * b) (neg (b * b))) (leb_no _ _ (λ le. k.at_most_counted.ensures.back w.if-at_most_counted.is (lin (le & zero-is) (reify atom) unfold follows in tt)))))
         ] in
     let s = k.args.state.now in
+    let e = k.args.end.now in
     let l = k.args.limits.now in
-    let j-is : k.decode_counted-3.result.0 ≡ value (to_bits l.j_max) = k.decode_counted-3.ensures.value ∙ ap value k.to_bits-3.ensures.value in
-    let b-is : b ≡ value (to_bits s.a) = k.decode_counted-2.ensures.value ∙ ap value k.to_bits-2.ensures.value in
-    let v-is : k.decode_counted.result.0 ≡ value (to_bits s.v) = k.decode_counted.ensures.value ∙ ap value k.to_bits.ensures.value in
-    let u-is : u ≡ nat 2 * value (to_bits l.j_max) * value (to_bits s.v) =
+    let j-is : k.decode_counted-2.result.0 ≡ value (to_bits l.j_max) = k.decode_counted-2.ensures.value ∙ ap value k.to_bits-2.ensures.value in
+    let b-is : b ≡ value (to_bits s.a) = k.decode_counted.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let v-is : k.sub_counted-v.result.0 ≡ gap s e =
+          k.sub_counted-v.ensures.value ∙ ap₂ (λ x y. x - y) (k.decode_counted-3.ensures.value ∙ ap value k.to_bits-3.ensures.value) (k.decode_counted-4.ensures.value ∙ ap value k.to_bits-4.ensures.value) in
+    let u-is : u ≡ nat 2 * value (to_bits l.j_max) * gap s e =
           k.product-speed.ensures.value ∙ ap₂ (λ x y. x * y) (k.product.ensures.value ∙ ap₂ (λ x y. x * y) k.constant_counted-2.ensures.value j-is) v-is in
-    let settling-is : k.if-at_most_counted.settled.0 ≡ settling s l = sum-is ∙ ap₂ (λ u b. u + cond (leb 𝟘 b) (b * b) (neg (b * b))) u-is b-is in
-    let R = k.if-not-down.value-field-1 in
-    let found : (down : Bool) × Brakes s l down R.0 R.1 R.2 R.3 × (k.if-not-down.value-field-0 ≡ flag down) = elim k.if-not-down.branch [
-          | inl w ↦
-            (false,
-             (lin (k.at_most_counted-2.ensures.value ((flipped _ _ k.down.is).0 w.if-not-down.is) & settling-is & zero-is) (reify atom) unfold follows in tt,
-              subst (λ (R : ℕ × ℕ × ℕ × ℕ). Lengths (start-rate false s) (value (to_bits l.j_max)) (needed false s l) (most-rate false l) R.0 R.1 R.2 R.3) (sym w.value-field-1-is)
-                (moved _ _ _ _ _ _ _ _ _ _ _ _ b-is j-is
-                  (w.sub_counted.ensures.value ∙ ap₂ (λ x y. x - y) (k.product-square.ensures.value ∙ ap₂ (λ x y. x * y) b-is b-is) u-is) w.to_bits-then-not-down.ensures.value w.lengths.ensures.value)),
-             w.value-field-0-is)
-          | inr w ↦
-            (true,
-             ((λ le. k.at_most_counted-2.ensures.back ((flipped _ _ k.down.is).1 w.if-not-down.is) (lin (le & settling-is & zero-is) (reify atom) unfold follows in tt)),
-              subst (λ (R : ℕ × ℕ × ℕ × ℕ). Lengths (start-rate true s) (value (to_bits l.j_max)) (needed true s l) (most-rate true l) R.0 R.1 R.2 R.3) (sym w.value-field-1-is)
-                (moved _ _ _ _ _ _ _ _ _ _ _ _ (w.minus_counted.ensures.value ∙ ap neg b-is) j-is
-                  (w.plus_counted.ensures.value ∙ ap₂ (λ x y. x + y) (k.product-square.ensures.value ∙ ap₂ (λ x y. x * y) b-is b-is) u-is ∙ ring (reify atom) (unfold alike in tt)) w.rate_low.ensures.value w.lengths-else-not-down.ensures.value)),
-             w.value-field-0-is)
+    let settling-is : k.if-at_most_counted.settled.0 ≡ settling s e l = sum-is ∙ ap₂ (λ u b. u + cond (leb 𝟘 b) (b * b) (neg (b * b))) u-is b-is in
+    elim k.if-not-down.branch [
+      | inl w ↦ subst Goal (sym w.value-is)
+          (false, refl,
+           (lin (k.at_most_counted-2.ensures.value ((flipped _ _ k.down.is).0 w.if-not-down.is) & settling-is & zero-is) (reify atom) unfold follows in tt,
+           moved _ _ _ _ _ _ _ _ _ _ _ _ b-is j-is
+             (w.sub_counted.ensures.value ∙ ap₂ (λ x y. x - y) (k.product-square.ensures.value ∙ ap₂ (λ x y. x * y) b-is b-is) u-is) w.to_bits-then-not-down.ensures.value w.lengths-p.ensures.value))
+      | inr w ↦ subst Goal (sym w.value-is)
+          (true, refl,
+           ((λ le. k.at_most_counted-2.ensures.back ((flipped _ _ k.down.is).1 w.if-not-down.is) (lin (le & settling-is & zero-is) (reify atom) unfold follows in tt)),
+           moved _ _ _ _ _ _ _ _ _ _ _ _ (w.minus_counted.ensures.value ∙ ap neg b-is) j-is
+             (w.plus_counted.ensures.value ∙ ap₂ (λ x y. x + y) (k.product-square.ensures.value ∙ ap₂ (λ x y. x * y) b-is b-is) u-is ∙ ring (reify atom) (unfold alike in tt)) w.rate_low.ensures.value w.lengths-p-else-not-down.ensures.value))
+    ]
+  where
+    Goal : ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
+    Goal r = (down : Bool) × (r.0 ≡ flag down) × Brakes k.args.state.now k.args.end.now k.args.limits.now down r.1 r.2 r.3 r.4
+
+-- ---- The motion
+
+-- The limit that the direction of a course names.
+up-named : (down : Bool) (n : ℕ) → n ≡ flag down → n ≡ 0 → down ≡ false
+up-named true n is none = absurd (omega only (is, none))
+up-named false n is none = refl
+
+down-named : (down : Bool) (n : ℕ) → n ≡ flag down → (n ≡ 0 → ⊥) → down ≡ true
+down-named true n is some = refl
+down-named false n is some = absurd (some is)
+
+pub braking-braked-returns-then-p-top {𝓁} : braking-braked-returns-then-p-top-goal {𝓁}
+braking-braked-returns-then-p-top k =
+    let (down, flip-is, brakes) = k.course-flip.ensures.value in
+    let top-is : k.if-flip-eq0.top ≡ most-rate down k.args.limits.now = elim k.if-flip-eq0.branch [
+          | inl w ↦ w.top-is ∙ w.to_bits-top.ensures.value ∙ sym (ap (λ d. most-rate d k.args.limits.now) (up-named down _ flip-is w.if-flip-eq0.is))
+          | inr w ↦ w.top-is ∙ w.rate_low-top.ensures.value ∙ sym (ap (λ d. most-rate d k.args.limits.now) (down-named down _ flip-is w.if-flip-eq0.is))
         ] in
-    let (down, brakes, flip-is) = found in
-    (refl, (down, R.0, R.1, R.2, R.3, brakes,
-      λ le. k.at_most_counted-3.ensures.back k.if-not-at_most_counted.is (lin (le & k.together-time.ensures.value & k.constant_counted-3.ensures.value) (reify atom) unfold follows in tt)))
+    inr (refl, k.if-free.is, (down, k.course-flip.result.1, k.course-flip.result.2, k.course-flip.result.3, k.course-flip.result.4, brakes, k.if-p-top.is ∙ top-is))
+
+pub braking-braked-returns-then-not-at_most_counted {𝓁} : braking-braked-returns-then-not-at_most_counted-goal {𝓁}
+braking-braked-returns-then-not-at_most_counted k =
+    let (down, flip-is, brakes) = k.course-flip.ensures.value in
+    let top-is : k.if-flip-eq0.top ≡ most-rate down k.args.limits.now = elim k.if-flip-eq0.branch [
+          | inl w ↦ w.top-is ∙ w.to_bits-top.ensures.value ∙ sym (ap (λ d. most-rate d k.args.limits.now) (up-named down _ flip-is w.if-flip-eq0.is))
+          | inr w ↦ w.top-is ∙ w.rate_low-top.ensures.value ∙ sym (ap (λ d. most-rate d k.args.limits.now) (down-named down _ flip-is w.if-flip-eq0.is))
+        ] in
+    let clear : Clear k.args.free k.args.limits.now down k.course-flip.result.1 = elim k.not-then-free.branch [
+          | inl w ↦ λ open_. absurd (false≢true (sym w.if-free.is ∙ open_))
+          | inr w ↦ λ _. elim brakes.1.0.1 [ | inl at-top ↦ absurd (w.if-p-top.is (at-top ∙ sym top-is)) | inr h ↦ h.0 ]
+        ] in
+    inl (refl, (down, k.course-flip.result.1, k.course-flip.result.2, k.course-flip.result.3, k.course-flip.result.4, brakes, clear,
+      λ le. k.at_most_counted.ensures.back k.if-not-at_most_counted.is (lin (le & k.together-time.ensures.value & k.constant_counted.ensures.value) (reify atom) unfold follows in tt)))
 
 pub braking-braked-returns {𝓁} : braking-braked-returns-goal {𝓁}
 braking-braked-returns k =
-    let b = k.decode_counted-2.result.0 in
-    let u = k.product-speed.result.0 in
-    let zero-is : k.constant_counted.result.0 ≡ 𝟘 = k.constant_counted.ensures.value in
-    let sum-is : k.if-at_most_counted.settled.0 ≡ u + cond (leb 𝟘 b) (b * b) (neg (b * b)) = elim k.if-at_most_counted.branch [
-          | inl w ↦ ap (λ d. d.0) w.settled-is ∙ w.plus_counted-settled.ensures.value ∙ ap (λ z. u + z) (k.product-square.ensures.value
-              ∙ sym (ap (λ c. cond c (b * b) (neg (b * b))) (leb_yes _ _ (lin (k.at_most_counted.ensures.value w.if-at_most_counted.is & zero-is) (reify atom) unfold follows in tt))))
-          | inr w ↦ ap (λ d. d.0) w.settled-is ∙ w.sub_counted-settled.ensures.value ∙ ap (λ z. u + z) (ap neg k.product-square.ensures.value
-              ∙ sym (ap (λ c. cond c (b * b) (neg (b * b))) (leb_no _ _ (λ le. k.at_most_counted.ensures.back w.if-at_most_counted.is (lin (le & zero-is) (reify atom) unfold follows in tt)))))
+    let (down, flip-is, brakes) = k.course-flip.ensures.value in
+    let top-is : k.if-flip-eq0.top ≡ most-rate down k.args.limits.now = elim k.if-flip-eq0.branch [
+          | inl w ↦ w.top-is ∙ w.to_bits-top.ensures.value ∙ sym (ap (λ d. most-rate d k.args.limits.now) (up-named down _ flip-is w.if-flip-eq0.is))
+          | inr w ↦ w.top-is ∙ w.rate_low-top.ensures.value ∙ sym (ap (λ d. most-rate d k.args.limits.now) (down-named down _ flip-is w.if-flip-eq0.is))
         ] in
-    let s = k.args.state.now in
-    let l = k.args.limits.now in
-    let j-is : k.decode_counted-3.result.0 ≡ value (to_bits l.j_max) = k.decode_counted-3.ensures.value ∙ ap value k.to_bits-3.ensures.value in
-    let b-is : b ≡ value (to_bits s.a) = k.decode_counted-2.ensures.value ∙ ap value k.to_bits-2.ensures.value in
-    let v-is : k.decode_counted.result.0 ≡ value (to_bits s.v) = k.decode_counted.ensures.value ∙ ap value k.to_bits.ensures.value in
-    let u-is : u ≡ nat 2 * value (to_bits l.j_max) * value (to_bits s.v) =
-          k.product-speed.ensures.value ∙ ap₂ (λ x y. x * y) (k.product.ensures.value ∙ ap₂ (λ x y. x * y) k.constant_counted-2.ensures.value j-is) v-is in
-    let settling-is : k.if-at_most_counted.settled.0 ≡ settling s l = sum-is ∙ ap₂ (λ u b. u + cond (leb 𝟘 b) (b * b) (neg (b * b))) u-is b-is in
-    let R = k.if-not-down.value-field-1 in
-    let found : (down : Bool) × Brakes s l down R.0 R.1 R.2 R.3 × (k.if-not-down.value-field-0 ≡ flag down) = elim k.if-not-down.branch [
-          | inl w ↦
-            (false,
-             (lin (k.at_most_counted-2.ensures.value ((flipped _ _ k.down.is).0 w.if-not-down.is) & settling-is & zero-is) (reify atom) unfold follows in tt,
-              subst (λ (R : ℕ × ℕ × ℕ × ℕ). Lengths (start-rate false s) (value (to_bits l.j_max)) (needed false s l) (most-rate false l) R.0 R.1 R.2 R.3) (sym w.value-field-1-is)
-                (moved _ _ _ _ _ _ _ _ _ _ _ _ b-is j-is
-                  (w.sub_counted.ensures.value ∙ ap₂ (λ x y. x - y) (k.product-square.ensures.value ∙ ap₂ (λ x y. x * y) b-is b-is) u-is) w.to_bits-then-not-down.ensures.value w.lengths.ensures.value)),
-             w.value-field-0-is)
-          | inr w ↦
-            (true,
-             ((λ le. k.at_most_counted-2.ensures.back ((flipped _ _ k.down.is).1 w.if-not-down.is) (lin (le & settling-is & zero-is) (reify atom) unfold follows in tt)),
-              subst (λ (R : ℕ × ℕ × ℕ × ℕ). Lengths (start-rate true s) (value (to_bits l.j_max)) (needed true s l) (most-rate true l) R.0 R.1 R.2 R.3) (sym w.value-field-1-is)
-                (moved _ _ _ _ _ _ _ _ _ _ _ _ (w.minus_counted.ensures.value ∙ ap neg b-is) j-is
-                  (w.plus_counted.ensures.value ∙ ap₂ (λ x y. x + y) (k.product-square.ensures.value ∙ ap₂ (λ x y. x * y) b-is b-is) u-is ∙ ring (reify atom) (unfold alike in tt)) w.rate_low.ensures.value w.lengths-else-not-down.ensures.value)),
-             w.value-field-0-is)
+    let clear : Clear k.args.free k.args.limits.now down k.course-flip.result.1 = elim k.not-then-free.branch [
+          | inl w ↦ λ open_. absurd (false≢true (sym w.if-free.is ∙ open_))
+          | inr w ↦ λ _. elim brakes.1.0.1 [ | inl at-top ↦ absurd (w.if-p-top.is (at-top ∙ sym top-is)) | inr h ↦ h.0 ]
         ] in
-    let (down, brakes, flip-is) = found in
-    (down, R.0, R.1, R.2, R.3, brakes,
-      lin (k.at_most_counted-3.ensures.value k.if-not-at_most_counted.is & k.together-time.ensures.value & k.constant_counted-3.ensures.value) (reify atom) unfold follows in tt,
+    (down, k.course-flip.result.1, k.course-flip.result.2, k.course-flip.result.3, k.course-flip.result.4, brakes, clear,
+      lin (k.at_most_counted.ensures.value k.if-not-at_most_counted.is & k.together-time.ensures.value & k.constant_counted.ensures.value) (reify atom) unfold follows in tt,
       λ n. record {
-        row = 1; flip = flip-is n; p0 = k.to_bits-4.ensures.value n; v0 = k.to_bits.ensures.value n; a0 = k.to_bits-2.ensures.value n; pf = 0; vf = 0; af = 0; j = k.to_bits-3.ensures.value n; lim = 0;
-        w0 = R.1; w1 = R.2; w2 = R.3; w3 = 0; w4 = 0;
+        row = 1; flip = flip-is n; p0 = k.to_bits.ensures.value n; v0 = k.to_bits-2.ensures.value n; a0 = k.to_bits-3.ensures.value n; pf = 0; vf = k.to_bits-4.ensures.value n; af = k.to_bits-5.ensures.value n;
+        j = k.to_bits-6.ensures.value n; lim = 0; w0 = k.course-flip.result.2; w1 = k.course-flip.result.3; w2 = k.course-flip.result.4; w3 = 0; w4 = 0;
       })

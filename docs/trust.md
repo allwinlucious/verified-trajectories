@@ -51,9 +51,6 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
-- **One stop from outside the limits.** For a stop from a start that is outside the limits given for it, or with limits that differ
-  by direction, that the contract of `outside` has only one result is not proved (`Straight` of
-  [`joint_loop`](../statements/joint_loop.txt)).
 - **What the statements leave open.** A motion "ends on the target" only [within a stated allowance](../spec/motion.md#11-all-tolerances), which can
   exceed a very small move of a joint that is moving at the start or the end. The planner states the limits at every instant. The library's `plan`, from a start
   within the limits, states them at every rational time, not every real one: the speed limit in position control only, and only until the motion ends if the
@@ -162,9 +159,9 @@ formalization of the same mathematics.
   - **Still assumed:** the settings stay as they are during a call, which only a signal handler of the same thread could change. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
     The check itself raises "inexact" and "denormal operand".
     A Rattle program that uses the crates without the C interface is not checked.
-- **The same bits again.** `plan`, `plan_axes`, `plan_joints` and the stops use no table, clock or random number, so two calls on one processor give the same bits. But for the stops that have [a formula](../spec/motion.md#promise-the-shortest-stop), whose contract names every word, that is
+- **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
-  `sample`, `duration`, `sample_cycle` and of an `update` that follows its motion name one answer for each input.
+  `stop`, `sample`, `duration`, `sample_cycle` and of an `update` that follows its motion name one answer for each input.
 - **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.
