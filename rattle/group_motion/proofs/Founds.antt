@@ -1,0 +1,66 @@
+-- The answers of the planner, joint by joint.
+from RattleGenerated.Prelude use ThisTarget
+mod Founds ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.fast.types use mixed-Either, plain-Joint
+from Rattle.group_motion.specs use Answers-at, Finds, founds, founds-from, motion-at, Wide-as
+from Rattle.group_motion.specs.Asked use either-in, Found, move-in, turn-in
+from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, quick-Answers, quick-Found, quick-Kind
+from Rattle.motion.specs.Seen use Worded
+from RattleGenerated.Prelude use Bool, List, Some, [], drop, length, ℕ, ◌≡◌, ◌+◌ as ◌+ℕ◌, ◌++◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, set
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- What was put at the end is what is there.
+pub last-is : {A : Type 0} (xs : List A) (a b : A) → xs ++ (a ∷ []) ≡ xs ++ (b ∷ []) → a ≡ b
+last-is [] a b e = some-injective _ _ (ap (λ xs. get_elem? xs 0) e)
+last-is (x ∷ xs) a b e = last-is xs a b (ap (drop 1) e)
+
+pub set-at : {A : Type 0} (xs : List A) (i n : ℕ) (v y : A) → get_elem? (set xs i v) n ≡ Some y → ((n ≡ i) × (y ≡ v)) ⊎ ((¬ (n ≡ i)) × (get_elem? xs n ≡ Some y))
+unfolding set
+set-at [] i n v y h = absurd (none-ne-some _ h)
+set-at (x ∷ xs) zero zero v y h = inl (refl, sym (some-injective _ _ h))
+set-at (x ∷ xs) zero (suc n) v y h = inr (λ e. omega only (e), h)
+set-at (x ∷ xs) (suc i) zero v y h = inr (λ e. omega only (e), h)
+set-at (x ∷ xs) (suc i) (suc n) v y h = elim (set-at xs i n v y h) [
+    | inl (e, is) ↦ inl (ap suc e, is)
+    | inr (e, is) ↦ inr (λ s. e (omega only (s)), is)
+  ]
+
+-- The motion of the joint, in the place for the kind of the group.
+founds-from-at : (d : quick-Found) (out : quick-Answers) (k : ℕ) (xs : List plain-Joint) (n : ℕ) (f : Found) → get_elem? (founds-from d out k xs) n ≡ Some f
+    → (x : plain-Joint) × (get_elem? xs n ≡ Some x) × (f ≡ record { asked = x; motion = motion-at d.kind out (k +ℕ n); unit = d.unit; })
+founds-from-at d out k [] n f at = absurd (none-ne-some _ at)
+founds-from-at d out k (x ∷ xs) zero f at =
+    (x, refl, sym (some-injective _ _ at) ∙ ap (λ m. record { asked = x; motion = motion-at d.kind out m; unit = d.unit; }) omega)
+founds-from-at d out k (x ∷ xs) (suc n) f at =
+    let (y, at-y, f-is) = founds-from-at d out (suc k) xs n f at in
+    (y, at-y, f-is ∙ ap (λ m. record { asked = y; motion = motion-at d.kind out m; unit = d.unit; }) omega)
+
+pub founds-at : (d : quick-Found) (out : quick-Answers) (n : ℕ) (f : Found) → get_elem? (founds d out) n ≡ Some f
+    → (x : plain-Joint) × (get_elem? d.asked n ≡ Some x) × (f ≡ record { asked = x; motion = motion-at d.kind out n; unit = d.unit; })
+founds-at d out n f at =
+    let (x, at-x, f-is) = founds-from-at d out 0 d.asked n f at in
+    (x, at-x, f-is ∙ ap (λ m. record { asked = x; motion = motion-at d.kind out m; unit = d.unit; }) omega)
+
+pub founds-many : (d : quick-Found) (out : quick-Answers) (k : ℕ) (xs : List plain-Joint) → length (founds-from d out k xs) ≡ length xs
+founds-many d out k [] = refl
+founds-many d out k (x ∷ xs) = ap suc (founds-many d out (suc k) xs)
+
+-- The motion in the place of a joint is the one that the planner answered.
+motion-is : (kind : quick-Kind) (out : quick-Answers) (n : ℕ) (m : mixed-Either) → Answers-at kind out n m → motion-at kind out n ≡ m
+motion-is OnlyPlain out n m (x, at, is) = ap turn-in at ∙ sym is
+motion-is OnlyJerk out n m (x, at, is) = ap move-in at ∙ sym is
+motion-is Any out n m h = ap either-in h
+
+-- The answers for the joints ys, each of which is one of the joints xs, raised if the group is wide.
+pub finds-all : (d : quick-Found) (out : quick-Answers) (wide : Bool) (xs : List plain-Joint)
+    → ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? d.asked n ≡ Some y → Wide-as wide x y × Worded x.limits)
+    → Finds xs d.kind out wide d.unit (founds-from d out 0 d.asked)
+finds-all d out wide xs each n x f at-x at-f =
+    let (y, at-y, f-is) = founds-at d out n f at-f in
+    let (wide-as, words) = each n x y at-x at-y in
+    (subst (λ f. Wide-as wide x f.asked) (sym f-is) wide-as, (λ m h. ap (λ f. f.motion) f-is ∙ motion-is d.kind out n m h), ap (λ f. f.unit) f-is, words)

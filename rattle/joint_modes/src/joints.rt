@@ -5,7 +5,7 @@
 
 use crate::motion::{Motion, rate, span};
 use group_motion::group::Pace;
-use group_motion::line::{self, Member, arrange};
+use group_motion::line::{self, Member, abreast, arrange};
 use motion::axes::{Axis, plan_axes};
 use motion::extended::extended;
 use motion::input::{Control, Error as Refusal, Input};
@@ -187,6 +187,35 @@ pub fn crowd(joints: &[Joint]) -> Vec<Member>
     group
 }
 
+// Whether a joint of the group has to stay on the line.
+#[total]
+fn lined(joints: &[Joint]) -> bool
+    ensures { result ≡ false → specs.Off-line joints.now }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if on_line(&joints[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// The inputs of the joints of the group.
+#[total]
+fn inputs(joints: &[Joint]) -> Vec<Input>
+    ensures { result ≡ specs.inputs joints.now }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    for joint in joints {
+        if grouped(joint) {
+            out.push(joint.input);
+        }
+    }
+    out
+}
+
 // Whether every joint of the group fits.
 #[total]
 fn all_fit(joints: &[Joint], line: bool) -> bool
@@ -282,13 +311,30 @@ fn endless(input: &Input) -> bool
     input.limits.v_max.to_bits() == INFINITY || input.limits.a_max.to_bits() == INFINITY
 }
 
+#[total]
+fn none_endless(joints: &[Joint]) -> bool
+    ensures { result ≡ true → specs.None-endless joints.now }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        if endless(&joints[i].input) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 // The answers in the order of the joints: the group's from `moved`, and each of the others by itself. None if a joint has none that it needs.
 #[total]
-fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Option<Vec<Motion>>
+fn deal<level l>(joints: &[Joint], moved: Vec<Motion>) -> Result<Vec<Motion>, Vec<Motion>>
     where l >= 1, logic l
-    requires { length moved.now ≡ length (specs.members joints.now) }
-    ensures { specs.Dealt joints.now moved.now result }
+    requires { length moved ≡ length (specs.members joints.now) }
+    ensures { specs.Dealt joints.now moved result }
 {
+    if moved.len() == joints.len() && none_endless(joints) {
+        return Ok(moved);
+    }
     let mut out = Vec::with_capacity(joints.len());
     let mut i = 0;
     let mut m = 0;
@@ -301,7 +347,7 @@ fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Option<Vec<Motion>>
                         out.push(Motion::Own(trajectory));
                     }
                 }
-                Err(_) => return None,
+                Err(_) => return Err(moved),
             }
         }
         if member {
@@ -310,7 +356,7 @@ fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Option<Vec<Motion>>
         }
         i += 1;
     }
-    Some(out)
+    Ok(out)
 }
 
 // The same where every joint has its own motion already.
@@ -421,9 +467,11 @@ pub(crate) fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize
 {
     let mut i = 0;
     while i < joints.len() {
-        for last in planned {
-            if leaves(&joints[i], &planned[i], last) {
-                return Some(i);
+        if drifts(&joints[i]) {
+            for last in planned {
+                if leaves(&joints[i], &planned[i], last) {
+                    return Some(i);
+                }
             }
         }
         i += 1;
@@ -473,7 +521,7 @@ fn moving<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<(u64,
     requires { length waits.now ≡ length (specs.members joints.now) }
     ensures { specs.Group-moves joints.now waits.now pace result }
 {
-    match arrange(&crowd(joints), waits, pace) {
+    match if lined(joints) { arrange(&crowd(joints), waits, pace) } else { abreast(&inputs(joints), waits, pace) } {
         Ok(plan) => Ok((plan.cycles, shared_motions(&plan.motions))),
         Err(f) => {
             let joint = match f.joint {
@@ -509,17 +557,17 @@ pub fn free(pace: Pace) -> bool
     }
 }
 
-// How long each joint of the group waits before its motion.
+// How long each joint of the group waits before its motion. With no waits nobody does.
 #[total]
 fn waiting(joints: &[Joint], waits: &[Pair]) -> Vec<Pair>
-    requires { length waits.now ≡ length joints.now }
-    ensures { result ≡ specs.waiting joints.now waits.now }
+    requires { (length waits.now ≡ 0) ⊎ (length waits.now ≡ length joints.now) }
+    ensures { result ≡ specs.waiting joints.now (specs.given joints.now waits.now) }
 {
     let mut out = Vec::with_capacity(joints.len());
     let mut i = 0;
     while i < joints.len() {
         if grouped(&joints[i]) {
-            out.push(waits[i]);
+            out.push(if waits.len() == 0 { NONE } else { waits[i] });
         }
         i += 1;
     }
@@ -544,12 +592,13 @@ fn group_found<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
     moving(joints, waits, pace)
 }
 
-/// The motions, without a look at what the joints do after their own ends. The motion of each joint begins after its time in `waits`.
+/// The motions, without a look at what the joints do after their own ends. The motion of each joint begins after its time in `waits`; with
+/// no waits all begin at once.
 #[total]
 pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
-    requires { length waits.now ≡ length joints.now }
-    ensures { specs.Moved-at joints.now waits.now pace result }
+    requires { (length waits.now ≡ 0) ⊎ (length waits.now ≡ length joints.now) }
+    ensures { specs.Moved-at joints.now (specs.given joints.now waits.now) pace result }
 {
     if joints.len() == 0 {
         return Err(Fault { error: Error::InvalidInput, joint: None });
@@ -562,10 +611,10 @@ pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
         };
     }
     match group_found(joints, &waits, pace) {
-        Ok((cycles, moved)) => match deal(joints, &moved) {
-            Some(motions) => Ok(Plan { cycles, motions }),
+        Ok((cycles, moved)) => match deal(joints, moved) {
+            Ok(motions) => Ok(Plan { cycles, motions }),
             // The first joint that has none is named.
-            None => match each_alone(joints) {
+            Err(moved) => match each_alone(joints) {
                 Ok(own) => Ok(Plan { cycles, motions: dealt(joints, &own, &moved) }),
                 Err(fault) => Err(fault),
             },
@@ -578,20 +627,6 @@ pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
     }
 }
 
-/// As many joints that do not wait.
-#[total]
-pub fn no_waits(n: usize) -> Vec<Pair>
-    ensures { result ≡ specs.unwaited n }
-{
-    let mut out = Vec::with_capacity(n);
-    let mut i = 0;
-    while i < n {
-        out.push(NONE);
-        i += 1;
-    }
-    out
-}
-
 /// One motion for each joint, in order, all from the same instant on. `pace` is about the joints that arrive together.
 #[total]
 pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
@@ -600,7 +635,7 @@ pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fau
     ensures bounded { specs.Bounded joints.now result }
     ensures kept { specs.Kept joints.now result }
 {
-    match motions(joints, &no_waits(joints.len()), pace) {
+    match motions(joints, &[], pace) {
         Ok(plan) => match first_leaves(joints, &plan.motions) {
             None => Ok(plan),
             Some(i) => Err(Fault { error: Error::SpeedLimit, joint: Some(i) }),

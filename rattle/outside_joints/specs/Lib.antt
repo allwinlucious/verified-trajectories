@@ -5,7 +5,7 @@ pub mod Jerk
 pub mod Timing
 pub mod Aligned
 pub mod Span
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
@@ -25,7 +25,7 @@ from Rattle.motion.types use
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead, parts-Motion
 from Rattle.outside_joints.specs.Aligned use Aims, Drawing, Follows, Unaimed, Unfollowed, Unlined
-from Rattle.outside_joints.types use joints-Plan as Whole, line-Aim, line-Drawn, motion-Motion as Move
+from Rattle.outside_joints.types use joints-Parts as Parts, joints-Plan as Whole, line-Aim, line-Drawn, motion-Motion as Move
 pub from Rattle.shared_motion.specs use Read
 use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
@@ -256,14 +256,21 @@ Waited (l ∷ ls) (w ∷ ws) = (Normal w × (exact w ≡ O.begins l)) × Waited 
 abbrev pub Onward : List joints-Joint → List parts-Lead → group-Pace → Result joints-Plan joints-Fault → Type 1
 Onward js ls pace r = (ws : List Pair) × Waited ls ws × J.Moved-at js ws pace r
 
+-- Way n. Where the list has none there is no way back.
+abbrev pub lead-of : List parts-Lead → ℕ → parts-Lead
+lead-of [] n = O.none
+lead-of (l ∷ ls) nought = l
+lead-of (l ∷ ls) (suc n) = lead-of ls n
+
 abbrev pub joined : List motion-Motion → List parts-Lead → List Move
 joined [] ls = []
-joined (m ∷ ms) [] = []
+joined (m ∷ ms) [] = record { main = m; lead = O.none } ∷ joined ms []
 joined (m ∷ ms) (l ∷ ls) = record { main = m; lead = l } ∷ joined ms ls
 
-abbrev pub unled : List motion-Motion → List Move
-unled [] = []
-unled (m ∷ ms) = record { main = m; lead = O.none } ∷ unled ms
+-- The answer in parts as whole motions.
+abbrev pub whole : Result Parts joints-Fault → Result Whole joints-Fault
+whole (Ok p) = Ok (record { cycles = p.cycles; motions = joined p.mains p.leads })
+whole (Err f) = Err f
 
 -- The ways back, the main parts from the states in which these end, and no joint that has ended leaves its speed limit.
 abbrev pub Gone : List joints-Joint → group-Pace → Whole → Type 1
@@ -287,7 +294,7 @@ Recovered js pace (Err f) =
 abbrev pub Planned : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
 Planned js pace (Ok p) =
     ◌⊎◌ {1, 1}
-      ((ms : List motion-Motion) × J.Planned js pace (Ok (record { cycles = p.cycles; motions = ms })) × Lift {0, 1} (p.motions ≡ unled ms))
+      ((ms : List motion-Motion) × J.Planned js pace (Ok (record { cycles = p.cycles; motions = ms })) × Lift {0, 1} (p.motions ≡ joined ms []))
       (Lift {0, 1} (Some-strays js) × ((f : joints-Fault) × J.Planned js pace (Err f)) × Recovered js pace (Ok p))
 Planned js pace (Err f) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (None-strays js) × J.Planned js pace (Err f))

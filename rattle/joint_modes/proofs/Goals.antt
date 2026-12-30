@@ -1,5 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Goals ⦃this_target : ThisTarget⦄ where
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.group_motion.specs use inputs as asked-of, lines
+from Rattle.joint_modes.specs use inputs, on-line, Watched-on
+from Rattle.joint_modes.crate.needs use joints-lined-loop-i-preserved-goal, joints-lined-returns-goal, joints-inputs-loop-joint-preserved-goal, joints-inputs-returns-goal, joints-none_endless-returns-goal
 
 -- The answers to the goals of src/joints.rt.
 from Rattle.joint_modes.crate.needs use
@@ -242,6 +246,55 @@ joints-first_leaves-returns-then-leaves k =
           (subst (λ xs. Rattle.joint_modes.specs.Leaves-one j tr xs) (sym split) (inl (k.leaves.ensures.value k.if-leaves.is))) in
     ((j, tr, k.element-joints.is, k.element-planned.is, one), k.loop-i.invariant.2)
 
+-- Only a joint that drifts past its target passes its limit.
+leaves-watched : (j : joints-Joint) (tr : motion-Motion) (all : List motion-Motion) → Leaves-one j tr all → Watched-on j
+leaves-watched j tr [] h = absurd h
+leaves-watched j tr (last ∷ rest) (inl h) = (h.0, h.1)
+leaves-watched j tr (last ∷ rest) (inr h) = leaves-watched j tr rest h
+
+pub joints-lined-loop-i-preserved {𝓁} : joints-lined-loop-i-preserved-goal {𝓁}
+joints-lined-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let j = k.element-joints.value in
+    let off : on-line j ≡ false = sym k.on_line.ensures.value ∙ k.if-on_line.is in
+    let js-is = drop-at js i j k.element-joints.is in
+    let next : k.i.result ≡ suc i = omega (k.i.is) in
+    subst (λ n. (n ≤ length js) × (lines (crowd (drop n js)) ≡ lines (crowd js))) (sym next)
+      (omega only (k.loop-i-test.is, k.len.ensures.value),
+       sym (ap (λ xs. lines (crowd xs)) js-is ∙ elim (which (grouped j)) [
+         | inl y ↦ ap lines (crowd-in j (drop (suc i) js) y) ∙ ap (λ b. cond b 1 0 + lines (crowd (drop (suc i) js))) off ∙ omega
+         | inr n ↦ ap lines (crowd-out j (drop (suc i) js) n)
+       ]) ∙ k.loop-i.invariant.1)
+
+pub joints-lined-returns {𝓁} : joints-lined-returns-goal {𝓁}
+joints-lined-returns k _ =
+    sym k.loop-i.invariant.1 ∙ ap (λ xs. lines (crowd xs)) (drop-end k.args.joints.now k.loop-i.i (omega only (k.loop-i-test.is, k.len.ensures.value)))
+
+pub joints-inputs-loop-joint-preserved {𝓁} : joints-inputs-loop-joint-preserved-goal {𝓁}
+joints-inputs-loop-joint-preserved k =
+    let j = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let split : k.loop-joint.joint-iterator ≡ j ∷ rest = grind (k.next.ensures.value, k.in-Some.is) in
+    elim k.if-grouped.branch [
+      | inl w ↦
+        ap (λ out. out ++ inputs rest) (w.out-is ∙ w.push.ensures.value) ∙ append_assoc k.loop-joint.out [ j.input ] _
+        ∙ ap (λ xs. k.loop-joint.out ++ xs) (sym (ap inputs split ∙ ap asked-of (crowd-in j rest (sym k.grouped.ensures.value ∙ w.if-grouped.is)))) ∙ k.loop-joint.invariant
+      | inr w ↦
+        ap (λ out. out ++ inputs rest) w.out-is
+        ∙ ap (λ xs. k.loop-joint.out ++ xs) (sym (ap inputs split ∙ ap asked-of (crowd-out j rest (sym k.grouped.ensures.value ∙ w.if-grouped.is)))) ∙ k.loop-joint.invariant
+    ]
+
+pub joints-inputs-returns {𝓁} : joints-inputs-returns-goal {𝓁}
+joints-inputs-returns k =
+    let empty : k.loop-joint.joint-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    sym (append-nil k.loop-joint.out) ∙ ap (λ xs. k.loop-joint.out ++ inputs xs) (sym empty) ∙ k.loop-joint.invariant
+
+pub joints-none_endless-returns {𝓁} : joints-none_endless-returns-goal {𝓁}
+joints-none_endless-returns k _ n j at =
+    let inside = some-inside k.args.joints.now n j at in
+    k.loop-i.invariant.1 n j (omega only (inside, k.loop-i-test.is, k.len.ensures.value)) at
+
 pub joints-first_leaves-loop-i-preserved {𝓁} : joints-first_leaves-loop-i-preserved-goal {𝓁}
 joints-first_leaves-loop-i-preserved k =
     let i = k.loop-i.i in
@@ -249,12 +302,18 @@ joints-first_leaves-loop-i-preserved k =
     let trs = k.args.planned.now in
     let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len.ensures.value) in
     let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
-    let empty : k.loop-last.last-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
     let a = some-at js i inside in
     let b = some-at trs i (omega only (inside, k.requires)) in
     let inv = k.loop-i.invariant in
     let none : ¬ (Leaves-one a.0 b.0 trs) =
-        λ h. subst (λ xs. Leaves-one a.0 b.0 xs) empty ((k.loop-last.invariant a.0 b.0 a.1 b.1).1 h) in
+        elim k.if-drifts.branch [
+          | inl w ↦ λ h.
+            let empty : w.loop-last.last-iterator ≡ [] = grind (w.next.ensures.value, w.in-None.is) in
+            subst (λ xs. Leaves-one a.0 b.0 xs) empty ((w.loop-last.invariant a.0 b.0 a.1 b.1).1 h)
+          | inr w ↦ λ h.
+            let same : k.element-joints.value ≡ a.0 = some-injective _ _ (sym k.element-joints.is ∙ a.1) in
+            k.drifts.ensures.back w.if-drifts.is (subst Watched-on (sym same) (leaves-watched a.0 b.0 trs h))
+        ] in
     let Rest = λ (xs : List joints-Joint) (ys : List motion-Motion). Some-leaves xs ys trs in
     let whole : Rest (drop i js) (drop i trs) → Rest (a.0 ∷ drop (suc i) js) (b.0 ∷ drop (suc i) trs) =
         subst₂ Rest (drop-at js i a.0 a.1) (drop-at trs i b.0 b.1) in

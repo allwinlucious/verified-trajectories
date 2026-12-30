@@ -160,13 +160,17 @@ fn even(input: &Input, t: f64) -> Shared
     }
 }
 
-// The earliest time that the joints at one rate allow, or None if that is past 7000 s.
+// The earliest time that the joints at one rate allow, or None if that is past 7000 s. `all`: the planner moves every joint, and there are none.
 #[total]
-fn floor(inputs: &[Input], waits: &[Pair]) -> Option<f64>
+fn floor(inputs: &[Input], waits: &[Pair], all: bool) -> Option<f64>
     requires { length waits.now ≡ length inputs.now }
     requires taken { specs.All-taken inputs.now }
+    requires all { all ≡ true → specs.All-planned inputs.now }
     ensures { (x : _) → result ≡ Some x → specs.Soon inputs.now waits.now x }
 {
+    if all {
+        return Some(0.0);
+    }
     let mut least = 0.0;
     let mut i = 0;
     while i < inputs.len() {
@@ -254,12 +258,13 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
         }
         i += 1;
     }
-    let first = match floor(inputs, waits) {
+    let all = asked.len() == inputs.len();
+    let first = match floor(inputs, waits, all) {
         Some(t) => t,
         None => return Err(late),
     };
     // Where a joint arrives at one time only, the others are asked for that.
-    let (pace, only) = match dates(inputs) {
+    let (pace, only) = match dates(inputs, all) {
         Date::Any => (pace, None),
         Date::Late => return Err(late),
         Date::At(t) => {
@@ -271,14 +276,16 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
         }
     };
     let beat = quick::beat(pace, first);
+    let mut answers = quick::nothing();
     let (time, cycles, found) = if asked.len() == 0 {
         let (t, c) = beat.from(0.0);
         match whole(c) {
-            Some(k) => (t, k, Vec::new()),
+            Some(k) => (t, k, None),
             None => return Err(late),
         }
     } else {
-        quick::plan(&asked, &beat)?
+        let (time, cycles, found) = quick::plan(&asked, &beat, &mut answers)?;
+        (time, cycles, Some(found))
     };
     if time.to_bits() > LONGEST {
         return Err(late);
@@ -299,21 +306,23 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
         if own.to_bits() > LONGEST {
             return Err(late);
         }
-        let motion = if inert(&inputs[i]) {
-            coasted(&inputs[i], own.to_bits())
+        if inert(&inputs[i]) {
+            motions.push(coasted(&inputs[i], own.to_bits()));
         } else if ramps(&inputs[i]) {
             if !enough(&inputs[i], own) {
                 return Err(late);
             }
-            even(&inputs[i], own)
+            motions.push(even(&inputs[i], own));
         } else {
-            n += 1;
-            match quick::write(&inputs[i], &found[n - 1], own) {
-                Some(motion) => motion,
-                None => return Err(late),
+            let done = match &found {
+                Some(found) => quick::write(&inputs[i], found, &answers, n, own, &mut motions),
+                None => false,
+            };
+            if !done {
+                return Err(late);
             }
-        };
-        motions.push(motion);
+            n += 1;
+        }
         i += 1;
     }
     Ok(Plan { cycles: match only { Some((_, k)) => k, None => cycles }, duration: time.to_bits(), motions })
