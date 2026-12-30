@@ -71,8 +71,8 @@ use crate::sides::rate_low;
 use crate::stop::together;
 ghost { from Rattle.motion.specs use value };
 ghost
-  { from Rattle.motion.specs.Braking use Braked, Floor, held-rate as held_rate, Lengths, Peak, Slowable, Soonest,
-  Squares, Startable }
+  { from Rattle.motion.specs.Braking use Braked, Floor, held-rate as held_rate, Lengths, Peak, Rests, Slowable,
+  Soonest, Squares, Startable }
   ;
 ghost { from reals.Rational.Rat use nat, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 #[total] pub(crate) fn braked<level l>(state: &State, limits: &Limits, work: &mut u64) -> Result<Trajectory,
@@ -80,6 +80,7 @@ ghost { from reals.Rational.Rat use nat, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠
   where l >= 1, logic l
   requires { Slowable state.now limits.now }
   ensures { Braked state.now limits.now result }
+  ensures rests { Rests limits.now result }
   ensures least { Soonest state.now limits.now result }
   ensures steps { work.new ≤ work.old + 1050000 }
   ensures grows { work.old ≤ work.new }
@@ -1667,9 +1668,11 @@ Planned as' line (Err _) =
   Lift ⊥
 
 == rattle/motion/specs/Braking.antt
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌ as ◌+ₙ◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌ as ◌+ₙ◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
+from RattleFloats.Ieee use binary64
+from RattleFloats.Value use unit_error
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
@@ -1678,8 +1681,8 @@ from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
 from reals.Rational.Rat use abs, ℚ, leb, nat, neg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌ as ◌≺◌
 from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, TrajectoryDuration
-from Rattle.motion.specs use Finite, flag, infinity, Limit, signed, Under, value
-from Rattle.motion.specs.Sides use a-low, Inside as Between
+from Rattle.motion.specs use Ends-a, Ends-v, Finite, flag, infinity, Limit, signed, Under, value
+from Rattle.motion.specs.Sides use a-low, a-most, Inside as Between
 from Rattle.motion.specs.Stop use zero
 abbrev pub Slowable : input-State → input-Limits → Type 0
 Slowable s l =
@@ -1790,6 +1793,16 @@ Braked s l (Err e) =
   × (p w0 w1 w2 : ℕ)
   × Brakes s l down p w0 w1 w2
   × (nat 7000 ≺ value w0 + value w1 + value w2))
+abbrev pub Rests : input-Limits → Result sample-Trajectory input-Error → Type 0
+Rests l (Ok tr) =
+  let W =
+  a-most l in
+  let T =
+  value tr.w0 + value tr.w1 + value tr.w2 in
+  Ends-a tr 𝟘 (nat 4 * unit_error binary64 * W + (1 // (2 ^ 1000)) * W)
+  × Ends-v tr 𝟘 (nat 8 * unit_error binary64 * W * T + (1 // (2 ^ 1000)) * W)
+Rests l (Err e) =
+  ⊤
 abbrev pub Other-stop : input-State → input-Limits → ℝ → Type 1
 Other-stop s l t =
   ChangesIn (C.neg (real (value (to_bits s.v)))) (real (value (to_bits s.a))) C.𝟘 (real (value (a-low l))) (
