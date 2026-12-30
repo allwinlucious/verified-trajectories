@@ -1,0 +1,220 @@
+-- A joint seen with the limits of each direction, and the motions of a joint as the search by gaps counts them.
+from RattleGenerated.Prelude use ThisTarget
+mod SeenSided ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    gaps-impl-Checks-for-Near-shut-returns-goal,
+    gaps-first-opening-requires-goal,
+    gaps-first_sided-opening-requires-goal,
+    gaps-seen_sided-add-requires-goal,
+    gaps-seen_sided-by-2-requires-goal,
+    gaps-seen_sided-by-requires-goal,
+    gaps-seen_sided-may-requires-goal,
+    gaps-seen_sided-returns-clause-viewed-goal,
+    gaps-seen_sided-seen-q-requires-goal,
+    gaps-seen_sided-subtract-requires-goal,
+    gaps-seen_sided-two_prod-2-requires-goal,
+    gaps-seen_sided-two_prod-requires-goal,
+    gaps-seen_sided-twofold-2-requires-goal,
+    gaps-seen_sided-twofold-requires-goal
+from Rattle.fast.crate.proofs.Motions.InUnits use signed_square
+from Rattle.fast.crate.proofs.GroupCorners use limit_low, speeds_in
+from Rattle.fast.crate.proofs.GroupPairs use added, first_in, In, neg_is, taken
+from Rattle.fast.crate.proofs.NearCheck use high_bound
+from Rattle.fast.crate.proofs.PlainBase use both as apart, plain, sizes, triangle
+from Rattle.fast.crate.proofs.PlainNear use lossless
+from Rattle.fast.crate.proofs.Viewing use can_halve, halved, ready_from, spare_off, standing_alike, stands_alike
+from Rattle.fast.specs.Clause use Ask, table
+from Rattle.fast.specs.Group use Reaches
+from Rattle.fast.specs.GroupGaps use Arrives, both-ways, Limits
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Paced use Jerky, Leaning, Smooth, Uneven
+from Rattle.fast.specs.One use Holds, Sound
+from Rattle.fast.specs.Sided use bounds, Sided-Fits
+from Rattle.fast.types use gaps-Seen, sided-Sided
+from Rattle.pairs.specs use exact, HasProduct, IsProduct, Lossless, Normal, Pair, part, power, size, twice
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use of_abs_le, rat-mul
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘 as 𝟘ᵣ, ◌≤◌ as ◌≤ᵣ◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+-- A motion of the row of a group is one of these where the limits are the same in both directions.
+arrives_alike : (v : gaps-Seen) (q : Ask) (T : ℝ) → val v.counts < 𝟘 → Reaches table T q → Arrives v T q (both-ways q)
+arrives_alike v q T none (x, y, path, (P, needs, keeps, speed, place)) =
+    let (low, high) = of_abs_le _ _ keeps in
+    let sq = of_≡ (rat-mul q.f q.f) in
+    (x, y, path,
+      (λ down. elim (signed_square q.f) [
+        | inl (up, is) ↦ lin (high & of_≡ is & sq & up ✕ up & (down ✕ up)) (reify atom) unfold follows in tt
+        | inr (_, is) ↦ lin (high & of_≡ is & sq) (reify atom) unfold follows in tt
+      ]),
+      (λ up. elim (signed_square q.f) [
+        | inl (_, is) ↦ lin (low & of_≡ is & sq) (reify atom) unfold follows in tt
+        | inr (down, is) ↦ lin (low & of_≡ is & sq & (down ✕ up)) (reify atom) unfold follows in tt
+      ]), inl (none, (P, needs, keeps, speed, place)))
+
+pub gaps-impl-Checks-for-Near-shut-returns {𝓁} : gaps-impl-Checks-for-Near-shut-returns-goal {𝓁}
+gaps-impl-Checks-for-Near-shut-returns k yes_ (Jerky q) ((o, sound, holds), view) T low_ high_ reach =
+    let x = k.args.self.now in
+    k.shut.ensures.shut yes_ q (both-ways q) (stands_alike x.s x.q view o q sound holds) T low_ high_ (arrives_alike x.q q T (view o q sound holds).1.1 reach)
+gaps-impl-Checks-for-Near-shut-returns k yes_ (Smooth _) never _ _ _ _ = absurd never
+gaps-impl-Checks-for-Near-shut-returns k yes_ (Uneven _ _) never _ _ _ _ = absurd never
+gaps-impl-Checks-for-Near-shut-returns k yes_ (Leaning _) never _ _ _ _ = absurd never
+
+-- ---- With limits for each direction
+
+pub limits_of : (q : Ask) (x : sided-Sided) → Sided-Fits q x → Limits q (bounds x)
+limits_of q x fits = (fits.4, fits.5, fits.2, fits.3, (fits.6, fits.7), (fits.8, fits.9), (fits.10, fits.11), (fits.12, fits.13))
+
+mod _ (x : sided-Sided) (o : ℚ) (q : Ask) (sound : Sound q) (holds : Holds o q x.wide) (fits : Sided-Fits q x) where
+
+  abbrev V : ℚ
+  V = q.v * q.j
+
+  jerk_low : part 20 ≤ val x.jerk
+  jerk_low = R.lin (R.◌&◌ fits.1.1 sound.2.0) (reify R.atom) unfold R.follows in tt
+
+  -- A limit of the speed times that of the jerk.
+  mod _ (up : Float) (U_ : IsFinite up) (low_ : part 20 ≤ val up) (high_ : val up ≤ q.v) where
+
+    top60 : (𝟘 ≤ val up * q.j) × (val up * q.j ≤ V)
+    top60 =
+        let j0 : 𝟘 ≤ q.j = R.lin sound.2.0 (reify R.atom) unfold R.follows in tt in
+        let u0 : 𝟘 ≤ val up - part 20 = R.lin low_ (reify R.atom) unfold R.follows in tt in
+        let more : 𝟘 ≤ q.v - val up = R.lin high_ (reify R.atom) unfold R.follows in tt in
+        (R.lin (R.◌&◌ (R.◌✕◌ u0 j0) j0) (reify R.atom) unfold R.follows in tt, R.lin (R.◌✕◌ more j0) (reify R.atom) unfold R.follows in tt)
+
+    whole : val up * val x.jerk ≡ val up * q.j
+    whole = ap (λ y. val up * y) fits.1.1
+
+    small : size (val up * val x.jerk) ≤ power 60
+    small = R.lin (R.◌&◌ (R.◌&◌ (ap size whole) (plain (val up * q.j) top60.0)) (R.◌&◌ top60.1 (limit_low q sound).1)) (reify R.atom) unfold R.follows in tt
+
+    has : HasProduct up x.jerk
+    has = (U_, fits.1.0, R.lin small (reify R.atom) unfold R.follows in tt)
+
+    kept : Lossless up x.jerk
+    kept = lossless up x.jerk (let a : 𝟘 ≤ val up - part 20 = R.lin low_ (reify R.atom) unfold R.follows in tt in let b : 𝟘 ≤ val x.jerk - part 20 = R.lin jerk_low (reify R.atom) unfold R.follows in tt in
+        R.lin (R.◌&◌ (R.◌✕◌ a b) (R.◌&◌ a b)) (reify R.atom) unfold R.follows in tt)
+
+    pub once_in : (p : Pair) → IsProduct up x.jerk p → In (power 60) p
+    once_in p is = let (N, e) = is.4 kept in (N, R.lin (R.◌&◌ (ap size e) small) (reify R.atom) unfold R.follows in tt)
+
+    pub twice_is : (p r : Pair) → IsProduct up x.jerk p → Normal r × (exact r ≡ twice (exact p)) → In (power 61) r × (exact r ≡ val up * q.j + val up * q.j)
+    twice_is p r is (N, e) =
+        let two : exact r ≡ val up * q.j + val up * q.j = e ∙ ap (λ y. y + y) ((is.4 kept).1 ∙ whole) in
+        ((N, R.lin (R.◌&◌ (ap size two) (R.◌&◌ (plain (val up * q.j + val up * q.j) (R.lin top60.0 (reify R.atom) unfold R.follows in tt)) (R.◌&◌ top60.1 (limit_low q sound).1))) (reify R.atom) unfold R.follows in tt), two)
+
+  -- The sum of the speeds, as it is seen.
+  mod _ (both : Pair) (near : Normal both × (size (exact both - (q.u * q.j + q.w * q.j)) ≤ part 98 * (size (q.u * q.j) + size (q.w * q.j)))) where
+
+    abbrev B : ℚ
+    B = q.u * q.j + q.w * q.j
+
+    sums : (size B ≤ V + V) × (size (q.u * q.j) + size (q.w * q.j) ≤ V + V)
+    sums = let (us, ws) = speeds_in q sound in (R.lin (R.◌&◌ (triangle (q.u * q.j) (q.w * q.j)) (R.◌&◌ us ws)) (reify R.atom) unfold R.follows in tt, R.lin (R.◌&◌ us ws) (reify R.atom) unfold R.follows in tt)
+
+    pub off : size (exact both - B) ≤ part 98 * (V + V)
+    off = R.lin (R.◌&◌ near.1 sums.1) (reify R.atom) unfold R.follows in tt
+
+    pub both_in : In (power 62) both
+    both_in =
+        let c = R.◌&◌ (R.◌&◌ off (limit_low q sound).1) (R.◌&◌ (R.◌&◌ sums.0 (sizes (exact both - B))) (sizes B)) in
+        (near.0, apart _ _ (R.lin c (reify R.atom) unfold R.follows in tt) (R.lin c (reify R.atom) unfold R.follows in tt))
+
+pub gaps-seen_sided-seen-q-requires {𝓁} : gaps-seen_sided-seen-q-requires-goal {𝓁}
+gaps-seen_sided-seen-q-requires k = let (o, q, sound, holds, _) = k.requires in (o, q, sound, holds)
+
+pub gaps-seen_sided-may-requires {𝓁} : gaps-seen_sided-may-requires-goal {𝓁}
+gaps-seen_sided-may-requires k = (k.requires, unfold val Q.computes in (tt, tt, tt))
+
+pub gaps-seen_sided-two_prod-requires {𝓁} : gaps-seen_sided-two_prod-requires-goal {𝓁}
+gaps-seen_sided-two_prod-requires k = let (o, q, sound, holds, fits) = k.requires in has k.args.x.now o q sound holds fits k.args.x.now.up fits.0.0 fits.2.0 fits.2.1
+
+pub gaps-seen_sided-two_prod-2-requires {𝓁} : gaps-seen_sided-two_prod-2-requires-goal {𝓁}
+gaps-seen_sided-two_prod-2-requires k = let (o, q, sound, holds, fits) = k.requires in has k.args.x.now o q sound holds fits k.args.x.now.down fits.0.1 fits.3.0 fits.3.1
+
+pub gaps-seen_sided-twofold-requires {𝓁} : gaps-seen_sided-twofold-requires-goal {𝓁}
+gaps-seen_sided-twofold-requires k = let (o, q, sound, holds, fits) = k.requires in
+    high_bound 998 (once_in k.args.x.now o q sound holds fits k.args.x.now.up fits.0.0 fits.2.0 fits.2.1 _ k.two_prod.ensures.product) (R.lin tt (reify R.atom) unfold R.follows in tt)
+
+pub gaps-seen_sided-twofold-2-requires {𝓁} : gaps-seen_sided-twofold-2-requires-goal {𝓁}
+gaps-seen_sided-twofold-2-requires k = let (o, q, sound, holds, fits) = k.requires in
+    high_bound 998 (once_in k.args.x.now o q sound holds fits k.args.x.now.down fits.0.1 fits.3.0 fits.3.1 _ k.two_prod-2.ensures.product) (R.lin tt (reify R.atom) unfold R.follows in tt)
+
+pub gaps-seen_sided-subtract-requires {𝓁} : gaps-seen_sided-subtract-requires-goal {𝓁}
+gaps-seen_sided-subtract-requires k = let (o, q, sound, holds, fits) = k.requires in let x = k.args.x.now in
+    (high_bound 998 (twice_is x o q sound holds fits x.up fits.0.0 fits.2.0 fits.2.1 _ _ k.two_prod.ensures.product k.twofold.ensures.number).0 (R.lin tt (reify R.atom) unfold R.follows in tt),
+     high_bound 998 (both_in x o q sound holds fits _ (k.seen-q.ensures.viewed o q sound holds).0.5) (R.lin tt (reify R.atom) unfold R.follows in tt))
+
+pub gaps-seen_sided-add-requires {𝓁} : gaps-seen_sided-add-requires-goal {𝓁}
+gaps-seen_sided-add-requires k = let (o, q, sound, holds, fits) = k.requires in let x = k.args.x.now in
+    (high_bound 998 (twice_is x o q sound holds fits x.down fits.0.1 fits.3.0 fits.3.1 _ _ k.two_prod-2.ensures.product k.twofold-2.ensures.number).0 (R.lin tt (reify R.atom) unfold R.follows in tt),
+     high_bound 998 (both_in x o q sound holds fits _ (k.seen-q.ensures.viewed o q sound holds).0.5) (R.lin tt (reify R.atom) unfold R.follows in tt))
+
+pub gaps-seen_sided-by-requires {𝓁} : gaps-seen_sided-by-requires-goal {𝓁}
+gaps-seen_sided-by-requires k = let (o, q, sound, holds, fits) = k.requires in let x = k.args.x.now in
+    let r = taken (twice_is x o q sound holds fits x.up fits.0.0 fits.2.0 fits.2.1 _ _ k.two_prod.ensures.product k.twofold.ensures.number).0 (both_in x o q sound holds fits _ (k.seen-q.ensures.viewed o q sound holds).0.5) k.subtract.ensures.near in
+    let (F_, top) = (first_in r k.fields_of-value.is k.ranges-fields_of-value.value-high.0 k.ranges-fields_of-value.value-low.0).0 in
+    can_halve (F_, R.lin top (reify R.atom) unfold R.follows in tt)
+
+pub gaps-seen_sided-by-2-requires {𝓁} : gaps-seen_sided-by-2-requires-goal {𝓁}
+gaps-seen_sided-by-2-requires k = let (o, q, sound, holds, fits) = k.requires in let x = k.args.x.now in
+    let r = added (twice_is x o q sound holds fits x.down fits.0.1 fits.3.0 fits.3.1 _ _ k.two_prod-2.ensures.product k.twofold-2.ensures.number).0 (both_in x o q sound holds fits _ (k.seen-q.ensures.viewed o q sound holds).0.5) k.add.ensures.near in
+    let (F_, top) = (first_in r k.fields_of-value-2.is k.ranges-fields_of-value-2.value-high.0 k.ranges-fields_of-value-2.value-low.0).0 in
+    can_halve (F_, R.lin top (reify R.atom) unfold R.follows in tt)
+
+pub gaps-seen_sided-returns-clause-viewed {𝓁} : gaps-seen_sided-returns-clause-viewed-goal {𝓁}
+gaps-seen_sided-returns-clause-viewed k o q sound holds fits =
+    let x = k.args.x.now in
+    let v = k.seen-q.result in
+    let look = (k.seen-q.ensures.viewed o q sound holds).0 in
+    let B = q.u * q.j + q.w * q.j in
+    let near = look.5 in
+    let B_top = (sums x o q sound holds fits _ near).0 in
+    let b_off = off x o q sound holds fits _ near in
+    let (v_low, _) = limit_low q sound in
+    let (U_, u_is) = twice_is x o q sound holds fits x.up fits.0.0 fits.2.0 fits.2.1 _ _ k.two_prod.ensures.product k.twofold.ensures.number in
+    let (D_, d_is) = twice_is x o q sound holds fits x.down fits.0.1 fits.3.0 fits.3.1 _ _ k.two_prod-2.ensures.product k.twofold-2.ensures.number in
+    let (u0, u1) = top60 x o q sound holds fits x.up fits.0.0 fits.2.0 fits.2.1 in
+    let (d0, d1) = top60 x o q sound holds fits x.down fits.0.1 fits.3.0 fits.3.1 in
+    let b = exact v.both in
+    let L = val x.up * q.j in
+    let M = val x.down * q.j in
+    let B_ = both_in x o q sound holds fits _ near in
+    let a_ = first_in (taken U_ B_ k.subtract.ensures.near) k.fields_of-value.is k.ranges-fields_of-value.value-high.0 k.ranges-fields_of-value.value-low.0 in
+    let e_ = first_in (added D_ B_ k.add.ensures.near) k.fields_of-value-2.is k.ranges-fields_of-value-2.value-high.0 k.ranges-fields_of-value-2.value-low.0 in
+    let a_near : size (exact k.subtract.result - (L + L + neg b)) ≤ part 100 * (size (L + L) + size (neg b)) =
+          subst (λ y. size (exact k.subtract.result - (y + neg b)) ≤ part 100 * (size y + size (neg b))) u_is k.subtract.ensures.near.1 in
+    let e_near : size (exact k.add.result - (M + M + b)) ≤ part 100 * (size (M + M) + size b) =
+          subst (λ y. size (exact k.add.result - (y + b)) ≤ part 100 * (size y + size b)) d_is k.add.ensures.near.1 in
+    let (A, a_half) = halved k.fields_of-value.high k.by.result k.by.ensures.close in
+    let (E_, e_half) = halved k.fields_of-value-2.high k.by-2.result k.by-2.ensures.close in
+    let back : size (neg b - neg B) ≤ part 98 * (q.v * q.j + q.v * q.j) =
+          let e : neg b - neg B ≡ neg (b - B) = R.ring (reify R.atom) unfold R.alike in tt in
+          R.lin (R.◌&◌ (ap size e) (R.◌&◌ (neg_is (b - B)) b_off)) (reify R.atom) unfold R.follows in tt in
+    let above = spare_off (q.v * q.j) L (neg B) (neg b) (exact k.subtract.result) (val k.fields_of-value.high) (val k.by.result) v_low u0 u1 (R.lin (R.◌&◌ (neg_is B) B_top) (reify R.atom) unfold R.follows in tt) back a_near a_.1 a_half in
+    let under = spare_off (q.v * q.j) M B b (exact k.add.result) (val k.fields_of-value-2.high) (val k.by-2.result) v_low d0 d1 B_top b_off e_near e_.1 e_half in
+    let v_is = plain (q.v * q.j) (R.lin v_low (reify R.atom) unfold R.follows in tt) in
+    ((look.0, look.1, look.2, look.3, look.4, look.5, look.6, look.7,
+      (A, R.lin (R.◌&◌ (ap size (minus_half L B (val k.by.result))) above) (reify R.atom) unfold R.follows in tt), (E_, under), look.10, (fits.0.2, refl), (fits.0.3, refl)),
+     k.may.ensures.may o q sound holds fits)
+  where
+    minus_half : (L B r : ℚ) → r - (L - (1 // 2) * B) ≡ r - (L + (1 // 2) * neg B)
+    minus_half L B r = R.ring (reify R.atom) unfold R.alike in tt
+
+pub gaps-first-opening-requires {𝓁} : gaps-first-opening-requires-goal {𝓁}
+gaps-first-opening-requires k = (k.requires, ready_from k.args.s.now k.seen.result (standing_alike k.args.s.now k.seen.result k.requires k.seen.ensures.viewed))
+
+pub gaps-first_sided-opening-requires {𝓁} : gaps-first_sided-opening-requires-goal {𝓁}
+gaps-first_sided-opening-requires k =
+    let (o, q, sound, holds, fits) = k.requires in
+    ((o, q, sound, holds), (q, bounds k.args.x.now, sound, limits_of q k.args.x.now fits, (k.seen_sided.ensures.viewed o q sound holds fits).0))
