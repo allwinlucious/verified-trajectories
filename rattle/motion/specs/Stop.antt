@@ -1,5 +1,5 @@
--- What the stop promises: it is what `plan` answers to the request for rest, or no longer than that, and from a state within the limits
--- it stays within them.
+-- What the stop promises: from an acceleration within its limits it is the least one by its formula, and else what `plan` answers to the request
+-- for rest. From a state within the limits it stays within them.
 from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
@@ -14,10 +14,9 @@ from Rattle.motion.types use
 from Rattle.motion.specs use
     value, Finite, Limit, Within, Accelerates, Jerks, Speeds, Lasting, Ends-a, Ends-v, Size, full, initial, phase, signed
 from Rattle.motion.specs.Answer use Always, Planned
+pub from Rattle.motion.specs.Braking use zero
+from Rattle.motion.specs.Braking use Braked, Rests, Slowable
 from Rattle.motion.specs.Sides use Speed-allowed, Speeds-in, Within-sides, even, sided, v-low, Inside as Between
-
-abbrev pub zero : Float
-zero = of_bits binary64 0
 
 abbrev pub still : input-State
 still = record { p = zero; v = zero; a = zero; }
@@ -34,8 +33,6 @@ Inside s l =
     × Within (to_bits s.v) (to_bits l.v_max) × Within (to_bits s.a) (to_bits l.a_max)
     × Turns (value (to_bits s.v)) (value (to_bits s.a)) (value (to_bits l.v_max)) (value (to_bits l.j_max))
 
--- From a state within equal limits the phases are others where rounding took the planner's past a limit, and take no longer: they keep to `Exactly`. Their
--- words are not negative, so none is -0.
 abbrev pub Plain-word : ℕ → Type 0
 Plain-word w = w < 9223372036854775808
 
@@ -43,22 +40,16 @@ Plain-word w = w < 9223372036854775808
 abbrev pub Ordinary : input-Limits → Type 0
 Ordinary l = (even l ≡ true) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max)
 
-abbrev pub Repaired : input-State → input-Limits → sample-Trajectory → sample-Trajectory → Type 0
-Repaired s l old new =
-    ((new ≡ old) × ¬ (Inside s l × (even l ≡ true)))
-    ⊎ (Inside s l × (even l ≡ true) × (old.row ≡ 1) × (Plain-word new.w0 × Plain-word new.w1 × Plain-word new.w2)
-       × (value new.w0 ⊞ value new.w1 ⊞ value new.w2 ≼ value old.w0 ⊞ value old.w1 ⊞ value old.w2)
-       × (new ≡ record {
-            row = 1; flip = old.flip; p0 = old.p0; v0 = old.v0; a0 = old.a0; pf = old.pf; vf = old.vf; af = old.af; j = old.j; lim = old.lim;
-            w0 = new.w0; w1 = new.w1; w2 = new.w2; w3 = old.w3; w4 = old.w4;
-          }))
+-- The formula serves this state: a finite one, whose acceleration is within its limits.
+abbrev pub Stoppable : input-State → input-Limits → Type 0
+Stoppable s l = Finite (to_bits s.p) × Slowable s l
 
 -- Velocity control does not read the speed limits, so a stop checks them itself. It may pass them, so one that is the same in both directions may be
--- zero or missing too.
+-- zero or missing too. From a state that the formula serves there is one answer, and no error but for a stop that takes more than 7000 s.
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Stops s l (Ok tr) = Speed-allowed l × ((found : sample-Trajectory) × Planned (halt s l) (Ok found) × Repaired s l found tr)
-Stops s l (Err InvalidInput) = ◌⊎◌ {0, 1} (¬ (Speed-allowed l)) (Speed-allowed l × Planned (halt s l) (Err InvalidInput))
-Stops s l (Err e) = Speed-allowed l × Planned (halt s l) (Err e)
+Stops s l r =
+    ◌⊎◌ {0, 1} ((¬ (Speed-allowed l)) × (r ≡ Err InvalidInput))
+      (Speed-allowed l × ◌⊎◌ {0, 1} (Stoppable s l × Braked s l r) ((¬ (Stoppable s l)) × Planned (halt s l) r))
 
 -- ---- What it keeps to.
 
@@ -99,15 +90,16 @@ Brakeable s l =
     × (b ≼ Q0 → qneg (nat 2 ⊠ j ⊠ value (v-low l)) ≼ nat 2 ⊠ j ⊠ u ⊟ b ⊠ b)
 
 -- Every stop keeps to what `plan` promises for the input that asks for rest: in particular it
--- holds v = 0 and a = 0 from its end on. Limits that differ by direction hold each by itself, those of the speed without room.
+-- holds v = 0 and a = 0 from its end on, and where the formula serves the state it misses rest by a few roundings. Limits that differ by direction hold each by itself, those of the speed without room.
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) =
     Always (halt s l) tr × (even l ≡ true → Inside s l → Exactly s l tr)
     × (sided (halt s l) ≡ true → Within-sides (halt s l) tr)
-    × (even l ≡ false → Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
+    × (even l ≡ false → Stoppable s l → Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
+    × (Stoppable s l → Rests l (Ok tr))
 Halts s l (Err e) = ⊤
 
--- ---- What the program asks of such phases.
+-- ---- What is proved of such phases.
 
 -- The course of the stop tr with the lengths w0, w1 and w2, in the direction of its first ramp: the acceleration at its start, its peak and its
 -- end; and, times twice the jerk, the speed at its start and after each phase.
