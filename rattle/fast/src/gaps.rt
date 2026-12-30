@@ -877,21 +877,33 @@ struct Level {
     last: f64,
 }
 
-/// The one with an end that is `end` faster than the target, or as much faster as a motion can end that keeps the limit.
+/// How much the speed changes up to the limit and from it, where the end is `end` faster than the target, or as much as a motion can end that
+/// keeps the limit. The last number is how much faster it is.
+#[inline(always)]
+#[total]
+fn changes(q: &Seen, sign: f64, end: f64) -> (f64, f64, f64)
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+    ensures changes { specs.Changes q.now sign end result.0 result.1 result.2 }
+{
+    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
+    let top = if sign > 0.0 { q.above } else { q.under };
+    let (bb, ff) = (b * b, f * f);
+    let over = top - 0.5 * change;
+    let (most, least) = if f < 0.0 { (over - 0.5 * ff, ff + FLOOR) } else { (over, 0.0) };
+    let end = min(end, most);
+    let one = max(top + 0.5 * (change + bb), if b > 0.0 { bb + FLOOR } else { 0.0 });
+    let two = max(over - end + 0.5 * ff, least);
+    (one, two, end)
+}
+
 #[inline(always)]
 #[total]
 fn to_limit(q: &Seen, sign: f64, end: f64) -> Level
     requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
     ensures level { specs.Level-of q.now sign end result }
 {
-    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
-    let top = if sign > 0.0 { q.above } else { q.under };
+    let (one, two, end) = changes(q, sign, end);
     let (up, down) = q.caps(sign);
-    let (bb, ff) = (b * b, f * f);
-    let over = top - 0.5 * change;
-    let end = min(end, if f < 0.0 { over - 0.5 * ff } else { over });
-    let one = max(top + 0.5 * (change + bb), if b > 0.0 { bb } else { 0.0 });
-    let two = max(over - end + 0.5 * ff, if f < 0.0 { ff } else { 0.0 });
     Level { one, two, end, first: changing(one, up), last: changing(two, down) }
 }
 
