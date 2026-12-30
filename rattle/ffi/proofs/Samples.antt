@@ -1,0 +1,154 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Samples ⦃this_target : ThisTarget⦄ where
+
+-- The answers to the goals of src/samples.rt: each turn of the loop writes one place more, and what is told four at a time is read one after another.
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, has_some
+from Rattle.motion.types use input-State
+from Rattle.motion_ffi.crate.needs use
+    samples-motion_moves_sample-loop-i-preserved-goal, samples-motion_moves_sample-returns-then-status-ne0-goal
+from Rattle.motion_ffi.specs.Joints use Samples, Soon, unpack
+from Rattle.motion_ffi.specs.Samples use Early, Four, Ready, Sampled-at, SamplesCall, Upto
+from Rattle.motion_ffi.types use joints-Move
+from Rattle.outside_joints.types use motion-Motion
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Some, [], length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero as nought
+from native.List use get_elem?, get_elem?-eq-none, length-set, set
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- A place that is written changes no other one.
+pub written : (ms : List joints-Move) (t : Float) (old mid : List (Option input-State)) (n : ℕ) (m : joints-Move) (before after : Option input-State) (status : ℕ)
+    → Upto ms t old mid n → n < length mid → length (set mid n after) ≡ length mid → get_elem? ms n ≡ Some m → get_elem? mid n ≡ Some before
+    → Samples (unpack m) t before after status
+    → ((i : ℕ) → i < n → Sampled-at ms t old (set mid n after) i 0) × Sampled-at ms t old (set mid n after) n status
+      × ((i : ℕ) → suc n ≤ i → get_elem? (set mid n after) i ≡ get_elem? old i)
+written ms t old mid n m before after status (long, done, rest) below same here was is =
+    (λ i less. let (m', b, a, x, y, z, w) = done i less in
+        (m', b, a, x, y, at_set_other mid n i after (λ e. absurd (omega (less, e))) ∙ z, w),
+     (m, before, after, here, sym (rest n omega) ∙ was, at_set_same mid n after below, is),
+     λ i more. at_set_other mid n i after (λ e. absurd (omega (more, e))) ∙ rest i (omega more))
+
+pub one-more : (ms : List joints-Move) (t : Float) (old mid : List (Option input-State)) (n : ℕ) (m : joints-Move) (before after : Option input-State)
+    → Upto ms t old mid n → n < length mid → length (set mid n after) ≡ length mid → get_elem? ms n ≡ Some m → get_elem? mid n ≡ Some before
+    → Samples (unpack m) t before after 0 → Upto ms t old (set mid n after) (suc n)
+one-more ms t old mid n m before after upto below same here was is =
+    let (done, this, rest) = written ms t old mid n m before after 0 upto below same here was is in
+    let split : (i : ℕ) → i < suc n → (i < n) ⊎ (n ≡ i) = λ i less. omega less in
+    (same ∙ upto.0,
+     (λ i less. elim (split i less) [ inl l ↦ done i l | inr e ↦ subst (λ x. Sampled-at ms t old (set mid n after) x 0) e this ]),
+     rest)
+
+-- The first joint with an error: the places from it on are as they were, since an error writes nothing.
+pub unwritten : (m : Option motion-Motion) (t : Float) (before after : Option input-State) (status : ℕ) → Samples m t before after status → (status ≡ 0 → ⊥) → after ≡ before
+unwritten None t before after status is bad = is.1
+unwritten (Some m) t before after status (inl w) bad = w.2
+unwritten (Some m) t before after status (inr (good, (Ok state, sampled, handed))) bad = absurd (bad handed.0)
+unwritten (Some m) t before after status (inr (good, (Err e, sampled, handed))) bad = handed.1
+
+-- A state that is told is what the call for one joint gives.
+pub told-one : (m : Option motion-Motion) (t : Float) (state : input-State) (before : Option input-State) → Soon m t state → Samples m t before (Some state) 0
+told-one None t state before is = absurd is
+told-one (Some m) t state before (good, sampled) = inr (good, (Ok state, sampled, (refl, refl)))
+
+pub next-ready : (ms : List joints-Move) (t : Float) (i k : ℕ) (told : List (Option input-State)) → Ready ms t i k told → Ready ms t (suc i) (suc k) told
+next-ready ms t i k told ready j m found below here is =
+    let a : k + suc j ≡ suc k + j = omega in
+    let b : i + suc j ≡ suc i + j = omega in
+    ready (suc j) m found (omega below) (ap (get_elem? ms) b ∙ here) (ap (get_elem? told) a ∙ is)
+
+-- The joint at place i + j is the one that was asked, if there is one.
+same-joint : (ms : List joints-Move) (at place : ℕ) (a m : joints-Move) → (at < length ms → place ≡ at) → get_elem? ms place ≡ Some a → get_elem? ms at ≡ Some m → a ≡ m
+same-joint ms at place a m is there here =
+    let split : (at < length ms) ⊎ (length ms ≤ at) = omega in
+    elim split [
+      | inl l ↦ some-injective _ _ (sym there ∙ ap (get_elem? ms) (is l) ∙ here)
+      | inr g ↦ absurd (none-ne-some m (sym (get_elem?-eq-none ms g) ∙ here))
+    ]
+
+pub fresh : (ms : List joints-Move) (t : Float) (i p q r : ℕ) (a b c d : joints-Move) (told : List (Option input-State))
+    → (i + 1 < length ms → p ≡ i + 1) → (i + 2 < length ms → q ≡ i + 2) → (i + 3 < length ms → r ≡ i + 3)
+    → get_elem? ms i ≡ Some a → get_elem? ms p ≡ Some b → get_elem? ms q ≡ Some c → get_elem? ms r ≡ Some d
+    → Four a b c d t told → Ready ms t i 0 told
+fresh ms t i p q r a b c d told isp isq isr ha hb hc hd (x, y, z, w, are, ex, ey, ez, ew) = subst (Ready ms t i 0) (sym are) go
+  where
+    go : Ready ms t i 0 (x ∷ y ∷ z ∷ w ∷ [])
+    go nought m found below here is = subst (λ v. Early v t found) (same-joint ms (i + 0) i a m (λ _. omega) ha here) (subst (Early a t) (some-injective _ _ is) ex)
+    go (suc nought) m found below here is = subst (λ v. Early v t found) (same-joint ms (i + 1) p b m isp hb here) (subst (Early b t) (some-injective _ _ is) ey)
+    go (suc (suc nought)) m found below here is = subst (λ v. Early v t found) (same-joint ms (i + 2) q c m isq hc here) (subst (Early c t) (some-injective _ _ is) ez)
+    go (suc (suc (suc nought))) m found below here is = subst (λ v. Early v t found) (same-joint ms (i + 3) r d m isr hd here) (subst (Early d t) (some-injective _ _ is) ew)
+    go (suc (suc (suc (suc j)))) m found below here is = absurd (omega below)
+
+pub samples-motion_moves_sample-returns-then-status-ne0 {𝓁} : samples-motion_moves_sample-returns-then-status-ne0-goal {𝓁}
+samples-motion_moves_sample-returns-then-status-ne0 k =
+    let ms = k.args.moves.now in
+    let t = k.args.t in
+    let old = k.args.out.old in
+    let mid = k.loop-i.out in
+    let n = k.loop-i.i in
+    let after = k.borrow-untold.new in
+    let status = k.untold-status.result in
+    let (total, long, _, _, _, upto, _) = k.loop-i.invariant in
+    let below : n < length ms = omega only (total, k.loop-i-test.is) in
+    let inside : n < length mid = omega only (total, long, k.loop-i.out-keeps_length, k.loop-i-test.is) in
+    let same : length (set mid n after) ≡ length mid = length-set mid n after in
+    let (done, this, rest) = written ms t old mid n k.element-moves.value k.element-out.value after status upto inside same k.element-moves.is k.element-out.is
+        k.untold-status.ensures.value in
+    let kept = unwritten (unpack k.element-moves.value) t k.element-out.value after status k.untold-status.ensures.value k.if-status-ne0.is in
+    let here : get_elem? (set mid n after) n ≡ get_elem? old n = at_set_same mid n after inside ∙ ap Some kept ∙ sym k.element-out.is ∙ upto.2 n omega in
+    let split : (i : ℕ) → n ≤ i → (n ≡ i) ⊎ (suc n ≤ i) = λ i more. omega more in
+    let untouched : (i : ℕ) → n ≤ i → get_elem? (set mid n after) i ≡ get_elem? old i =
+        λ i more. elim (split i more) [ inl e ↦ subst (λ x. get_elem? (set mid n after) x ≡ get_elem? old x) e here | inr g ↦ rest i g ] in
+    subst (λ out. SamplesCall ms t old out status) (sym k.end-out)
+        (inr (omega only (below), long ∙ total, inr (n, below, k.if-status-ne0.is, (same ∙ upto.0, done, untouched), this)))
+
+pub samples-motion_moves_sample-loop-i-preserved {𝓁} : samples-motion_moves_sample-loop-i-preserved-goal {𝓁}
+samples-motion_moves_sample-loop-i-preserved k =
+    let ms = k.args.moves.now in
+    let t = k.args.t in
+    let old = k.args.out.old in
+    let mid = k.loop-i.out in
+    let n = k.loop-i.i in
+    let told = k.if-k-eq4.told in
+    let at = k.if-k-eq4.k in
+    let (total, long, _, four, wide, upto, ready) = k.loop-i.invariant in
+    let test = k.loop-i-test.is in
+    let below : n < length ms = omega only (total, test) in
+    let inside : n < length mid = omega only (total, long, k.loop-i.out-keeps_length, test) in
+    let ready' : Ready ms t n at told =
+        elim k.if-k-eq4.branch [
+          | inl w ↦
+            let near : (n + 1 < length ms → w.if-sub-ge1.next ≡ n + 1) =
+                λ more. elim w.if-sub-ge1.branch [ inl u ↦ u.next-is ∙ u.next.is | inr u ↦ absurd (omega only (more, total, test, w.last.is, u.if-sub-ge1.is)) ] in
+            let second : (n + 2 < length ms → w.if-sub-ge2.third ≡ n + 2) =
+                λ more. elim w.if-sub-ge2.branch [ inl u ↦ u.third-is ∙ u.third.is | inr u ↦ absurd (omega only (more, total, test, w.last.is, u.if-sub-ge2.is)) ] in
+            let third : (n + 3 < length ms → w.if-sub-ge3.fourth ≡ n + 3) =
+                λ more. elim w.if-sub-ge3.branch [ inl u ↦ u.fourth-is ∙ u.fourth.is | inr u ↦ absurd (omega only (more, total, test, w.last.is, u.if-sub-ge3.is)) ] in
+            subst (λ x. Ready ms t n x told) (sym w.k-is) (subst (Ready ms t n 0) (sym w.told-is)
+                (fresh ms t n _ _ _ _ _ _ _ w.four-told.result near second third w.element-moves.is w.element-moves-2.is w.element-moves-3.is w.element-moves-4.is
+                    w.four-told.ensures.value))
+          | inr w ↦ subst (λ x. Ready ms t n x told) (sym w.k-is) (subst (Ready ms t n k.loop-i.k) (sym w.told-is) ready)
+        ] in
+    let sizes : (length told ≡ 4) × (at < 4) =
+        (k.ranges-if-k-eq4.told-length, elim k.if-k-eq4.branch [ inl w ↦ omega only (w.k-is) | inr w ↦ omega only (w.k-is, w.if-k-eq4.is, four) ]) in
+    let next : k.i.result ≡ suc n = k.i.is ∙ omega in
+    let turn : k.k.result ≡ suc at = k.k.is ∙ omega in
+    let done : Upto ms t old k.match-told.out (suc n) =
+        elim k.match-told.branch [
+          | inl w ↦
+            let (m, here) = has_some ms n below in
+            let early : Early m t (Some w.in-Some.field-0) =
+                ready' 0 m (Some w.in-Some.field-0) (omega sizes.1) (ap (get_elem? ms) omega ∙ here) (ap (get_elem? told) omega ∙ k.element-told.is ∙ ap Some w.in-Some.is) in
+            subst (λ x. Upto ms t old x (suc n)) (sym w.out-is)
+                (one-more ms t old mid n m w.element-out.value w.new-out.result upto inside (length-set mid n w.new-out.result) here w.element-out.is
+                    (subst (λ x. Samples (unpack m) t w.element-out.value x 0) (sym w.new-out.ensures.value) (told-one (unpack m) t w.in-Some.field-0 w.element-out.value early)))
+          | inr w ↦
+            subst (λ x. Upto ms t old x (suc n)) (sym w.out-is)
+                (one-more ms t old mid n w.element-moves.value w.element-out.value w.borrow-untold.new upto inside (length-set mid n w.borrow-untold.new) w.element-moves.is
+                    w.element-out.is
+                    (subst (λ x. Samples (unpack w.element-moves.value) t w.element-out.value w.borrow-untold.new x) w.if-status-ne0.is w.untold-status.ensures.value))
+        ] in
+    (total, long, omega only (next, test), omega only (turn, sizes.1), sizes.0,
+     subst (Upto ms t old k.match-told.out) (sym next) done,
+     subst (λ x. Ready ms t k.i.result x told) (sym turn) (subst (λ x. Ready ms t x (suc at) told) (sym next) (next-ready ms t n at told ready')))

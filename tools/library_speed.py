@@ -203,18 +203,21 @@ TITLE = "### The library next to main's"
 MOST = {("plan", 1, start, limits): most for start in ("moving", "through") for limits, most in (("jerk", 4000), ("nojerk", 1700))}
 
 
-STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target too", "short": "rest, cycle of 0.05 ms",
-          "short-moving": "in motion, cycle of 0.05 ms"}
+STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target too", "own": "in motion, each by itself", "short": "rest, first ms, cycle of 0.05 ms",
+          "short-moving": "in motion, first ms, cycle of 0.05 ms"}
 
 
 def guarded():
     """The kinds of calls that are compared, with the number of moves."""
-    for joints in (1, 7):
+    for joints in (1, 4, 7):
         for what, cases, starts in (("plan", (500, 12), ("rest", "moving", "through")), ("sample", (500, 20), ("rest", "moving")),
+                                    ("samples", (0, 20), ("rest", "moving", "own")),
                                     ("follow", (20, 2), ("rest", "short", "short-moving", "moving")), ("replan", (40, 3), ("rest", "moving"))):
             for start in starts:
+                if joints == 4 and not start.startswith("short") or joints == 1 and what == "samples":
+                    continue
                 for limits in ("jerk", "nojerk"):
-                    yield (what, joints, start, limits), cases[joints == 7] * (5 if what in ("follow", "replan") and start != "moving" else 1)
+                    yield (what, joints, start, limits), cases[joints > 1] * (5 if what in ("follow", "replan") and start != "moving" else 1)
 
 
 def judge(main, here, most=None):
@@ -264,7 +267,7 @@ def guard(folders, allowed, rounds, seed):
         programs = {}
         for side, folder in reversed(libraries.items()):  # here first: what builds here and not for main shows another interface
             programs[side] = Path(work) / side
-            built = subprocess.run(["g++", *FLAGS, "-DWITHOUT_RUCKIG", "-Wall", "-Werror", f"-I{folder}/include",
+            built = subprocess.run(["g++", *FLAGS, "-DWITHOUT_RUCKIG", *["-DOF_MAIN"] * (side == "main"), "-Wall", "-Werror", f"-I{folder}/include",
                                     str(ROOT / "tools/library_speed.cpp"), str(folder / "libmotion.so"), "-o", str(programs[side])],
                                    capture_output=True, text=True)
             if built.returncode:
@@ -313,7 +316,7 @@ def guard(folders, allowed, rounds, seed):
             bits += f"; **refused calls: {main['refused']} on main, {here['refused']} here**"
         fast, now = min(main["ns"]), min(here["ns"])
         what, joints, start, limits = kind
-        name = {"plan": "plan", "sample": "sample", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
+        name = {"plan": "plan", "sample": "sample", "samples": "sample of all joints in one call", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
         rows.append(f"| {name} | {joints} | {STARTS[start]} | "
                     f"{'yes' if limits == 'jerk' else 'no'} | {main['instructions']:,.0f} | {here['instructions']:,.0f} | "
                     f"{here['instructions'] / main['instructions'] - 1:+.2%} | {fast / 1e3:.3f} | {now / 1e3:.3f} | {now / fast - 1:+.1%} | "

@@ -140,6 +140,15 @@ pub(crate) const NO_LEAD: Lead =
   | None ↦ None]) out.old out.new (elim cycles [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) (elim joint [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) result }
+#[inline(always)] #[total] pub(crate) fn walked(one: &Move, t: f64) -> Option<State>
+  ensures { elim result [Some state ↦ Soon (unpack one.now) t state
+  | None ↦ Unfound (unpack one.now) t] }
+#[inline(always)] #[total] pub(crate) fn soon(one: &Move, t: f64) -> Option<State>
+  ensures { elim result [Some state ↦ Soon (unpack one.now) t state
+  | None ↦ Unfound (unpack one.now) t] }
+#[total] pub(crate) fn read_into(one: &Move, t: f64, out: &mut MaybeUninit<State>) -> u32
+  requires { Unfound (unpack one.now) t }
+  ensures { Samples (unpack one.now) t out.old out.new result }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_move_sample(one: Option<&Move>, t: f64, out: Option<&
   mut MaybeUninit<State>>) -> u32
   ensures
@@ -259,6 +268,7 @@ pub mod axes;
 pub mod more;
 pub mod phases;
 pub mod questions;
+pub mod samples;
 pub mod spans;
 pub mod jerks;
 pub mod joints;
@@ -541,6 +551,22 @@ ghost
     { MoveSpeedCall (elim out [Some room ↦ Some (room.old, room.new)
   | None ↦ None]) (elim one [Some x ↦ Some x.now
   | None ↦ None]) speed after result }
+
+== rattle/ffi/src/samples.rt
+#![dialect(Rust)]
+use std::mem::MaybeUninit;
+use motion::input::State;
+use switches::{ moment, own };
+use crate::joints::{ Move, read_into, soon, walked };
+use crate::settings::default_settings;
+use crate::words::tidy;
+use crate::{ FLOAT_SETTINGS, INVALID_INPUT, OK };
+ghost { from Rattle.motion_ffi.specs.Joints use Samples, unpack };
+ghost { from Rattle.motion_ffi.specs.Samples use Four, SamplesCall };
+ghost { from Rattle.motion_ffi.specs.Words use tidy as is_tidy };
+#[total] #[unsafe(no_mangle)] pub extern "C" fn motion_moves_sample(moves: &[Move], t: f64, out: &mut [
+  MaybeUninit<State>]) -> u32
+  ensures { SamplesCall moves.now t out.old out.new result }
 
 == rattle/ffi/src/settings.rt
 #![dialect(Rust)]
@@ -1352,6 +1378,7 @@ pub mod JointsOnline
 pub mod Online
 pub mod Phases
 pub mod Questions
+pub mod Samples
 pub mod Spans
 pub mod Words
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
@@ -2023,6 +2050,60 @@ MoveSpeedCall (Some (old, new)) None speed after status =
   × (new ≡ old))
 MoveSpeedCall (Some (old, new)) (Some one) speed after status =
   Paces (unpack-main one) speed after old new status
+
+== rattle/ffi/specs/Samples.antt
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?
+from Rattle.motion.types use input-State
+from Rattle.motion_ffi.specs.Joints use Samples, Soon, unpack
+from Rattle.motion_ffi.types use joints-Move
+from RattleFloats.Ieee use Float
+abbrev pub Sampled-at : List joints-Move → Float → (old new : List (Option input-State)) → ℕ → ℕ → Type 0
+Sampled-at ms t old new i status =
+  (m : joints-Move)
+  × (before : Option input-State)
+  × (after : Option input-State)
+  × (get_elem? ms i ≡ Some m)
+  × (get_elem? old i ≡ Some before)
+  × (get_elem? new i ≡ Some after)
+  × Samples (unpack m) t before after status
+abbrev pub Upto : List joints-Move → Float → (old new : List (Option input-State)) → ℕ → Type 0
+Upto ms t old new n =
+  (length new ≡ length old)
+  × ((i : ℕ) → i < n → Sampled-at ms t old new i 0)
+  × ((i : ℕ) → n ≤ i → get_elem? new i ≡ get_elem? old i)
+abbrev pub SamplesCall : List joints-Move → Float → (old new : List (Option input-State)) → ℕ → Type 0
+SamplesCall ms t old new status =
+  (((length ms ≡ 0)
+  ⊎ (length old ≢ length ms))
+  × (status ≡ 1)
+  × (new ≡ old))
+  ⊎ ((0 < length ms)
+  × (length old ≡ length ms)
+  × (((status ≡ 0)
+  × Upto ms t old new (length ms))
+  ⊎ ((n : ℕ)
+  × (n < length ms)
+  × (status ≢ 0)
+  × Upto ms t old new n
+  × Sampled-at ms t old new n status)))
+abbrev pub Early : joints-Move → Float → Option input-State → Type 0
+Early m t None =
+  ⊤
+Early m t (Some state) =
+  Soon (unpack m) t state
+abbrev pub Four : (a b c d : joints-Move) → Float → List (Option input-State) → Type 0
+Four a b c d t told =
+  (x y z w : Option input-State)
+  × (told ≡ x ∷ y ∷ z ∷ w ∷ [])
+  × Early a t x
+  × Early b t y
+  × Early c t z
+  × Early d t w
+abbrev pub Ready : List joints-Move → Float → (i k : ℕ) → List (Option input-State) → Type 0
+Ready ms t i k told =
+  (j : ℕ) (m : joints-Move) (found : Option input-State) → k + j < 4 → get_elem? ms (i + j) ≡ Some m →
+  get_elem? told (k + j) ≡ Some found → Early m t found
 
 == rattle/ffi/specs/Spans.antt
 from RattleGenerated.Prelude use List, None, Option, Result, Some, [], length, take, ℕ, ◌++◌, ◌∷◌, ◌<◌, ◌≡◌,

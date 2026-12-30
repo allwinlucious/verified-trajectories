@@ -14,7 +14,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Normal, exact };
 ghost { from Rattle.shared_motion.specs use Sampled, value };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
-ghost { from Rattle.switches.specs.Shared use Answers, Taken, Timely, Told };
+ghost { from Rattle.switches.specs.Shared use Answers, Read-at as Read_at, Taken, Timely, Told };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 
@@ -66,6 +66,29 @@ pub fn quick(m: &Shared, t: f64) -> Option<(State, f64)>
         return None;
     }
     told(m, exactly(t))
+}
+
+#[inline(always)]
+#[total]
+fn state_of(x: Option<(State, f64)>) -> Option<State>
+    ensures { result ≡ (elim x [ Some out ↦ Some out.0 | None ↦ None ]) }
+{
+    match x {
+        Some((state, _)) => Some(state),
+        None => None,
+    }
+}
+
+/// The states of four joints at a float.
+#[total]
+pub fn quicks(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: f64) -> (Option<State>, Option<State>, Option<State>, Option<State>)
+    ensures { Read_at m1.now t result.0 × Read_at m2.now t result.1 × Read_at m3.now t result.2 × Read_at m4.now t result.3 }
+{
+    if !taken(m1) || !during(m1, t) {
+        return (None, None, None, None);
+    }
+    let x = moments(m1, m2, m3, m4, exactly(t));
+    (state_of(x.0), state_of(x.1), state_of(x.2), state_of(x.3))
 }
 
 /// The same for four joints side by side. Joints of different kinds are left to `moment`.
