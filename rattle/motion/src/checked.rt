@@ -18,12 +18,12 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said-whole as Said_whole, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
+ghost { from RattleFloats.Ieee use inf, lt as less };
 ghost { from std.Bool use cond };
-ghost { from RattleFloats.Value use fl, IsFinite, val };
-ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised, Is-time as Is_time };
 ghost { from Rattle.fast.specs.PlainClause use lasted };
 ghost { from Rattle.pairs.specs use size };
 ghost { use Rattle.fast.specs.Clause as Clause };
@@ -255,6 +255,10 @@ fn turning(start: &State, target: &State, j: f64) -> f64
         Ordinary start.now.v → Ordinary start.now.a → Ordinary target.now.v → Ordinary target.now.a → Clause.Limit j
             → Turning_up start.now.v target.now.v start.now.a target.now.a j result
     }
+    ensures plain {
+        Ordinary start.now.v → Ordinary target.now.v → j ≡ inf false
+            → IsFinite result × ((val result ≡ size (val start.now.v)) ⊎ (val result ≡ size (val target.now.v)))
+    }
 {
     let speed = most(start.v.abs(), target.v.abs());
     let bend = most(start.a.abs(), target.a.abs());
@@ -263,8 +267,17 @@ fn turning(start: &State, target: &State, j: f64) -> f64
 
 // The largest acceleration and the largest speed that a motion of the time t reaches.
 #[total]
-fn reached(start: &State, target: &State, l: &Given, t: f64) -> (f64, f64) {
-    let a = if missing(l.j_max) { l.a_max } else { least(l.a_max, climb(start.a, target.a, l.j_max, l.v_max, t)) };
+fn reached(start: &State, target: &State, l: &Given, t: f64) -> (f64, f64)
+    ensures jerk {
+        Ordinary_ends start.now target.now → Clause.Limit l.now.j_max → Allowed l.now.v_max → Allowed l.now.a_max → Modest t → val t ≼ 60000 // 1
+            → Reached_jerk start.now target.now l.now t result
+    }
+    ensures plain {
+        Ordinary start.now.v → Ordinary target.now.v → l.now.j_max ≡ inf false → Clause.Limit l.now.a_max → Modest t → val t ≼ 60000 // 1
+            → Reached_plain start.now target.now l.now t result
+    }
+{
+    let a = if missing(l.j_max) { l.a_max } else { least(climb(start.a, target.a, l.j_max, l.v_max, t), l.a_max) };
     (a, most(turning(start, target, l.j_max), reach(start.v, target.v, a, t)))
 }
 
@@ -277,7 +290,9 @@ pub fn about(start: &State, target: &State, l: &Given) -> f64 {
 
 /// Its limits, with a finite one that no motion of the time t reaches for each that is missing.
 #[total]
-pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits {
+pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits
+    ensures { Allowed l.now.v_max → Allowed l.now.a_max → Instead l.now result }
+{
     let (a, v) = reached(start, target, l, t);
     Limits {
         v_max: if missing(l.v_max) { instead(l.v_max, v) } else { l.v_max }, a_max: if missing(l.a_max) { instead(l.a_max, a) } else { l.a_max },
@@ -287,9 +302,18 @@ pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits {
 
 /// Whether those limits do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
 #[total]
-pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> (bool, bool) {
+pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> (bool, bool)
+    ensures jerk {
+        (r : _) (g : _) → Shrunk_jerk r g l.now → Clause.Limit l.now.j_max → Ordinary_ends start.now target.now → Is_time t → Instead l.now used.now
+            → result.1 ≡ true → Given_jerk result.0 g r start.now target.now (val t) used.now
+    }
+    ensures plain {
+        (r : _) (g : _) → Shrunk_plain r g l.now → l.now.j_max ≡ inf false → Clause.Limit l.now.a_max → Ordinary start.now.v → Ordinary target.now.v → Is_time t
+            → Instead l.now used.now → result.1 ≡ true → Given_plain result.0 g.v_max (val l.now.a_max) r start.now target.now (val t) used.now
+    }
+{
     let (a, v) = reached(start, target, l, t);
-    let fits = (!missing(l.a_max) || a <= used.a_max) && (!missing(l.v_max) || v <= used.v_max);
+    let fits = does(l.a_max, used.a_max, a) && does(l.v_max, used.v_max, v);
     let (a, v) = reached(start, target, l, 8.0 * t);
     (fits, !loose(l.a_max, used.a_max, a) && !loose(l.v_max, used.v_max, v))
 }
@@ -319,8 +343,7 @@ fn refusal<level l>(input: &Input, free: bool) -> Error
 /// `x` units in seconds.
 #[total]
 pub fn brought(x: f64, unit: f64) -> f64
-    ensures { (k : ℕ) → Halved unit k → IsFinite x → Said (val unit) x (to_bits result) }
-    ensures rounded { (k : ℕ) → Halved unit k → IsFinite x → value (to_bits result) ≡ fl binary64 (val x ⊠ val unit) }
+    ensures { (k : ℕ) → Halved unit k → IsFinite x → IsFinite result × Said_whole (val unit) x (to_bits result) }
 {
     x * unit
 }
