@@ -1,0 +1,575 @@
+-- The goals of src/axes.rt about numbers: whether phases fit a way, a time is the one asked for, and limits are shared on a line.
+from RattleGenerated.Prelude use ThisTarget
+mod AxesFits ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use off, operand, settled, added, both, divided, eta, multiplied, plain, product, Rounds, sizes, subtracted, u
+from Rattle.motion.crate.needs use axes-fitted-returns-goal, axes-timely-returns-goal, axes-share-returns-goal
+from Rattle.motion.crate.proofs.Reaching use near-up
+from Rattle.motion.crate.proofs.Wider use from-T, is-true, larger, size-of, two-good, two-is
+from Rattle.motion.specs.Axes use gone
+from Rattle.motion.specs use over
+from Rattle.motion.specs.Seen use Halved, Scales
+from Rattle.pairs.specs use part, power, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, canonicalize, fin, Float, inf, nan, of_bits, rounded, with_sign
+from RattleFloats.Proofs.ErrorFree use Good, mul_good
+from RattleFloats.Proofs.Patterns use Good_in_range
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from native.Rat use mul-inv, total
+from reals.Rational.RatLaws use ≤_dec
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- ---- Rounded numbers from 0 on
+
+-- r is x up to a 2⁻⁵³th and as much as an underflow takes.
+abbrev Near : Float → ℚ → Type 0
+Near r x = Good r × (𝟘 ≤ val r) × (val r ≤ x + u * x + eta) × (x ≤ val r + u * x + eta)
+
+near : (r : Float) (x : ℚ) → 𝟘 ≤ x → Rounds r x → Near r x
+near r x x0 R = let n = near-up r x x0 R in (R.0, n.0, n.1, n.2)
+
+sum-near : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+    → 𝟘 ≤ val x → 𝟘 ≤ val y → val x + val y ≤ power 900 → Near r (val x + val y)
+sum-near x y r X Y is x0 y0 most =
+    let low : 𝟘 ≤ val x + val y = lin (x0 & y0) (reify atom) unfold follows in tt in
+    near r _ low (added x y X Y r is (lin (plain _ low & most) (reify atom) unfold follows in tt))
+
+product-near : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+    → 𝟘 ≤ val x → 𝟘 ≤ val y → val x * val y ≤ power 900 → Near r (val x * val y)
+product-near x y r X Y is x0 y0 most =
+    let low : 𝟘 ≤ val x * val y = lin (x0 ✕ y0) (reify atom) unfold follows in tt in
+    near r _ low (multiplied x y X Y r is (lin (plain _ low & most) (reify atom) unfold follows in tt))
+
+-- The quotient r of x and y, which is at most K.
+quotient-near : (x y r : Float) (K : ℚ) → Good x → Good y → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
+    → 𝟘 ≤ val x → 𝟘 < val y → val x ≤ K * val y → K ≤ power 990
+    → Good r × (𝟘 ≤ val r) × (val r * val y ≤ val x + u * val x + eta * val y) × (val x ≤ val r * val y + u * val x + eta * val y) × (val r ≤ K + u * K + eta)
+quotient-near x y r K X Y is x0 y1 top K1 =
+    let y0 : 𝟘 ≤ val y = total _ _ y1 in
+    let some : ¬ (val y ≡ 𝟘) = λ e. y1 (lin e (reify atom) unfold follows in tt) in
+    let q = val x / val y in
+    let on : val y * q ≡ val x = lin (multiple (val x) (mul-inv (val y) some)) (reify atom) unfold follows in tt in
+    let q0 : 𝟘 ≤ q = cancel-low q (val y) y1 (lin (on & x0) (reify atom) unfold follows in tt) in
+    let q1 : q ≤ K = cancel-high q K (val y) y1 (lin (on & top) (reify atom) unfold follows in tt) in
+    let n = near r q q0 (divided x y X Y r is some (lin (plain _ q0 & q1 & K1) (reify atom) unfold follows in tt)) in
+    let up : 𝟘 ≤ q + u * q + eta - val r = lin n.2 (reify atom) unfold follows in tt in
+    let dn : 𝟘 ≤ val r + u * q + eta - q = lin n.3 (reify atom) unfold follows in tt in
+    (n.0, n.1, lin (up ✕ y0 & on) (reify atom) unfold follows in tt, lin (dn ✕ y0 & on) (reify atom) unfold follows in tt, lin (n.2 & q1) (reify atom) unfold follows in tt)
+  where
+    cancel-low : (q y : ℚ) → 𝟘 < y → 𝟘 ≤ y * q → 𝟘 ≤ q
+    cancel-low q y y1 h = native.Rat.stable 𝟘 q (λ no'. native.Rat.mul-pos y (neg q) y1 (λ back. no' (lin back (reify atom) unfold follows in tt)) (lin h (reify atom) unfold follows in tt))
+    cancel-high : (q K y : ℚ) → 𝟘 < y → y * q ≤ K * y → q ≤ K
+    cancel-high q K y y1 h = native.Rat.stable q K (λ no'. native.Rat.mul-pos y (q - K) y1 (λ back. no' (lin back (reify atom) unfold follows in tt)) (lin h (reify atom) unfold follows in tt))
+
+-- ---- The time
+
+below-fin : (s c : Float) → IsFinite s → F.le s c ≡ true → IsFinite c → val s ≤ val c
+below-fin s c S h C = (le_iff s c S C).0 (is-true h)
+
+between : (c x b : Float) → IsFinite c → IsFinite b → F.lt c x ≡ true → F.le x b ≡ true → IsFinite x
+between c (fin _ _ _) b C B lo hi = tt
+between (fin _ _ _) (inf true) b C B lo hi = absurd (false≢true lo)
+between c (inf false) (fin _ _ _) C B lo hi = absurd (false≢true hi)
+between (fin _ _ _) (nan _ _ _) b C B lo hi = absurd (false≢true lo)
+between (nan _ _ _) (nan _ _ _) b C B lo hi = elim C [ ]
+between (inf _) (nan _ _ _) b C B lo hi = elim C [ ]
+between c (inf false) (nan _ _ _) C B lo hi = elim B [ ]
+between c (inf false) (inf _) C B lo hi = elim B [ ]
+between (nan _ _ _) (inf true) b C B lo hi = elim C [ ]
+between (inf _) (inf true) b C B lo hi = elim C [ ]
+
+equal-fin : (s t : Float) → IsFinite s → F.eq s t ≡ true → IsFinite t
+equal-fin (fin _ _ _) (fin _ _ _) S h = tt
+equal-fin (fin _ _ _) (inf _) S h = absurd (false≢true h)
+equal-fin (fin _ _ _) (nan _ _ _) S h = absurd (false≢true h)
+equal-fin (nan _ _ _) t S h = elim S [ ]
+equal-fin (inf _) t S h = elim S [ ]
+
+END : Float
+END = of_bits binary64 4664419145851338752
+
+LATE : Float
+LATE = of_bits binary64 4664419695607152640
+
+EARLY : Float
+EARLY = of_bits binary64 866636436678541900
+
+SHARE : Float
+SHARE = of_bits binary64 4422534834077827072
+
+end-is : val END ≡ 14001 // 2
+unfolding END
+end-is = unfold val computes in refl
+
+late-is : val LATE ≡ nat 7001
+unfolding LATE
+late-is = unfold val computes in refl
+
+early-is : part 900 ≤ val EARLY
+unfolding EARLY
+early-is = unfold val computes in tt
+
+share-is : val SHARE ≡ part 41
+unfolding SHARE
+share-is = unfold val computes in refl
+
+share-good : Good SHARE
+unfolding SHARE F.fits
+share-good = (tt, tt)
+
+pub axes-timely-returns {𝓁} : axes-timely-returns-goal {𝓁}
+unfolding END LATE EARLY SHARE
+axes-timely-returns k S s0 said =
+    let s = k.args.s in
+    let t = k.args.time in
+    elim k.after-if-s-le.branch [
+      | inr w ↦ absurd (false≢true (sym w.value-is ∙ said))
+      | inl w ↦
+        let low = below-fin s END S w.if-s-le.is tt in
+        let last : val s ≤ nat 7001 - part 20 = lin (low & end-is) (reify atom) unfold follows in tt in
+        elim w.after-if-s-time.branch [
+          | inl e ↦
+            let T' = equal-fin s t S e.if-s-time.is in
+            let is = (eq_iff s t S T').0 (is-true e.if-s-time.is) in
+            (T', (lin (is & s0) (reify atom) unfold follows in tt, lin (is & s0) (reify atom) unfold follows in tt), last)
+          | inr e ↦
+            let T' = between EARLY t LATE tt tt e.if-time-gt.is e.if-time-le.is in
+            let lo = total _ _ ((lt_iff EARLY t tt T').0 (is-true e.if-time-gt.is)) in
+            let hi = (le_iff t LATE T' tt).0 (is-true e.if-time-le.is) in
+            let t0 : 𝟘 ≤ val t = lin (lo & early-is) (reify atom) unfold follows in tt in
+            let d-most : size (val s - val t) ≤ power 900 = both _ _ (lin (last & t0) (reify atom) unfold follows in tt) (lin (s0 & hi & late-is) (reify atom) unfold follows in tt) in
+            let dn = subtracted s t (S, k.ranges.s.0) (T', k.ranges.time.0) e.sub.result e.sub.ensures.value (lin d-most (reify atom) unfold follows in tt) in
+            let D = size-of e.sub.result e.abs.result dn.0.0 e.abs.ensures.value in
+            let p : val t * val SHARE ≡ part 41 * val t = lin (multiple (val t) share-is) (reify atom) unfold follows in tt in
+            let mn = product-near t SHARE e.mul.result (T', k.ranges.time.0) share-good e.mul.ensures.value t0 (lin share-is (reify atom) unfold follows in tt) (lin (p & hi & late-is) (reify atom) unfold follows in tt) in
+            let h = (le_iff _ _ D.0 mn.0.0).0 (is-true e.if-abs-mul.is) in
+            let (a, b, c) = sizes (val s - val t) in
+            let (a', b', _) = sizes (val e.sub.result - (val s - val t)) in
+            let (a'', b'', _) = sizes (val e.sub.result) in
+            let far : size (val s - val t) ≤ size (val e.sub.result) + u * size (val s - val t) + eta =
+                  both _ _ (lin (dn.1 & a' & b' & a'' & b'') (reify atom) unfold follows in tt) (lin (dn.1 & a' & b' & a'' & b'') (reify atom) unfold follows in tt) in
+            let it : size (val s - val t) ≤ part 40 * val t = lin (far & D.1 & h & mn.2 & p & lo & early-is) (reify atom) unfold follows in tt in
+            (T', (lin (it & b) (reify atom) unfold follows in tt, lin (it & a) (reify atom) unfold follows in tt), last)
+        ]
+    ]
+
+-- ---- The way of the phases
+
+-- A little more than a rounding, for numbers from 2⁻³⁷⁰ on.
+v : ℚ
+v = part 53 + part 90
+
+abbrev Beside : (r x : ℚ) → ℚ → Type 0
+Beside r x k = (r ≤ x + k * x) × (x ≤ r + k * x)
+
+relative : (r : Float) (x : ℚ) → part 370 ≤ x → Near r x → Beside (val r) x v
+unfolding v
+relative r x low (_, _, hi, lo) = (lin (hi & low) (reify atom) unfold follows in tt, lin (lo & low) (reify atom) unfold follows in tt)
+
+-- How far the phases R, H, R, C, R, H, R go at the rate J, from what each step of the division tells.
+went : (D R H C q1 S1 q2 S3 J : ℚ) → 𝟘 ≤ D → part 366 ≤ R → R ≤ nat 2048 → 𝟘 ≤ H → H ≤ nat 4096 → 𝟘 ≤ C → C ≤ nat 8192
+    → (𝟘 ≤ q1) × (q1 * R ≤ D + u * D + eta * R) × (D ≤ q1 * R + u * D + eta * R)
+    → Beside S1 (R + H) v
+    → (𝟘 ≤ q2) × (q2 * S1 ≤ q1 + u * q1 + eta * S1) × (q1 ≤ q2 * S1 + u * q1 + eta * S1)
+    → Beside S3 (nat 2 * R + H + C) (nat 3 * v + part 100)
+    → (𝟘 ≤ J) × (J * S3 ≤ q2 + u * q2 + eta * S3) × (q2 ≤ J * S3 + u * q2 + eta * S3)
+    → (gone J R H C ≤ D + part 53 * nat 10 * D + part 1035) × (D ≤ gone J R H C + part 53 * nat 10 * D + part 1035)
+unfolding v
+went D R H C q1 S1 q2 S3 J D0 R0 R1 H0 H1 C0 C1 (q10, a1, a2) (b1, b2) (q20, c1, c2) (d1, d2) (J0, e1, e2) =
+    let r0 : 𝟘 ≤ R = lin R0 (reify atom) unfold follows in tt in
+    let W = R + H in
+    let L = nat 2 * R + H + C in
+    let W0 : 𝟘 ≤ W = lin (r0 & H0) (reify atom) unfold follows in tt in
+    let L0 : 𝟘 ≤ L = lin (r0 & H0 & C0) (reify atom) unfold follows in tt in
+    let RW0 : 𝟘 ≤ R * W = lin (r0 ✕ W0) (reify atom) unfold follows in tt in
+    let g1 : 𝟘 ≤ nat 2048 - R = lin R1 (reify atom) unfold follows in tt in
+    let g2 : 𝟘 ≤ nat 6144 - W = lin (R1 & H1) (reify atom) unfold follows in tt in
+    let g3 : 𝟘 ≤ nat 16384 - L = lin (R1 & H1 & C1) (reify atom) unfold follows in tt in
+    let RW1 : R * W ≤ nat 12582912 = lin (g1 ✕ W0 & g2) (reify atom) unfold follows in tt in
+    let g12 : 𝟘 ≤ nat 12582912 - R * W = lin RW1 (reify atom) unfold follows in tt in
+    -- J L and q2
+    let k3 = nat 3 * v + part 100 in
+    let u1 : 𝟘 ≤ S3 + k3 * L - L = lin d2 (reify atom) unfold follows in tt in
+    let u2 : 𝟘 ≤ L + k3 * L - S3 = lin d1 (reify atom) unfold follows in tt in
+    let A1 : J * L ≤ q2 + u * q2 + k3 * (J * L) + part 1059 = lin (J0 ✕ u1 & e1 & u2 & g3 & L0) (reify atom) unfold follows in tt in
+    let A2 : q2 ≤ J * L + k3 * (J * L) + u * q2 + part 1059 = lin (J0 ✕ u2 & e2 & u2 & g3 & L0) (reify atom) unfold follows in tt in
+    -- q2 W and q1
+    let w1 : 𝟘 ≤ S1 + v * W - W = lin b2 (reify atom) unfold follows in tt in
+    let w2 : 𝟘 ≤ W + v * W - S1 = lin b1 (reify atom) unfold follows in tt in
+    let B1 : q2 * W ≤ q1 + u * q1 + v * (q2 * W) + part 1061 = lin (q20 ✕ w1 & c1 & w2 & g2 & W0) (reify atom) unfold follows in tt in
+    let B2 : q1 ≤ q2 * W + v * (q2 * W) + u * q1 + part 1061 = lin (q20 ✕ w2 & c2 & w2 & g2 & W0) (reify atom) unfold follows in tt in
+    -- all of it
+    let X = gone J R H C in
+    let Y = q2 * W * R in
+    let Z = q1 * R in
+    let a1' : 𝟘 ≤ q2 + u * q2 + k3 * (J * L) + part 1059 - J * L = lin A1 (reify atom) unfold follows in tt in
+    let a2' : 𝟘 ≤ J * L + k3 * (J * L) + u * q2 + part 1059 - q2 = lin A2 (reify atom) unfold follows in tt in
+    let b1' : 𝟘 ≤ q1 + u * q1 + v * (q2 * W) + part 1061 - q2 * W = lin B1 (reify atom) unfold follows in tt in
+    let b2' : 𝟘 ≤ q2 * W + v * (q2 * W) + u * q1 + part 1061 - q1 = lin B2 (reify atom) unfold follows in tt in
+    let C1' : X ≤ Y + u * Y + k3 * X + nat 12582912 * part 1059 = lin (a1' ✕ RW0 & RW1) (reify atom) unfold follows in tt in
+    let C2' : Y ≤ X + k3 * X + u * Y + nat 12582912 * part 1059 = lin (a2' ✕ RW0 & RW1) (reify atom) unfold follows in tt in
+    let D1 : Y ≤ Z + u * Z + v * Y + part 1050 = lin (b1' ✕ r0 & R1) (reify atom) unfold follows in tt in
+    let D2 : Z ≤ Y + v * Y + u * Z + part 1050 = lin (b2' ✕ r0 & R1) (reify atom) unfold follows in tt in
+    let X0 : 𝟘 ≤ X = lin (J0 ✕ L0 ✕ RW0) (reify atom) unfold follows in tt in
+    let Y0 : 𝟘 ≤ Y = lin (q20 ✕ RW0) (reify atom) unfold follows in tt in
+    let Z0 : 𝟘 ≤ Z = lin (q10 ✕ r0) (reify atom) unfold follows in tt in
+    (lin (C1' & D1 & a1 & R1 & X0 & Y0 & Z0 & D0) (reify atom) unfold follows in tt, lin (C2' & D2 & a2 & R1 & X0 & Y0 & Z0 & D0) (reify atom) unfold follows in tt)
+
+-- ---- Whether they fit
+
+LONG : Float
+LONG = of_bits binary64 4831355200913801216
+
+SHORT : Float
+SHORT = of_bits binary64 2961130568675457522
+
+RAMP : Float
+RAMP = of_bits binary64 4656722014701092864
+
+HOLD : Float
+HOLD = of_bits binary64 4661225614328463360
+
+CRUISE : Float
+CRUISE = of_bits binary64 4665729213955833856
+
+RATE : Float
+RATE = of_bits binary64 4816244402031689728
+
+MORE : Float
+MORE = of_bits binary64 4607182418800017412
+
+TWO : Float
+TWO = of_bits binary64 4611686018427387904
+
+ZERO : Float
+ZERO = of_bits binary64 0
+
+long-is : val LONG ≤ nat (2 ^ 50)
+unfolding LONG
+long-is = unfold val computes in tt
+
+short-is : part 366 ≤ val SHORT
+unfolding SHORT
+short-is = unfold val computes in tt
+
+ramp-is : val RAMP ≡ nat 2048
+unfolding RAMP
+ramp-is = unfold val computes in refl
+
+hold-is : val HOLD ≡ nat 4096
+unfolding HOLD
+hold-is = unfold val computes in refl
+
+cruise-is : val CRUISE ≡ nat 8192
+unfolding CRUISE
+cruise-is = unfold val computes in refl
+
+rate-is : val RATE ≤ nat (2 ^ 47)
+unfolding RATE
+rate-is = unfold val computes in tt
+
+more-is : (𝟘 ≤ val MORE) × (val MORE ≤ nat 1 + part 50)
+unfolding MORE
+more-is = (unfold val computes in tt, unfold val computes in tt)
+
+more-good : Good MORE
+unfolding MORE F.fits
+more-good = (tt, tt)
+
+zero-is : val ZERO ≡ 𝟘
+unfolding ZERO
+zero-is = unfold val computes in refl
+
+-- What the comparisons at the start say of a length.
+inside : (lo x hi : Float) → IsFinite lo → IsFinite hi → F.le lo x ≡ true → F.le x hi ≡ true → IsFinite x × (val lo ≤ val x) × (val x ≤ val hi)
+inside lo x hi L H a b =
+    let X = middle lo x hi L H a b in
+    (X, (le_iff lo x L X).0 (is-true a), (le_iff x hi X H).0 (is-true b))
+  where
+    middle : (lo x hi : Float) → IsFinite lo → IsFinite hi → F.le lo x ≡ true → F.le x hi ≡ true → IsFinite x
+    middle lo (fin _ _ _) hi L H a b = tt
+    middle (fin _ _ _) (inf true) hi L H a b = absurd (false≢true a)
+    middle lo (inf false) (fin _ _ _) L H a b = absurd (false≢true b)
+    middle (fin _ _ _) (nan _ _ _) hi L H a b = absurd (false≢true a)
+    middle lo (inf false) (nan _ _ _) L H a b = elim H [ ]
+    middle lo (inf false) (inf _) L H a b = elim H [ ]
+    middle (nan _ _ _) x hi L H a b = elim L [ ]
+    middle (inf _) x hi L H a b = elim L [ ]
+
+-- The smaller one of two numbers.
+smaller : (x y r : Float) → IsFinite x → IsFinite y → r ≡ cond (F.lt x y) x y → (val r ≤ val x) × (val r ≤ val y) × ((r ≡ x) ⊎ (r ≡ y))
+smaller x y r X Y is = of (F.lt x y) refl
+  where
+    of : (b : Bool) → F.lt x y ≡ b → (val r ≤ val x) × (val r ≤ val y) × ((r ≡ x) ⊎ (r ≡ y))
+    of true h =
+        let e : r ≡ x = is ∙ ap (λ b. cond b x y) h in
+        (lin (ap val e) (reify atom) unfold follows in tt, lin (ap val e & total _ _ ((lt_iff x y X Y).0 (is-true h))) (reify atom) unfold follows in tt, inl e)
+    of false h =
+        let e : r ≡ y = is ∙ ap (λ b. cond b x y) h in
+        let back : val y ≤ val x = native.Rat.stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff x y X Y).1 no'))) in
+        (lin (ap val e & back) (reify atom) unfold follows in tt, lin (ap val e) (reify atom) unfold follows in tt, inr e)
+
+-- The limits that the jerk J keeps, from the products that the program compares: P is J R, W the sum of R and H, and Q is P W.
+kept-rate : (J R A P : ℚ) → 1 // (2 ^ 21) ≤ A → (P ≤ A) → (J * R ≤ P + u * (J * R) + eta) → J * R ≤ A + A * (5 // (2 ^ 53))
+kept-rate J R A P low h near' = lin (low & h & near') (reify atom) unfold follows in tt
+
+kept-speed : (J R H V P W Q : ℚ) → 1 // (2 ^ 21) ≤ V → 𝟘 ≤ J → 𝟘 ≤ R → 𝟘 ≤ H → R + H ≤ nat 6144 → 𝟘 ≤ P → 𝟘 ≤ W → Q ≤ V
+    → (J * R ≤ P + u * (J * R) + eta) → Beside W (R + H) v → (P * W ≤ Q + u * (P * W) + eta) → J * R * (R + H) ≤ V + V * (5 // (2 ^ 53))
+unfolding v
+kept-speed J R H V P W Q low J0 R0 H0 top P0 W0 h p-near (w1, w2) q-near =
+    let S0 : 𝟘 ≤ R + H = lin (R0 & H0) (reify atom) unfold follows in tt in
+    let a : 𝟘 ≤ P + u * (J * R) + eta - J * R = lin p-near (reify atom) unfold follows in tt in
+    let b : 𝟘 ≤ W + v * (R + H) - (R + H) = lin w2 (reify atom) unfold follows in tt in
+    let c : J * R * (R + H) ≤ P * (R + H) + u * (J * R * (R + H)) + eta * nat 6144 = lin (a ✕ S0 & top) (reify atom) unfold follows in tt in
+    let d : P * (R + H) ≤ P * W + v * (P * (R + H)) = lin (P0 ✕ b) (reify atom) unfold follows in tt in
+    let X0 : 𝟘 ≤ J * R * (R + H) = lin (J0 ✕ R0 ✕ S0) (reify atom) unfold follows in tt in
+    let Y0 : 𝟘 ≤ P * (R + H) = lin (P0 ✕ S0) (reify atom) unfold follows in tt in
+    let Z0 : 𝟘 ≤ P * W = lin (P0 ✕ W0) (reify atom) unfold follows in tt in
+    lin (c & d & q-near & h & low & X0 & Y0 & Z0) (reify atom) unfold follows in tt
+
+pub axes-fitted-returns {𝓁} : axes-fitted-returns-goal {𝓁}
+unfolding v LONG SHORT RAMP HOLD CRUISE RATE MORE TWO ZERO
+axes-fitted-returns k j said =
+    let (Df, D0, LV, LA, LJ) = k.requires in
+    let g = k.ranges in
+    let d = k.args.d in
+    let r = k.args.l.now.ramp in
+    let h = k.args.l.now.hold in
+    let c = k.args.l.now.cruise in
+    let m = k.args.limits.now in
+    elim k.after-if-d-le.branch [
+      | inr w ↦ absurd (false≢true (sym w.sized-is ∙ k.if-not-sized.is))
+      | inl w ↦
+        let D1 : val d ≤ nat (2 ^ 50) = lin (below-fin d LONG Df w.if-d-le.is tt & long-is) (reify atom) unfold follows in tt in
+        let (Rf, r1, r2) = inside SHORT r RAMP tt tt w.if-ramp-ge.is w.if-ramp-le.is in
+        let (Hf, h1, h2) = inside ZERO h HOLD tt tt w.if-hold-ge0.is w.if-hold-le.is in
+        let (Cf, c1, c2) = inside ZERO c CRUISE tt tt w.if-cruise-ge0.is w.if-cruise-le.is in
+        let R1 : part 366 ≤ val r = lin (r1 & short-is) (reify atom) unfold follows in tt in
+        let R2 : val r ≤ nat 2048 = lin (r2 & ramp-is) (reify atom) unfold follows in tt in
+        let H1 : 𝟘 ≤ val h = lin (h1 & zero-is) (reify atom) unfold follows in tt in
+        let H2 : val h ≤ nat 4096 = lin (h2 & hold-is) (reify atom) unfold follows in tt in
+        let C1 : 𝟘 ≤ val c = lin (c1 & zero-is) (reify atom) unfold follows in tt in
+        let C2 : val c ≤ nat 8192 = lin (c2 & cruise-is) (reify atom) unfold follows in tt in
+        let R0 : 𝟘 ≤ val r = lin R1 (reify atom) unfold follows in tt in
+        let r-some : 𝟘 < val r = λ back. nothing (lin (back & R1) (reify atom) unfold follows in tt) in
+        let rg : Good r = (Rf, g.l-ramp.0) in
+        let hg : Good h = (Hf, g.l-hold.0) in
+        let cg : Good c = (Cf, g.l-cruise.0) in
+        -- the way divided by the lengths
+        let (Q1, q10, a1, a2, q1-most) = quotient-near d r k.div.result (power 420) (Df, g.d.0) rg k.div.ensures.value D0 r-some (lin (D1 & R1) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+        let s1 = sum-near r h k.add.result rg hg k.add.ensures.value R0 H1 (lin (R2 & H2) (reify atom) unfold follows in tt) in
+        let S1 = relative _ (val r + val h) (lin (R1 & H1) (reify atom) unfold follows in tt) s1 in
+        let S1-low : part 367 ≤ val k.add.result = lin (S1.1 & R1 & H1) (reify atom) unfold follows in tt in
+        let (Q2, q20, b1, b2, _) = quotient-near k.div.result k.add.result k.div-rate.result (power 800) Q1 s1.0 k.div-rate.ensures.value q10
+              (λ back. nothing (lin (back & S1-low) (reify atom) unfold follows in tt)) (lin (q1-most & S1-low) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+        let q2-most : val k.div-rate.result ≤ nat (2 ^ 47) = lin (below-fin _ RATE Q2.0 k.if-not-rate-le.is tt & rate-is) (reify atom) unfold follows in tt in
+        let two : val TWO * val r ≡ nat 2 * val r = lin (multiple (val r) two-is) (reify atom) unfold follows in tt in
+        let m1 = product-near TWO r k.mul.result two-good rg k.mul.ensures.value (lin two-is (reify atom) unfold follows in tt) R0 (lin (two & R2) (reify atom) unfold follows in tt) in
+        let s2 = sum-near k.mul.result h k.add-2.result m1.0 hg k.add-2.ensures.value m1.1 H1 (lin (m1.2 & two & R2 & H2) (reify atom) unfold follows in tt) in
+        let s3 = sum-near k.add-2.result c k.add-3.result s2.0 cg k.add-3.ensures.value s2.1 C1 (lin (s2.2 & m1.2 & two & R2 & H2 & C2) (reify atom) unfold follows in tt) in
+        let S3 : Beside (val k.add-3.result) (nat 2 * val r + val h + val c) (nat 3 * v + part 100) =
+              (lin (s3.2 & s2.2 & m1.2 & two & R1 & H1 & C1) (reify atom) unfold follows in tt, lin (s3.3 & s2.3 & m1.3 & s3.2 & s2.2 & m1.2 & two & R1 & H1 & C1) (reify atom) unfold follows in tt) in
+        let S3-low : part 366 ≤ val k.add-3.result = lin (S3.1 & R1 & H1 & C1) (reify atom) unfold follows in tt in
+        let (Q3, q30, e1, e2, _) = quotient-near k.div-rate.result k.add-3.result k.div-exact.result (power 420) Q2 s3.0 k.div-exact.ensures.value q20
+              (λ back. nothing (lin (back & S3-low) (reify atom) unfold follows in tt)) (lin (q2-most & S3-low) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+        let way = went (val d) (val r) (val h) (val c) (val k.div.result) (val k.add.result) (val k.div-rate.result) (val k.add-3.result) (val k.div-exact.result)
+              D0 R1 R2 H1 H2 C1 C2 (q10, a1, a2) S1 (q20, b1, b2) S3 (q30, e1, e2) in
+        -- the jerk
+        let J0 : 𝟘 < val k.div-exact.result = λ back. (lt_iff ZERO k.div-exact.result tt Q3.0).0 (is-true k.if-exact-gt0.is) (lin (back & zero-is) (reify atom) unfold follows in tt) in
+        let jm1 : 1 // (2 ^ 21) ≤ val m.j_max = lin LJ.1 (reify atom) unfold follows in tt in
+        let jm0 : 𝟘 ≤ val m.j_max = lin jm1 (reify atom) unfold follows in tt in
+        let jm2 : val m.j_max ≤ nat 1000000000 = total _ _ LJ.2 in
+        let gap : 𝟘 ≤ nat 1 + part 50 - val MORE = lin more-is.1 (reify atom) unfold follows in tt in
+        let M' = product-near m.j_max MORE k.mul-then-exact-gt0.result (LJ.0, g.limits-j_max.0) more-good k.mul-then-exact-gt0.ensures.value jm0 more-is.0
+              (lin (jm0 ✕ gap & jm2) (reify atom) unfold follows in tt) in
+        let past = (le_iff _ _ Q3.0 M'.0.0).0 (is-true k.if-exact-mul.is) in
+        let past' : val k.div-exact.result ≤ val m.j_max + (part 53 * (91 // 10)) * val m.j_max = lin (past & M'.2 & jm0 ✕ gap & jm1) (reify atom) unfold follows in tt in
+        let (l1, l2, which) = smaller _ _ k.least-jerk.result Q3.0 LJ.0 k.least-jerk.ensures.value in
+        let J = val k.least-jerk.result in
+        let close : val k.div-exact.result ≤ J + (part 53 * (91 // 10)) * J = elim which [
+              | inl e ↦ lin (ap val e & q30) (reify atom) unfold follows in tt
+              | inr e ↦ lin (ap val e & past') (reify atom) unfold follows in tt
+            ] in
+        let Jf : IsFinite k.least-jerk.result = elim which [ | inl e ↦ subst IsFinite (sym e) Q3.0 | inr e ↦ subst IsFinite (sym e) LJ.0 ] in
+        let Jp : 𝟘 < J = elim which [ | inl e ↦ λ back. J0 (lin (back & ap val e) (reify atom) unfold follows in tt) | inr e ↦ λ back. nothing (lin (back & ap val e & jm1) (reify atom) unfold follows in tt) ] in
+        let Jl : 𝟘 ≤ J = total _ _ Jp in
+        let jg : Good k.least-jerk.result = (Jf, k.least-jerk.range.0) in
+        elim k.after-if-mul-a_max.branch [
+          | inr x ↦ absurd (none-some j (sym x.value-is ∙ said))
+          | inl x ↦
+            let is : k.least-jerk.result ≡ j = std.Option.some-injective _ _ (sym x.value-is ∙ said) in
+            let gapR : 𝟘 ≤ nat 2048 - val r = lin R2 (reify atom) unfold follows in tt in
+            let JR : J * val r ≤ nat (2 ^ 50) = lin (Jl ✕ gapR & l2 & jm2) (reify atom) unfold follows in tt in
+            let P = product-near _ r k.mul-2.result jg rg k.mul-2.ensures.value Jl R0 (lin JR (reify atom) unfold follows in tt) in
+            let P' = product-near _ r x.mul-then-mul-a_max.result jg rg x.mul-then-mul-a_max.ensures.value Jl R0 (lin JR (reify atom) unfold follows in tt) in
+            let W = sum-near r h x.add-then-mul-a_max.result rg hg x.add-then-mul-a_max.ensures.value R0 H1 (lin (R2 & H2) (reify atom) unfold follows in tt) in
+            let Wn = relative _ (val r + val h) (lin (R1 & H1) (reify atom) unfold follows in tt) W in
+            let Pm : 𝟘 ≤ nat (2 ^ 51) - val x.mul-then-mul-a_max.result = lin (P'.2 & JR) (reify atom) unfold follows in tt in
+            let Wm : val x.add-then-mul-a_max.result ≤ nat 8192 = lin (Wn.0 & R2 & H2) (reify atom) unfold follows in tt in
+            let Q = product-near _ _ x.mul-then-mul-a_max-2.result P'.0 W.0 x.mul-then-mul-a_max-2.ensures.value P'.1 W.1 (lin (Pm ✕ W.1 & Wm) (reify atom) unfold follows in tt) in
+            let ha = (le_iff _ _ P.0.0 LA.0).0 (is-true x.if-mul-a_max.is) in
+            let hv = (le_iff _ _ Q.0.0 LV.0).0 (is-true x.if-mul-v_max.is) in
+            let A = kept-rate J (val r) (val m.a_max) (val k.mul-2.result) (lin LA.1 (reify atom) unfold follows in tt) ha P.3 in
+            let V = kept-speed J (val r) (val h) (val m.v_max) (val x.mul-then-mul-a_max.result) (val x.add-then-mul-a_max.result) (val x.mul-then-mul-a_max-2.result)
+                  (lin LV.1 (reify atom) unfold follows in tt) Jl R0 H1 (lin (R2 & H2) (reify atom) unfold follows in tt) P'.1 W.1 hv P'.3 Wn Q.3 in
+            let B = val r * (val r + val h) * (nat 2 * val r + val h + val c) in
+            let s0 : 𝟘 ≤ val r + val h = lin (R0 & H1) (reify atom) unfold follows in tt in
+            let l0 : 𝟘 ≤ nat 2 * val r + val h + val c = lin (R0 & H1 & C1) (reify atom) unfold follows in tt in
+            let B0 : 𝟘 ≤ B = lin (R0 ✕ s0 ✕ l0) (reify atom) unfold follows in tt in
+            let g1 : 𝟘 ≤ val k.div-exact.result - J = lin l1 (reify atom) unfold follows in tt in
+            let g2 : 𝟘 ≤ J + (part 53 * (91 // 10)) * J - val k.div-exact.result = lin close (reify atom) unfold follows in tt in
+            let up : gone J (val r) (val h) (val c) ≤ gone (val k.div-exact.result) (val r) (val h) (val c) = lin (g1 ✕ B0) (reify atom) unfold follows in tt in
+            let dn : gone (val k.div-exact.result) (val r) (val h) (val c) ≤ gone J (val r) (val h) (val c) + (part 53 * (91 // 10)) * gone J (val r) (val h) (val c) = lin (g2 ✕ B0) (reify atom) unfold follows in tt in
+            let G0 : 𝟘 ≤ gone J (val r) (val h) (val c) = lin (Jl ✕ B0) (reify atom) unfold follows in tt in
+            subst (λ j. Rattle.motion.specs.Axes.Fits-in d r h c m j) is
+              ((Jf, Jp, l2), (Rf, R0), (Hf, H1), (Cf, C1), A, V, (lin (way.1 & up & dn & D0 & G0) (reify atom) unfold follows in tt, lin (way.0 & up & D0) (reify atom) unfold follows in tt))
+        ]
+    ]
+  where
+    nothing : (1 // 1) ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+    none-some : (x : Float) → RattleGenerated.Prelude.None ≡ RattleGenerated.Prelude.Some x → ⊥
+    none-some x h = std.Option.none-ne-some x h
+
+-- ---- The limits on a line
+
+-- A product up to the largest numbers.
+product-wide : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+    → 𝟘 ≤ val x → 𝟘 ≤ val y → val x * val y ≤ nat (2 ^ 1020) → Near r (val x * val y)
+product-wide x y r X Y is x0 y0 most =
+    let low : 𝟘 ≤ val x * val y = lin (x0 ✕ y0) (reify atom) unfold follows in tt in
+    let (G, e) = mul_good x y X Y (lin (plain _ low & most) (reify atom) unfold follows in tt) in
+    let same = settled r _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) G in
+    let near' : size (val (F.mul binary64 x y) - val x * val y) ≤ u * size (val x * val y) + eta =
+          subst (λ z. size (z - val x * val y) ≤ u * size (val x * val y) + eta) (sym e) (off _) in
+    near r _ low (subst (λ z. Rounds z (val x * val y)) (sym same) (G, near'))
+
+LITTLE : Float
+LITTLE = of_bits binary64 4336966441157787648
+
+little-is : val LITTLE ≡ part 60
+unfolding LITTLE
+little-is = unfold val computes in refl
+
+little-halved : Halved LITTLE 60
+unfolding LITTLE
+little-halved = (omega, tt, lin (little-is) (reify atom) unfold follows in tt)
+
+-- What a comparison with 2⁶⁰ d says.
+grown : (d y : Float) → Scales d LITTLE 1 y → IsFinite y → val y ≡ nat (2 ^ 60) * val d
+grown d y scales Y = elim (scales (nat (2 ^ 60)) (inl (60, little-halved, refl)) Y).1 [
+    | inl e ↦ e
+    | inr (h, _, _) ↦ absurd (not-half (subst (λ x. x ≤ 1 // 1) (sym h) (lin tt (reify atom) unfold follows in tt)))
+  ]
+  where
+    not-half : nat (2 ^ 60) ≤ 1 // 1 → ⊥
+    not-half h = lin h (reify atom) unfold follows in tt
+
+from-bottom : (y way : Float) → IsFinite way → F.le ZERO y ≡ true → F.lt y way ≡ true → IsFinite y
+unfolding ZERO
+from-bottom (fin _ _ _) way W a b = tt
+from-bottom (inf true) way W a b = absurd (false≢true a)
+from-bottom (inf false) (fin _ _ _) W a b = absurd (false≢true b)
+from-bottom (inf false) (inf _) W a b = elim W [ ]
+from-bottom (inf false) (nan _ _ _) W a b = elim W [ ]
+from-bottom (nan _ _ _) way W a b = absurd (false≢true a)
+
+Within : (l d way all r : Float) → Type 0
+Within l d way all r = Limit r × (val r ≤ val all) × (val r * val d ≤ over 3 (2 ^ 53) (val l) * val way)
+
+-- The smaller one of two limits.
+least-limit : (all y r : Float) → Limit all → IsFinite y → 4722366482869645 // 4722366482869645213696 ≤ val y → r ≡ cond (F.lt all y) all y → Limit r × (val r ≤ val all) × (val r ≤ val y)
+least-limit all y r A Y low is =
+    let (a, b, which) = smaller all y r A.0 Y is in
+    (elim which [
+       | inl e ↦ subst Limit (sym e) A
+       | inr e ↦ (subst IsFinite (sym e) Y, lin (low & ap val e) (reify atom) unfold follows in tt, λ back. A.2 (lin (back & a) (reify atom) unfold follows in tt))
+     ], a, b)
+
+pub axes-share-returns {𝓁} : axes-share-returns-goal {𝓁}
+unfolding LITTLE ZERO Within
+axes-share-returns k =
+    let (L, A, Df, Wf, d0, dw) = k.requires in
+    let l = k.args.limit in
+    let d = k.args.d in
+    let way = k.args.way in
+    let all = k.args.all in
+    let L0 : 𝟘 ≤ val l = lin L.1 (reify atom) unfold follows in tt in
+    let L1 : 𝟘 ≤ val l - 1 // (2 ^ 21) = lin L.1 (reify atom) unfold follows in tt in
+    let w0 : 𝟘 ≤ val way = lin (d0 & dw) (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ val way - val d = lin dw (reify atom) unfold follows in tt in
+    let plenty : (r : ℚ) → 𝟘 ≤ r → r ≤ val l → r * val d ≤ over 3 (2 ^ 53) (val l) * val way =
+          λ r r0 h. let g : 𝟘 ≤ val l - r = lin h (reify atom) unfold follows in tt in lin (g ✕ d0 & L0 ✕ gap & L0 ✕ w0) (reify atom) unfold follows in tt in
+    let done : (r : Float) → Limit r × (val r ≤ val all) × (val r ≤ val l) → Within l d way all r =
+          λ r h. (h.0, h.1, plenty (val r) (lin h.0.1 (reify atom) unfold follows in tt) h.2) in
+    elim k.if-d-way.branch [
+      | inl w ↦ subst (Within l d way all) (sym w.value-is) (done _ (least-limit all l _ A L.0 L.1 w.least.ensures.value))
+      | inr w ↦ subst (Within l d way all) (sym w.value-is) (elim w.after-if-far-ge0.branch [
+          | inl x ↦ subst (Within l d way all) (sym x.value-is) (
+              let Y = from-bottom k.over-far.result way Wf x.if-far-ge0.is x.if-far-way.is in
+              let is = grown d k.over-far.result k.over-far.ensures.value Y in
+              let less = total _ _ ((lt_iff _ way Y Wf).0 (is-true x.if-far-way.is)) in
+              let a1 : 𝟘 ≤ nat 1000000000 - val all = lin (total _ _ A.2) (reify atom) unfold follows in tt in
+              (A, lin tt (reify atom) unfold follows in tt, lin (a1 ✕ d0 & less & is & L1 ✕ w0 & L0 ✕ w0) (reify atom) unfold follows in tt))
+          | inr x ↦ subst (Within l d way all) (sym x.value-is) (
+              let few : (val way ≤ nat (2 ^ 60) * val d) ⊎ (nat (2 ^ 40) ≤ val d) = elim (≤_dec (nat (2 ^ 40)) (val d)) [
+                    | inl big ↦ inr big
+                    | inr no' ↦
+                      let small : val d ≤ nat (2 ^ 40) = total _ _ no' in
+                      let p0 : 𝟘 ≤ nat (2 ^ 60) * val d = lin d0 (reify atom) unfold follows in tt in
+                      let Y = k.over-far.ensures.full 60 little-halved Df (lin (plain _ p0 & small) (reify atom) unfold follows in tt) in
+                      let is = grown d k.over-far.result k.over-far.ensures.value Y in
+                      let up : F.le ZERO k.over-far.result ≡ true = from-T _ ((le_iff ZERO _ tt Y).1 (lin (is & zero-is & d0) (reify atom) unfold follows in tt)) in
+                      inl (elim x.not-then-far-ge0.branch [
+                        | inl z ↦ absurd (false≢true (sym z.if-far-ge0.is ∙ up))
+                        | inr z ↦
+                          let not-less : val way ≤ val k.over-far.result = native.Rat.stable _ _ (λ no'. false≢true (sym z.if-far-way.is ∙ from-T _ ((lt_iff _ way Y Wf).1 no'))) in
+                          lin (not-less & is) (reify atom) unfold follows in tt
+                      ])
+                  ] in
+              let d1 : 𝟘 < val d = λ back. false≢true (sym w.if-d-way.is ∙ from-T _ ((eq_iff d way Df Wf).1 (elim few [
+                    | inl h ↦ native.Rat.≤_antisymm _ _ dw (lin (h & back & d0) (reify atom) unfold follows in tt)
+                    | inr h ↦ absurd (no-way (lin (h & back) (reify atom) unfold follows in tt))
+                  ]))) in
+              let dg : Good d = (Df, k.ranges.d.0) in
+              let wg : Good way = (Wf, k.ranges.way.0) in
+              let last = (Good_in_range way wg).1 in
+              let top : val way ≤ nat (2 ^ 985) * val d = elim few [ | inl h ↦ lin (h & d0) (reify atom) unfold follows in tt | inr h ↦ lin (h & last) (reify atom) unfold follows in tt ] in
+              let (Q, q0, q1, q2, q3) = quotient-near way d x.div.result (nat (2 ^ 985)) wg dg x.div.ensures.value w0 d1 top (lin tt (reify atom) unfold follows in tt) in
+              let q-gap : 𝟘 ≤ nat (2 ^ 986) - val x.div.result = lin q3 (reify atom) unfold follows in tt in
+              let P = product-wide l x.div.result x.mul.result (L.0, k.ranges.limit.0) Q x.mul.ensures.value L0 q0 (lin (L0 ✕ q-gap & total _ _ L.2) (reify atom) unfold follows in tt) in
+              let (m1, m2, which) = larger l x.mul.result x.most.result x.most.ensures.value P.0.0 P.1 (elim (which-of (F.lt l x.mul.result)) [
+                    | inl e ↦ subst IsFinite (sym (x.most.ensures.value ∙ ap (λ b. cond b x.mul.result l) e)) P.0.0
+                    | inr e ↦ subst IsFinite (sym (x.most.ensures.value ∙ ap (λ b. cond b x.mul.result l) e)) L.0
+                  ]) in
+              let M : IsFinite x.most.result = elim which [ | inl e ↦ subst IsFinite (sym e) L.0 | inr e ↦ subst IsFinite (sym e) P.0.0 ] in
+              let it = least-limit all x.most.result _ A M (lin (m1 & L.1) (reify atom) unfold follows in tt) x.least-else-far-ge0.ensures.value in
+              elim which [
+                | inl e ↦ done _ (it.0, it.1, lin (it.2 & ap val e) (reify atom) unfold follows in tt)
+                | inr e ↦
+                  let g : 𝟘 ≤ val x.mul.result - val x.least-else-far-ge0.result = lin (it.2 & ap val e) (reify atom) unfold follows in tt in
+                  let p-gap : 𝟘 ≤ val l * val x.div.result + u * (val l * val x.div.result) + eta - val x.mul.result = lin P.2 (reify atom) unfold follows in tt in
+                  let q-low : 𝟘 ≤ val way + u * val way + eta * val d - val x.div.result * val d = lin q1 (reify atom) unfold follows in tt in
+                  let a : val x.mul.result * val d ≤ (nat 1 + u) * (val l * val x.div.result * val d) + eta * val d = lin (p-gap ✕ d0) (reify atom) unfold follows in tt in
+                  let b : val l * val x.div.result * val d ≤ val l * val way + u * (val l * val way) + eta * (val l * val d) = lin (q-low ✕ L0) (reify atom) unfold follows in tt in
+                  let c : val l * val d ≤ val l * val way = lin (gap ✕ L0) (reify atom) unfold follows in tt in
+                  let e' : 1 // (2 ^ 21) * val way ≤ val l * val way = lin (L1 ✕ w0) (reify atom) unfold follows in tt in
+                  (it.0, it.1, lin (g ✕ d0 & a & b & c & e' & dw & w0) (reify atom) unfold follows in tt)
+              ])
+        ])
+    ]
+  where
+    no-way : (1 // 1) ≤ 𝟘 → ⊥
+    no-way h = lin h (reify atom) unfold follows in tt
+    which-of : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+    which-of true = inl refl
+    which-of false = inr refl
