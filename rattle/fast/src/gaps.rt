@@ -737,7 +737,7 @@ fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64) ->
     requires { specs.Ready q.now × specs.One-way sign × specs.Timely time × specs.Course-of q.now sign time x.now × specs.Held-up p h × specs.Small-room end }
     ensures past { specs.Past-of q.now sign time x.now p h end result }
     ensures rate { specs.Past-rate q.now sign x.now p h end result }
-    ensures gap { specs.Past-gap q.now sign time x.now p h end result }
+    ensures gap { specs.Past-gap x.now p h end result }
 {
     let Course { span, mean, b, f, change, .. } = *x;
     // The first half and the second one take this long, with a jerk of 1.
@@ -833,18 +833,9 @@ fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -
             return false;
         }
         let r = past(q, sign, t, &x, p, h, end);
-        if !(r.z >= -x.f - 50.0 * x.span) {
+        let Some(turned) = turned_by(&x, p, h, &r, end, spare) else {
             return false;
-        }
-        // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
-        let gap = r.more - r.less - (x.change + end + 0.5 * (x.b * x.b - x.f * x.f));
-        let less = (gap + (GRAIN * r.wide + spare)) / (p + r.z);
-        let grain = GRAIN * r.long;
-        if !((gap >= 1.25 * GRAIN * r.wide + (spare + grain * grain)) & (p + x.down >= 1.125 * less) & (p + r.z >= 32.0 * grain)) {
-            return false;
-        }
-        // Its peaks are off by no more than that.
-        let turned = 5.125 * less * ((p + x.mean).abs() + (r.z - x.mean).abs() + less);
+        };
         let y = r.over + far;
         let slope = (r.slope + turned) * q.jerk;
         if !(y < 0.0) {
@@ -856,6 +847,27 @@ fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -
         t = until(t, y, slope, to);
     }
     false
+}
+
+/// How much faster the way of this row may grow than its own rate says, for one that ends no more than `end` faster than the target. None where
+/// this row surely ends no faster than that itself, or so little is left of the time that the two may differ by all of it.
+#[inline(always)]
+#[total]
+fn turned_by(x: &Course, p: f64, h: f64, r: &Past, end: f64, spare: f64) -> Option<f64>
+    requires { specs.Coursed x.now × specs.Usable x.now p h × specs.Past-gap x.now p h end r.now × specs.Small-room end × specs.Small-room spare }
+    ensures turned { (turned : _) → result ≡ Some turned → specs.Turned-by x.now p h end spare r.now turned }
+{
+    // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
+    let gap = r.more - r.less - (x.change + end + 0.5 * (x.b * x.b - x.f * x.f));
+    let wide = GRAIN * r.wide;
+    let peaks = p + r.z;
+    let less = (gap + (wide + spare)) / peaks;
+    let grain = GRAIN * r.long;
+    if !((r.z >= -x.f - 50.0 * x.span) & (gap >= 1.25 * wide + (spare + grain * grain)) & (peaks >= 32.0 * grain) & (p + x.down >= 1.125 * less)) {
+        return None;
+    }
+    // Its peaks are off by no more than that.
+    Some(5.125 * less * ((p + x.mean).abs() + (r.z - x.mean).abs() + less))
 }
 
 /// Whether the first half of a row is a peak within the limit, held only there and not far below the acceleration at the start.
