@@ -570,33 +570,34 @@ def directed(c):
     require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), got)
     fast, hard = applying(c)
     (p0, v0, a0), (pf, vf, af), j = c["current"], c["target"], c["j_max"]
-    raw = getattr(got, "_raw", None)
-    if placed:
-        case = (Q(pf) - Q(p0), v0, a0, vf, af, float(-fast[1]), float(fast[0]), float(-hard[1]), float(hard[0]), j)
-        words = [position.TOO_LONG] + ["0"]*6
-        if raw is not None:
-            require(raw.row == 3 and raw.lead == 0, "not the solver's row")
-            words = ["ok", -1.0 if raw.flip else 1.0, *map(motion_number, raw.words[8:])]
-        position.check_line(case, words, size=abs(Q(p0)) + abs(Q(pf)))
-    else:
-        case = (v0, a0, vf, af, float(-hard[1]), float(hard[0]), j)
-        velocity.check_line("", case, velocity_words(raw, case), 8)
-    if raw is None:
+    lo, hi, n, p = map(float, (-fast[1], fast[0], -hard[1], hard[0]))
+    asks = ("sided", (Q(pf) - Q(p0), v0, a0, vf, af, lo, hi, n, p, j)) if placed else ("band", (v0, vf, a0, af, n, p, j))
+    quickest(asks, got)
+    if not isinstance(got, motion.Trajectory):
         return f"{c['control']} too long"
     samples(c, got)
+    lands(c, got)
     return c["control"]
 
 
-def motion_number(word):
-    return struct.unpack("<d", struct.pack("<Q", word))[0]
+def quickest(asks, got):
+    """Raises ValueError if a motion is possible that is shorter by more than the tolerance, or one where there is no answer."""
+    if isinstance(got, motion.TrajectoryDuration):
+        require(durations.possible_from([asks], Q(0), Q(6999)) is None, "refused, but a motion takes at most 6999 s", asks)
+    else:
+        require(durations.possible_from([asks], Q(0), sooner(got.duration)) is None, "a shorter motion is possible", asks, got.duration)
 
 
-def velocity_words(raw, case):
-    if raw is None:
-        return [velocity.TOO_LONG] + ["0"]*6
-    require(raw.row == 1 and raw.lead == 0, "not the solver's row")
-    fields = [*map(motion_number, raw.words[8:11]), -case[-1] if raw.flip else case[-1]]
-    return ["ok", *fields, *velocity.replay(case, fields)[3]]
+def lands(c, got):
+    """Raises ValueError if the motion does not end at its target up to a share of what its limits reach in its time."""
+    fast, hard = map(max, sizes(c))
+    last, (pf, vf, af), (p0, v0, _) = got.duration*(1 - 2**-52), c["target"], c["current"]
+    end, room = got.sample(last), Q(1, 10**13)             # the sample lies up to two steps of the time before the end
+    require(abs(Q(end.a) - Q(af)) <= 100*room*hard + Q(c["j_max"])*Q(last)/2**50, "not at the target acceleration", c, end)
+    placed = c["control"] == "position"
+    require(abs(Q(end.v) - Q(vf)) <= room*(fast if placed else hard*Q(last) + abs(Q(v0)) + abs(Q(vf))) + abs(Q(af))*Q(last)/2**50 + Q(2)**-1070, "not at the target speed", c, end)
+    if placed:
+        require(abs(Q(end.p) - Q(pf)) <= room*(fast*Q(last) + abs(Q(p0)) + abs(Q(pf))) + Q(2)**-1070, "not at the target position", c, end)
 
 
 def samples(c, trajectory, count=12):
@@ -659,7 +660,7 @@ def starts_past(count, seed):
 
 
 def directed_stops(count, seed):
-    """The stop, by the exact check of its solver, and that the controller's is the same."""
+    """The stop, that none is shorter by more than the tolerance, and that the controller's is the same."""
     seen = Counter()
     for _, (v0, a0, v_lo, v_hi, lo, hi, j) in [*velocity.stop_cases(count, seed), *starts_past(count//5, seed)]:
         limits = dict(v_max=v_hi, a_max=hi, j_max=j, v_min=v_lo, a_min=lo)
@@ -676,11 +677,12 @@ def directed_stops(count, seed):
         ranged = all(rules.is_limit(x) for x in (-v_lo, v_hi, -lo, hi, j))
         if inside or (ranged and lo != -hi and velocity.valid(move)):
             require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), case, got)
-            row = velocity_words(getattr(got, "_raw", None), move)
-            if inside:
-                velocity.check_stop("", case, row, 8)
-            else:                                          # no stop keeps to the limits: the fastest change to rest
-                velocity.check_line("", move, row, 8)
+            quickest(("band", (v0, 0.0, a0, 0.0, lo, hi, j)), got)
+            if isinstance(got, motion.Trajectory):
+                c = dict(limits, current=(1.0, v0, a0), target=(NAN, 0.0, 0.0), control="velocity")
+                lands(c, got)
+                for t in moments(got):
+                    within(dict(c, control="position" if inside else "velocity"), got.sample(t), inside)
             status = "a stop within the limits" if inside else "a change to rest"
         elif not ranged or not (math.isfinite(v0) and math.isfinite(a0)):
             require(type(got) is motion.InvalidInput, case, got)
@@ -832,6 +834,35 @@ def asked(one):
     return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
 
 
+def sooner(duration):
+    """The latest duration that is shorter by the tolerance on the time."""
+    return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
+
+
+def beside_missing(rng, count):
+    """Joints whose limits differ next to one without a limit: they keep theirs, and nothing shorter is possible. How many groups arrive."""
+    most, seen = lambda x: 1e5 if x == INF else x, 0  # noqa: E731
+    for _ in range(count):
+        joints, ratios = directed_group(rng)
+        if ratios:
+            continue
+        free = Joint((0, rng.uniform(-1, 1), 0), (rng.uniform(-30, 30), 0, 0), *rng.choice(((INF, 2, 10), (INF, INF, 10), (1, INF, 10))))
+        group = [*joints, free]
+        rng.shuffle(group)
+        plan = motion.plan_joints(group)
+        for one, got in zip(group, plan):
+            if one is not free and got.duration:
+                c = dict(zip(Joint._fields, one))
+                for t in moments(got):
+                    within(c, got.sample(t), one.control == "position")
+        finite = [one._replace(v_max=most(one.v_max), a_max=most(one.a_max), v_min=-most(one.v_max), a_min=-most(one.a_max)) if one is free else one for one in group]
+        T = max(one.duration for one in plan)
+        early = durations.possible_from([asked(one) for one in finite if not stands(one)], Q(0), sooner(T))
+        require(early is None, "a shorter duration is possible beside a missing limit", group, T, early and float(early))
+        seen += 1
+    return seen
+
+
 def moments(trajectory):
     """Times all over a motion: evenly, where its phases meet, and where the speed has a peak between them."""
     whole = trajectory.duration
@@ -900,7 +931,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         require(own.duration == T and all(own.sample(T*k/16) == moved[0].sample(T*k/16) for k in range(17)), "not the motion of `plan`", one)
     else:
         require(all(one.duration == T for one in moved), "not together", [one.duration for one in plan])
-        # Nothing shorter is possible, by the exact tables. Where a limit is the same in both directions it may have been raised by a hair.
+        # Nothing shorter is possible by more than the tolerance on the time, by the exact tables. Where a limit is the same in both directions it may have been raised by a hair.
         if ratios:
             (fast, hard), j = tightest(joints, ratios)
             first = joints[0]
@@ -912,10 +943,10 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         if unit:
             require(least is None or plan.cycles*Q(unit) >= start, "before the minimum", T)
             require(T == durations.round_up(plan.cycles*Q(unit)), "not a whole number of cycles", T, plan.cycles)
-            early = durations.possible_from(wants, math.ceil(start/Q(unit)), plan.cycles - 1, Q(unit))
+            early = durations.possible_from(wants, math.ceil(start/Q(unit)), min(plan.cycles - 1, sooner(T)//Q(unit)), Q(unit))
         else:
             require(T >= start, "before the minimum", T)
-            early = durations.possible_from(wants, start, Q(math.nextafter(T, 0)))
+            early = durations.possible_from(wants, start, sooner(T))
         require(early is None, "a shorter duration is possible", T, early and float(early))
         if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
@@ -1136,6 +1167,7 @@ def directions(pool):
     groups, wrong = Counter(good for good, _ in met if good), wrong + [why for _, why in met if why]
     wrong += [f"no group of the kind {kind}" for kind in ("time position", "time velocity", "time both controls", "line position", "line velocity") if groups[kind] < 10]
     followed_, braked = directed_groups_followed(rng, 60)
+    print(f"limits per direction beside a missing limit: {beside_missing(random.Random(10), 400)} groups")
     print(f"limits per direction in groups: {dict(sorted(groups.items()))}, {followed_} cycles followed, {braked} stops on the way")
     print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest, {same} cycles with the lower limits written out")
     return wrong

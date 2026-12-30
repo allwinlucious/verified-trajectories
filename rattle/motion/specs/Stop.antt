@@ -1,17 +1,18 @@
 -- What the stop promises: it is what `plan` answers to the request for rest, or no longer than that, and from a state within the limits
 -- it stays within them.
-from RattleGenerated.Prelude use Err, Ok, Result, true, ℕ, ⊤, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌
+from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
 from RattleFloats.Ieee use Float, binary64, of_bits
 from RattleFloats.Value use underflow_error, unit_error, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use Turns
-from reals.Rational.Rat use ℚ, abs, leb, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from reals.Rational.Rat use ℚ, abs, leb, nat, ◌/◌, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Limit, Within, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial, phase
+    value, Finite, Limit, Within, Accelerates, Speeds, Lasting, Ends-a, Ends-v, Size, full, initial, phase, signed
 from Rattle.motion.specs.Answer use Always, Planned
 from Rattle.motion.specs.Sides use Speed-allowed, even
 
@@ -33,14 +34,22 @@ Inside s l =
     × Within (to_bits s.v) (to_bits l.v_max) × Within (to_bits s.a) (to_bits l.a_max)
     × Turns (value (to_bits s.v)) (value (to_bits s.a)) (value (to_bits l.v_max)) (value (to_bits l.j_max))
 
--- From a state within the limits the phases can be other ones, which take no longer: those keep to `Exactly`.
+-- From a state within equal limits the phases are others where rounding took the planner's past a limit, and take no longer: they keep to `Exactly`. Their
+-- words are not negative, so none is -0.
+abbrev pub Plain-word : ℕ → Type 0
+Plain-word w = w < 9223372036854775808
+
+-- Equal limits, of which the two that the stop reads are neither infinite nor 0: its steps are bounded.
+abbrev pub Ordinary : input-Limits → Type 0
+Ordinary l = (even l ≡ true) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max)
+
 abbrev pub Repaired : input-State → input-Limits → sample-Trajectory → sample-Trajectory → Type 0
 Repaired s l old new =
-    (new ≡ old)
-    ⊎ (Inside s l × (old.row ≡ 1)
+    ((new ≡ old) × ¬ (Inside s l × (even l ≡ true)))
+    ⊎ (Inside s l × (even l ≡ true) × (old.row ≡ 1) × (Plain-word new.w0 × Plain-word new.w1 × Plain-word new.w2)
        × (value new.w0 ⊞ value new.w1 ⊞ value new.w2 ≼ value old.w0 ⊞ value old.w1 ⊞ value old.w2)
        × (new ≡ record {
-            row = 1; flip = new.flip; p0 = old.p0; v0 = old.v0; a0 = old.a0; pf = old.pf; vf = old.vf; af = old.af; j = old.j; lim = old.lim;
+            row = 1; flip = old.flip; p0 = old.p0; v0 = old.v0; a0 = old.a0; pf = old.pf; vf = old.vf; af = old.af; j = old.j; lim = old.lim;
             w0 = new.w0; w1 = new.w1; w2 = new.w2; w3 = old.w3; w4 = old.w4;
           }))
 
@@ -80,3 +89,56 @@ Exactly s l tr =
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) = Always (halt s l) tr × (even l ≡ true → Inside s l → Exactly s l tr)
 Halts s l (Err e) = ⊤
+
+-- ---- What the program asks of such phases.
+
+-- The course of the stop tr with the lengths w0, w1 and w2, in the direction of its first ramp: the acceleration at its start, its peak and its
+-- end; and, times twice the jerk, the speed at its start and after each phase.
+abbrev pub turned : sample-Trajectory → ℚ → ℚ
+turned tr = signed (eqb tr.flip 1)
+
+abbrev pub start-at : sample-Trajectory → ℚ
+start-at tr = turned tr (value tr.a0)
+
+abbrev pub peak-at : sample-Trajectory → ℕ → ℚ
+peak-at tr w0 = start-at tr ⊞ value tr.j ⊠ value w0
+
+abbrev pub end-at : sample-Trajectory → ℕ → ℕ → ℚ
+end-at tr w0 w2 = peak-at tr w0 ⊟ value tr.j ⊠ value w2
+
+abbrev pub speed-at : sample-Trajectory → ℚ
+speed-at tr = nat 2 ⊠ (value tr.j ⊠ turned tr (value tr.v0))
+
+abbrev pub first-at : sample-Trajectory → ℕ → ℚ
+first-at tr w0 = speed-at tr ⊞ value tr.j ⊠ value w0 ⊠ (start-at tr ⊞ peak-at tr w0)
+
+abbrev pub second-at : sample-Trajectory → ℕ → ℕ → ℚ
+second-at tr w0 w1 = first-at tr w0 ⊞ nat 2 ⊠ (peak-at tr w0 ⊠ (value tr.j ⊠ value w1))
+
+abbrev pub last-at : sample-Trajectory → ℕ → ℕ → ℕ → ℚ
+last-at tr w0 w1 w2 = second-at tr w0 w1 ⊞ value tr.j ⊠ value w2 ⊠ (peak-at tr w0 ⊞ end-at tr w0 w2)
+
+abbrev pub Under-limits : (peak end first second last a v : ℚ) → Type 0
+Under-limits peak end first second last a v =
+    Size peak a × Size end a × Size first v × Size second v × Size (last ⊞ end ⊠ end) v × Size (last ⊟ end ⊠ end) v
+
+-- The share k of a limit, and a trace of it, or of 1 next to a small one.
+abbrev pub Slack : ℚ → ℚ → ℚ
+Slack k limit = k ⊠ limit ⊞ (4 // (2 ^ 1075)) ⊠ cond (leb limit (nat 1)) (nat 1) limit
+
+abbrev pub At-rest : (start peak end speed last a v j twice : ℚ) → Type 0
+At-rest start peak end speed last a v j twice =
+    Size end ((12 // (2 ^ 53)) ⊠ (abs start ⊞ abs peak) ⊞ (4 // (2 ^ 1075)) ⊠ j)
+    × Size last ((75 // (2 ^ 53)) ⊠ (abs speed ⊞ start ⊠ start) ⊞ (4 // (2 ^ 1075)) ⊠ twice)
+    × Size end (Slack (22 // (2 ^ 53)) a) × Size last (twice ⊠ Slack (75 // (2 ^ 53)) v)
+
+abbrev pub Fine : sample-Trajectory → (w0 w1 w2 : ℕ) → input-Limits → Type 0
+Fine tr w0 w1 w2 l =
+    let T = value w0 ⊞ value w1 ⊞ value w2 in
+    let a = value (to_bits l.a_max) in
+    let v = value (to_bits l.v_max) in
+    let j = value (to_bits l.j_max) in
+    (Plain-word w0 × Plain-word w1 × Plain-word w2) × (tr.j ≡ to_bits l.j_max)
+    × (T ≼ nat 7000) × (T ≼ value tr.w0 ⊞ value tr.w1 ⊞ value tr.w2) × (T ⊠ (a ⊠ j) ≼ v ⊠ j ⊞ nat 2 ⊠ (a ⊠ a))
+    × Under-limits (peak-at tr w0) (end-at tr w0 w2) (first-at tr w0) (second-at tr w0 w1) (last-at tr w0 w1 w2) a (nat 2 ⊠ j ⊠ v)
+    × At-rest (start-at tr) (peak-at tr w0) (end-at tr w0 w2) (speed-at tr) (last-at tr w0 w1 w2) a v j (nat 2 ⊠ j)

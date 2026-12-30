@@ -247,8 +247,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/plain_group_near.rt` | `arrives` | recursion | 1 | none | 1: it asks the functions `speed` and `lands`, and a method `lands` asks it | one speed for a given time, in floats |
 | fast | `src/plain_group_near.rt` | `firsts` | loop | 3 | the range | 3, each with 2 and 2 inside | one arrival, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `lands` | recursion | 1 | none | 1: the method asks `arrives`, which asks the function of the same name | one check, in floats |
-| fast | `src/plain_group_near.rt` | `next` | loop | 1 | the range | 48 | two compares |
+| fast | `src/plain_group_near.rt` | `landing` | recursion | 1 | none | 1: it asks `arrives`, which asks a function `lands`, and a method of that name asks it | one speed for a given time, in floats |
+| fast | `src/plain_group_near.rt` | `after` | loop | 1 | the range | 48 | two compares |
 | fast | `src/plain_group_near.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | five arrivals, in pairs of floats |
+| fast | `src/plain_group_sided.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | five arrivals, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one test, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `opens` | loop | 1 | the range | 5 | two compares, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `take` | loop | 1 | the range | at most 3 | one write into the buffer |
@@ -281,18 +283,19 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/checked.rt` | `jerk` | loop | 1 | `left + (2 - finer)` | at most 5 | one plan of a joint, in floats |
 | motion | `src/checked.rt` | `briefly` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
 | motion | `src/checked.rt` | `uneven` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
-| motion | `src/checked.rt` | `uneven_velocity` | loop | 1 | `left` | at most 3 | one plan of a joint without a jerk limit, in floats |
+| motion | `src/checked.rt` | `slid_sides` | loop | 1 | `left` | at most 3, for each of at most 3 units | one plan of a joint without a jerk limit, in floats |
 | motion | `src/checked.rt` | `slid` | loop | 1 | `left` | at most 3, for each of at most 2 units | one plan of a joint without a jerk limit, in floats |
 | motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
 | motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
-| motion | `src/axes.rt` | `plan_axes` | loop | 2 | `length axes - i` | `n` each | the plan of one joint; one motion written |
+| motion | `src/axes.rt` | `each` | loop | 1 | `length axes - i` | `n` | the plan of one joint, in floats |
+| motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked on exact numbers |
+| motion | `src/axes.rt` | `plan_axes` | loop | 1 | `left` | at most 4 | the loop of `rows` |
 | motion | `src/axes.rt` | `common` | loop | 2 | the range | `n` each | a few operations on floats |
 | motion | `src/axes.rt` | `stretched` | loop | 1 | `left` | at most 8 | one sum of floats |
-| motion | `src/stop.rt` | `kept` | loop | 1 | `left` | at most 4 | one exact comparison |
-| motion | `src/stop.rt` | `brief` | loop | 1 | `left` | at most 16 | one exact comparison |
+| motion | `src/stop.rt` | `trimmed` | loop | 2 | `left` | at most 4, then at most 16 | one comparison of exact numbers each, with products of whole numbers |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
@@ -331,11 +334,15 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/group.rt` | `floor` | loop | 1 | the joints left | `n` | for a joint at one rate, one exact quotient rounded up, a search of 88 probes |
 | group_motion | `src/group.rt` | `together` | loop | 2 | the joints left | `n` each | one copy; one motion written |
 | group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
-| group_motion | `src/quick.rt` | `solved` | loop | 3 | `again`, and the joints left | at most 2, with up to `n` in all in each | one plan of the group, in floats |
+| group_motion | `src/quick.rt` | `searched` | loop | 1 | the joints left | `n` | one place filled |
+| group_motion | `src/quick.rt` | `solved` | loop | 1 | the joints left | `n` | two limits widened, in floats |
 | group_motion | `src/quick.rt` | `tried` | loop | 2 | the joints left | `n` each | three places filled; one sum of floats |
 | group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
 | group_motion | `src/quick.rt` | `when` | loop | 1 | the joints left | `n` | three divisions, in floats |
-| group_motion | `src/quick.rt` | `plan` | loop | 5 | the joints left, and `left` | at most 3 rounds of `2 n`, after one of `n` and before one of `n` | one plan of the group, in floats; a second one where the largest limit stands in for a missing one |
+| group_motion | `src/quick.rt` | `filled` | loop | 1 | the joints left | `n` | two limits in place of missing ones, in floats |
+| group_motion | `src/quick.rt` | `standing` | loop | 1 | the joints left | `n` | a few operations on floats |
+| group_motion | `src/quick.rt` | `finished` | loop | 1 | the joints left | `n` | one place written |
+| group_motion | `src/quick.rt` | `plan` | loop | 2 | the joints left, and `left` | `n`, then at most 3 rounds | one joint in units of the group; one plan of the group, in floats, a second one where the largest limit stands in for a missing one, and at most three loops over the joints |
 | group_motion | `src/quick.rt` | `unit_of` | loop | 1 | the joints left | `n`, or up to the first joint that is not tiny | a few operations on floats |
 | group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |
 | group_motion | `src/line.rt` | `second` | loop | 1 | the joints left | `n` | one test |
@@ -422,13 +429,13 @@ library reaches from a start outside the limits, and 100 per search of `sample`,
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
 | `sample` | none where pairs of floats tell the state; else 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
-| `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases: without a way back on pairs of floats, at most twice, and only when those cannot tell on enclosures, after a way back on enclosures at once; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
+| `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases: on pairs of floats, at most twice, and only when those cannot tell on enclosures; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
 | `move_recovery` | as `recovery` | none |
-| `move_jerk` | none for a joint outside a group that moves; in one, 1 on enclosures to round the jerk, and only when those cannot tell 1 more on exact numbers (88). **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on enclosures, and only when those cannot tell on exact numbers in buffers; nothing allocates |
+| `move_jerk` | none for a joint outside a group that moves, or where pairs of floats tell the jerk; else, in one, 1 on enclosures to round the jerk, and only when those cannot tell 1 more on exact numbers (88). **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on pairs of floats, where those cannot tell on enclosures, and only when those cannot tell on exact numbers in buffers; nothing allocates |
 | `moves_duration`, `n` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
-| `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
+| `jerk` | none | one walk on pairs of floats, in one pass or two; where those cannot tell, seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
 | `stop` | none | as `plan`; then one loop of at most 4 and one of at most 16 on exact numbers, for the last bits of its phases |
 | `plan_axes`, `n` joints | none | `plan` for each joint, or for one on a line; loops over the joints, and one of at most 8 in floats for each |
@@ -466,21 +473,24 @@ Read from the code:
   float operations, in one pass or two, with no loop and no search. Where they tell the state, that is all.
 - With a jerk limit it takes the pairs first too, if `j` is from `2⁻⁶⁰` to `2⁶⁰`, the time is from 0 to `2⁶⁰` and not −0.0, and
   none of the other words but `lim` is beyond `2⁶⁰` in size: one pass or two, each a loop of 7 with no search.
-- A sample of a joint of a group that moves, without a way back, takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
+- A sample of a joint of a group that moves takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
   one pass or two, each with at most two walks over at most 9 phases, with no search.
 - Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
-- `sample_cycle` does not take the pairs of floats. It starts with the time `k·δ` as an enclosure of the exact product, then the
+- After a way back both take them first where the time since the main part began is one pair exactly. `jerk` takes them first for
+  the same words and times as `sample`, in one pass or two, but for a joint of a group that moves not at the time 0.
+- `joint_modes::motion::sample_cycle` takes them first for a cycle time from 1e-6 to 1000 s. `motion::cycles::sample_cycle` and
+  `shared_motion::sample::sample_cycle` do not. They start with the time `k·δ` as an enclosure of the exact product, then the
   walk and three searches on enclosures (`near::state_at`), and the exact path only where a comparison cannot
-  tell. Its searches count their words: at most 600 in a call, proved.
+  tell. Their searches count their words: at most 600 in a call, proved.
 - `ended` asks the enclosures first too (`near::ended`: seven phase lengths, two products, one comparison), and
   adds the seven exact phase lengths only where that comparison cannot tell. No search, nothing that allocates.
 - `duration` asks the enclosures first as well (`near::lasts`: seven phase lengths and one search), and adds
   seven exact phase lengths and **one** exact search, of at most 100 words, in buffers, only where they cannot
   tell.
 - The controller's `update`, when it follows, first takes [pairs of floats](math.md#decide-exactly-round-once) for the state, the end and the jerk
-  together, on a motion without a way back whose cycle time has not changed. That is one walk in one pass or two, as for a sample, with no search. Where they do not
+  together, also on a motion with a way back and once the cycle time has changed. That is one walk in one pass or two, as for a sample, with no search. Where they do not
   tell all three, it runs `sample`, `ended` and `jerk` of `outside_joints::clock`. So **a control cycle that
   follows runs at most six searches of at most 100 words each, or nine for a motion planned with a timing, in buffers of 340 limbs, and calls
   nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). With a timing it is at most eight without a way back: six for the state and two that round the jerk, half of them on enclosures and the other half only where those cannot tell. A motion with a way back in whole cycles can also need its end rounded up, one search in each of `sample`, `ended` and `jerk`. That runs only where the enclosures do not tell the time, and then the main part is read on exact numbers alone: seven searches, or on the way back itself, whose state asks the enclosures and whose jerk has no search, nine. `control::follow_counted` returns
@@ -690,5 +700,5 @@ The answers of two builds of the library, bit for bit:
     MOTION_LIBRARY=build/libmotion.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/checks/answers_digest.py write > build/after.txt
     docker compose run --rm py python tests/checks/answers_digest.py compare build/before.txt build/after.txt
 
-`tests/refused/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, and of the search of
-`ramps` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
+`tests/refused/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, of the search of
+`ramps`, and of the times that `joint_modes`, `outside` and `outside_joints` read refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.

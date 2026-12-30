@@ -1,0 +1,402 @@
+-- The goals of src/axes.rt and src/times.rt about lists of joints.
+from RattleGenerated.Prelude use ThisTarget
+mod AxesLists ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.F64 use abs, to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use sizes
+from Rattle.motion.crate.needs use
+    axes-common-loop-i-init-goal, axes-common-gap-2-requires-goal, axes-common-loop-i-preserved-goal, axes-common-loop-i-2-init-goal, axes-common-gap-3-requires-goal,
+    axes-common-share-v_max-requires-goal, axes-common-share-a_max-requires-goal, axes-common-share-j_max-requires-goal, axes-common-loop-i-2-preserved-goal,
+    axes-common-alone-requires-goal, axes-common-returns-goal, axes-each-gap-requires-goal, axes-each-loop-i-preserved-goal, axes-each-returns-goal,
+    axes-rows-row-requires-goal, axes-rows-loop-i-preserved-goal, axes-rows-returns-goal, axes-plan_axes-returns-then-is_some-clause-planned-goal,
+    axes-plan_axes-returns-in-Some-clause-planned-goal, times-shortest_times-returns-then-is_some-clause-alone-goal, times-shortest_times-own-requires-goal,
+    times-shortest_times-returns-in-Err-clause-alone-goal, times-shortest_times-loop-i-preserved-goal, times-shortest_times-returns-clause-alone-goal
+from Rattle.motion.crate.proofs.Alone use none-of, owns-snoc, some-of
+from Rattle.motion.crate.proofs.AxesGoals use lengthy, time-of
+from Rattle.motion.crate.proofs.Chosen use refused-of
+from Rattle.motion.crate.invariants use All-spelled, Farthest, Shared-by, Slowest-of
+from Rattle.motion.crate.proofs.Ruled use Fine, found-breaks, take-all, take-snoc
+from Rattle.motion.crate.proofs.Wider use from-T, is-true, size-of
+from Rattle.motion.specs use mag, value
+from Rattle.motion.specs.Axes use Alike, All-hold, Among-gaps, Asked, gap, On-line, own-time, Own-time, Planned, Rows, Safe, Shares, Slowest, Slowest-each, Slowest-line, Spelled, Takes, Times-alone
+from Rattle.motion.specs.Reason use Checks
+from Rattle.motion.specs.Times use Alone, Own, Owns
+from Rattle.motion.types use axes-Axis, axes-Lengths, input-Error, input-Limits, InvalidInput, LimitRange, NoMotion, sample-Trajectory, TrajectoryDuration, Unbounded
+from Rattle.pairs.specs use size
+from RattleFloats.Ieee use fin, Float, inf, lt, nan, with_sign
+from RattleFloats.Proofs.FloatOps use lt_iff
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, false, Lift, List, None, Ok, Option, Result, Some, true, [], length, take, ℕ, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌+◌ as ◌+ₙ◌
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌-◌, ◌≤◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Numbers
+
+size-low : (x : Float) → 𝟘 ≤ val (abs x)
+size-low (fin s m e) = lin ((size-of (fin s m e) (abs (fin s m e)) tt refl).1 & (sizes (val (fin s m e))).2) (reify atom) unfold follows in tt
+size-low (inf _) = low (unfold val in refl)
+  where
+    low : {x : ℚ} → x ≡ 𝟘 → 𝟘 ≤ x
+    low e = lin e (reify atom) unfold follows in tt
+size-low (nan _ _ _) = low (unfold val in refl)
+  where
+    low : {x : ℚ} → x ≡ 𝟘 → 𝟘 ≤ x
+    low e = lin e (reify atom) unfold follows in tt
+
+abs-twice : (x : Float) → abs (abs x) ≡ abs x
+abs-twice (fin _ _ _) = refl
+abs-twice (inf _) = refl
+abs-twice (nan _ _ _) = refl
+
+-- What `abs` gives for the way of a joint.
+way-of : (a : axes-Axis) (g d : Float) → g ≡ gap a → IsFinite g → d ≡ abs g → IsFinite d × (𝟘 ≤ val d) × (d ≡ abs (gap a)) × (abs d ≡ d)
+way-of a g d is G d-is =
+    let (D, v) = size-of g d G d-is in
+    (D, lin (v & (sizes (val g)).2) (reify atom) unfold follows in tt, d-is ∙ ap abs is, ap abs d-is ∙ abs-twice g ∙ sym d-is)
+
+not-less : (x y : Float) → IsFinite x → IsFinite y → lt x y ≡ false → val y ≤ val x
+not-less x y X Y h = native.Rat.stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff x y X Y).1 no')))
+
+less : (x y : Float) → IsFinite x → IsFinite y → lt x y ≡ true → val x ≤ val y
+less x y X Y h = total _ _ ((lt_iff x y X Y).0 (is-true h))
+
+-- An index below i + 1 is one below i, or i.
+last-or {ℓ} : (P : ℕ → axes-Axis → Type ℓ) (as' : List axes-Axis) (i : ℕ) (a : axes-Axis) → get_elem? as' i ≡ Some a
+    → ((k : ℕ) (b : axes-Axis) → k <ₙ i → get_elem? as' k ≡ Some b → P k b) → P i a → (n : ℕ) → n ≡ i +ₙ 1 → (k : ℕ) (b : axes-Axis) → k <ₙ n → get_elem? as' k ≡ Some b → P k b
+last-or P as' i a at before one n is k b low found = elim (Rattle.motion.specs.Lemmas.Words.either i k) [
+    | inr it ↦ before k b it found
+    | inl past ↦
+      let same : k ≡ i = omega only (past, low, is) in
+      let b-is : a ≡ b = some-injective _ _ (sym at ∙ ap (get_elem? as') (sym same) ∙ found) in
+      subst (λ b. P k b) b-is (subst (λ k. P k a) (sym same) one)
+  ]
+
+fine : (as' : List axes-Axis) (i : ℕ) (a : axes-Axis) → Asked as' → get_elem? as' i ≡ Some a → Fine a
+fine as' i a h at = found-breaks as' i a at h.1
+
+-- An index that finds a joint is below the length.
+index : (as' : List axes-Axis) (j : ℕ) (b : axes-Axis) → get_elem? as' j ≡ Some b → j <ₙ length as'
+index [] j b at = absurd (Rattle.motion.crate.proofs.Ruled.none-some b j [] refl at)
+index (x ∷ xs) zero b at = omega
+index (x ∷ xs) (suc j) b at = let r = index xs j b at in omega only (r)
+
+inside : (as' : List axes-Axis) (j : ℕ) (b : axes-Axis) → get_elem? as' j ≡ Some b → (i : ℕ) → length as' ≤ₙ i → j <ₙ i
+inside as' j b at i long = let r = index as' j b at in omega only (r, long)
+
+-- ---- The longest way
+
+pub axes-common-gap-2-requires {𝓁} : axes-common-gap-2-requires-goal {𝓁}
+axes-common-gap-2-requires k = fine _ _ _ k.requires k.element-axes-2.is
+
+pub axes-common-gap-3-requires {𝓁} : axes-common-gap-3-requires-goal {𝓁}
+axes-common-gap-3-requires k = fine _ _ _ k.requires k.element-axes-2.is
+
+pub axes-common-loop-i-init {𝓁} : axes-common-loop-i-init-goal {𝓁}
+axes-common-loop-i-init k =
+    let as' = k.args.axes.now in
+    let a = k.element-axes.value in
+    let (is, G, LV, LA, LJ) = k.gap.ensures.value in
+    let (W, w0, w-is, _) = way-of a k.gap.result k.abs-way.result is G k.abs-way.ensures.value in
+    (omega only (k.requires.0),
+     ((W, w0, (LV, LA, LJ)), (0, a, k.element-axes.is, w-is, refl),
+     last-or (λ _ b. val (abs (gap b)) ≤ val k.abs-way.result) as' 0 a k.element-axes.is (λ k b low _. absurd (omega only (low))) (lin (ap val w-is) (reify atom) unfold follows in tt) 1 refl))
+
+pub axes-common-loop-i-preserved {𝓁} : axes-common-loop-i-preserved-goal {𝓁}
+axes-common-loop-i-preserved k =
+    let as' = k.args.axes.now in
+    let a = k.element-axes-2.value in
+    let (_, ((W, w0, LL), best, most')) = k.loop-i.invariant in
+    let (is, G, LV, LA, LJ) = k.gap-2.ensures.value in
+    let (D, d0, d-is, _) = way-of a k.gap-2.result k.abs-d.result is G k.abs-d.ensures.value in
+    (omega only (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+     elim k.if-way-d.branch [
+       | inl w ↦
+         let up = less _ _ W D w.if-way-d.is in
+         rw (w.way-is, w.all-is)
+           (((D, d0, (LV, LA, LJ)), (k.loop-i.i, a, k.element-axes-2.is, d-is, refl),
+             last-or (λ _ b. val (abs (gap b)) ≤ val k.abs-d.result) as' k.loop-i.i a k.element-axes-2.is (λ j b low at. lin (most' j b low at & up) (reify atom) unfold follows in tt) (lin (ap val d-is) (reify atom) unfold follows in tt) k.i.result k.i.is))
+       | inr w ↦
+         let up = not-less _ _ W D w.if-way-d.is in
+         rw (w.way-is, w.all-is)
+           (((W, w0, LL), best,
+             last-or (λ _ b. val (abs (gap b)) ≤ val k.loop-i.way) as' k.loop-i.i a k.element-axes-2.is most' (lin (ap val d-is & up) (reify atom) unfold follows in tt) k.i.result k.i.is))
+     ])
+
+pub axes-common-loop-i-2-init {𝓁} : axes-common-loop-i-2-init-goal {𝓁}
+axes-common-loop-i-2-init k =
+    let as' = k.args.axes.now in
+    let (_, ((W, w0, LL), (n, a, at, w-is, l-is), most')) = k.loop-i.invariant in
+    (omega,
+     (W, w0, ap abs w-is ∙ abs-twice (gap a) ∙ sym w-is),
+     ((n, a, at, w-is), λ j b at. most' j b (inside as' j b at k.loop-i.i (omega only (k.loop-i-test.is, k.len.ensures.value))) at),
+     (LL, λ j b low _. absurd (omega only (low))))
+
+-- ---- The limits on a line
+
+abbrev Askable : (limit all d way : Float) → Type 0
+Askable limit all d way = Limit limit × Limit all × IsFinite d × IsFinite way × (𝟘 ≤ val d) × (val d ≤ val way)
+
+pub axes-common-share-v_max-requires {𝓁} : axes-common-share-v_max-requires-goal {𝓁}
+axes-common-share-v_max-requires k =
+    let (_, (W, w0, _), (_, most'), (LL, _)) = k.loop-i-2.invariant in
+    let (is, G, LV, LA, LJ) = k.gap-3.ensures.value in
+    let (D, d0, d-is, _) = way-of k.element-axes-2.value k.gap-3.result k.abs.result is G k.abs.ensures.value in
+    (LV, LL.0, D, W, d0, lin (ap val d-is & most' _ _ k.element-axes-2.is) (reify atom) unfold follows in tt)
+
+pub axes-common-share-a_max-requires {𝓁} : axes-common-share-a_max-requires-goal {𝓁}
+axes-common-share-a_max-requires k =
+    let (_, (W, w0, _), (_, most'), (LL, _)) = k.loop-i-2.invariant in
+    let (is, G, LV, LA, LJ) = k.gap-3.ensures.value in
+    let (D, d0, d-is, _) = way-of k.element-axes-2.value k.gap-3.result k.abs.result is G k.abs.ensures.value in
+    (LA, LL.1, D, W, d0, lin (ap val d-is & most' _ _ k.element-axes-2.is) (reify atom) unfold follows in tt)
+
+pub axes-common-share-j_max-requires {𝓁} : axes-common-share-j_max-requires-goal {𝓁}
+axes-common-share-j_max-requires k =
+    let (_, (W, w0, _), (_, most'), (LL, _)) = k.loop-i-2.invariant in
+    let (is, G, LV, LA, LJ) = k.gap-3.ensures.value in
+    let (D, d0, d-is, _) = way-of k.element-axes-2.value k.gap-3.result k.abs.result is G k.abs.ensures.value in
+    (LJ, LL.2, D, W, d0, lin (ap val d-is & most' _ _ k.element-axes-2.is) (reify atom) unfold follows in tt)
+
+pub axes-common-loop-i-2-preserved {𝓁} : axes-common-loop-i-2-preserved-goal {𝓁}
+axes-common-loop-i-2-preserved k =
+    let as' = k.args.axes.now in
+    let a = k.element-axes-2.value in
+    let (_, numbers, longest, (LL, shared)) = k.loop-i-2.invariant in
+    let (_, w0, _) = numbers in
+    let (is, G, LV, LA, LJ) = k.gap-3.ensures.value in
+    let (D, d0, d-is, _) = way-of a k.gap-3.result k.abs.result is G k.abs.ensures.value in
+    let v = k.share-v_max.ensures.value in
+    let c = k.share-a_max.ensures.value in
+    let j = k.share-j_max.ensures.value in
+    let way = k.loop-i.way in
+    let old : input-Limits = record { v_max = k.loop-i-2.all-v_max; a_max = k.loop-i-2.all-a_max; j_max = k.loop-i-2.all-j_max; v_min = k.loop-i.all.v_min; a_min = k.loop-i.all.a_min; } in
+    let new : input-Limits = record { v_max = k.share-v_max.result; a_max = k.share-a_max.result; j_max = k.share-j_max.result; v_min = k.loop-i.all.v_min; a_min = k.loop-i.all.a_min; } in
+    let All : ℕ → axes-Axis → Type 0 = λ _ b. Shares way b new.v_max b.limits.v_max × Shares way b new.a_max b.limits.a_max × Shares way b new.j_max b.limits.j_max in
+    (omega only (k.i.is, k.loop-i-2-test.is, k.len-2.ensures.value), numbers, longest,
+     ((v.0, c.0, j.0),
+      last-or All as' k.loop-i-2.i a k.element-axes-2.is
+        (λ n b low at.
+           let (sv, sa, sj) = shared n b low at in
+           let b0 : 𝟘 ≤ val (abs (gap b)) = size-low (gap b) in
+           (tighter _ _ _ _ b0 v.1 sv, tighter _ _ _ _ b0 c.1 sa, tighter _ _ _ _ b0 j.1 sj))
+        (rw (sym d-is) (v.2, c.2, j.2)) k.i.result k.i.is))
+  where
+    tighter : (r r' d m : ℚ) → 𝟘 ≤ d → r' ≤ r → r * d ≤ m → r' * d ≤ m
+    tighter r r' d m d0 h it = let g : 𝟘 ≤ r - r' = lin h (reify atom) unfold follows in tt in lin (g ✕ d0 & it) (reify atom) unfold follows in tt
+
+pub axes-common-alone-requires {𝓁} : axes-common-alone-requires-goal {𝓁}
+axes-common-alone-requires k =
+    let (_, (W, _, _), _, (LL, _)) = k.loop-i-2.invariant in
+    (W, LL.0, LL.1, LL.2)
+
+pub axes-common-returns {𝓁} : axes-common-returns-goal {𝓁}
+axes-common-returns k =
+    let as' = k.args.axes.now in
+    let (_, (W, _, twice), longest, (LL, shared)) = k.loop-i-2.invariant in
+    let l : input-Limits = record { v_max = k.loop-i-2.all-v_max; a_max = k.loop-i-2.all-a_max; j_max = k.loop-i-2.all-j_max; v_min = k.loop-i.all.v_min; a_min = k.loop-i.all.a_min; } in
+    elim k.match-alone.branch [
+      | inl w ↦
+        let t = w.in-Ok.field-0.1 in
+        let own : Own-time (abs k.loop-i.way) l t = subst (Times-alone k.loop-i.way l) w.in-Ok.is k.alone.ensures.value in
+        subst (Slowest-line as') (sym w.value-is)
+          (k.loop-i.way, l, longest,
+           (λ i a at. shared i a (inside as' i a at _ (omega only (k.loop-i-2-test.is, k.len-2.ensures.value))) at),
+           subst (λ d. Own-time d l t) twice own)
+      | inr w ↦ subst (Slowest-line as') (sym w.value-is) (record { lower = tt })
+    ]
+
+own-finite : (a : axes-Axis) (t : Float) → own-time a t → IsFinite t
+own-finite a t (tr, _, lasts) = (time-of tr t (lengthy tr t lasts) lasts).0
+
+grown : {A : Type 0} (xs : List A) (x : A) → length (xs ++ [ x ]) ≡ length xs +ₙ 1
+grown [] x = refl
+grown (y ∷ xs) x = let r = grown xs x in omega only (r)
+
+-- ---- Each joint alone
+
+pub axes-each-gap-requires {𝓁} : axes-each-gap-requires-goal {𝓁}
+axes-each-gap-requires k = fine _ _ _ k.requires k.element-axes.is
+
+pub axes-each-loop-i-preserved {𝓁} : axes-each-loop-i-preserved-goal {𝓁}
+axes-each-loop-i-preserved k =
+    let as' = k.args.axes.now in
+    let i = k.loop-i.i in
+    let a = k.element-axes.value in
+    let (_, long, slow) = k.loop-i.invariant in
+    let t = k.in-Ok.field-0.1 in
+    let (is, _, _, _, _) = k.gap.ensures.value in
+    let own : own-time a t = subst (λ d. Own-time (abs d) a.limits t) is (subst (Times-alone k.gap.result a.limits) k.in-Ok.is k.alone.ensures.value) in
+    (omega only (k.i.is, k.loop-i-test.is, k.len-2.ensures.value),
+     ap length k.push.ensures.value ∙ grown k.loop-i.own k.lengths.result ∙ ap (λ n. n +ₙ 1) long ∙ sym k.i.is,
+     λ _. elim k.after-if-i-eq0.branch [
+       | inl w ↦ subst (Slowest-of as' k.i.result) (sym w.value-is)
+           ((i, a, k.element-axes.is, own),
+            last-or (λ _ b. (s : Float) × own-time b s × (val s ≤ val t)) as' i a k.element-axes.is
+              (elim w.after-if-i-eq0-in-Ok.branch [
+                | inl z ↦ λ j b low _. absurd (omega only (low, z.if-i-eq0.is))
+                | inr z ↦
+                  let ((_, b', _, was), all) = slow z.if-i-eq0.is in
+                  let up = less _ _ (own-finite b' _ was) (own-finite a t own) z.if-last-time.is in
+                  λ j b low at. let (s, o, h) = all j b low at in (s, o, lin (h & up) (reify atom) unfold follows in tt)
+              ]) (t, own, lin tt (reify atom) unfold follows in tt) k.i.result k.i.is)
+       | inr w ↦ subst (Slowest-of as' k.i.result) (sym w.value-is)
+           (let (best, all) = slow w.if-i-eq0.is in
+            let up = not-less _ _ (own-finite best.1 _ best.3) (own-finite a t own) w.if-last-time.is in
+            (best, last-or (λ _ b. (s : Float) × own-time b s × (val s ≤ val k.loop-i.last)) as' i a k.element-axes.is all (t, own, up) k.i.result k.i.is))
+     ])
+
+pub axes-each-returns {𝓁} : axes-each-returns-goal {𝓁}
+axes-each-returns k =
+    let as' = k.args.axes.now in
+    let (in-range, long, slow) = k.loop-i.invariant in
+    let all : k.loop-i.i ≡ length as' = omega only (in-range, k.loop-i-test.is, k.len-2.ensures.value) in
+    let (best, most') = slow (λ e. omega only (e, all, k.requires.0)) in
+    (long ∙ all, (best, λ j b at. most' j b (inside as' j b at _ (omega only (all))) at))
+
+-- ---- All rows
+
+after : (i n : ℕ) → n ≡ i +ₙ 1 → n ≡ suc i
+after i n h = omega only (h)
+
+rows-snoc : (t : Float) (as' : List axes-Axis) (trs : List sample-Trajectory) (a : axes-Axis) (tr : sample-Trajectory) → Rows t as' trs → Safe a tr × Takes t a tr → Rows t (as' ++ [ a ]) (trs ++ [ tr ])
+rows-snoc t [] [] a tr _ one = (one, tt)
+rows-snoc t [] (_ ∷ _) a tr bad _ = elim bad [ ]
+rows-snoc t (_ ∷ _) [] a tr bad _ = elim bad [ ]
+rows-snoc t (x ∷ as') (y ∷ trs) a tr h one = (h.0, rows-snoc t as' trs a tr h.1 one)
+
+spelled-snoc : (l : axes-Lengths) (as' : List axes-Axis) (trs : List sample-Trajectory) (a : axes-Axis) (tr : sample-Trajectory) → All-spelled l as' trs
+    → Spelled a l.ramp l.hold l.cruise tr → All-spelled l (as' ++ [ a ]) (trs ++ [ tr ])
+spelled-snoc l [] [] a tr _ one = (one, tt)
+spelled-snoc l [] (_ ∷ _) a tr bad _ = elim bad [ ]
+spelled-snoc l (_ ∷ _) [] a tr bad _ = elim bad [ ]
+spelled-snoc l (x ∷ as') (y ∷ trs) a tr h one = (h.0, spelled-snoc l as' trs a tr h.1 one)
+
+spelled-at : (l : axes-Lengths) (as' : List axes-Axis) (trs : List sample-Trajectory) → All-spelled l as' trs → (i : ℕ) (a : axes-Axis) (tr : sample-Trajectory)
+    → get_elem? as' i ≡ Some a → get_elem? trs i ≡ Some tr → Spelled a l.ramp l.hold l.cruise tr
+spelled-at l [] [] h i a tr at _ = absurd (Rattle.motion.crate.proofs.Ruled.none-some a i [] refl at)
+spelled-at l [] (_ ∷ _) bad i a tr _ _ = elim bad [ ]
+spelled-at l (_ ∷ _) [] bad i a tr _ _ = elim bad [ ]
+spelled-at l (x ∷ as') (y ∷ trs) h zero a tr at at' =
+    subst (λ b. Spelled b l.ramp l.hold l.cruise tr) (some-injective _ _ at) (subst (λ t. Spelled x l.ramp l.hold l.cruise t) (some-injective _ _ at') h.0)
+spelled-at l (x ∷ as') (y ∷ trs) h (suc i) a tr at at' = spelled-at l as' trs h.1 i a tr at at'
+
+on-line : (l : axes-Lengths) (as' : List axes-Axis) (trs : List sample-Trajectory) → All-spelled l as' trs → On-line true as' trs
+on-line l as' trs h i k x y a b ax ay aa ab far-a far-b =
+    let (p0, p1, p2, p3, p4) = spelled-at l as' trs h i a x aa ax far-a in
+    let (q0, q1, q2, q3, q4) = spelled-at l as' trs h k b y ab ay far-b in
+    (p0 ∙ sym q0, p1 ∙ sym q1, p2 ∙ sym q2, p3 ∙ sym q3, p4 ∙ sym q4)
+
+pub axes-rows-row-requires {𝓁} : axes-rows-row-requires-goal {𝓁}
+axes-rows-row-requires k = found-breaks _ _ _ k.element-axes.is k.requires.0
+
+pub axes-rows-loop-i-preserved {𝓁} : axes-rows-loop-i-preserved-goal {𝓁}
+axes-rows-loop-i-preserved k =
+    let as' = k.args.axes.now in
+    let i = k.loop-i.i in
+    let a = k.element-axes.value in
+    let tr = k.in_ok-row.field-0 in
+    let (_, rows', same) = k.loop-i.invariant in
+    let (safe, takes, words) = k.row.ensures.value tr k.in_ok-row.is in
+    let next : take k.i.result as' ≡ take i as' ++ [ a ] = ap (λ n. take n as') (after i k.i.result k.i.is) ∙ take-snoc as' i a k.element-axes.is in
+    (omega only (k.i.is, k.loop-i-test.is, k.len-2.ensures.value),
+     rw (next, k.push.ensures.value) (rows-snoc k.args.time (take i as') k.loop-i.out a tr rows' (safe, takes)),
+     λ l one. rw (next, k.push.ensures.value) (spelled-snoc l (take i as') k.loop-i.out a tr (same l one)
+       (subst (λ (l : axes-Lengths). Spelled a l.ramp l.hold l.cruise tr) (elim k.match-one-2.branch [
+          | inl w ↦ w.l-is ∙ some-injective _ _ (sym w.in-Some-one.is ∙ one)
+          | inr w ↦ absurd (std.Option.none-ne-some l (sym w.in-None-one.is ∙ one))
+        ]) words)))
+
+pub axes-rows-returns {𝓁} : axes-rows-returns-goal {𝓁}
+axes-rows-returns k trs said =
+    let as' = k.args.axes.now in
+    let (_, rows', same) = k.loop-i.invariant in
+    let whole : take k.loop-i.i as' ≡ as' = take-all as' k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    let is = some-injective _ _ said in
+    (rw (sym is) (subst (λ xs. Rows k.args.time xs k.loop-i.out) whole rows'),
+     λ l one. rw (sym is) (elim k.match-one.branch [
+       | inl w ↦ on-line w.stretched.result as' k.loop-i.out (subst (λ xs. All-spelled w.stretched.result xs k.loop-i.out) whole (same w.stretched.result w.one-is))
+       | inr w ↦ absurd (std.Option.none-ne-some l (sym w.in-None.is ∙ one))
+     ]))
+
+-- ---- The answer
+
+pub axes-plan_axes-returns-then-is_some-clause-planned {𝓁} : axes-plan_axes-returns-then-is_some-clause-planned-goal {𝓁}
+axes-plan_axes-returns-then-is_some-clause-planned k =
+    let as' = k.args.axes.now in
+    let (r, is) = some-of k.check_axes.result k.is_some.result k.is_some.ensures.value k.if-is_some.is in
+    record { lower = refused-of as' r (subst (λ o. Checks as' o) is k.check_axes.ensures.checked) }
+
+pub axes-plan_axes-returns-in-Some-clause-planned {𝓁} : axes-plan_axes-returns-in-Some-clause-planned-goal {𝓁}
+axes-plan_axes-returns-in-Some-clause-planned k =
+    let as' = k.args.axes.now in
+    let none' = none-of k.check_axes.result k.is_some.result k.is_some.ensures.value k.if-is_some.is in
+    let good = subst (λ o. Checks as' o) none' k.check_axes.ensures.checked in
+    let trs = k.in-Some.field-0 in
+    let (rows', lined) = k.rows.ensures.value trs k.in-Some.is in
+    let done : (Slowest as' k.args.line k.if-line.value-field-2) × Rows k.if-line.value-field-2 as' trs × On-line k.args.line as' trs = elim k.if-line.branch [
+      | inl w ↦
+        let slow = subst (Slowest-line as') w.in_ok-all.is w.common-all.ensures.value in
+        ((rw (w.if-line.is, w.value-field-2-is) slow), rows', rw w.if-line.is (lined _ w.value-field-1-is))
+      | inr w ↦
+        let slow = (subst (Slowest-each as') w.in_ok-own.is w.each-own.ensures.value).1 in
+        ((rw (w.if-line.is, w.value-field-2-is) slow), rows', rw w.if-line.is tt)
+    ] in
+    (good, (k.if-line.value-field-2, done.0, done.1, done.2))
+
+-- ---- The times
+
+pub times-shortest_times-returns-then-is_some-clause-alone {𝓁} : times-shortest_times-returns-then-is_some-clause-alone-goal {𝓁}
+times-shortest_times-returns-then-is_some-clause-alone k =
+    let as' = k.args.axes.now in
+    let (r, is) = some-of k.check_axes.result k.is_some.result k.is_some.ensures.value k.if-is_some.is in
+    record { lower = refused-of as' r (subst (λ o. Checks as' o) is k.check_axes.ensures.checked) }
+
+pub times-shortest_times-own-requires {𝓁} : times-shortest_times-own-requires-goal {𝓁}
+times-shortest_times-own-requires k =
+    let as' = k.args.axes.now in
+    let none' = none-of k.check_axes.result k.is_some.result k.is_some.ensures.value k.if-is_some.is in
+    let good = subst (λ o. Checks as' o) none' k.check_axes.ensures.checked in
+    found-breaks as' k.loop-i.i k.element-axes.value k.element-axes.is good.1
+
+pub times-shortest_times-returns-in-Err-clause-alone {𝓁} : times-shortest_times-returns-in-Err-clause-alone-goal {𝓁}
+times-shortest_times-returns-in-Err-clause-alone k =
+    let as' = k.args.axes.now in
+    let none' = none-of k.check_axes.result k.is_some.result k.is_some.ensures.value k.if-is_some.is in
+    let good = subst (λ o. Checks as' o) none' k.check_axes.ensures.checked in
+    failed as' k.loop-i.i k.element-axes.value k.in-Err.field-0 good k.element-axes.is
+      (subst (λ r. Own k.element-axes.value r) k.in-Err.is k.own.ensures.value)
+  where
+    failed : (as' : List axes-Axis) (i : ℕ) (a : axes-Axis) (e : input-Error) → (0 <ₙ length as') × All-hold as'
+        → get_elem? as' i ≡ Some a → Own a (Err e) → Alone as' (Err e)
+    failed as' i a InvalidInput good at own = absurd own.lower
+    failed as' i a NoMotion good at own = absurd own.lower
+    failed as' i a Unbounded good at own = absurd own.lower
+    failed as' i a LimitRange good at own = absurd own.lower
+    failed as' i a TrajectoryDuration good at own = (good.0, good.1, (i, a, at, own))
+
+pub times-shortest_times-loop-i-preserved {𝓁} : times-shortest_times-loop-i-preserved-goal {𝓁}
+times-shortest_times-loop-i-preserved k =
+    let as' = k.args.axes.now in
+    let i = k.loop-i.i in
+    let a = k.element-axes.value in
+    let t = k.in-Ok.field-0 in
+    let one : Own a (Ok t) = subst (λ r. Own a r) k.in-Ok.is k.own.ensures.value in
+    let next : take k.i.result as' ≡ take i as' ++ [ a ] = ap (λ n. take n as') (after i k.i.result k.i.is) ∙ take-snoc as' i a k.element-axes.is in
+    (omega only (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+     rw (next, k.push.ensures.value) (owns-snoc (take i as') k.loop-i.out a t k.loop-i.invariant.1 one))
+
+pub times-shortest_times-returns-clause-alone {𝓁} : times-shortest_times-returns-clause-alone-goal {𝓁}
+times-shortest_times-returns-clause-alone k =
+    let as' = k.args.axes.now in
+    let none' = none-of k.check_axes.result k.is_some.result k.is_some.ensures.value k.if-is_some.is in
+    let good = subst (λ o. Checks as' o) none' k.check_axes.ensures.checked in
+    (good.0, good.1,
+     subst (λ xs. Owns xs k.loop-i.out) (take-all as' k.loop-i.i (omega only (k.loop-i-test.is, k.len.ensures.value))) k.loop-i.invariant.1)

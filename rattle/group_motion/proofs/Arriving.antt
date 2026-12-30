@@ -1,0 +1,279 @@
+-- The planner's answer at the time that the program names: no later than its own, where each motion still has what its wait leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod Arriving ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.specs.Clause use later, table
+from Rattle.fast.specs.Group use Binary64, Is-time, Saves, Under-way, Widened
+from Rattle.fast.specs.Paced use
+    after-wait, Arrives-on, First-from, Jerky, Kind, Last-until, Leaning, Left-for, less-wait, Mixed-Drives, Mixed-on, no-wait, No-later, On-pace, Smooth, Uneven, unwaited
+from Rattle.fast.types use group_check-Move, Jerk, mixed-Either, pace-Pace, Plain, plain-Joint, plain_joint-Turn
+from Rattle.group_motion.crate.needs use quick-tried-loop-i-2-init-goal, quick-tried-loop-i-2-preserved-goal, quick-tried-loop-i-init-goal, quick-tried-loop-i-preserved-goal, quick-tried-returns-goal, quick-tried-returns-then-cycle-gt0-goal
+from Rattle.group_motion.crate.proofs.Answers use Branch
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Found use elem-at
+from Rattle.group_motion.crate.proofs.Pace use under
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.crate.proofs.Times use last-or, later as later-time, not-up, same-val
+from Rattle.group_motion.specs use Answered, Answers-at, Counts, Ends-by, Fills, Searched, span, Used, Waits-fit
+from Rattle.group_motion.specs.Asked use Waits-for
+from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, quick-Answers, quick-Kind, quick-When
+from Rattle.pairs.specs use exact, Pair
+from RattleFloats.Ieee use binary64, Float, fin, fits, inf, nan, of_bits
+use RattleFloats.Ieee as F
+use RattleFloats.Proofs.Real as R
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Result, Some, [], cond, eqb, false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, replicate
+from native.Rat use nat_mono, stable, total, ≤_antisymm
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use false≢true, true≢false
+from std.Logic use inl, inr, Lift
+from RattleFloats.Proofs.Real use rat_mono
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+pub lift : {A : Type 0} → A → Lift {0, 1} A
+lift a = record { lower = a; }
+
+value-of : {A B : Type 0} → A → Result A B → A
+value-of a (Ok x) = x
+value-of a (Err _) = a
+
+pub ok-is : {A B : Type 0} {a b : A} → ◌≡◌ {A = Result A B} (Ok a) (Ok b) → a ≡ b
+unfolding value-of
+ok-is {a = a} e = ap (value-of a) e
+
+failed : {A B : Type 0} → Result A B → Bool
+failed (Ok _) = false
+failed (Err _) = true
+
+pub not-ok : {A B : Type 0} {a : A} {b : B} → ◌≡◌ {A = Result A B} (Err b) (Ok a) → ⊥
+unfolding failed
+not-ok e = true≢false (ap failed e)
+
+-- ---- A shorter time
+
+-- The motions of these joints have as long at t' as they had at t.
+abbrev As-long : List Pair → List mixed-Either → (t t' : Float) → Type 1
+As-long ws ms t t' =
+    (i : ℕ) (m : mixed-Either) (d : Float) (q : Kind) → get_elem? ms i ≡ Some m → Mixed-Drives table d q m → Left-for ws i t d → Left-for ws i t' d
+
+retimed : (pace : pace-Pace) (ws : List Pair) (js : List plain-Joint) (ms : List mixed-Either) (t t' c : Float)
+    → Mixed-on table pace ws js ms t c → Is-time t' → Arrives-on pace t' c → val t' ≤ val t → As-long ws ms t t' → Mixed-on table pace ws js ms t' c
+retimed pace ws js ms t t' c (some, lw, lm, _, _, (q, reads, drives, last)) time on sooner long =
+    (some, lw, lm, time, on,
+     (q, reads, (λ i m at. let (d, left, drive) = drives i m at in (d, lift (long i m d (q i) at drive left.lower), drive)),
+      λ s k s-time s-on all. R.≤_trans _ _ _ (rat_mono _ _ sooner) (last s k s-time s-on all)))
+
+-- ---- Motions and their places
+
+pub one-answer : (kind : quick-Kind) (out : quick-Answers) (i : ℕ) (m m' : mixed-Either) → Answers-at kind out i m → Answers-at kind out i m' → m ≡ m'
+one-answer OnlyPlain out i m m' (x, a, b) (y, c, d) = b ∙ ap Plain (some-injective _ _ (sym a ∙ c)) ∙ sym d
+one-answer OnlyJerk out i m m' (x, a, b) (y, c, d) = b ∙ ap Jerk (some-injective _ _ (sym a ∙ c)) ∙ sym d
+one-answer Any out i m m' a b = some-injective _ _ (sym a ∙ b)
+
+lasts-so : (d : Float) (q : Kind) (m : mixed-Either) → Mixed-Drives table d q m → span m ≡ d
+lasts-so d (Jerky q) (Jerk m) drive = drive.0
+lasts-so d (Smooth q) (Plain m) l = l.lower.0
+lasts-so d (Uneven q b) (Jerk m) drive = drive.0.0
+lasts-so d (Leaning q) (Plain m) l = l.0.lower.0
+lasts-so d (Uneven q b) (Plain m) l = absurd l.lower
+lasts-so d (Leaning q) (Jerk m) l = absurd l.lower
+lasts-so d (Jerky q) (Plain m) l = absurd l.lower
+lasts-so d (Smooth q) (Jerk m) l = absurd l.lower
+
+-- The waits that the planner was given are as long as those of the program.
+pub same-wait : (w : quick-When) (kind : quick-Kind) (n : ℕ) (ws : List Pair) → Waits-fit w kind n → Waits-for w ws → (i : ℕ) (x u : Pair)
+    → get_elem? w.waits i ≡ Some x → get_elem? ws i ≡ Some u → exact u ≡ exact x
+unfolding replicate
+same-wait w kind n ws fit (inl is) i x u at-x at-u = ap exact (some-injective _ _ (sym at-u ∙ ap (λ xs. get_elem? xs i) is ∙ at-x))
+same-wait w kind n ws fit (inr (no-late, is)) i x u at-x at-u =
+    ap exact (none-waits (length w.waits) i u (sym (ap (λ xs. get_elem? xs i) is) ∙ at-u)) ∙ none ∙ sym (fit.5 no-late i x at-x)
+  where
+    none : exact no-wait ≡ 𝟘
+    none = lin zero-float (reify atom) unfold follows in tt
+    none-waits : (n i : ℕ) (u : Pair) → get_elem? (unwaited n) i ≡ Some u → u ≡ no-wait
+    none-waits zero i u h = absurd (none-ne-some _ h)
+    none-waits (suc n) zero u h = sym (some-injective _ _ h)
+    none-waits (suc n) (suc i) u h = none-waits n i u h
+
+-- ---- Every answer of the planner
+
+-- The time t does for them.
+abbrev Does : quick-When → List Pair → List mixed-Either → Float → (t t0 : Float) → Type 1
+Does w ws ms c t t0 = Lift {0, 1} (Is-time t × Arrives-on w.beat t c × (val t ≤ val t0)) × As-long ws ms t0 t
+
+answered : (w : quick-When) (kind : quick-Kind) (js : List plain-Joint) (out : quick-Answers) (tries : ℕ) (t : Float) → Searched w kind js out tries
+    → ((ws : List Pair) → Waits-for w ws → (xs : List plain-Joint) (ms : List mixed-Either) (t0 : Float) → length xs ≡ length js
+       → ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m) → Mixed-on table w.beat ws xs ms t0 out.cycles → Does w ws ms out.cycles t t0)
+    → Answered w kind js out (eqb tries 2) t
+answered w kind js out tries t (ws, for, (ms, places, good)) does = (ws, for, pick (eqb tries 2) good)
+  where
+    pick : (b : Bool) → Branch (Mixed-on table w.beat ws) ws js ms out.cycles b
+        → (used : List plain-Joint) × (ms : List mixed-Either) × ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m)
+          × Used b w.beat ws js used t × Mixed-on table w.beat ws used ms t out.cycles
+    pick false (t0, good) =
+        let (l, long) = does ws for js ms t0 refl places good in
+        let (time, on, sooner) = l.lower in
+        (js, ms, places, lift refl, retimed w.beat ws js ms t0 t out.cycles good time on sooner long)
+    pick true (none, (first, t1, t', c', raised, good, under, many, wide, better, saves)) =
+        let (l, long) = does ws for raised ms t' many places better in
+        let (time, on, sooner) = l.lower in
+        (raised, ms, places,
+         ((λ i u _ at. none i u at), under, many, wide, (first, t1, c', good, lin (saves & sooner) (reify atom) unfold follows in tt)),
+         retimed w.beat ws raised ms t' t out.cycles better time on sooner long)
+
+-- Each joint has its motion.
+there : (w : quick-When) (kind : quick-Kind) (js : List plain-Joint) (out : quick-Answers) (tries : ℕ) → Searched w kind js out tries → (i : ℕ) → i <ₙ length js
+    → (m : mixed-Either) × Answers-at kind out i m
+there w kind js out tries (ws, for, (ms, places, good)) i below = pick (eqb tries 2) good
+  where
+    found : length ms ≡ length js → (m : mixed-Either) × Answers-at kind out i m
+    found many = let (m, at) = elem-at ms i (subst (λ n. i <ₙ n) (sym many) below) in (m, places i m at)
+    pick : (b : Bool) → Branch (Mixed-on table w.beat ws) ws js ms out.cycles b → (m : mixed-Either) × Answers-at kind out i m
+    pick false (t0, good) = found good.2
+    pick true (none, (first, t1, t', c', raised, good, under, many, wide, better, saves)) = found (better.2 ∙ many)
+
+-- ---- After whole cycles
+
+same-first : (x : ℚ) (s t : Float) → First-from x s → First-from x t → val s ≡ val t
+same-first x s t (S, s1, s2) (T_, t1, t2) = ≤_antisymm _ _ (s2 t T_ t1) (t2 s S s1)
+
+after-cycles : (w : quick-When) (ws : List Pair) (xs : List plain-Joint) (ms : List mixed-Either) (t0 c t : Float) (k : ℕ)
+    → 𝟘 < val w.beat.cycle → Counts c k → First-from (nat k * val w.beat.cycle) t → Mixed-on table w.beat ws xs ms t0 c → Does w ws ms c t t0
+after-cycles w ws xs ms t0 c t k up (_, _, counts) first (_, _, _, time0, (k0, C, c-is, on), _) =
+    let same-k : nat k ≡ nat k0 = sym counts ∙ c-is in
+    let first' = subst (λ n. First-from (n * val w.beat.cycle) t) same-k first in
+    elim on [
+      | inl (none, _, _, _) ↦ absurd (up (lin none (reify atom) unfold follows in tt))
+      | inr (_, least, first0) ↦
+        let e = same-first _ t0 t first0 first' in
+        (lift ((first'.0.0, subst (λ v. 𝟘 ≤ v) e time0.1, subst (λ v. v ≤ nat 7000) e time0.2), (k0, C, c-is, inr (up, least, first')), lin e (reify atom) unfold follows in tt),
+         λ i m d q at drive (u, at-u, until). (u, at-u, subst (λ v. Last-until (v - exact u) d) e until))
+    ]
+
+pub quick-tried-returns-then-cycle-gt0 {𝓁} : quick-tried-returns-then-cycle-gt0-goal {𝓁}
+quick-tried-returns-then-cycle-gt0 k r is =
+    let w = k.args.when.now in
+    let js = k.args.joints.now in
+    let out = k.borrow-searched.new in
+    let fit = k.requires.1 in
+    let up : 𝟘 < val w.beat.cycle = λ h. under (of_bits binary64 0) w.beat.cycle tt fit.3 k.if-cycle-gt0.is (lin (h & zero-float) (reify atom) unfold follows in tt) in
+    subst (λ out. Answered w k.args.kind js out r.0 r.1) (sym k.end-out) (elim k.match-whole.branch [
+      | inl v ↦ elim v.match-passed.branch [
+        | inl u ↦
+          let e = ok-is (sym (v.value-is ∙ u.value-is) ∙ is) in
+          let counts = k.whole.ensures.value v.in-Some.field-0 v.in-Some.is in
+          let first = v.passed.ensures.value u.in-Some-passed.field-0 u.in-Some-passed.is in
+          subst (λ r. Answered w k.args.kind js out r.0 r.1) e
+            (answered w k.args.kind js out k.searched-code.result.1 u.in-Some-passed.field-0 (k.searched-code.ensures.value k.if-code-ne0.is)
+              (λ ws for xs ms t0 many places good. after-cycles w ws xs ms t0 out.cycles u.in-Some-passed.field-0 v.in-Some.field-0 up counts first good))
+        | inr u ↦ absurd (not-ok (sym (v.value-is ∙ u.value-is) ∙ is))
+      ]
+      | inr v ↦ absurd (not-ok (sym v.value-is ∙ is))
+    ])
+
+-- ---- At any time from the least on
+
+pub quick-tried-loop-i-init {𝓁} : quick-tried-loop-i-init-goal {𝓁}
+quick-tried-loop-i-init k = (omega, λ F low fit. ((F, fit), lin tt (reify atom) unfold follows in tt, λ t T_ after _. after))
+
+pub quick-tried-loop-i-preserved {𝓁} : quick-tried-loop-i-preserved-goal {𝓁}
+quick-tried-loop-i-preserved k =
+    let w = k.args.when.now in
+    let kind = k.args.kind in
+    let out = k.borrow-searched.new in
+    let (few, before) = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let x = k.element-value.value in
+    let at-x : get_elem? w.waits i ≡ Some x = ap (λ xs. get_elem? xs i) (sym k.deref.ensures.value) ∙ k.element-value.is in
+    let below : i <ₙ length k.args.joints.now = omega only (k.loop-i-test.is, k.len-n.ensures.value) in
+    let (m, places) = there w kind k.args.joints.now out k.searched-code.result.1 (k.searched-code.ensures.value k.if-code-ne0.is) i below in
+    let span-is : k.span.result ≡ span m = k.span.ensures.value ∙ ap span (k.own.ensures.value m places) in
+    let (E_, e0, e-first) = k.ends.ensures.ends in
+    (omega only (k.i.is, k.loop-i-test.is),
+     λ F low fit.
+       let ((L, l-fit), least, first) = before F low fit in
+       let (Z, a, b, e) = later-time k.loop-i.last k.ends.result k.most-last.result L E_.0 k.most-last.ensures.value in
+       ((Z, k.most-last.range.0), lin (least & a) (reify atom) unfold follows in tt,
+        λ t T_ after all.
+          let one = first t T_ after (λ j m x j-below. all j m x (omega only (j-below, k.i.is))) in
+          let two = e-first t T_ (lin (low & after) (reify atom) unfold follows in tt)
+                (subst (λ s. after-wait s x ≤ val t) (sym span-is) (all i m x (omega only (k.i.is)) places at-x)) in
+          elim e [ | inl z ↦ lin (ap val z & one) (reify atom) unfold follows in tt | inr z ↦ lin (ap val z & two) (reify atom) unfold follows in tt ]))
+
+pub quick-tried-loop-i-2-init {𝓁} : quick-tried-loop-i-2-init-goal {𝓁}
+quick-tried-loop-i-2-init k = (omega, λ i m x below. absurd (omega only (below)))
+
+-- A float that is equal to a finite one is finite.
+pub equal-finite : (x y : Float) → IsFinite x → F.eq x y ≡ true → IsFinite y
+equal-finite (fin _ _ _) (fin _ _ _) X h = tt
+equal-finite (fin _ _ _) (inf _) X h = absurd (false≢true h)
+equal-finite (fin _ _ _) (nan _ _ _) X h = absurd (false≢true h)
+equal-finite (inf _) y X h = absurd X
+equal-finite (nan _ _ _) y X h = absurd X
+
+pub quick-tried-loop-i-2-preserved {𝓁} : quick-tried-loop-i-2-preserved-goal {𝓁}
+quick-tried-loop-i-2-preserved k =
+    let w = k.args.when.now in
+    let (few, before) = k.loop-i-2.invariant in
+    let j = k.loop-i-2.i in
+    let d = k.in-Some-lasts.field-0 in
+    let s = k.span-in-Some.result in
+    (omega only (k.i.is, k.loop-i-2-test.is),
+     λ i m x below places at-x. elim (last-or i j (omega only (below, k.i.is))) [
+       | inl less ↦ before i m x less places at-x
+       | inr i-is ↦
+         let places' = subst (λ i. Answers-at k.args.kind k.borrow-searched.new i m) i-is places in
+         let span-is : s ≡ span m = k.span-in-Some.ensures.value ∙ ap span (k.own-in-Some.ensures.value m places') in
+         let x-is : k.element-value.value ≡ x = some-injective _ _ (sym k.element-value.is ∙ ap (λ xs. get_elem? xs j) k.deref-2.ensures.value ∙ ap (λ i. get_elem? w.waits i) (sym i-is) ∙ at-x) in
+         let ((D, d-fit), d0, within', last) = k.lasts.ensures.lasts d k.in-Some-lasts.is in
+         let S_ = equal-finite d s D k.if-lasts-span.is in
+         let e = same-val d s k.if-lasts-span.is in
+         subst₂ (λ x s. Last-until (less-wait k.loop-i.last x) s) x-is span-is
+           ((S_, k.span-in-Some.range.0), lin (d0 & e) (reify atom) unfold follows in tt, lin (within' & e) (reify atom) unfold follows in tt,
+            λ y Y most. lin (last y Y most & e) (reify atom) unfold follows in tt)
+     ])
+
+pub quick-tried-returns {𝓁} : quick-tried-returns-goal {𝓁}
+quick-tried-returns k r is =
+    let w = k.args.when.now in
+    let kind = k.args.kind in
+    let js = k.args.joints.now in
+    let out = k.borrow-searched.new in
+    let n = length js in
+    let last = k.loop-i.last in
+    let F_ = k.requires.1.1 in
+    let low = k.requires.1.2 in
+    let C = k.requires.1.3 in
+    let ((L, l-fit), least, first) = k.loop-i.invariant.1 F_ low k.ranges.when-beat-least.0 in
+    let i-all : k.loop-i.i ≡ n = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len-n.ensures.value) in
+    let j-all : k.loop-i-2.i ≡ n = omega only (k.loop-i-2.invariant.0, k.loop-i-2-test.is, k.len-n.ensures.value) in
+    let searched = k.searched-code.ensures.value k.if-code-ne0.is in
+    let none-up = not-up w.beat.cycle C k.if-cycle-gt0.is in
+    subst (λ out. Answered w kind js out r.0 r.1) (sym k.end-out)
+      (subst (λ r. Answered w kind js out r.0 r.1) (ok-is is)
+        (answered w kind js out k.searched-code.result.1 last searched (λ ws for xs ms t0 many places good.
+          let (_, lw, lm, time0, (c, C', c-is, on), (q, reads, drives, _)) = good in
+          let once : (val w.beat.cycle ≡ 𝟘) × (c ≡ 0) × Binary64 t0 × (val w.beat.least ≤ val t0) = elim on [ | inl it ↦ it | inr it ↦ absurd (it.0 none-up) ] in
+          let (none, c0, B0, least0) = once in
+          let sooner : val last ≤ val t0 = first t0 B0 least0 (λ i m x below at at-x.
+                let (m', at-m) = elem-at ms i (subst (λ n. i <ₙ n) (sym (lm ∙ many)) (subst (λ n. i <ₙ n) i-all below)) in
+                let same = one-answer kind out i m m' at (places i m' at-m) in
+                let (d, left, drive) = drives i m' at-m in
+                let (u, at-u, until) = left.lower in
+                let u-is = same-wait w kind n ws k.requires.1 for i x u at-x at-u in
+                let long : val (span m) ≡ val d = ap (λ m. val (span m)) same ∙ ap val (lasts-so d (q i) m' drive) in
+                lin (long & until.2 & u-is) (reify atom) unfold follows in tt) in
+          (lift ((L, lin (low & least) (reify atom) unfold follows in tt, lin (sooner & time0.2) (reify atom) unfold follows in tt),
+                 (c, C', c-is, inl (none, c0, (L, l-fit), least)), sooner),
+           λ i m d q at drive (u, at-u, until).
+             let below = within ms i m at in
+             let (x, at-x) = elem-at w.waits i (subst (λ n. i <ₙ n) (lm ∙ many ∙ sym k.requires.1.0) below) in
+             let u-is = same-wait w kind n ws k.requires.1 for i x u at-x at-u in
+             let filled = k.loop-i-2.invariant.1 i m x (subst (λ n. i <ₙ n) (lm ∙ many ∙ sym j-all) below) (places i m at) at-x in
+             (u, at-u, subst₂ (λ e s. Last-until (val last - e) s) (sym u-is) (lasts-so d q m drive) filled)))))

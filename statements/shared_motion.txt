@@ -17,23 +17,20 @@ deps = [
 == rattle/shared_motion/src/build.rt
 #![dialect(Rattle)]
 use crate::sample::Shared;
-use crate::joint::{ Level, Row, Smooth };
-const ONE: u64 =
+pub const ONE: u64 =
   4607182418800017408;
-#[total] pub fn blend(p: u64, pf: u64, t: u64, q: Smooth, found:(u64, u64, Row, Row)) -> Shared
-  ensures words { specs.Blended p pf t q found result }
-#[total] pub fn velocity_jerk(p: u64, t: u64, q: Level, found:(bool, u64)) -> Shared
-  ensures words { specs.Levelled 1 t q.6 found result }
-  ensures ends { specs.Ends result p q.1 q.3 0 q.2 q.4 }
-#[total] pub fn position_plain(t: u64, q: Level, found:(bool, u64)) -> Shared
-  ensures words { specs.Levelled 2 t q.6 found result }
-  ensures ends { specs.Ends result q.1 q.3 9223372036854775808 q.2 q.4 0 }
-#[total] pub fn velocity_plain(p: u64, t: u64, q: Level, found:(bool, u64)) -> Shared
-  ensures words { specs.Levelled 3 t specs.ONE found result }
-  ensures ends { specs.Ends result p q.1 9223372036854775808 0 q.2 0 }
-#[total] pub fn position_jumps(t: u64, q: Level, v: u64, w: u64, found:(bool, u64)) -> Shared
-  ensures words { specs.Levelled 4 t specs.ONE found result }
-  ensures ends { specs.Ends result q.1 v 0 q.2 w 0 }
+pub const HIGH: u64 =
+  9223372036854775808;
+pub type Row =
+  (u64, u64, u64, u64, u64);
+#[total] pub fn blend(t: u64, j: u64, weight: u64, low: Row, high: Row, from:(u64, u64, u64), to:(u64, u64, u64
+  )) -> Shared
+  ensures words { specs.Blended t j weight low high result }
+  ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
+#[total] pub fn levelled(kind: u32, t: u64, j: u64, found:(bool, u64), from:(u64, u64, u64), to:(u64, u64, u64
+  )) -> Shared
+  ensures words { specs.Levelled kind t j found result }
+  ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
 #[total] pub fn coast(placed: bool, t: u64, from:(u64, u64, u64), to:(u64, u64, u64)) -> Shared
   requires
     { (t ≤ 4664418596095524864)
@@ -58,9 +55,11 @@ const ONE: u64 =
 #![dialect(Rattle)]
 use crate::near;
 use crate::phases::{ Room, level, row };
+use crate::quick;
 use crate::sample::{ Shared, formed, mixed, rate, time };
 use motion::input::Error;
 use motion::sample::toward;
+use pairs::pair::exactly;
 use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times };
 use ramps::input::finite;
 use ramps::near::N;
@@ -95,41 +94,11 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 #[total] pub fn jerk(m: &Shared, t: f64) -> Result<f64, Error>
   ensures { Jerked m.now t result }
 
-== rattle/shared_motion/src/joint.rt
-#![dialect(Rattle)]
-use std::marker::Model;
-pub type Row =
-  (u64, u64, u64, u64, u64);
-#[derive(Copy, Clone, Drop)] pub struct Smooth { pub d: u64, pub u: u64, pub b: u64, pub w: u64, pub f: u64,
-  pub v: u64, pub a: u64, pub j: u64, }
-impl Model for Smooth { ghost Value =
-   { ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ }; ghost Smooth =
-   { λ d u b w f v a j. (d, u, b, w, f, v, a, j) }; }
-#[derive(Copy, Clone, Drop)] pub struct Level { pub ramp: bool, pub p: u64, pub q: u64, pub u: u64, pub w: u64
-  , pub m: u64, pub r: u64, }
-impl Model for Level { ghost Value =
-   { Bool
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ }; ghost Level =
-   { λ ramp p q u w m r. (ramp, p, q, u, w, m, r) }; }
-
 == rattle/shared_motion/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod build;
 pub mod jerk;
-pub mod joint;
 pub mod near;
 pub mod phases;
 pub mod quick;
@@ -256,6 +225,7 @@ const ONE: u64 =
 const MOST: u64 =
   4787326403894837248;
 #[derive(Copy, Clone, Drop)] pub struct Leg { pub len: Watched, pub code: u32, pub empty: bool, }
+#[derive(Copy, Clone, Drop)] struct Lengths { first: Watched, both: Watched, rest: Watched, last: Watched, }
 #[derive(Copy, Clone, Drop)] pub struct Codes { pub up: u32, pub down: u32, }
 #[derive(Copy, Clone, Drop)] pub struct Found { pub a: Watched, pub v: Watched, pub way: Watched, pub push: f64
   , pub fast: f64, pub far: f64, pub turn: Codes, }
@@ -268,6 +238,13 @@ const MOST: u64 =
   ensures { Each result λ out. JerkAt m.now t out }
 #[inline(never)] #[total] pub fn state(m: &Shared, t: f64) -> Option<State>
   ensures { Each result λ out. Sampled m.now t (Ok out) }
+#[inline(always)] #[total] pub fn turn(m: &Shared, t: Pair, span: f64) -> Option<Codes>
+  requires { Timed 1000 t span }
+  ensures
+    { Each result λ out. Plain m.now
+  × Formed m.now
+  × (𝟘 ≺ exact t)
+  × Shows m.now out (veer m.now (exact t)) }
 #[inline(always)] #[total] pub fn moment(m: &Shared, t: Pair, span: f64) -> Option<Moment>
   requires { Timed 1000 t span }
   ensures { Each result λ out. Plain m.now
@@ -764,16 +741,6 @@ abbrev pub Jerks-shared : sample-Shared → ℚ → Type 0
 Jerks-shared m J =
   (s t : ℚ) → Q0 ≺ s → s ≼ t → t ≺ value m.t → Size ((exact m t) .0 ⊟ (exact m s) .0) (value m.den ⊠ (J ⊠ (t ⊟
   s)))
-abbrev pub JointV : Type 0
-JointV =
-  ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
-  × ℕ
 abbrev pub Row : Type 0
 Row =
   ℕ
@@ -781,19 +748,12 @@ Row =
   × ℕ
   × ℕ
   × ℕ
-abbrev pub RowV : Type 0
-RowV =
-  ℕ
-  × ℕ
-  × Row
-  × Row
-abbrev pub Blended : (p q t : ℕ) → JointV → RowV → sample-Shared → Type 0
-Blended p q t (d, u, b, w, f, v, a, j) (c, part, low, high) m =
+abbrev pub Blended : (t j part : ℕ) → (low high : Row) → sample-Shared → Type 0
+Blended t j part low high m =
   (m.kind ≡ 0)
   × (m.down ≡ 0)
   × (m.t ≡ t)
   × (m.j ≡ j)
-  × Ends m p u b q w f
   × Itself m
   × (m.weight ≡ part)
   × ((m.l0, m.l1, m.l2, m.l3, m.l4) ≡ low)

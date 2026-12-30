@@ -2,13 +2,13 @@
 
 // Why an input is refused: the first rule that it breaks. `plan` and `plan_axes` say only that it is invalid.
 
-use ramps::input::{finite, limit, within};
-use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::input::{finite, limit, limit_counted, within, within_counted};
+use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, minus, minus_counted, plus_counted, sub_counted};
 
 use crate::axes::{Axis, near};
 use crate::extended::{extended, frozen, served, speeding};
 use crate::input::{Control, Input, State};
-use crate::plan::{INFINITY, near as close, relaxed, settled, zero};
+use crate::plan::{INFINITY, near as close, product, relaxed, relaxed_counted, settled, zero};
 use crate::sides::{self, sided};
 
 ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, HoldsSided, Checked, Checks, First, Holds, HoldsEven, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
@@ -19,6 +19,10 @@ ghost { from Rattle.fast.specs.LeastTime.Contract use Turns };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
+ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { from Rattle.pairs.specs use size };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat as whole, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 
 /// What an input can break, in the order in which it is checked. `Control` and `Line` can only be wrong in C, where
 /// they are numbers; `Joints` and `Distance` belong to `check_axes`.
@@ -91,18 +95,31 @@ pub(crate) fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
     ensures { result ≡ true → Turns u.now.0 b.now.0 v.now.0 j.now.0 }
     ensures back { result ≡ false → ¬ (Turns u.now.0 b.now.0 v.now.0 j.now.0) }
 {
-    let o = constant(0, 0);
-    let two = times(&constant(2, 0), j);
-    let top = times(&two, v);
-    let x = times(&two, u);
-    let bb = times(b, b);
-    if at_most(&o, b) {
-        if !at_most(&plus(&x, &bb), &top) {
+    let mut work = 0;
+    turns_counted(u, b, v, j, &mut work)
+}
+
+/// `turns`, and adds its steps to `work`.
+#[total]
+pub(crate) fn turns_counted(u: &D, b: &D, v: &D, j: &D, work: &mut u64) -> bool
+    requires { (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → Turns u.now.0 b.now.0 v.now.0 j.now.0 }
+    ensures back { result ≡ false → ¬ (Turns u.now.0 b.now.0 v.now.0 j.now.0) }
+    ensures steps { (u.now.2 ≤ 17) × (b.now.2 ≤ 17) × (v.now.2 ≤ 17) × (j.now.2 ≤ 17) → work.new ≤ work.old + 31000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let o = constant_counted(0, 0, work);
+    let two = product(&constant_counted(2, 0, work), j, work);
+    let top = product(&two, v, work);
+    let x = product(&two, u, work);
+    let bb = product(b, b, work);
+    if at_most_counted(&o, b, work) {
+        if !at_most_counted(&plus_counted(&x, &bb, work), &top, work) {
             return false;
         }
     }
-    if at_most(b, &o) {
-        if !at_most(&minus(top), &sub(&x, &bb)) {
+    if at_most_counted(b, &o, work) {
+        if !at_most_counted(&minus_counted(top, work), &sub_counted(&x, &bb, work), work) {
             return false;
         }
     }
@@ -166,8 +183,20 @@ fn acceleration_within(a0: u64, a: u64) -> bool
     ensures { result ≡ true → (r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r }
     ensures back { result ≡ false → ¬ ((r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r) }
 {
-    let r = relaxed(a0, a);
-    limit(r) && within(a0, r)
+    let mut work = 0;
+    acceleration_within_counted(a0, a, &mut work)
+}
+
+/// The same, and adds its steps to `work`.
+#[total]
+pub(crate) fn acceleration_within_counted(a0: u64, a: u64, work: &mut u64) -> bool
+    ensures { result ≡ true → (r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r }
+    ensures back { result ≡ false → ¬ ((r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r) }
+    ensures steps { work.new ≤ work.old + 14403 }
+    ensures grows { work.old ≤ work.new }
+{
+    let r = relaxed_counted(a0, a, work);
+    limit_counted(r, work) && within_counted(a0, r, work)
 }
 
 // Whether an input with usual limits keeps to the rule, given that it keeps to every rule before it. `speed` is the limit that
@@ -376,6 +405,25 @@ fn broken(input: &Input) -> Option<Rule>
     None
 }
 
+// A limit as most inputs have it.
+#[total]
+fn usual(x: f64) -> bool
+    ensures { result ≡ true → Clause.Limit x }
+{
+    x >= 0.000001 && x < 1000000000.0
+}
+
+// Whether a state is within the limits, and the speed that is left without its acceleration too, by more than rounding can hide.
+#[total]
+fn inside(s: &State, v: f64, a: f64, j: f64) -> bool
+    requires { Clause.Limit v × Clause.Limit a × Clause.Limit j }
+    ensures {
+        result ≡ true → (size (val s.now.v) ≼ val v) × (size (val s.now.a) ≼ val a) × IsFinite s.now.v × IsFinite s.now.a × (whole 2 ⊠ val j ⊠ size (val s.now.v) ⊞ val s.now.a ⊠ val s.now.a ≼ whole 2 ⊠ val j ⊠ val v)
+    }
+{
+    s.v.abs() <= v && s.a.abs() <= a && (2.0 * j * s.v.abs() + s.a * s.a) * 1.000000001 <= 2.0 * j * v
+}
+
 // Whether all is clearly within usual limits. Most inputs are, and then no exact number is needed.
 #[total]
 fn surely(input: &Input) -> bool
@@ -383,21 +431,19 @@ fn surely(input: &Input) -> bool
     ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
 {
     let (s, e, l) = (&input.current, &input.target, &input.limits);
-    let usual = |x: f64| x >= 0.000001 && x < 1000000000.0;
-    let position = match input.control {
-        Control::Position => true,
-        Control::Velocity => false,
-    };
-    let (free, v, a, j) = (l.j_max == f64::INFINITY, l.v_max, l.a_max, l.j_max);
-    if !s.p.is_finite() || !usual(a) || !(free || usual(j)) || (position && !(usual(v) && e.p.is_finite())) {
+    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
+    let free = j.to_bits() == INFINITY;
+    if !s.p.is_finite() || !s.v.is_finite() || !e.v.is_finite() || !usual(a) || !(free || usual(j)) {
         return false;
     }
-    if free {
-        return s.v.is_finite() && e.v.is_finite() && e.a == 0.0 && (!position || (s.v.abs() <= v && e.v.abs() <= v));
+    match input.control {
+        Control::Position => {
+            e.p.is_finite()
+                && usual(v)
+                && if free { e.a == 0.0 && s.v.abs() <= v && e.v.abs() <= v } else { inside(s, v, a, j) && inside(e, v, a, j) }
+        }
+        Control::Velocity => if free { e.a == 0.0 } else { s.a.abs() <= a && e.a.abs() <= a },
     }
-    let top = 2.0 * j * v;
-    let within = |s: &State| s.v.is_finite() && s.a.abs() <= a && (!position || (2.0 * j * s.v.abs() + s.a * s.a) * 1.000000001 <= top);
-    within(s) && within(e)
 }
 
 /// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors

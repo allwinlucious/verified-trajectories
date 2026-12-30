@@ -13,8 +13,7 @@ use motion::sample::rounded;
 use motion::sides::sided;
 use pairs::exact::Pair;
 use ramps::nat::{D, at_most, constant, decode, difference, minus, times};
-use shared_motion::build::{position_jumps, velocity_plain};
-use shared_motion::joint::Level;
+use shared_motion::build::{HIGH, ONE, levelled};
 use shared_motion::sample::{Shared, formed};
 
 use crate::quick::{self, Asking};
@@ -78,20 +77,19 @@ fn ramps(input: &Input) -> bool
     j == INFINITY && (!placed(input) || a == INFINITY)
 }
 
-/// Why the group cannot have this joint, if it cannot.
+/// Whether the group cannot have this joint.
 #[total]
-pub fn unfit(input: &Input) -> Option<Error>
-    ensures { result ≡ None → specs.Taken input.now }
-    ensures back { (e : _) → result ≡ Some e → specs.Unfit-for input.now e }
+pub fn unfit(input: &Input) -> bool
+    ensures { result ≡ false → specs.Taken input.now }
+    ensures back { result ≡ true → ¬ (specs.Taken input.now) }
 {
     if !sided(input) && inert(input) {
-        return if coasting(input) { None } else { Some(Error::InvalidInput) };
+        return !coasting(input);
     }
     if check(input).is_some() || (ramps(input) && rate(input) == INFINITY) {
-        return Some(Error::InvalidInput);
+        return true;
     }
-    // No planner takes these in velocity control yet.
-    if sided(input) && !placed(input) { Some(Error::LimitRange) } else { None }
+    false
 }
 
 /// The first joint that the group cannot have.
@@ -102,8 +100,8 @@ pub fn refused(inputs: &[Input]) -> Option<Fault>
 {
     let mut i = 0;
     while i < inputs.len() {
-        if let Some(error) = unfit(&inputs[i]) {
-            return Some(Fault { error, joint: Some(i) });
+        if unfit(&inputs[i]) {
+            return Some(Fault { error: Error::InvalidInput, joint: Some(i) });
         }
         i += 1;
     }
@@ -154,12 +152,10 @@ fn even(input: &Input, t: f64) -> Shared
     let down = !at_most(&constant(0, 0), &g);
     let level = if t > 0.0 { rounded(&size(g), &decode(t.to_bits())).0.unwrap_or(0) } else { 0 };
     let (s, e) = (&input.current, &input.target);
-    let (from, to) = if placed(input) { (s.p, e.p) } else { (s.v, e.v) };
-    let joint = Level { ramp: true, p: from.to_bits(), q: to.to_bits(), u: 0, w: 0, m: 0, r: rate(input) };
     if placed(input) {
-        position_jumps(t.to_bits(), joint, s.v.to_bits(), e.v.to_bits(), (down, level))
+        levelled(4, t.to_bits(), ONE, (down, level), (s.p.to_bits(), s.v.to_bits(), 0), (e.p.to_bits(), e.v.to_bits(), 0))
     } else {
-        velocity_plain(s.p.to_bits(), t.to_bits(), joint, (down, level))
+        levelled(3, t.to_bits(), ONE, (down, level), (s.p.to_bits(), s.v.to_bits(), HIGH), (0, e.v.to_bits(), 0))
     }
 }
 

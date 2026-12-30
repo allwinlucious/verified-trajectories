@@ -1,24 +1,27 @@
 -- What the group asks of the planner in floating point, and what it is told, in terms of the planned joints alone (`src/quick.rt`).
 from Prim.Native.Nat use suc, ◌^◌
-from RattleFloats.Ieee use Float, inf
+from RattleFloats.Ieee use Float, binary64, fits, inf, lt
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌+◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs.Clause use table
-from Rattle.fast.specs.Paced use Kind, Mixed-Drives, Mixed-on, Mixed-Wants, On-pace
-from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint
+from Rattle.fast.specs.Clause use Finite, Limit, table
+from Rattle.fast.specs.Group use Binary64, Is-time, Widened
+from RattleTriples.Tests use T
+from Rattle.fast.specs.Paced use ended, First-from, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, after-wait, Last-until, less-wait, Mixed-Wants, On-pace, Raised-joint, unwaited
+from Rattle.fast.types use group_check-Move, Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.specs.Lines use placed
-from Rattle.group_motion.specs.Pace use Allows, counted, cycle-of, last, least-of
-from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-jerk, Limits-plain, planned, plainly, Said-as, Soonest, Spoken, Used, Wait-in
+from Rattle.group_motion.specs.Pace use Allows, Counts, counted, cycle-of, last, least-of
+from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-as, planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
 from Rattle.group_motion.specs.Steady use On-time
-from Rattle.group_motion.types use group-Fault, group-Pace, quick-Asking, quick-Found
-from Rattle.motion.specs use infinity, value
-from Rattle.motion.specs.Seen use Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found, quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
+from Rattle.motion.specs use infinity, mag, value
+from Rattle.motion.specs.Seen use Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Sided-raised, Speed-raised
+from Rattle.motion.specs.Sides use sided
 from Rattle.shared_motion.types use sample-Shared
-from Rattle.motion.types use input-Control, input-Input, LimitRange, Position, Velocity, TrajectoryDuration
-from Rattle.pairs.specs use Pair
+from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity, TrajectoryDuration
+from Rattle.pairs.specs use exact, Pair
 from native.List use get_elem?
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 
 -- ---- The joints
 
@@ -29,7 +32,7 @@ seen i =
       control = Position;
       current = record { p = i.current.v; v = i.current.a; a = from_bits 0; };
       target = record { p = i.target.v; v = i.target.a; a = from_bits 0; };
-      limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = from_bits 0; a_min = from_bits 0; };
+      limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = cond (sided i) i.limits.a_min (from_bits 0); a_min = from_bits 0; };
     })
 
 -- The planned joints of a group from place k on.
@@ -41,8 +44,9 @@ askings k (i ∷ is) (w ∷ ws) = cond (planned i) (record { input = seen i; pla
 -- ---- What the planner is asked
 
 -- The limits m are l, or those that the start needs.
-abbrev pub Held : one_check-State → one_check-Limits → one_check-Limits → Type 0
-Held s l m =
+abbrev pub Held : (differ : Bool) → one_check-State → one_check-Limits → one_check-Limits → Type 0
+Held true s l m = (m ≡ l) ⊎ Sided-raised s l m
+Held false s l m =
     (m ≡ l)
     ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
        × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
@@ -50,10 +54,9 @@ Held s l m =
 abbrev pub Sees-by : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees-by full i r t x =
     (x.mode ≡ 0) × (x.control ≡ 0)
-    × ((l : one_check-Limits) × Held x.current l x.limits
-       × cond (plainly i)
-           (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l)
-           (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l))
+    × ((l : one_check-Limits) × Held (sided i) x.current l x.limits
+       × cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
+       × Limits-as full i r x.current x.target t l)
 
 abbrev pub Asks-by : (whole : ℕ → Bool) → List quick-Asking → (r t : ℚ) → List plain-Joint → List Pair → Type 0
 Asks-by whole js r t xs ws =
@@ -61,12 +64,16 @@ Asks-by whole js r t xs ws =
     × ((n : ℕ) (a : quick-Asking) (x : plain-Joint) (w : Pair)
        → get_elem? js n ≡ Some a → get_elem? xs n ≡ Some x → get_elem? ws n ≡ Some w → Sees-by (whole n) a.input r t x × Wait-in r a.wait w)
 
+abbrev pub Still : quick-Asking → Type 0
+Still a =
+    (val a.input.current.p ≡ val a.input.target.p) × (val a.input.current.v ≡ val a.input.target.v)
+      × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
+
 -- The target of every joint is the state that it starts in.
 abbrev pub All-still : List quick-Asking → Type 0
 All-still js =
     (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a
-    → (val a.input.current.p ≡ val a.input.target.p) × (val a.input.current.v ≡ val a.input.target.v)
-      × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
+    → Still a
 
 -- The pace in units allows every arrival that is not before the least time and after whole cycles, but for one after 0 cycles of joints that are not at their targets, and it
 -- cannot tell times below 2⁻⁹¹ from each other.
@@ -75,6 +82,186 @@ Beat-in js pace r beat =
     (val beat.cycle ≡ r ⊠ val pace.cycle)
     × ((val beat.least ≼ 1 // (2 ^ 91))
        ⊎ ((s : ℚ) (k : ℕ) → val pace.least ≼ s → (k // 1) ⊠ val pace.cycle ≼ s → (0 < k ⊎ ((val pace.cycle ≡ Q0) ⊎ All-still js)) → val beat.least ≼ r ⊠ s))
+
+-- What the rules say of a joint that is planned, in position control.
+abbrev pub Ready : input-Input → Type 0
+Ready i =
+    (placed i ≡ true) × IsFinite i.current.p × IsFinite i.target.p × Allowed i.limits.v_max × Allowed i.limits.a_max
+    × (((eqb (to_bits i.limits.j_max) infinity ≡ false) × Limit i.limits.j_max) ⊎ ((i.limits.j_max ≡ inf false) × Limit i.limits.a_max))
+    × IsFinite i.current.v × IsFinite i.target.v × (eqb (to_bits i.limits.j_max) infinity ≡ false → IsFinite i.current.a × IsFinite i.target.a)
+
+abbrev pub All-ready : List quick-Asking → Type 0
+All-ready js = (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
+
+-- The planner is asked for the joint i under the limits l, in units of which 1 s has r.
+abbrev pub Asked-by : input-Input → input-Limits → (r : ℚ) → plain-Joint → Type 0
+Asked-by i l r q =
+    (q.mode ≡ 0) × (q.control ≡ 0)
+    × (q.limits ≡ record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; })
+    × cond (plainly i)
+        (IsFinite q.current.v → IsFinite q.target.p → IsFinite q.target.v → Sees-plain i r (1 // 1) q.current q.target)
+        (Finite q.current → Finite q.target → Sees-jerk i r q.current q.target)
+
+-- y is at least x, and is not a nan.
+abbrev pub From-up : (x y : Float) → Type 0
+From-up x y = (IsFinite y × (val x ≼ val y)) ⊎ (y ≡ inf false)
+
+abbrev pub Fair : pace-Pace → Type 0
+Fair pace = IsFinite pace.least × (Q0 ≼ val pace.least) × IsFinite pace.cycle × (Q0 ≼ val pace.cycle)
+
+-- The wait w' is w, or longer by what a motion needs beside what the planner sees.
+abbrev pub Waits-longer : Pair → Pair → Type 0
+Waits-longer w w' =
+    (IsFinite w'.0 × IsFinite w'.1 × (mag (val w'.0) ≼ 8000 // 1) × (mag (val w'.1) ≼ 8000 // 1)) × (Q0 ≼ exact w)
+    × (exact w ≼ exact w' ⊠ (((2 ^ 99) + 1) // (2 ^ 99))) × (exact w' ≼ exact w ⊠ (((2 ^ 99) + 1) // (2 ^ 99)) ⊞ lag)
+
+-- The waits of the first joints, in these units.
+abbrev pub Waited : List quick-Asking → Float → List Pair → (late : Bool) → Type 0
+Waited js unit ws late =
+    (n k : ℕ) (a : quick-Asking) (x : Pair) → get_elem? js n ≡ Some a → get_elem? ws n ≡ Some x → Halved unit k
+    → Wait-in ((2 ^ k) // 1) a.wait x × (late ≡ false → (exact x ≡ Q0) × (exact a.wait ≡ Q0))
+
+-- The target of each of the first m joints is the state that it starts in.
+abbrev pub Stays : List quick-Asking → ℕ → Type 0
+Stays js m =
+    (n : ℕ) (a : quick-Asking) → n < m → get_elem? js n ≡ Some a
+    → Still a
+
+abbrev pub Moving : List quick-Asking → Type 0
+Moving js = (n : ℕ) × (a : quick-Asking) × (get_elem? js n ≡ Some a) × (Still a → ⊥)
+
+-- When the group may arrive and how long each joint waits, in units of which 1 s has r. If none is late, none waits.
+abbrev pub When-in : List quick-Asking → pace-Pace → (r : ℚ) → quick-When → Type 0
+When-in js pace r w =
+    (length w.waits ≡ length js) × IsFinite w.beat.least × IsFinite w.beat.cycle × Beat-in js pace r w.beat × (r ⊠ val pace.least ≼ val w.beat.least)
+    × ((n : ℕ) (a : quick-Asking) (x : Pair) → get_elem? js n ≡ Some a → get_elem? w.waits n ≡ Some x → Wait-in r a.wait x × (w.late ≡ false → (exact x ≡ Q0) × (exact a.wait ≡ Q0)))
+
+-- Without a jerk limit the planner for one kind has no waits.
+abbrev pub Only-now : quick-Kind → (late : Bool) → Type 0
+Only-now kind late = kind ≡ OnlyPlain → late ≡ false
+
+abbrev pub Waits-fit : quick-When → quick-Kind → ℕ → Type 0
+Waits-fit w kind n =
+    (length w.waits ≡ n) × IsFinite w.beat.least × (Q0 ≼ val w.beat.least) × IsFinite w.beat.cycle × Only-now kind w.late × (w.late ≡ false → (k : ℕ) (x : Pair) → get_elem? w.waits k ≡ Some x → exact x ≡ Q0)
+
+-- The waits that the planner was given.
+abbrev pub Waits-for : quick-When → List Pair → Type 0
+Waits-for w ws = (ws ≡ w.waits) ⊎ ((w.late ≡ false) × (ws ≡ unwaited (length w.waits)))
+
+-- How long a motion lasts.
+abbrev pub span : mixed-Either → Float
+span (Jerk m) = m.time
+span (Plain m) = m.time
+
+-- The motion m of the joint i in the place for this kind.
+abbrev pub Answers-at : quick-Kind → quick-Answers → ℕ → mixed-Either → Type 0
+Answers-at OnlyPlain out i m = (x : plain_joint-Turn) × (get_elem? out.turns i ≡ Some x) × (m ≡ Plain x)
+Answers-at OnlyJerk out i m = (x : group_check-Move) × (get_elem? out.moves i ≡ Some x) × (m ≡ Jerk x)
+Answers-at Any out i m = get_elem? out.any i ≡ Some m
+
+-- `last` is the least time that the pace allows, or no later than any at which the first n motions have ended.
+abbrev pub Ends-by : quick-Kind → quick-When → quick-Answers → ℕ → Float → Type 0
+Ends-by kind w out n last =
+    IsFinite w.beat.least → Q0 ≼ val w.beat.least → T (fits binary64 w.beat.least) →
+    Binary64 last × (val w.beat.least ≼ val last)
+    × ((t : Float) → Binary64 t → val w.beat.least ≼ val t
+       → ((i : ℕ) (m : mixed-Either) (x : Pair) → i < n → Answers-at kind out i m → get_elem? w.waits i ≡ Some x → after-wait (span m) x ≼ val t) → val last ≼ val t)
+
+-- Each of the first n motions lasts as long as its wait leaves until `last`.
+abbrev pub Fills : quick-Kind → quick-When → quick-Answers → ℕ → Float → Type 0
+Fills kind w out n last =
+    (i : ℕ) (m : mixed-Either) (x : Pair) → i < n → Answers-at kind out i m → get_elem? w.waits i ≡ Some x → Last-until (less-wait last x) (span m)
+
+-- What the planner answers after so many tries.
+abbrev pub Searched : quick-When → quick-Kind → List plain-Joint → quick-Answers → (tries : ℕ) → Type 1
+Searched w kind xs out tries =
+    (ws : List Pair) × Waits-for w ws
+    × ((ms : List mixed-Either) × ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m) × Mixed-Answers-on table w.beat ws xs ms out.cycles tries)
+
+-- The planner's motions for the joints xs, whose common time is t. If `wide`, they are under the raised limits.
+abbrev pub Answered : quick-When → quick-Kind → List plain-Joint → quick-Answers → (wide : Bool) → Float → Type 1
+Answered w kind xs out wide t =
+    (ws : List Pair) × Waits-for w ws
+    × ((used : List plain-Joint) × (ms : List mixed-Either) × ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m)
+       × Used wide w.beat ws xs used t × Mixed-on table w.beat ws used ms t out.cycles)
+
+-- The joint x under the limits that its start needs, or as it is.
+abbrev pub Held-as : plain-Joint → plain-Joint → Type 0
+Held-as x y =
+    (y.mode ≡ x.mode) × (y.control ≡ x.control) × (y.current ≡ x.current) × (y.target ≡ x.target) × (x.limits.v_min ≡ from_bits 0 → x.limits.a_min ≡ from_bits 0 → (q : Kind) → Mixed-Wants y q → Held false x.current x.limits y.limits)
+
+abbrev pub All-held : List plain-Joint → List plain-Joint → Type 0
+All-held xs ys = (length ys ≡ length xs) × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? ys n ≡ Some y → Held-as x y)
+
+-- No limit for the other direction is given.
+abbrev pub Same-both : input-Limits → Type 0
+Same-both l = (l.v_min ≡ from_bits 0) × (l.a_min ≡ from_bits 0)
+
+abbrev pub Small : input-Input → (r : ℚ) → input-Limits → Type 0
+Small i r l = cond (plainly i) (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l)
+
+-- The limits l are those of the joint i in units of which 1 s has r.
+abbrev pub Shrunk-by : input-Input → (r : ℚ) → input-Limits → Type 0
+Shrunk-by i r l = sided i ≡ false → Same-both l × Small i r l
+
+-- The first m joints as they are asked for. If none is `free`, they have all limits.
+abbrev pub Prepared : List quick-Asking → (unit : Float) → List input-Limits → List plain-Joint → (free : Bool) → ℕ → Type 0
+Prepared js unit ls xs free m =
+    (length ls ≡ m) × (length xs ≡ m)
+    × ((n k : ℕ) (a : quick-Asking) (l : input-Limits) (x : plain-Joint) → get_elem? js n ≡ Some a → get_elem? ls n ≡ Some l → get_elem? xs n ≡ Some x → Halved unit k
+       → Shrunk-by a.input ((2 ^ k) // 1) l × Asked-by a.input l ((2 ^ k) // 1) x)
+    × (free ≡ false → (n : ℕ) (l : input-Limits) → get_elem? ls n ≡ Some l → (¬ (to_bits l.v_max ≡ infinity)) × (¬ (to_bits l.a_max ≡ infinity)))
+
+-- The joint y is x under numbers for the limits l that may be missing.
+abbrev pub Filled-as : plain-Joint → input-Limits → plain-Joint → Type 0
+Filled-as x l y =
+    (y.mode ≡ x.mode) × (y.control ≡ x.control) × (y.current ≡ x.current) × (y.target ≡ x.target) × (Same-both l → Allowed l.v_max → Allowed l.a_max → ((y.limits.v_min ≡ from_bits 0) × (y.limits.a_min ≡ from_bits 0)) × Instead l y.limits)
+
+abbrev pub Filled : List plain-Joint → List input-Limits → List plain-Joint → Type 0
+Filled xs ls ys =
+    (n : ℕ) (x y : plain-Joint) (l : input-Limits) → get_elem? xs n ≡ Some x → get_elem? ls n ≡ Some l → get_elem? ys n ≡ Some y → Filled-as x l y
+
+-- A joint in the place p of the group has no limit for its speed or its acceleration.
+abbrev pub Without-end : List quick-Asking → ℕ → Type 0
+Without-end js p =
+    (n : ℕ) × (a : quick-Asking) × (get_elem? js n ≡ Some a) × (a.place ≡ p)
+    × ((to_bits a.input.limits.v_max ≡ infinity) ⊎ (to_bits a.input.limits.a_max ≡ infinity))
+
+-- The limits of x do for motions of the time t under l. If `full`, no such motion reaches one that stands in.
+abbrev pub Serves : Bool → plain-Joint → input-Limits → Float → Type 0
+Serves full x l t =
+    Same-both l
+    → ((r : ℚ) (g : input-Limits) → Shrunk-jerk r g l → Limit l.j_max → Ordinary-ends x.current x.target → Is-time t → Instead l x.limits
+      → Given-jerk full g r x.current x.target (val t) x.limits)
+    × ((r : ℚ) (g : input-Limits) → Shrunk-plain r g l → l.j_max ≡ inf false → Limit l.a_max → Ordinary x.current.v → Ordinary x.target.v → Is-time t → Instead l x.limits
+      → Given-plain full g.v_max (val l.a_max) r x.current x.target (val t) x.limits)
+
+-- Those of the list whose flag is up.
+abbrev pub chosen : {A : Type 0} → List Bool → List A → List A
+chosen [] xs = []
+chosen (b ∷ bs) [] = []
+chosen (b ∷ bs) (x ∷ xs) = cond b (x ∷ chosen bs xs) (chosen bs xs)
+
+abbrev pub Standing : List plain-Joint → List plain-Joint → List input-Limits → List Pair → (time : Float) → List plain-Joint → List Pair → ℕ → Type 0
+Standing first joints ls ws time rest left m =
+    (whole : List Bool) × (length whole ≡ m) × (rest ≡ chosen whole joints) × (left ≡ chosen whole ws)
+    × ((n : ℕ) (b : Bool) (x : plain-Joint) (l : input-Limits) → get_elem? whole n ≡ Some b → get_elem? first n ≡ Some x → get_elem? ls n ≡ Some l → Serves b x l time)
+
+-- The joint as it is, or under raised limits.
+abbrev pub Wide-as : Bool → plain-Joint → plain-Joint → Type 0
+Wide-as true x y = Raised-joint x y
+Wide-as false x y = y ≡ x
+
+abbrev pub Finds : List plain-Joint → quick-Kind → quick-Answers → (wide : Bool) → (unit : Float) → List quick-Found → Type 0
+Finds xs kind out wide unit fs =
+    (n : ℕ) (x : plain-Joint) (f : quick-Found) → get_elem? xs n ≡ Some x → get_elem? fs n ≡ Some f
+    → Wide-as wide x f.asked × ((m : mixed-Either) → Answers-at kind out n m → f.motion ≡ m) × (f.unit ≡ unit)
+
+-- The arrival `end` in seconds, after k cycles, is the time in units.
+abbrev pub Ends-at : pace-Pace → quick-Answers → (unit time end : Float) → ℕ → Type 0
+Ends-at pace out unit time end k =
+    IsFinite time → (n : ℕ) → Halved unit n → Binary64 end × (val time ≡ ((2 ^ n) // 1) ⊠ val end)
+    × ((lt (from_bits 0) pace.cycle ≡ true × Counts out.cycles k × First-from (ended k pace.cycle) end) ⊎ (lt (from_bits 0) pace.cycle ≡ false × (k ≡ 0)))
 
 -- ---- What it answers
 

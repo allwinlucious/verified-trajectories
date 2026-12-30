@@ -1,0 +1,206 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Written ⦃this_target : ThisTarget⦄ where
+
+-- The planner's answer in words is what the contract of the motion says.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Counts
+from Rattle.fast.specs.Group use Finite-row
+from Rattle.fast.specs.Lemmas.Floats use both, sizes
+from Rattle.fast.specs.PlainSided use Below
+from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Drives, Mixed-Wants, Smooth, Uneven
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.types use group_check-Move, Jerk, Plain, plain_joint-Turn
+from Rattle.group_motion.crate.needs use quick-write-returns-goal
+from Rattle.group_motion.crate.proofs.Pace use and-false, ruled-of
+from Rattle.group_motion.specs use inert, is-placed, level, Middling, Coasts, placed, plainly, planned, ramps, Said-as, Sound, speed-from, Taken
+from Rattle.group_motion.specs.Asked use Of-kind
+from Rattle.motion.specs use extended, Finite, infinity, mag
+from Rattle.motion.specs.Lemmas.Facts use not_true
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Kinds use none-of
+from Rattle.motion.specs.Lemmas.Settling use size_is
+from Rattle.motion.specs.Reason use HoldsEven, HoldsFor, HoldsSided
+from Rattle.motion.specs.Rules use unlimited
+from Rattle.motion.specs.Seen use Reads, Sees-jerk, Sees-plain, speed
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.types use CurrentAcceleration, CurrentVelocity, input-Control, input-Input, input-State, Position, reason-Rule, TargetAcceleration, Velocity
+from RattleFloats.Ieee use Float
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Proofs.Real use rat_reflects
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, eqb, false, not, true, ℕ, ⊤, ◌&&◌, ◌≢◌, ◌≡◌, ◌||◌, ◌⊎◌
+from native.Rat use ≤_dec, nat_mono, total
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- The numbers of a planned joint are finite, as far as its kind reads them.
+
+abbrev Holds : input-Input → Bool → reason-Rule → Type 0
+Holds i b s = cond b (HoldsSided i.control i s) (HoldsEven i s)
+
+rules : (i : input-Input) → Taken i → planned i ≡ true → (s : reason-Rule) → Holds i (sided i) s
+rules i taken p s = (ruled-of i taken (none-of _ _ (not_true _ p)).0).0 s
+
+speed-word : (b : Bool) (i : input-Input) → Holds i b CurrentVelocity → Finite (to_bits i.current.v)
+speed-word true i h = h
+speed-word false i h = go (extended i) h
+  where
+    go : (e : Bool) → HoldsFor e i CurrentVelocity → Finite (to_bits i.current.v)
+    go true h = h
+    go false h = h
+
+last-word : (b : Bool) (i : input-Input) → Holds i b TargetAcceleration → Finite (to_bits i.target.a)
+last-word true i h = h
+last-word false i h = go (extended i) h
+  where
+    go : (e : Bool) → HoldsFor e i TargetAcceleration → Finite (to_bits i.target.a)
+    go true h = h
+    go false h = h
+
+first-word : (b : Bool) (i : input-Input) → unlimited i ≡ false → Holds i b CurrentAcceleration → Finite (to_bits i.current.a)
+first-word true i jerk h = h
+first-word false i jerk h = go (extended i) h
+  where
+    go : (e : Bool) → HoldsFor e i CurrentAcceleration → Finite (to_bits i.current.a)
+    go true h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
+    go false h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
+
+-- By velocity there is a jerk limit, or the joint would go at one rate.
+by-velocity : (i : input-Input) → planned i ≡ true → placed i ≡ false → unlimited i ≡ false
+by-velocity i p free = go (unlimited i) refl
+  where
+    go : (b : Bool) → unlimited i ≡ b → unlimited i ≡ false
+    go false e = e
+    go true e =
+        let on : ramps i ≡ true =
+              ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) e
+              ∙ ap (λ b. not b || eqb (to_bits i.limits.a_max) infinity) free in
+        absurd (false≢true (sym (none-of _ _ (not_true _ p)).1 ∙ on))
+
+-- ---- Sizes
+
+-- 1 s is at least 1 in units.
+larger : (r x b : ℚ) → nat 1 ≤ r → 𝟘 ≤ b → abs (r * x) ≤ b → abs x ≤ b
+larger r x b r1 b0 h =
+    let (h1, h2, _) = sizes (r * x) in
+    elim (≤_dec 𝟘 x) [
+      | inl up ↦ both _ _ (lin (h1 & h & r1 ✕ up) (reify atom) unfold follows in tt) (lin (up & b0) (reify atom) unfold follows in tt)
+      | inr far ↦
+        let down = total _ _ far in
+        both _ _ (lin (down & b0) (reify atom) unfold follows in tt) (lin (h2 & h & r1 ✕ down) (reify atom) unfold follows in tt)
+    ]
+
+alone : (r x : ℚ) → r * (1 // 1) * x ≡ r * x
+alone r x = lin tt (reify atom) unfold follows in tt
+
+read-size : (r x : ℚ) (y : Float) → nat 1 ≤ r → Reads (r * (1 // 1) * x) y → abs (val y) ≤ (2 ^ 40) // 1 → abs x ≤ (2 ^ 60) // 1
+read-size r x y r1 (Y, inl same) h =
+    larger r x _ r1 (lin tt (reify atom) unfold follows in tt)
+      (lin (subst (λ z. abs z ≤ (2 ^ 40) // 1) (same ∙ alone r x) h) (reify atom) unfold follows in tt)
+read-size r x y r1 (Y, inr (small, zero)) h =
+    larger r x _ r1 (lin tt (reify atom) unfold follows in tt)
+      (lin (subst (λ z. abs z < 1 // (10 ^ 60)) (alone r x) small) (reify atom) unfold follows in tt)
+
+counted-small : (x l c : ℚ) → Counts x l c → l ≤ 1000000000 // 1 → (x ≤ (2 ^ 40) // 1) × (c ≤ (2 ^ 40) // 1)
+counted-small x l c (inl (low, is)) small = (lin (low & small) (reify atom) unfold follows in tt, lin (is & small) (reify atom) unfold follows in tt)
+counted-small x l c (inr ((past, near), is)) small =
+    let up : x ≤ (2 ^ 40) // 1 = lin (near & small) (reify atom) unfold follows in tt in
+    (up, lin (is & up) (reify atom) unfold follows in tt)
+
+below-small : (low high : Float) (b : ℚ) → Below low high b → val high ≤ 1000000000 // 1 → b ≤ 1000000000 // 1
+below-small low high b (_, inl (_, is)) small = lin (is & small) (reify atom) unfold follows in tt
+below-small low high b (_, inr (_, _, most)) small = lin most (reify atom) unfold follows in tt
+
+pub quick-write-returns {𝓁} : quick-write-returns-goal {𝓁}
+quick-write-returns known r _ =
+    let i = known.args.input.now in
+    let f = known.args.found.now in
+    let (kinds, (r, q, d, (k, halved, r-is), wants, drives, sees)) = known.requires.answer in
+    let hold = rules i known.requires.taken known.requires.moves in
+    let r1 : nat 1 ≤ r = lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is) (reify atom) unfold follows in tt in
+    let after : Finite (to_bits i.target.a) = last-word (sided i) i (hold TargetAcceleration) in
+    elim known.match-motion.branch [
+      | inl w ↦
+        let m = w.in-Jerk.field-0 in
+        let plain-not : plainly i ≡ false = subst (Of-kind i) w.in-Jerk.is kinds in
+        let (on, jerk) = none-of _ _ plain-not in
+        let before : Finite (to_bits i.current.a) = first-word (sided i) i jerk (hold CurrentAcceleration) in
+        let rows = jerky q m (subst (Mixed-Drives table d q) w.in-Jerk.is drives) in
+        subst₂ (λ m out. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Jerk.is) (sym w.value-is)
+          (plain-not, w.smooth.ensures.value k halved (finite-is _ known.ranges.input-current-a.0 before) (finite-is _ known.ranges.input-target-a.0 after) rows)
+      | inr w ↦
+        let m = w.in-Plain.field-0 in
+        let plain-is : plainly i ≡ true = subst (Of-kind i) w.in-Plain.is kinds in
+        let (W, from) = smoothly q m wants (subst (Mixed-Drives table d q) w.in-Plain.is drives) in
+        let seen : Sees-plain i r (1 // 1) f.asked.current f.asked.target =
+              subst (λ b. cond b (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current f.asked.target)) plain-is sees in
+        let go : (c : input-Control) → i.control ≡ c → Middling (speed-from i) = λ c is.
+              let size-of = read-size r _ _ r1 seen.2 from in
+              let which-is : speed-from i ≡ speed i.control i.current = same-speed i.control i.current in
+              (finite c is, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is _ ∙ sym (ap (λ x. mag (val x)) which-is)) size-of) in
+        subst₂ (λ m out. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Plain.is) (sym w.value-is)
+          (plain-is, w.turned.ensures.value k halved W (go i.control refl))
+    ]
+  where
+    same-speed : (c : input-Control) (s : input-State) → cond (is-placed c) s.v s.a ≡ speed c s
+    same-speed Position s = refl
+    same-speed Velocity s = refl
+    finite : (c : input-Control) → known.args.input.now.control ≡ c → IsFinite (speed-from known.args.input.now)
+    finite c is =
+        let i = known.args.input.now in
+        let hold = rules i known.requires.taken known.requires.moves in
+        subst (λ c. IsFinite (cond (is-placed c) i.current.v i.current.a)) (sym is) (at c is hold)
+      where
+        at : (c : input-Control) → known.args.input.now.control ≡ c → ((s : reason-Rule) → Holds known.args.input.now (sided known.args.input.now) s)
+            → IsFinite (cond (is-placed c) known.args.input.now.current.v known.args.input.now.current.a)
+        at Position is hold = finite-is _ known.ranges.input-current-v.0 (speed-word (sided known.args.input.now) known.args.input.now (hold CurrentVelocity))
+        at Velocity is hold =
+            finite-is _ known.ranges.input-current-a.0
+              (first-word (sided known.args.input.now) known.args.input.now (by-velocity known.args.input.now known.requires.moves (ap is-placed is)) (hold CurrentAcceleration))
+    jerky : {d : Float} (q : Kind) (m : group_check-Move) → Mixed-Drives table d q (Jerk m)
+        → IsFinite m.mix × (val m.mix < nat 1 → Finite-row m.low) × (𝟘 < val m.mix → Finite-row m.high)
+    jerky (Jerky q) m h =
+        (h.1.0,
+         (λ less. elim h.2 [
+            | inl one ↦ absurd (less (rat_reflects _ _ (RL.lin (RL.of_≡ one) (reify RL.atom) unfold RL.follows in tt)))
+            | inr rows ↦ rows.lower
+          ]),
+         (λ some. elim h.3 [
+            | inl none ↦ absurd (some (rat_reflects _ _ (RL.lin (RL.of_≡ none) (reify RL.atom) unfold RL.follows in tt)))
+            | inr rows ↦ rows.lower
+          ]))
+    jerky (Uneven q l) m h =
+        (h.0.1.0,
+         (λ less. elim h.0.2 [
+            | inl one ↦ absurd (less (rat_reflects _ _ (RL.lin (RL.of_≡ one) (reify RL.atom) unfold RL.follows in tt)))
+            | inr rows ↦ rows.lower
+          ]),
+         (λ some. elim h.0.3 [
+            | inl none ↦ absurd (some (rat_reflects _ _ (RL.lin (RL.of_≡ none) (reify RL.atom) unfold RL.follows in tt)))
+            | inr rows ↦ rows.lower
+          ]))
+    jerky (Leaning q) m h = absurd h.lower
+    jerky (Smooth q) m h = absurd h.lower
+    smoothly : {d : Float} (q : Kind) (m : plain_joint-Turn) → Mixed-Wants known.args.found.now.asked q → Mixed-Drives table d q (Plain m)
+        → Middling m.w × (abs (val known.args.found.now.asked.current.v) ≤ (2 ^ 40) // 1)
+    smoothly (Jerky q) m w h = absurd h.lower
+    smoothly (Uneven q l) m w h = absurd h.lower
+    smoothly (Leaning q) m (_, _, _, asks, _, _) h =
+        let (_, limits, _, _, numbers, (down, below, _, falls), _, rises) = asks in
+        let (ahead, top) = counted-small q.u _ q.up rises (total _ _ limits.0.2) in
+        let (back, low) = counted-small (neg q.u) down q.down falls (below-small _ _ down below (total _ _ limits.0.2)) in
+        let w = val m.w in
+        let size : abs w ≤ (2 ^ 40) // 1 =
+              both _ _ (lin (h.1.1 & top) (reify atom) unfold follows in tt) (lin (h.1.0 & low) (reify atom) unfold follows in tt) in
+        ((h.0.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is w) (lin size (reify atom) unfold follows in tt)),
+         subst (λ x. abs x ≤ (2 ^ 40) // 1) numbers.1 (both _ _ ahead back))
+    smoothly (Smooth q) m (_, (_, _, asks)) h =
+        let (_, limits, _, _, numbers, counts) = asks in
+        let (from, top) = counted-small (abs q.u) _ q.v counts (total _ _ limits.0.2) in
+        ((h.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is (val m.w)) (lin (h.lower.2 & top) (reify atom) unfold follows in tt)),
+         subst (λ x. abs x ≤ (2 ^ 40) // 1) numbers.1 from)
