@@ -3,11 +3,17 @@ mod Answers ⦃this_target : ThisTarget⦄ where
 
 -- What holds of every answer: one motion for each joint, within its limits.
 from Rattle.joint_modes.crate.needs use
-    joints-plan_joints_at-first_leaves-requires-goal, timing-plan_joints_each-apart-requires-goal, timing-plan_joints_each-first_leaves-requires-goal
-from Rattle.joint_modes.specs use Moved-at
+    joints-plan_joints_at-first_leaves-requires-goal, timing-plan_joints_each-apart-requires-goal, timing-plan_joints_each-first_leaves-requires-goal,
+    joints-plan_joints_at-returns-clause-bounded-goal, joints-plan_joints_at-returns-clause-kept-goal, timing-plan_joints_each-returns-clause-bounded-goal,
+    timing-plan_joints_each-returns-clause-kept-goal
+from Rattle.joint_modes.specs use First-leaves, Moved-at, None-leaves
+from Rattle.joint_modes.specs.Lemmas.Keeps use apart-keep, motions-keep
 from Rattle.joint_modes.specs.Lemmas.Lengths use apart-length, motions-length
+from Rattle.joint_modes.specs.Lemmas.Origin use Not-early, at-once-early
+from Rattle.joint_modes.specs.Lemmas.Speed use Stored-all, all-slow, stored-all
 from Rattle.joint_modes.specs.Timing use Apart, Unspread
-from RattleGenerated.Prelude use Err, length, Ok
+from RattleGenerated.Prelude use Err, length, None, Ok
+from std.Logic use inl, inr
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub joints-plan_joints_at-first_leaves-requires {𝓁} : joints-plan_joints_at-first_leaves-requires-goal {𝓁}
@@ -27,3 +33,91 @@ timing-plan_joints_each-first_leaves-requires k =
     let js = k.args.joints.now in
     ap length k.deref-3.ensures.value
     ∙ apart-length js k.args.pace _ _ (subst (λ r. elim r [ Ok ns ↦ Apart js k.args.pace k.deref-2.result.now ns | Err f ↦ Unspread js k.args.pace f ]) k.in-Ok-apart.is k.apart.ensures.value)
+
+pub joints-plan_joints_at-returns-clause-kept {𝓁} : joints-plan_joints_at-returns-clause-kept-goal {𝓁}
+joints-plan_joints_at-returns-clause-kept k =
+    let js = k.args.joints.now in
+    let fits : Stored-all js = stored-all js (λ i j at.
+          (((k.ranges.joints-items-input-current-p i j at).0, (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0,
+            (k.ranges.joints-items-input-target-p i j at).0, (k.ranges.joints-items-input-target-v i j at).0, (k.ranges.joints-items-input-target-a i j at).0,
+            (k.ranges.joints-items-input-limits-v_max i j at).0, (k.ranges.joints-items-input-limits-a_max i j at).0, (k.ranges.joints-items-input-limits-j_max i j at).0),
+           ((k.ranges.joints-items-input-limits-v_min i j at).0, (k.ranges.joints-items-input-limits-a_min i j at).0))) in
+    elim k.match-motions.branch [
+      | inl w ↦
+        let p = w.in-Ok.field-0 in
+        let moves : Moved-at js k.deref.result.now k.args.pace (Ok p) = subst (Moved-at js k.deref.result.now k.args.pace) w.in-Ok.is k.motions.ensures.value in
+        let early = subst Not-early (sym (k.deref.ensures.value ∙ k.no_waits.ensures.value)) (at-once-early k.len.result) in
+        let keep = motions-keep js k.deref.result.now k.args.pace p fits early moves in
+        elim w.match-first_leaves.branch [
+          | inl b ↦
+            rw (w.value-is, b.value-is) keep
+          | inr b ↦ rw (w.value-is, b.value-is) tt
+        ]
+      | inr w ↦ rw w.value-is tt
+    ]
+
+pub joints-plan_joints_at-returns-clause-bounded {𝓁} : joints-plan_joints_at-returns-clause-bounded-goal {𝓁}
+joints-plan_joints_at-returns-clause-bounded k =
+    let js = k.args.joints.now in
+    let fits : Stored-all js = stored-all js (λ i j at.
+          (((k.ranges.joints-items-input-current-p i j at).0, (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0,
+            (k.ranges.joints-items-input-target-p i j at).0, (k.ranges.joints-items-input-target-v i j at).0, (k.ranges.joints-items-input-target-a i j at).0,
+            (k.ranges.joints-items-input-limits-v_max i j at).0, (k.ranges.joints-items-input-limits-a_max i j at).0, (k.ranges.joints-items-input-limits-j_max i j at).0),
+           ((k.ranges.joints-items-input-limits-v_min i j at).0, (k.ranges.joints-items-input-limits-a_min i j at).0))) in
+    elim k.match-motions.branch [
+      | inl w ↦
+        let p = w.in-Ok.field-0 in
+        let moves : Moved-at js k.deref.result.now k.args.pace (Ok p) = subst (Moved-at js k.deref.result.now k.args.pace) w.in-Ok.is k.motions.ensures.value in
+        let early = subst Not-early (sym (k.deref.ensures.value ∙ k.no_waits.ensures.value)) (at-once-early k.len.result) in
+        let keep = motions-keep js k.deref.result.now k.args.pace p fits early moves in
+        elim w.match-first_leaves.branch [
+          | inl b ↦
+            let none = subst (λ xs. None-leaves js xs xs) w.deref-in-Ok.ensures.value (subst (First-leaves js w.deref-in-Ok.result.now) b.in-None.is w.first_leaves.ensures.value) in
+            rw (w.value-is, b.value-is) (all-slow js p.motions fits keep none)
+          | inr b ↦ rw (w.value-is, b.value-is) tt
+        ]
+      | inr w ↦ rw w.value-is tt
+    ]
+
+pub timing-plan_joints_each-returns-clause-kept {𝓁} : timing-plan_joints_each-returns-clause-kept-goal {𝓁}
+timing-plan_joints_each-returns-clause-kept k =
+    let js = k.args.joints.now in
+    let fits : Stored-all js = stored-all js (λ i j at.
+          (((k.ranges.joints-items-input-current-p i j at).0, (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0,
+            (k.ranges.joints-items-input-target-p i j at).0, (k.ranges.joints-items-input-target-v i j at).0, (k.ranges.joints-items-input-target-a i j at).0,
+            (k.ranges.joints-items-input-limits-v_max i j at).0, (k.ranges.joints-items-input-limits-a_max i j at).0, (k.ranges.joints-items-input-limits-j_max i j at).0),
+           ((k.ranges.joints-items-input-limits-v_min i j at).0, (k.ranges.joints-items-input-limits-a_min i j at).0))) in
+    let p = k.in-Ok-motions.field-0 in
+    let ns = k.in-Ok-apart.field-0 in
+    let moves : Moved-at js k.deref.result.now k.args.pace (Ok p) = subst (Moved-at js k.deref.result.now k.args.pace) k.in-Ok-motions.is k.motions.ensures.value in
+    let early = subst Not-early (sym (k.deref.ensures.value ∙ k.no_waits.ensures.value)) (at-once-early k.len.result) in
+    let group = motions-keep js k.deref.result.now k.args.pace p fits early moves in
+    let each = subst (λ r. elim r [ Ok ns ↦ Apart js k.args.pace k.deref-2.result.now ns | Err f ↦ Unspread js k.args.pace f ]) k.in-Ok-apart.is k.apart.ensures.value in
+    let keep = apart-keep js k.args.pace p.motions ns fits group (subst (λ ms. Apart js k.args.pace ms ns) k.deref-2.ensures.value each) in
+    elim k.match-first_leaves.branch [
+      | inl b ↦
+        rw b.value-is keep
+      | inr b ↦ rw b.value-is tt
+    ]
+
+pub timing-plan_joints_each-returns-clause-bounded {𝓁} : timing-plan_joints_each-returns-clause-bounded-goal {𝓁}
+timing-plan_joints_each-returns-clause-bounded k =
+    let js = k.args.joints.now in
+    let fits : Stored-all js = stored-all js (λ i j at.
+          (((k.ranges.joints-items-input-current-p i j at).0, (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0,
+            (k.ranges.joints-items-input-target-p i j at).0, (k.ranges.joints-items-input-target-v i j at).0, (k.ranges.joints-items-input-target-a i j at).0,
+            (k.ranges.joints-items-input-limits-v_max i j at).0, (k.ranges.joints-items-input-limits-a_max i j at).0, (k.ranges.joints-items-input-limits-j_max i j at).0),
+           ((k.ranges.joints-items-input-limits-v_min i j at).0, (k.ranges.joints-items-input-limits-a_min i j at).0))) in
+    let p = k.in-Ok-motions.field-0 in
+    let ns = k.in-Ok-apart.field-0 in
+    let moves : Moved-at js k.deref.result.now k.args.pace (Ok p) = subst (Moved-at js k.deref.result.now k.args.pace) k.in-Ok-motions.is k.motions.ensures.value in
+    let early = subst Not-early (sym (k.deref.ensures.value ∙ k.no_waits.ensures.value)) (at-once-early k.len.result) in
+    let group = motions-keep js k.deref.result.now k.args.pace p fits early moves in
+    let each = subst (λ r. elim r [ Ok ns ↦ Apart js k.args.pace k.deref-2.result.now ns | Err f ↦ Unspread js k.args.pace f ]) k.in-Ok-apart.is k.apart.ensures.value in
+    let keep = apart-keep js k.args.pace p.motions ns fits group (subst (λ ms. Apart js k.args.pace ms ns) k.deref-2.ensures.value each) in
+    elim k.match-first_leaves.branch [
+      | inl b ↦
+        let none = subst (λ xs. None-leaves js xs xs) k.deref-3.ensures.value (subst (First-leaves js k.deref-3.result.now) b.in-None.is k.first_leaves.ensures.value) in
+        rw b.value-is (all-slow js ns fits keep none)
+      | inr b ↦ rw b.value-is tt
+    ]

@@ -606,7 +606,7 @@ followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/
 for the end of the whole rounded up, which only a motion in whole cycles needs. The rest up to 31,000 is for the times of the main part, which can be one limb longer.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,091 steps, or 4,765 with a timing, and a sample of arbitrary words at most 6,449, or 7,779 for a shared motion.
+following cycle took at most 2,091 steps, or 3,130 with a timing, and a sample of arbitrary words at most 6,449, or 7,779 for a shared motion.
 
 ### What these clauses do not say
 
