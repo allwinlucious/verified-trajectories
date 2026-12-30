@@ -760,13 +760,15 @@ fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64) ->
 /// Until when a way that is `y` past its target, less than 0, and grows at most so fast surely stays there.
 #[inline(always)]
 #[total]
-fn until(t: f64, y: f64, slope: f64, to: f64) -> f64 {
+fn until(t: f64, y: f64, slope: f64, to: f64) -> f64
+    ensures step { specs.Next-time t y slope to result }
+{
     if slope <= 0.0 {
         return to;
     }
     let next = min(t - 0.999999999 * y / slope, to);
     // Next to t the rounding of the time can be more than the step.
-    if timely(next) & (slope * (next - t) <= -0.9999999995 * y) { next } else { t }
+    if (t <= next) & (next <= to) & timely(next) & (slope * (next - t) <= -0.9999999995 * y) { next } else { t }
 }
 
 /// Whether the motion with one peak falls short by more than `far` from one time to the other: no motion of the same time gets further. Each
@@ -779,6 +781,10 @@ fn peaked<level l>(q: &Seen, sign: f64, far: f64, from: f64, to: f64) -> bool
     requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room far }
     ensures falls { result ≡ true → specs.Stays-any q.now sign far from to }
 {
+    // The time is enough for the change of the acceleration, but for a little.
+    if by(by(from, q.jerk), 1.0000001) < once::size(minus(q.b, q.f)) {
+        return false;
+    }
     let mut t = from;
     for _ in 0..16 {
         let x = course(q, sign, t);
@@ -786,7 +792,7 @@ fn peaked<level l>(q: &Seen, sign: f64, far: f64, from: f64, to: f64) -> bool
         let r = past(q, sign, t, &x, p, h, 0.0);
         let y = r.over + far;
         let slope = (r.slope + (p + x.mean) * (p + r.z)) * q.jerk;
-        if !((y < 0.0) & (slope < f64::INFINITY)) {
+        if !(y < 0.0) {
             return false;
         }
         if t >= to {
