@@ -6,22 +6,24 @@ from Prim.Native.Nat use ◌^◌
 use RattleFloats.Solve.Rat as R
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, total, ≤_refl, ≤_trans, ◌<◌ as ◌<ᵣ◌
 from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use Bool, cond, false, not, true, ℕ, ◌≡◌, ◌<◌
+from RattleGenerated.Prelude use Bool, cond, Err, Ok, Result, false, not, true, ℕ, ◌≡◌, ◌<◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use reflectIn
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from Rattle.motion.specs use Limit, signed, value, infinity
-from Rattle.motion.specs.Braking use Brakes, Floor, Lengths, most-rate, needed, Startable, Other-stop, settling, Slowable, start-rate, Unbeaten
+from Rattle.motion.specs.Braking use Braked, Brakes, Rests, Floor, Pushed, Soonest as Soonest-stop, Lengths, most-rate, needed, Startable, Other-stop, settling, Slowable, start-rate, Unbeaten
 use Rattle.motion.specs.Lemmas.Soonest as S
 from Rattle.motion.specs.Lemmas.Words use nonneg, tiny, tiny-pos, zero-word
-from Rattle.motion.crate.proofs.BrakingGoals use floored-under
+from Rattle.motion.crate.proofs.Braked use braked-rests
+from Rattle.motion.crate.proofs.BrakingGoals use braking-braked-returns, braking-braked-returns-then-not-at_most_counted, floored-under, ready-down, ready-up
 from Rattle.motion.specs.Lemmas.Braking use Down, E
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low
 from native.Rat use mul-inv, total as Q-total
 from Rattle.motion.specs.Sides use a-low
-from Rattle.motion.types use input-Limits, input-State
+from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, TrajectoryDuration
+from Rattle.motion.crate.needs use braking-braked-returns-clause-least-goal, braking-braked-returns-clause-rests-goal, braking-braked-returns-then-not-at_most_counted-clause-least-goal
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
@@ -184,3 +186,32 @@ unbeaten s l down p w0 w1 w2 ready start (_, lengths) t other =
     the-square : (down : Bool) → needed down s l ≡ start-rate down s ⊠ start-rate down s ⊟ nat 2 ⊠ (value (to_bits l.j_max) ⊠ signed down (value (to_bits s.v)))
     the-square true = R.ring (reify R.atom) (unfold R.alike in tt)
     the-square false = R.ring (reify R.atom) (unfold R.alike in tt)
+
+-- ---- The clause of the program
+
+startable : (s : input-State) (l : input-Limits) (down : Bool) → to_bits s.a < 2 ^ 64 → Slowable s l → Pushed down (settling s l) → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s l) (most-rate down l)
+startable s l true in' ready pushed =
+    ready-down s l (value (to_bits s.a)) (start-rate true s) (value (to_bits l.j_max)) (nat 2 ⊠ value (to_bits l.j_max) ⊠ value (to_bits s.v)) (needed true s l) (to_bits s.a) in' ready refl refl refl refl (R.ring (reify R.atom) (unfold R.alike in tt)) pushed
+startable s l false in' ready pushed =
+    ready-up s l (value (to_bits s.a)) (value (to_bits l.j_max)) (nat 2 ⊠ value (to_bits l.j_max) ⊠ value (to_bits s.v)) (needed false s l) (to_bits s.a) in' ready refl refl refl refl pushed
+
+pub soonest : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → to_bits s.a < 2 ^ 64 → Slowable s l → Braked s l r → Soonest-stop s l r
+soonest s l (Ok tr) in' ready (down, p, w0, w1, w2, brakes, _, is) =
+    subst (λ tr. Soonest-stop s l (Ok tr)) (sym is) (down, brakes.0, unbeaten s l down p w0 w1 w2 ready (startable s l down in' ready brakes.0) brakes)
+soonest s l (Err e) in' ready (_, (down, p, w0, w1, w2, brakes, long)) =
+    (down, brakes.0, value w0 ⊞ value w1 ⊞ value w2, long, unbeaten s l down p w0 w1 w2 ready (startable s l down in' ready brakes.0) brakes)
+
+pub braking-braked-returns-clause-least {𝓁} : braking-braked-returns-clause-least-goal {𝓁}
+braking-braked-returns-clause-least k = soonest k.args.state.now k.args.limits.now (Ok (record { row = 1; flip = k.if-not-down.value-field-0; p0 = k.to_bits-4.result; v0 = k.to_bits.result; a0 = k.to_bits-2.result; pf = 0; vf = 0; af = 0; j = k.to_bits-3.result; lim = 0;
+      w0 = k.if-not-down.value-field-1.1; w1 = k.if-not-down.value-field-1.2; w2 = k.if-not-down.value-field-1.3; w3 = 0; w4 = 0; }))
+       (subst (λ n. n < 2 ^ 64) k.to_bits-2.ensures.value k.to_bits-2.range) k.requires (braking-braked-returns {1 ⊔ 𝓁} k)
+
+pub braking-braked-returns-then-not-at_most_counted-clause-least {𝓁} : braking-braked-returns-then-not-at_most_counted-clause-least-goal {𝓁}
+braking-braked-returns-then-not-at_most_counted-clause-least k = soonest k.args.state.now k.args.limits.now (Err TrajectoryDuration) (subst (λ n. n < 2 ^ 64) k.to_bits-2.ensures.value k.to_bits-2.range) k.requires (braking-braked-returns-then-not-at_most_counted {1 ⊔ 𝓁} k)
+
+pub braking-braked-returns-clause-rests {𝓁} : braking-braked-returns-clause-rests-goal {𝓁}
+braking-braked-returns-clause-rests k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let (down, p, w0, w1, w2, brakes, short, is) = braking-braked-returns {1 ⊔ 𝓁} k in
+    subst (λ tr. Rests l (Ok tr)) (sym is) (braked-rests s l down p w0 w1 w2 k.requires (startable s l down (subst (λ n. n < 2 ^ 64) k.to_bits-2.ensures.value k.to_bits-2.range) k.requires brakes.0) brakes short)

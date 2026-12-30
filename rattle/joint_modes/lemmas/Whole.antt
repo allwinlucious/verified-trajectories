@@ -101,13 +101,18 @@ left-up w t d w0 low left = (low', fits, early)
             strict n (n + 1) omega (omega (one-more', low)) (subst (λ x. value (n + 1) ≼ x) (sym words.2) more)
         ]
 
-no-wait : exact (from_bits 0, from_bits 0) ≡ Q0
+pub no-wait : exact (from_bits 0, from_bits 0) ≡ Q0
 no-wait = (λ n. zero-is n ⊞ zero-is n) ∙ ring (reify atom) (unfold alike in tt)
   where
     zero-is : val (from_bits 0) ≡ Q0
     zero-is = val-zero _ _
 
--- Without a wait it is that time.
+-- Without a wait it is that time; the word can be another one only for no time at all.
+pub left-same : (w : Pair) (t d : ℕ) → exact w ≡ Q0 → t ≤ B.last → B.Left w t d → value d ≡ value t
+left-same w t d none low left =
+    let words = left-words w t d left in
+    ≤_antisymm _ _ (lin (words.4 & none) (reify atom) unfold follows in tt) (words.6 t (omega (low)) (lin none (reify atom) unfold follows in tt))
+
 pub left-all : (w : Pair) (t d : ℕ) → exact w ≡ Q0 → t ≤ B.last → B.Left w t d → 1 ≤ t → d ≡ t
 left-all w t d none low left some =
     let h = left-up w t d (lin none (reify atom) unfold follows in tt) low left in
@@ -136,22 +141,31 @@ abbrev pub Lasts-cycles : ℕ → Float → Float → motion-Motion → Type 0
 Lasts-cycles k δ least (Own tr) = ⊥
 Lasts-cycles k δ least (Shared m) = (t : ℕ) × Lasts-word k δ least t × (1 ≤ t → m.t ≡ t)
 
--- One joint and its wait, in a group of its own.
-one-lasts : (u r : ℚ) (t : ℕ) (i : input-Input) (w : Pair) (found : List (plain-Joint × mixed-Either)) (ms : List sample-Shared) → B.Motions u r t [ i ] [ w ] found ms
-    → (m : sample-Shared) × (rest : List sample-Shared) × (ms ≡ m ∷ rest) × B.Left w t m.t
-one-lasts u r t i w found [] h = absurd h
-one-lasts u r t i w found (m ∷ ms) (d, left, _, h) = (m, ms, refl, subst (B.Left w t) (sym (go (B.planned i) h)) left)
+-- The first joint of a group has what its wait leaves of the common time.
+pub first-lasts : (u r : ℚ) (t : ℕ) (i : input-Input) (is : List input-Input) (w : Pair) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (m : sample-Shared) (ms : List sample-Shared)
+    → B.Motions u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) → B.Left w t m.t × ((rest : List (plain-Joint × mixed-Either)) × B.Motions u r t is ws rest ms)
+first-lasts u r t i is w ws found m ms (d, left, _, h) = (subst (B.Left w t) (sym (go (B.planned i) h)) left, others (B.planned i) h)
   where
+    One : Bool → Type 0
+    One b =
+        cond b
+          ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × B.Said-as u r i d q m × B.Motions u r t is ws rest ms)
+          (cond (B.inert i) (B.Coasted i d m) (B.Evenly i d m) × B.Motions u r t is ws found ms)
     other : (b : Bool) → cond b (B.Coasted i d m) (B.Evenly i d m) → m.t ≡ d
     other true h = h.2
     other false h = even-lasts i d m h
-    go : (b : Bool)
-        → cond b
-            ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × B.Said-as u r i d q m × B.Motions u r t [] [] rest ms)
-            (cond (B.inert i) (B.Coasted i d m) (B.Evenly i d m) × B.Motions u r t [] [] found ms)
-        → m.t ≡ d
+    go : (b : Bool) → One b → m.t ≡ d
     go true (q, _, _, h, _) = said-lasts u r i d q m h
     go false (h, _) = other (B.inert i) h
+    others : (b : Bool) → One b → (rest : List (plain-Joint × mixed-Either)) × B.Motions u r t is ws rest ms
+    others true (_, rest, _, _, h) = (rest, h)
+    others false (_, h) = (found, h)
+
+-- One joint in a group of its own.
+one-lasts : (u r : ℚ) (t : ℕ) (i : input-Input) (w : Pair) (found : List (plain-Joint × mixed-Either)) (ms : List sample-Shared) → B.Motions u r t [ i ] [ w ] found ms
+    → (m : sample-Shared) × (rest : List sample-Shared) × (ms ≡ m ∷ rest) × B.Left w t m.t
+one-lasts u r t i w found [] h = absurd h
+one-lasts u r t i w found (m ∷ ms) h = (m, ms, refl, (first-lasts u r t i [] w [] found m ms h).0)
 
 one-line : (b : Bool) → 1 < cond b 1 0 + 0 → ⊥
 one-line true h = omega only h

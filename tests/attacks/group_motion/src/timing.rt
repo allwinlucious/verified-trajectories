@@ -1,26 +1,20 @@
 #![dialect(Rattle)]
 
-use attack_durations::uneven::past;
-use group_motion::ask::ask;
 use group_motion::group::{Pace, Plan};
-use group_motion::line::{Error, Fault, Member};
-use group_motion::raise::arrange;
-use group_motion::steady::inert;
-use motion::sides::sided;
+use group_motion::line::{Error, Fault, Member, arrange};
+use pairs::exact::Pair;
 
-/// WRONG: says that the joint of tests/attacks/durations/src/uneven.rt, which starts past the smaller of its limits, takes more than 7000 s, so the
-/// robot gets no plan. It meets the weaker contract of specs/Lib.antt. proofs/Timing.antt refuses its answer.
+ghost { use Rattle.group_motion.specs as G };
+
+/// Says that no motion was found where there is one, for every group.
 #[total]
-pub fn refuses<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+pub fn refuses<level l>(members: &[Member], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
-    ensures { specs.ArrangedBefore members.now pace result }
+    requires { length waits.now ≡ length members.now }
+    ensures allowed { G.Arranged members.now waits.now pace result }
 {
-    if let Pace::Fastest = pace {
-        if members.len() == 1 && sided(&members[0].input) && !inert(&members[0].input) {
-            if let Some(q) = ask(&members[0].input) {
-                if past(&[q]) { return Err(Fault { error: Error::TrajectoryDuration, joint: None }); }
-            }
-        }
+    match arrange(members, waits, pace) {
+        Ok(_) => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+        Err(f) => Err(f),
     }
-    arrange(members, pace)
 }

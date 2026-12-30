@@ -15,10 +15,11 @@ use crate::sample::Trajectory;
 use crate::sides::{even, rate_low, speed_allowed};
 
 ghost { from Rattle.motion.specs use value };
-ghost { from Rattle.motion.specs.Sides use even as even_as };
+ghost { from Rattle.motion.specs.Sides use even as even_as, Speed-allowed as Speed_allowed };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs.Answer use Planned, Safe };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
+ghost { from Rattle.motion.specs.Braking use Soonest };
 ghost { from Rattle.motion.specs.Stop use Halts, Ordinary, Stoppable, Stops, halt as halted };
 ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌ };
 
@@ -44,19 +45,22 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
     where l >= 1, logic l
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
+    ensures soonest { Speed_allowed limits.now → Stoppable state.now limits.now → Soonest state.now limits.now result }
 {
     let mut work = 0;
     stop_counted(state, limits, &mut work)
 }
 
-/// The same stop, and `work` gets its steps (chapter 10 of spec/motion.md), all of them from checks and exact numbers: the planner has neither. With an
-/// acceleration limit that is infinite or 0, a jerk limit of 0, or limits that differ by direction, no clause bounds them, and not all are added.
+/// The same stop, and `work` gets its steps (chapter 10 of spec/motion.md), all of them from checks and exact numbers: the planner has neither. From an
+/// acceleration within its limits, and under equal limits that are neither infinite nor 0, a clause bounds them; else not all are added.
 #[total]
 pub fn stop_counted<level l>(state: &State, limits: &Limits, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
-    ensures work { Ordinary limits.now → work.new ≤ work.old + 700000 }
+    ensures soonest { Speed_allowed limits.now → Stoppable state.now limits.now → Soonest state.now limits.now result }
+    ensures work { Ordinary limits.now → work.new ≤ work.old + 1100000 }
+    ensures ready { Stoppable state.now limits.now → work.new ≤ work.old + 1100000 }
     ensures free { even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) → to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + 185000 }
     ensures least { specs.counted work.old 1 ≤ work.new }
 {

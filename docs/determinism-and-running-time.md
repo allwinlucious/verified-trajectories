@@ -296,7 +296,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked |
 | motion | `src/axes.rt` | `common` | loop | 2 | the range | `n` each | a few operations on floats |
 | motion | `src/axes.rt` | `stretched` | loop | 1 | `left` | at most 8 | one sum of floats |
-| motion | `src/stop.rt` | `trimmed` | loop | 2 | `left` | at most 4 and 16 | one exact comparison. A stop under equal limits takes at most 700,000 steps, one without a jerk limit at most 185,000, in the contract of `stop_counted` where the acceleration limit is neither infinite nor 0 and the jerk limit is not 0 |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
