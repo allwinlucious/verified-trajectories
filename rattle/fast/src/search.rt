@@ -110,20 +110,29 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
         (time, cycles) = pace.from(1e-60);
     }
     let mut step = None;
-    let (mut done, mut i, mut round) = (0, 0, 0);
-    while done < n {
+    let mut round = 0;
+    loop {
         if !(time <= until) {
             return Err(why::LONG);
         }
-        let own = lasts(time, waits[i]).ok_or(why::CHECK)?;
-        let Some((reason, to)) = all[i].gap(own) else {
-            done += 1;
-            i = if i + 1 == n { 0 } else { i + 1 };
-            continue;
-        };
-        if !(to <= 7000.0) {
-            return Err(why::LONG);
+        // The joint that opens last, whatever their order.
+        let mut last = None;
+        let mut most = 0.0;
+        for i in 0..n {
+            let own = lasts(time, waits[i]).ok_or(why::CHECK)?;
+            if let Some((reason, to)) = all[i].gap(own) {
+                if !(to <= 7000.0) {
+                    return Err(why::LONG);
+                }
+                let end = ends(to, waits[i]);
+                if end > most {
+                    (last, most) = (Some((i, reason, own, to)), end);
+                }
+            }
         }
+        let Some((i, reason, own, to)) = last else {
+            break;
+        };
         if round == STEPS {
             return Err(why::CHECK);
         }
@@ -150,7 +159,6 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
         };
         step = Some(Step { joint: i, reason, from, to });
         (time, cycles) = (next, k);
-        done = 0;
         round += 1;
     }
     let late = time * BESIDE;
@@ -295,6 +303,7 @@ pub fn led<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, out: &mut
         i += 1;
     }
     let mut least = -1.0;
+    let mut next = top;
     let mut round: usize = 0;
     while round < 3 {
         let (time, best, near) = all[top].alone()?;
@@ -314,7 +323,15 @@ pub fn led<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, out: &mut
             return None;
         }
         least = time;
-        top = late;
+        // The one of the late joints that looks longest, whatever their order.
+        most = -1.0;
+        for i in late..n {
+            let about = all[i].about() + waits[i].high;
+            if (i != top) & (about > most) && !lasts(time, waits[i]).is_some_and(|own| all[i].comes(own).is_some()) {
+                (most, next) = (about, i);
+            }
+        }
+        top = next;
         round += 1;
     }
     None
