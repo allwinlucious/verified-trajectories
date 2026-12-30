@@ -11,10 +11,10 @@ use pairs::once::larger;
 
 use crate::one_check::{Limits, State};
 use crate::plain_answer::guess;
-use crate::plain_check::{self, Plain, counts};
+use crate::plain_check::{self, Plain};
 use crate::plain_group_near::{Firsts, firsts, landing, opens, shut_within};
 use crate::plain_joint::{Turn, lands};
-use crate::plain_sided::below;
+use crate::plain_sided;
 use crate::search::{Checks, Comes};
 use crate::why;
 
@@ -28,17 +28,16 @@ pub struct Near {
 
 /// The acceleration has one limit for both directions.
 #[total]
-pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Near, u32> {
-    let down = below(limits.v_min, limits.v_max);
-    if (limits.a_min != 0.0) & (limits.a_min != -limits.a_max) {
+pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Near, u32>
+    ensures asked { (x : _) → result ≡ Ok x → specs.Leaning-Accepted start.now target.now limits.now x }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    let q = plain_sided::accept(start, target, limits)?;
+    if q.rise != q.fall {
         return Err(why::INPUT);
     }
-    let (up, low) = (counts(limits.v_max, start.v), counts(down, -start.v));
-    if !((start.v <= up) & (-start.v <= low) & (target.v <= limits.v_max) & (-target.v <= down)) {
-        return Err(why::START);
-    }
-    let p = plain_check::accept(start, target, &Limits { v_max: larger(limits.v_max, down), v_min: 0.0, a_min: 0.0, ..*limits })?;
-    Ok(Near { p, up, down: low })
+    let p = plain_check::accept(start, target, &Limits { v_max: larger(q.up, q.down), v_min: 0.0, a_min: 0.0, ..*limits })?;
+    Ok(Near { p, up: q.up, down: q.down })
 }
 
 impl Near {
@@ -54,7 +53,7 @@ impl Near {
 impl Comes for Near {
     type Answer = Turn;
     type List = Firsts;
-    ghost known = { λ x. ⊤ };
+    ghost known = { λ x. specs.Sane x.p };
 
     #[total]
     fn list(&self, out: &mut Firsts) {
