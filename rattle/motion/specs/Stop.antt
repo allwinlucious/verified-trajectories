@@ -3,27 +3,20 @@
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
-from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Value use underflow_error, unit_error, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use Turns
 from reals.Rational.Rat use ℚ, abs, leb, nat, ◌/◌, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 from Rattle.motion.types use
-    Velocity, input-Input, input-Error, InvalidInput, LimitRange, input-State, input-Limits, sample-Trajectory
+    Velocity, input-Error, InvalidInput, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, Finite, Limit, Within, Accelerates, Jerks, Speeds, Lasting, Ends-a, Ends-v, Size, full, infinity, initial, phase, sign-bit, signed
+    value, Finite, Limit, Within, Accelerates, Jerks, Speeds, Lasting, Ends-a, Ends-v, Size, full, initial, phase, signed
 from Rattle.motion.specs.Answer use Always, Planned
-pub from Rattle.motion.specs.Braking use zero
-from Rattle.motion.specs.Braking use Braked, Rests, Rests-free, Slowable, Soonest, Soonest-free
-from Rattle.motion.specs.Sides use a-low, matches, Nearly, rates, Speed-allowed, Speeds-in, Within-sides, even, sided, v-low, Inside as Between
-
-abbrev pub still : input-State
-still = record { p = zero; v = zero; a = zero; }
-
--- The input that asks for rest.
-abbrev pub halt : input-State → input-Limits → input-Input
-halt s l = record { control = Velocity; current = s; target = still; limits = l; }
+pub from Rattle.motion.specs.Braking use Boundless, Braked-freely, halt, nearby, Nearly-stoppable, still, Stoppable, vast, Within-vast, zero
+from Rattle.motion.specs.Braking use Braked, Rests, Rests-free, Soonest, Soonest-free
+from Rattle.motion.specs.Sides use Speed-allowed, Speeds-in, Within-sides, even, sided, v-low, Inside as Between
 
 -- The state is within the limits: |v| ≤ v_max, |a| ≤ a_max and |v + a |a| / (2 j)| ≤ v_max, with finite numbers and limits in [1e-6, 1e9).
 abbrev pub Inside : input-State → input-Limits → Type 0
@@ -40,42 +33,6 @@ Plain-word w = w < 9223372036854775808
 abbrev pub Ordinary : input-Limits → Type 0
 Ordinary l = (even l ≡ true) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max)
 
--- The formula serves this state: a finite one, whose acceleration is within its limits.
-abbrev pub Stoppable : input-State → input-Limits → Type 0
-Stoppable s l = (Finite (to_bits s.p) × Limit (a-low l) × Limit (to_bits l.a_max)) × Slowable s l
-
--- The limits of the acceleration for a start that is past one of them by a rounding: that one goes as far as the start, as `plan` has it.
-abbrev pub nearby : input-State → input-Limits → input-Limits
-nearby s l = record {
-  v_max = l.v_max; a_max = of_bits binary64 (rates (halt s l)).1; j_max = l.j_max; v_min = l.v_min; a_min = of_bits binary64 ((rates (halt s l)).0 + sign-bit);
-}
-
--- The formula serves this state under them, and the limits themselves are in their ranges.
-abbrev pub Nearly-stoppable : input-State → input-Limits → Type 0
-Nearly-stoppable s l =
-    Finite (to_bits s.p) × Finite (to_bits s.v) × (Limit (to_bits l.a_max) × Limit (a-low l) × Limit (to_bits l.j_max)) × Nearly (to_bits s.a) (a-low l) (to_bits l.a_max)
-
--- No limit of the acceleration, but one of the jerk, and a finite state.
-abbrev pub Boundless : input-State → input-Limits → Type 0
-Boundless s l =
-    (matches (to_bits l.a_max) (to_bits l.a_min) ≡ true) × (to_bits l.a_max ≡ infinity) × Limit (to_bits l.j_max)
-    × Finite (to_bits s.p) × Finite (to_bits s.v) × Finite (to_bits s.a)
-
--- What stands in for the limits that are not there: 10⁹, which no limit reaches.
-abbrev pub vast : input-Limits → input-Limits
-vast l = record {
-  v_max = l.v_max; a_max = of_bits binary64 4741671816366391296; j_max = l.j_max; v_min = l.v_min; a_min = of_bits binary64 (4741671816366391296 + sign-bit);
-}
-
--- An acceleration of up to that size, from which the formula goes on.
-abbrev pub Within-vast : ℕ → Type 0
-Within-vast x = Between (value x) (1000000000 // 1) (1000000000 // 1)
-
--- Then a stop whose peak is that much or more, or that starts beyond it, is refused.
-abbrev pub Braked-freely : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
-Braked-freely s l r =
-    (Slowable s (vast l) × Braked true s still (vast l) r) ⊎ ((¬ (Slowable s (vast l))) × (r ≡ Err LimitRange))
-
 -- Velocity control does not read the speed limits, so a stop checks them itself. It may pass them, so one that is the same in both directions may be
 -- zero or missing too. With a jerk limit the stop is by the formula from every state that has one. What is left are the requests that `plan` refuses,
 -- or answers by one formula too: those without a jerk limit, and with a limit of 0.
@@ -83,7 +40,7 @@ abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory inp
 Stops s l r =
     ◌⊎◌ {0, 1} ((¬ (Speed-allowed l)) × (r ≡ Err InvalidInput))
       (Speed-allowed l × ◌⊎◌ {0, 1} (Stoppable s l × Braked false s still l r)
-        ((¬ (Stoppable s l)) × ◌⊎◌ {0, 1} (Boundless s l × Braked-freely s l r)
+        ((¬ (Stoppable s l)) × ◌⊎◌ {0, 1} (Boundless s l × Braked-freely s still l r)
           ((¬ (Boundless s l)) × ◌⊎◌ {0, 1} (Nearly-stoppable s l × Braked false s still (nearby s l) r)
             ((¬ (Nearly-stoppable s l)) × Planned (halt s l) r))))
 
