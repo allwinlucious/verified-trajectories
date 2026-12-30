@@ -33,6 +33,7 @@ the solvers, [`controller`](../rattle/controller/) the control loop and protecti
 [`joint_loop`](../rattle/joint_loop/) the control loop and protective stop for those,
 [`durations`](../rattle/durations/) also the common duration of joints that begin at different times,
 [`shared_motion`](../rattle/shared_motion/) the state of a joint of a group at a time,
+[`switches`](../rattle/switches/) that state for four joints side by side from pairs of floats, where these tell it,
 [`group_motion`](../rattle/group_motion/) all joints of a group together,
 [`outside`](../rattle/outside/) a start outside the limits for one joint, over `motion` and `recovery`,
 [`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`

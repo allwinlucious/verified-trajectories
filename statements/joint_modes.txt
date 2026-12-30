@@ -1,5 +1,5 @@
 == depends on
-group_motion motion multi_axis pairs ramps shared_motion
+group_motion motion multi_axis pairs ramps shared_motion switches
 
 == rattle/joint_modes/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -13,13 +13,16 @@ deps = [
 "//pairs",
 "//ramps",
 "//shared_motion",
+"//switches",
 "@rattle//library/std",
 ],
 )
 
 == rattle/joint_modes/src/clock.rt
 #![dialect(Rattle)]
-ghost { from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable };
+ghost { from Rattle.joint_modes.specs.Jerk use Answers, Beside, JerkAt, Readable };
+ghost { from Rattle.switches.specs.Own use Told as OwnTold };
+ghost { from Rattle.switches.specs.Shared use Told };
 ghost
   { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt,
   Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning }
@@ -27,13 +30,15 @@ ghost
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use moment, tick };
 ghost { from Rattle.motion.specs.Quick use Timed };
+ghost { from Rattle.motion.specs.Rate use Answers as OwnAnswers };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌<◌ as ◌≺◌ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 use crate::motion::Motion;
-use::motion::cycles::{ ended_counted as ended_cycle, reading as own_reading, sample_cycle_counted };
+use::motion::cycles::{ answer, ended_counted as ended_cycle, reading as plan_reading, sample_cycle_counted };
 use::motion::input::{ Error, State };
 use::motion::near::instant as near_instant;
+use::motion::quick::Moment as OwnMoment;
 use::motion::rate;
 use::motion::sample::Trajectory;
 use::motion::ticks::{ ended_tick, instant as set_instant, sample_tick, ticks };
@@ -46,6 +51,8 @@ use shared_motion::jerk as shared;
 use shared_motion::near::state;
 use shared_motion::quick;
 use shared_motion::sample::{ Shared, read };
+use switches::moment::{ moment, moments };
+use switches::own;
 #[derive(Copy, Clone, Drop)] pub struct Clock { pub count: u64, pub passed: u128, }
 pub const START: Clock =
   Clock { count: 0, passed: 0 };
@@ -73,6 +80,16 @@ pub const START: Clock =
 #[inline(always)] #[total] pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64)>
   requires { Since (exact at) at }
   ensures { Each result λ out. Answers m.now (snap whole m.now (exact at)) out }
+#[inline(always)] #[total] pub fn readings(m1: &Motion, m2: &Motion, m3: &Motion, m4: &Motion, at: Pair) -> [
+  Option<(State, bool, f64)>; 4]
+  requires { Since (exact at) at }
+  ensures { Beside [m1.now, m2.now, m3.now, m4.now] (exact at) result }
+#[inline(always)] #[total] pub fn state_at(m: &Motion, at: Pair) -> Option<State>
+  requires { Since (exact at) at }
+  ensures
+    { Each result λ out. StateAt m.now (exact at) (Ok out)
+  × BoundsAt m.now (exact at) (Ok out)
+  × ArrivesAt m.now (exact at) (Ok out) }
 #[total] pub fn cycled(m: &Motion, count: u64, cycle: f64) -> Option<State>
   ensures
     { Each result λ out. Regular cycle
@@ -404,7 +421,8 @@ turning (Shared m) =
   241787
 
 == rattle/joint_modes/specs/Jerk.antt
-from RattleGenerated.Prelude use Bool, Ok, Result, false, true, ℕ, ◌≡◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use List, Option, Some, Bool, Ok, Result, false, true, ℕ, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, StateAt, UnderwayAt
 from Rattle.joint_modes.types use motion-Motion, Own, Shared
@@ -443,6 +461,13 @@ Answers m t out =
   × (out.1 ≡ true → EndedAt m t)
   × (out.1 ≡ false → UnderwayAt m t)
   × JerkAt m t out.2
+abbrev pub Beside : List motion-Motion → ℚ → List (Option (input-State
+  × Bool
+  × Float)) → Type 0
+Beside ms t told =
+  (i : ℕ) (m : motion-Motion) (out : input-State
+  × Bool
+  × Float) → get_elem? ms i ≡ Some m → get_elem? told i ≡ Some (Some out) → Answers m t out
 
 == rattle/joint_modes/specs/Lemmas.antt
 pub mod Slower

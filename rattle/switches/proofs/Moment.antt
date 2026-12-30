@@ -1,0 +1,126 @@
+-- One joint of a group at a time that is a pair of floats.
+from RattleGenerated.Prelude use ThisTarget
+mod Moment ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌%◌, ◌<◌ as ◌≪◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.pairs.specs use Normal, Pair, exact, part, val
+from Rattle.pairs.specs.Lemmas.Sizes use both, off, sizes
+from Rattle.motion.specs.Lemmas.Words use nonneg, value-to_bits
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
+from Rattle.shared_motion.specs use Given, exact as state, value
+from Rattle.shared_motion.specs.Jerk use JerkAt
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.switches.crate.needs use
+    moment-ready-returns-goal, moment-moments-returns-then-l0-le5-goal, moment-moments-returns-then-few-goal,
+    moment-moment-returns-clause-before-goal, moment-moment-told-requires-goal, moment-quick-returns-goal, moment-quick-told-requires-goal, moment-told-one-requires-goal,
+    moment-told-one-then-few-requires-goal
+from Rattle.switches.crate.proofs.Steps use inside
+from Rattle.switches.specs.Shared use Answers, During, Taken, Timely
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.Exact use fl-val
+from RattleFloats.Value use fl
+from RattleTriples.Tests use T
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub least : (h X : ℚ) → abs (h - X) ≤ part 53 * abs X + part 1075 → part 59 ≤ h → part 60 ≤ X
+least h X near low =
+    let D = sizes (h - X) in
+    let down = D.0 in
+    let up = D.1 in
+    let S : abs X ≤ h + abs (h - X) = both _ _ (lin (down & up & low) (reify atom) unfold follows in tt) (lin (down & up & low) (reify atom) unfold follows in tt) in
+    (lin (near & S & down & low) (reify atom) unfold follows in tt)
+
+pub short : (h l X : ℚ) → h + l ≡ X → abs (h - X) ≤ part 53 * X + part 1075 → part 60 ≤ X → abs l ≤ nat 1 * part 50 * X
+short h l X is near low = let (up, down) = inside _ _ near in (both _ _ (lin (up & down & is & low) (reify atom) unfold follows in tt) (lin (up & down & is & low) (reify atom) unfold follows in tt))
+
+ahead : (h X E : ℚ) → abs (h - X) ≤ part 53 * X + part 1075 → part 59 ≤ h → h ≤ E * (nat 1 - part 45) → 𝟘 ≤ E → X < E
+ahead h X E near low high E0 = λ back. (let (up, down) = inside _ _ near in (lin (down & up & back & low & high & E0) (reify atom) unfold follows in tt))
+
+pub timely : (m : sample-Shared) (t : Pair) → 𝟘 ≤ value m.t → During m t.0 → Normal t → Timely t × (exact t < value m.t)
+timely m t E0 (_, low, high) (H, L, normal) =
+    let X = exact t in
+    let near : abs (val t.0 - X) ≤ part 53 * abs X + part 1075 = subst (λ h. abs (h - X) ≤ part 53 * abs X + part 1075) (sym normal) (off X) in
+    let some = least (val t.0) X near low in
+    let above : 𝟘 ≤ X = (lin (some) (reify atom) unfold follows in tt) in
+    let size : abs X ≤ X = both _ _ (lin (above) (reify atom) unfold follows in tt) (lin (above) (reify atom) unfold follows in tt) in
+    let near' : abs (val t.0 - X) ≤ part 53 * X + part 1075 = (lin (near & size) (reify atom) unfold follows in tt) in
+    let none : 𝟘 ≤ nat 0 * part 100 * X = (lin (above) (reify atom) unfold follows in tt) in
+    (((H, L, size, short (val t.0) (val t.1) X refl near' some, both _ _ (lin (none) (reify atom) unfold follows in tt) (lin (none) (reify atom) unfold follows in tt), omega, omega), some),
+      ahead (val t.0) X (value m.t) near' low high E0)
+
+at-once : (m : sample-Shared) (t : Pair) → m.t ≪ 2 ^ 64 → Taken m → During m t.0 → Normal t → Timely t × (exact t < value m.t)
+at-once m t _ taken during normal = timely m t (nonneg m.t (omega only (taken.3))) during normal
+
+pub moment-told-one-requires {𝓁} : moment-told-one-requires-goal {𝓁}
+moment-told-one-requires k = let (taken, on-time, before) = k.requires in (taken, k.if-kind-eq0.is, k.if-l0-le5.is, on-time, before)
+
+pub moment-told-one-then-few-requires {𝓁} : moment-told-one-then-few-requires-goal {𝓁}
+moment-told-one-then-few-requires k = let (taken, on-time, before) = k.requires in (taken, k.if-kind-eq2.is, k.few.ensures.value k.if-few.is, on-time, before)
+
+pub moment-ready-returns {𝓁} : moment-ready-returns-goal {𝓁}
+moment-ready-returns k is = elim k.after-if-taken.branch [
+      | inl way ↦
+        let taken = k.taken.ensures.value way.if-taken.is in
+        let during = way.during.ensures.value way.if-during.is in
+        let (on-time, before) = at-once k.args.m.now k.args.t k.ranges.m-t taken (subst (λ (p : Pair). During k.args.m.now p.0) (sym way.fields_of-t.is) during) k.requires in
+        (taken, on-time, before)
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ is))
+    ]
+
+pub moment-moment-told-requires {𝓁} : moment-moment-told-requires-goal {𝓁}
+moment-moment-told-requires k = k.ready.ensures.value k.if-not-ready.is
+
+pub moment-moment-returns-clause-before {𝓁} : moment-moment-returns-clause-before-goal {𝓁}
+moment-moment-returns-clause-before k = λ _ _. (k.ready.ensures.value k.if-not-ready.is).2
+
+-- A float as a pair.
+alone : (m : sample-Shared) (t : Float) (r : Pair) → m.t ≪ 2 ^ 64 → T (fits binary64 t) → Taken m → During m t → Normal r × (exact r ≡ val t) → Timely r × (exact r < value m.t)
+alone m t r range fit taken (finite, low, high) (normal, is) =
+    let same : val r.0 ≡ val t = normal.2 ∙ ap (fl binary64) is ∙ fl-val binary64 t fit finite in
+    at-once m r range taken (normal.0, subst (λ h. part 59 ≤ h) (sym same) low, subst (λ h. h ≤ value m.t * (nat 1 - part 45)) (sym same) high) normal
+
+pub moment-quick-told-requires {𝓁} : moment-quick-told-requires-goal {𝓁}
+moment-quick-told-requires k =
+    let taken = k.taken.ensures.value k.if-not-taken.is in
+    let (on-time, before) = alone k.args.m.now k.args.t k.exactly.result k.ranges.m-t k.ranges.t.0 taken (k.during.ensures.value k.if-not-during.is) k.exactly.ensures.number in
+    (taken, on-time, before)
+
+pub moment-quick-returns {𝓁} : moment-quick-returns-goal {𝓁}
+moment-quick-returns k = λ out is.
+    let m = k.args.m.now in
+    let t = k.args.t in
+    let (finite, low, _) = k.during.ensures.value k.if-not-during.is in
+    let word = value-to_bits t finite k.ranges.t.0 in
+    let at = k.exactly.ensures.number.1 ∙ sym word in
+    let (form, given, turn) = subst (Answers m k.exactly.result) is k.told.ensures.value in
+    let within : (to_bits t % 2 ^ 63 ≪ 9218868437227405312) × (𝟘 ≤ value (to_bits t)) = (finite-word t finite k.ranges.t.0, subst (λ x. 𝟘 ≤ x) (sym word) (lin (low) (reify atom) unfold follows in tt)) in
+    ((within, (form, subst (λ x. Given m (state m x) out.0) at given)), subst (λ x. JerkAt m x out.1) at turn)
+
+pub moment-moments-returns-then-l0-le5 {𝓁} : moment-moments-returns-then-l0-le5-goal {𝓁}
+moment-moments-returns-then-l0-le5 k =
+    let (t0, time0, b0) = k.ready.ensures.value k.if-not-ready.is in
+    let (t1, time1, b1) = k.ready-else-not-ready.ensures.value k.if-not-ready-else-not-ready.is in
+    let (t2, time2, b2) = k.ready-else-not-ready-2.ensures.value k.if-not-ready-else-not-ready-2.is in
+    let (t3, time3, b3) = k.ready-else-not-ready-3.ensures.value k.if-not-ready-else-not-ready-3.is in
+    let found = k.states-x.ensures.value time0 in
+    ((k.part.ensures.value k.args.m1.now k.args.t (found 0 omega t0 k.if-kind-eq0.is k.if-l0-le5.is b0), λ _ _. b0),
+     (k.part-then-l0-le5.ensures.value k.args.m2.now k.args.t (found 1 omega t1 k.if-kind-eq0-then-kind-eq0.is k.if-l0-le5-then-l0-le5.is b1), λ _ _. b1),
+     (k.part-then-l0-le5-2.ensures.value k.args.m3.now k.args.t (found 2 omega t2 k.if-kind-eq0-then-kind-eq0-2.is k.if-l0-le5-then-l0-le5-2.is b2), λ _ _. b2),
+     (k.part-then-l0-le5-3.ensures.value k.args.m4.now k.args.t (found 3 omega t3 k.if-kind-eq0-then-kind-eq0-3.is k.if-l0-le5-then-l0-le5-3.is b3), λ _ _. b3))
+
+pub moment-moments-returns-then-few {𝓁} : moment-moments-returns-then-few-goal {𝓁}
+moment-moments-returns-then-few k =
+    let (t0, time0, b0) = k.ready.ensures.value k.if-not-ready.is in
+    let (t1, time1, b1) = k.ready-else-not-ready.ensures.value k.if-not-ready-else-not-ready.is in
+    let (t2, time2, b2) = k.ready-else-not-ready-2.ensures.value k.if-not-ready-else-not-ready-2.is in
+    let (t3, time3, b3) = k.ready-else-not-ready-3.ensures.value k.if-not-ready-else-not-ready-3.is in
+    let found = k.states-x-then-few.ensures.value time0 in
+    ((k.part-then-few.ensures.value k.args.m1.now k.args.t (found 0 omega t0 k.if-kind-eq2.is (k.few.ensures.value k.if-few.is) b0), λ _ _. b0),
+     (k.part-then-few-2.ensures.value k.args.m2.now k.args.t (found 1 omega t1 k.if-kind-eq2-then-kind-eq2.is (k.few-then-few.ensures.value k.if-few-then-few.is) b1), λ _ _. b1),
+     (k.part-then-few-3.ensures.value k.args.m3.now k.args.t (found 2 omega t2 k.if-kind-eq2-then-kind-eq2-2.is (k.few-then-few-2.ensures.value k.if-few-then-few-2.is) b2), λ _ _. b2),
+     (k.part-then-few-4.ensures.value k.args.m4.now k.args.t (found 3 omega t3 k.if-kind-eq2-then-kind-eq2-3.is (k.few-then-few-3.ensures.value k.if-few-then-few-3.is) b3), λ _ _. b3))

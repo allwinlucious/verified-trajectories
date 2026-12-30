@@ -1,0 +1,284 @@
+#![dialect(Rust)]
+
+// What a sample and a cycle may answer from the switches of four joints side by side. `silent` meets the contract of `moment` in the library's
+// `switches`, which leaves what it does not tell to the ways of `motion` and `shared_motion`: that they are seldom asked is only tested here.
+
+use group_motion::group::Pace;
+use joint_modes::clock::{START, later};
+use joint_modes::joints::{Joint, Mode};
+use joint_modes::motion::Motion as Main;
+use motion::input::{Control, Input, Limits, State};
+use motion::sample::Trajectory;
+use outside_joints::clock::{command, commands};
+use outside_joints::motion::Motion;
+use outside_joints::timing::plan_joints_each;
+use pairs::exact::Pair;
+use pairs::pair::exactly;
+use shared_motion::sample::Shared;
+use switches::{moment, own};
+
+use crate::cycles::regular;
+
+ghost { from Rattle.pairs.specs use Normal };
+ghost { from Rattle.switches.specs.Shared use Told };
+
+/// Never answers.
+#[total]
+pub fn silent(m: &Shared, t: Pair) -> Option<(State, f64)>
+    requires { Normal t }
+    ensures allowed { Told m.now t result }
+{
+    None
+}
+
+// The way of the first of four joints, and by how much the next one starts and ends further on.
+#[derive(Copy, Clone, Drop)]
+struct Way {
+    from: f64,
+    from_step: f64,
+    to: f64,
+    to_step: f64,
+    v_max: f64,
+    a_max: f64,
+}
+
+// No number here is a sum of a few powers of 2.
+const LONG: Way = Way { from: 0.1, from_step: -0.07, to: 1.9, to_step: 0.13, v_max: 1.1, a_max: 1.3 };
+
+// These are, and the joints start at 0: more accelerations and speeds are floats exactly, which a bound on an error does not tell.
+const ROUND: Way = Way { from: 0.0, from_step: 0.0, to: 25.0, to_step: 0.5, v_max: 5.0, a_max: 1.0 };
+const SHORT: Way = Way { from: 0.0, from_step: 0.0, to: 2.0, to_step: 0.5, v_max: 1.5, a_max: 5.0 };
+
+fn asked(way: &Way, k: f64, speed: f64, turn: f64, to: f64, j_max: f64) -> Input {
+    let current = State { p: way.from + way.from_step * k, v: speed - 0.05 * k, a: turn };
+    let target = State { p: way.to + way.to_step * k, v: to, a: 0.0 };
+    Input { control: Control::Position, current, target, limits: Limits { v_max: way.v_max, a_max: way.a_max, j_max, v_min: 0.0, a_min: 0.0 } }
+}
+
+fn planned(way: &Way, mode: Mode, speed: f64, turn: f64, to: f64, j_max: f64) -> Vec<Motion> {
+    let mut joints = Vec::new();
+    let mut k = 0.0;
+    for _ in 0..4u32 {
+        joints.push(Joint { mode, input: asked(way, k, speed, turn, to, j_max) });
+        k += 1.0;
+    }
+    match plan_joints_each(&joints, Pace::Fastest) {
+        Ok(motions) => motions,
+        Err(_) => Vec::new(),
+    }
+}
+
+fn same(x: &State, y: &State) -> bool {
+    x.p.to_bits() == y.p.to_bits() && x.v.to_bits() == y.v.to_bits() && x.a.to_bits() == y.a.to_bits()
+}
+
+type Found = Option<(State, f64)>;
+
+// Whether one of four has the bits of the same joint alone, or none as well.
+fn agrees(x: &Found, y: &Found) -> bool {
+    match (x, y) {
+        (Some(x), Some(y)) => same(&x.0, &y.0) && x.1.to_bits() == y.1.to_bits(),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+const WRONG: u32 = 100000;
+
+// Which times are asked: 999 over the whole motion, or 100 in its first 5 ms, before it first switches.
+#[derive(Copy, Clone, Drop)]
+enum Part {
+    Whole,
+    Early,
+}
+
+// The first time, the step to the next one and the number of times.
+fn times(part: Part, end: f64) -> (f64, f64, u32) {
+    match part {
+        Part::Whole => (end * 0.00037, end * 0.001, 999),
+        Part::Early => (0.00005, 0.00005, 100),
+    }
+}
+
+// How many of these times are not told, over all four joints together.
+fn untold_shared(m: &[Shared; 4], part: Part) -> u32 {
+    let (first, step, n) = times(part, f64::from_bits(m[0].t));
+    let mut count = 0;
+    let mut t = first;
+    for _ in 0..n {
+        if !t.is_finite() {
+            return WRONG;
+        }
+        let four = moment::moments(&m[0], &m[1], &m[2], &m[3], exactly(t));
+        let found = [four.0, four.1, four.2, four.3];
+        for i in 0..4 {
+            if !agrees(&found[i], &moment::moment(&m[i], exactly(t))) {
+                return WRONG;
+            }
+            match (&found[i], shared_motion::sample::sample(&m[i], t)) {
+                (Some(told), Ok(state)) if same(&told.0, &state) => {}
+                (None, Ok(_)) => count += 1,
+                _ => return WRONG,
+            }
+        }
+        t += step;
+    }
+    count
+}
+
+fn untold_own(m: &Trajectory, part: Part) -> u32 {
+    let end = match motion::sample::duration(m) {
+        Ok(end) => end,
+        Err(_) => return WRONG,
+    };
+    let (first, step, n) = times(part, end);
+    let mut count = 0;
+    let mut t = first;
+    for _ in 0..n {
+        match (own::quick(m, t), motion::sample::sample(m, t)) {
+            (Some(told), Ok(state)) if same(&told, &state) => {}
+            (None, Ok(_)) => count += 1,
+            _ => return WRONG,
+        }
+        t += step;
+    }
+    count
+}
+
+fn group(way: &Way, speed: f64, turn: f64, to: f64, j_max: f64, part: Part) -> u32 {
+    let motions = planned(way, Mode::Time, speed, turn, to, j_max);
+    if motions.len() != 4 {
+        return WRONG;
+    }
+    match (&motions[0].main, &motions[1].main, &motions[2].main, &motions[3].main) {
+        (Main::Shared(a), Main::Shared(b), Main::Shared(c), Main::Shared(d)) => untold_shared(&[*a, *b, *c, *d], part),
+        _ => WRONG,
+    }
+}
+
+fn alone(way: &Way, speed: f64, turn: f64, to: f64, j_max: f64, part: Part) -> u32 {
+    let motions = planned(way, Mode::Independent, speed, turn, to, j_max);
+    let mut most = if motions.len() == 4 { 0 } else { WRONG };
+    for m in &motions {
+        let count = match &m.main {
+            Main::Own(x) => untold_own(x, part),
+            Main::Shared(_) => WRONG,
+        };
+        if count > most {
+            most = count;
+        }
+    }
+    most
+}
+
+// How many states a cycle for several joints has to find for each joint by itself, over all four together. It asks for the four side by
+// side first.
+fn untold_cycles(way: &Way, mode: Mode, speed: f64, turn: f64, to: f64, j_max: f64, part: Part) -> u32 {
+    let motions = planned(way, mode, speed, turn, to, j_max);
+    if motions.len() != 4 {
+        return WRONG;
+    }
+    let mut end = f64::INFINITY;
+    for m in &motions {
+        match outside_joints::motion::duration(m) {
+            Ok(own) => if own < end { end = own; },
+            Err(_) => return WRONG,
+        }
+    }
+    let (_, cycle, n) = times(part, end);
+    let mut count = 0;
+    let mut clock = START;
+    for _ in 0..n {
+        if !regular(cycle) {
+            return WRONG;
+        }
+        clock = match later(&clock, cycle) {
+            Some(next) => next,
+            None => return WRONG,
+        };
+        let found = commands(&motions[0], &motions[1], &motions[2], &motions[3], &clock, cycle);
+        for i in 0..4 {
+            match (&found[i], command(&motions[i], &clock, cycle, false).0) {
+                (Some(told), Ok(out)) if same(&told.0, &out.0) && told.1 == out.1 && told.2 == out.2 => {}
+                (None, Ok(_)) => count += 1,
+                _ => return WRONG,
+            }
+        }
+    }
+    count
+}
+
+const NONE: f64 = f64::INFINITY;
+
+const STARTS: [(f64, f64, f64); 4] = [(0.0, 0.0, 0.0), (0.2, 0.0, 0.0), (0.3, 0.0, 0.2), (0.3, 0.4, 0.2)];
+
+const JERKS: [f64; 4] = [7.0, 7.3, 8.0, 10.0];
+
+#[test]
+fn groups_seldom_ask_further() {
+    for (speed, turn, to) in STARTS {
+        assert!(group(&LONG, speed, turn, to, NONE, Part::Whole) <= 250);
+        for j_max in JERKS {
+            assert!(group(&LONG, speed, turn, to, j_max, Part::Whole) <= 250);
+        }
+        for way in [ROUND, SHORT] {
+            assert!(group(&way, speed, turn, to, NONE, Part::Whole) <= 1900);
+            for j_max in JERKS {
+                assert!(group(&way, speed, turn, to, j_max, Part::Whole) <= 550);
+            }
+        }
+    }
+}
+
+// For limits of few digits there is no such limit here: with ROUND and SHORT up to 987 of the 999 are not told.
+#[test]
+fn joints_alone_seldom_ask_further() {
+    for (speed, turn, to) in STARTS {
+        for j_max in JERKS {
+            assert!(alone(&LONG, speed, turn, to, j_max, Part::Whole) <= 250);
+        }
+    }
+}
+
+// A loop that plans in every cycle asks for the first milliseconds only.
+#[test]
+fn the_start_of_a_motion_seldom_asks_further() {
+    for way in [LONG, ROUND, SHORT] {
+        for (speed, turn, to) in STARTS {
+            assert!(group(&way, speed, turn, to, NONE, Part::Early) <= 30);
+            for j_max in JERKS {
+                assert!(group(&way, speed, turn, to, j_max, Part::Early) <= 5);
+                assert!(alone(&way, speed, turn, to, j_max, Part::Early) <= 5);
+            }
+        }
+    }
+}
+
+// Through the function that the controller for several joints calls.
+#[test]
+fn cycles_seldom_ask_further() {
+    for way in [LONG, ROUND, SHORT] {
+        for (speed, turn, to) in STARTS {
+            assert!(untold_cycles(&way, Mode::Time, speed, turn, to, NONE, Part::Whole) <= 350);
+            assert!(untold_cycles(&way, Mode::Time, speed, turn, to, NONE, Part::Early) <= 5);
+            for j_max in JERKS {
+                assert!(untold_cycles(&way, Mode::Time, speed, turn, to, j_max, Part::Whole) <= 250);
+                assert!(untold_cycles(&way, Mode::Time, speed, turn, to, j_max, Part::Early) <= 5);
+                assert!(untold_cycles(&way, Mode::Independent, speed, turn, to, j_max, Part::Whole) <= 450);
+                assert!(untold_cycles(&way, Mode::Independent, speed, turn, to, j_max, Part::Early) <= 5);
+            }
+        }
+    }
+}
+
+#[test]
+fn never_answers() {
+    let motions = planned(&LONG, Mode::Time, 0.2, 0.0, 0.0, 7.0);
+    match motions.first() {
+        Some(Motion { main: Main::Shared(m), .. }) => {
+            assert!(silent(m, exactly(0.5)).is_none());
+            assert!(moment::moment(m, exactly(0.5)).is_some());
+        }
+        _ => assert!(false),
+    }
+}

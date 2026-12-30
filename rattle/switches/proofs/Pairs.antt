@@ -1,0 +1,215 @@
+-- The operations on pairs, in each lane.
+from RattleGenerated.Prelude use ThisTarget
+mod Pairs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌≪◌, ◌+◌ as ◌⊕◌
+from native.List use get_or, get_or-replicate, length
+from Rattle.pairs.specs use Pair, exact, part, power
+from Rattle.pairs.specs.Lemmas.Sizes use both, off_units, sizes, times, units_sum
+from Rattle.switches.crate.needs use lanes-all-returns-goal, lanes-choose-returns-goal, lanes-more-returns-goal, lanes-plus-returns-goal,
+    lanes-scaled-returns-goal, lanes-times-returns-goal
+from Rattle.switches.crate.proofs.Lanes use Next, Vec, fused_lost, good, sum_lost
+from Rattle.switches.crate.proofs.Steps use high_size, inside, low_size, plus_stands, times_stands
+from Rattle.switches.specs use Adds, Multiplies, Products, Stands, Sums, at, lane, on, opposite, single
+from Rattle.core.specs.Numbers.Simd use bools, f64, floats, select_lanes
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Proofs.FloatOps use neg_val, val-zero
+from RattleFloats.Value use IsFinite, fl, val
+from RattleFloats.Ieee use Float, binary64, fin, fits
+from RattleIntegers.Integer use pos, ℤ
+from RattleTriples.Tests use T
+from std.Bool use Bool, cond, false, true
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from std.List use List, [], zip_with, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub lanes-all-returns {𝓁} : lanes-all-returns-goal {𝓁}
+lanes-all-returns k i below = ap (λ v. at v i) k.splat.ensures.value ∙ get_or-replicate _ _ 4 below
+
+pub n1 : Next 1000 1001
+n1 = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
+-- The step gives r for the number q.
+abbrev pub Added : Float → Float → Float → Type 0
+Added c d f =
+    IsFinite c → IsFinite d → abs (val c) ≤ power 1000 → abs (val d) ≤ power 1000
+    → IsFinite f × (abs (val f - (val c + val d)) ≤ part 53 * abs (val c + val d))
+
+abbrev pub Fused : Float → Float → Float → Float → Type 0
+Fused a b c f =
+    IsFinite a → IsFinite b → IsFinite c → abs (val a * val b + val c) ≤ power 1020
+    → IsFinite f × (abs (val f - (val a * val b + val c)) ≤ part 53 * abs (val a * val b + val c) + part 1075)
+
+-- The sum of the first floats h + r, then c + d and r + f.
+summed : (a b h r c d f g : Float) → T (fits binary64 a) → T (fits binary64 b) → Adds a b (h, r) → Added c d f → Added r f g
+    → Sums (a, c) (b, d) (h, g)
+summed a b h r c d f g A B first second third l e m k X Y s t small L E sx sy =
+    let (xh, S) = high_size l e _ X s sx in
+    let (yh, T) = high_size m k _ Y t sy in
+    let xl = low_size l e _ X s sx in
+    let yl = low_size m k _ Y t sy in
+    let wide : power 800 + power 800 ≤ power 1000 = lin tt (reify atom) unfold follows in tt in
+    let four : power 800 * nat 8 ≤ power 1000 = lin tt (reify atom) unfold follows in tt in
+    let upto : (q w : ℚ) → abs q ≤ (nat 1 + part 32) * w → w ≤ power 800 → abs q ≤ power 1000 =
+      λ q w p o. lin (p & o & wide) (reify atom) unfold follows in tt in
+    let tiny : (q w : ℚ) → abs q ≤ part 30 * w → w ≤ power 800 → abs q ≤ power 1000 =
+      λ q w p o. lin (p & o & wide) (reify atom) unfold follows in tt in
+    let s' : s ≤ power 800 = lin (small & T) (reify atom) unfold follows in tt in
+    let t' : t ≤ power 800 = lin (small & S) (reify atom) unfold follows in tt in
+    let ((hf, rf, hv), whole) = first (sx.0, upto _ s xh s') (sy.0, upto _ t yh t') in
+    let lost = off_units (val a + val b) (units_sum _ _ (sx.0, A) (sy.0, B)) in
+    let hs : abs (val h - (val a + val b)) ≤ part 53 * abs (val a + val b) = rw (hv ∙ ap (fl binary64) whole) lost in
+    let ab = O.abs-add ℚ_algebra (val a) (val b) in
+    let cd = O.abs-add ℚ_algebra (val c) (val d) in
+    let know = inside _ _ hs & whole & ab & xh & yh & s' & t' & S & T & four in
+    let rs : abs (val r) ≤ power 1000 =
+      both _ _ (lin know (reify atom) unfold follows in tt) (lin know (reify atom) unfold follows in tt) in
+    let (ff, fs) = second sx.1 sy.1 (tiny _ s xl s') (tiny _ t yl t') in
+    let more = inside _ _ fs & sizes (val c + val d) & cd & xl & yl & s' & t' & S & T & four in
+    let fs' : abs (val f) ≤ power 1000 =
+      both _ _ (lin more (reify atom) unfold follows in tt) (lin more (reify atom) unfold follows in tt) in
+    let (gf, gs) = third rf ff rs fs' in
+    plus_stands (a, c) (b, d) h r f g hf gf whole hs fs gs l e m k X Y s t small L E sx sy
+
+-- The product of the first floats h + r, then a d + r and c b + f.
+pub multiplied : (a b h r c d f g : Float) → Multiplies a b (h, r) → Fused a d r f → Fused c b f g → Products (a, c) (b, d) (h, g)
+multiplied a b h r c d f g first second third l e m k X Y s t least small L E sx sy =
+    let (xh, S) = high_size l e _ X s sx in
+    let (yh, T) = high_size m k _ Y t sy in
+    let xl = low_size l e _ X s sx in
+    let yl = low_size m k _ Y t sy in
+    let st = S ✕ T in
+    let wide : power 800 * nat 8 ≤ power 1000 = lin tt (reify atom) unfold follows in tt in
+    let edge : power 1000 ≤ power 1020 = lin tt (reify atom) unfold follows in tt in
+    let eight : nat 8 ≤ power 800 = lin tt (reify atom) unfold follows in tt in
+    let ab = times (val a) (val b) _ _ xh yh in
+    let ad = inside _ _ (times (val a) (val d) _ _ xh yl) in
+    let cb = inside _ _ (times (val c) (val b) _ _ xl yh) in
+    let (hf, rf, H, R) = first sx.0 sy.0 (lin (ab & st & small & wide) (reify atom) unfold follows in tt) in
+    let know = ab & ad & inside _ _ H & inside _ _ R & st & small in
+    let one : abs (val a * val d + val r) ≤ s * t + nat 1 =
+      both _ _ (lin know (reify atom) unfold follows in tt) (lin know (reify atom) unfold follows in tt) in
+    let (ff, F) = second sx.0 sy.1 rf (lin (one & small & wide & edge & eight) (reify atom) unfold follows in tt) in
+    let more = one & inside _ _ one & inside _ _ F & cb & st & small in
+    let two : abs (val c * val b + val f) ≤ nat 3 * (s * t) + nat 3 =
+      both _ _ (lin more (reify atom) unfold follows in tt) (lin more (reify atom) unfold follows in tt) in
+    let (gf, G) = third sx.1 sy.0 ff (lin (two & small & wide & edge & eight) (reify atom) unfold follows in tt) in
+    times_stands (a, c) (b, d) h r f g hf gf H R F G l e m k X Y s t least small L E sx sy
+
+abbrev pub nothing : Float
+nothing = fin false 0 (pos 0)
+
+pub none_is : val nothing ≡ 𝟘
+none_is = val-zero false (pos 0)
+
+-- Second floats of 0.
+alone : (c : Float) → Added c nothing c
+alone c finite _ _ _ =
+    let e = none_is in
+    (finite, both _ _ (lin (sizes (val c + val nothing) & e) (reify atom) unfold follows in tt)
+      (lin (sizes (val c + val nothing) & e) (reify atom) unfold follows in tt))
+
+pub without : (a r : Float) → Fused a nothing r r
+without a r _ _ finite _ =
+    let e = multiple (val a) none_is in
+    let q = val a * val nothing + val r in
+    (finite, both _ _ (lin (sizes q & e) (reify atom) unfold follows in tt) (lin (sizes q & e) (reify atom) unfold follows in tt))
+
+pub without' : (b f : Float) → Fused nothing b f f
+without' b f _ _ finite _ =
+    let e = multiple (val b) none_is in
+    let q = val nothing * val b + val f in
+    (finite, both _ _ (lin (sizes q & e) (reify atom) unfold follows in tt) (lin (sizes q & e) (reify atom) unfold follows in tt))
+
+pub lanes-plus-returns {𝓁} : lanes-plus-returns-goal {𝓁}
+lanes-plus-returns k i below =
+    let x = k.ranges-fields_of-x in
+    let y = k.ranges-fields_of-y in
+    let s = k.ranges-fields_of-s in
+    let F : Vec k.add.result = (k.add.range-length, λ i b. (k.add.range-lanes i b).0) in
+    rw (k.fields_of-x.is, k.fields_of-y.is) (
+      summed _ _ (at k.fields_of-s.high i) (at k.fields_of-s.low i) _ _ (at k.add.result i) _ (x.x-high-lanes i below).0 (y.y-high-lanes i below).0
+        (subst (λ z. Adds (at k.fields_of-x.high i) (at k.fields_of-y.high i) (lane z i)) k.fields_of-s.is (k.two_sum-s.ensures.value i below))
+        (sum_lost _ _ _ (x.x-low-length, λ i b. (x.x-low-lanes i b).0) (y.y-low-length, λ i b. (y.y-low-lanes i b).0) F 1000 1001 n1 i below
+          k.add.ensures.value)
+        (sum_lost _ _ _ (s.s-low-length, λ i b. (s.s-low-lanes i b).0) F (k.add-2.range-length, λ i b. (k.add-2.range-lanes i b).0) 1000 1001 n1
+          i below k.add-2.ensures.value))
+
+pub lanes-more-returns {𝓁} : lanes-more-returns-goal {𝓁}
+lanes-more-returns k i below =
+    let x = k.ranges-fields_of-x in
+    let s = k.ranges-fields_of-s in
+    rw k.fields_of-x.is (
+      summed _ (at k.args.b i) (at k.fields_of-s.high i) (at k.fields_of-s.low i) _ nothing (at k.fields_of-x.low i) _
+        (x.x-high-lanes i below).0 (k.ranges.b-lanes i below).0
+        (subst (λ z. Adds (at k.fields_of-x.high i) (at k.args.b i) (lane z i)) k.fields_of-s.is (k.two_sum-s.ensures.value i below))
+        (alone (at k.fields_of-x.low i))
+        (sum_lost _ _ _ (s.s-low-length, λ i b. (s.s-low-lanes i b).0) (x.x-low-length, λ i b. (x.x-low-lanes i b).0)
+          (k.add.range-length, λ i b. (k.add.range-lanes i b).0) 1000 1001 n1 i below k.add.ensures.value))
+
+pub lanes-times-returns {𝓁} : lanes-times-returns-goal {𝓁}
+lanes-times-returns k i below =
+    let x = k.ranges-fields_of-x in
+    let y = k.ranges-fields_of-y in
+    let p = k.ranges-fields_of-p in
+    let F : Vec k.mul_add.result = (k.mul_add.range-length, λ i b. (k.mul_add.range-lanes i b).0) in
+    rw (k.fields_of-x.is, k.fields_of-y.is) (
+      multiplied _ _ (at k.fields_of-p.high i) (at k.fields_of-p.low i) _ _ (at k.mul_add.result i) _
+        (subst (λ z. Multiplies (at k.fields_of-x.high i) (at k.fields_of-y.high i) (lane z i)) k.fields_of-p.is (k.two_prod-p.ensures.value i below))
+        (fused_lost _ _ _ _ (x.x-high-length, λ i b. (x.x-high-lanes i b).0) (y.y-low-length, λ i b. (y.y-low-lanes i b).0)
+          (p.p-low-length, λ i b. (p.p-low-lanes i b).0) F i below k.mul_add.ensures.value)
+        (fused_lost _ _ _ _ (x.x-low-length, λ i b. (x.x-low-lanes i b).0) (y.y-high-length, λ i b. (y.y-high-lanes i b).0) F
+          (k.mul_add-2.range-length, λ i b. (k.mul_add-2.range-lanes i b).0) i below k.mul_add-2.ensures.value))
+
+pub lanes-scaled-returns {𝓁} : lanes-scaled-returns-goal {𝓁}
+lanes-scaled-returns k i below =
+    let x = k.ranges-fields_of-x in
+    let p = k.ranges-fields_of-p in
+    rw k.fields_of-x.is (
+      multiplied _ (at k.args.b i) (at k.fields_of-p.high i) (at k.fields_of-p.low i) _ nothing (at k.fields_of-p.low i) _
+        (subst (λ z. Multiplies (at k.fields_of-x.high i) (at k.args.b i) (lane z i)) k.fields_of-p.is (k.two_prod-p.ensures.value i below))
+        (without _ _)
+        (fused_lost _ _ _ _ (x.x-low-length, λ i b. (x.x-low-lanes i b).0) (k.ranges.b-length, λ i b. (k.ranges.b-lanes i b).0)
+          (p.p-low-length, λ i b. (p.p-low-lanes i b).0) (k.mul_add.range-length, λ i b. (k.mul_add.range-lanes i b).0) i below
+          k.mul_add.ensures.value))
+
+chosen : (m : List Bool) (a b : List Float) (i : ℕ) → i ≪ length (select_lanes m a b)
+    → at (select_lanes m a b) i ≡ cond (get_or m i false) (at a i) (at b i)
+unfolding select_lanes
+chosen [] _ _ _ in_it = absurd (omega only in_it)
+chosen (_ ∷ _) [] _ _ in_it = absurd (omega only in_it)
+chosen (_ ∷ _) (_ ∷ _) [] _ in_it = absurd (omega only in_it)
+chosen (_ ∷ _) (_ ∷ _) (_ ∷ _) zero _ = refl
+chosen (_ ∷ m) (_ ∷ a) (_ ∷ b) (suc i) in_it = chosen m a b i (omega only in_it)
+
+-- Where the mask is set, a, and else b.
+pub picked : (m : List ℤ) (a b r : List Float) → length r ≡ 4 → r ≡ select_lanes (bools m) a b → (i : ℕ) → i ≪ 4
+    → at r i ≡ cond (on m i) (at a i) (at b i)
+picked m a b r R is i below =
+    ap (λ v. at v i) is ∙ chosen (bools m) a b i (subst (λ n. i ≪ n) (sym R ∙ ap length is) below)
+
+both_picked : (c : Bool) (x y : Pair) → (cond c x.0 y.0, cond c x.1 y.1) ≡ cond c x y
+both_picked true x y = refl
+both_picked false x y = refl
+
+pub lanes-choose-returns {𝓁} : lanes-choose-returns-goal {𝓁}
+lanes-choose-returns k i below =
+    let m = k.args.mask in
+    let first = picked m _ _ k.select.result k.select.range-length k.select.ensures.value i below in
+    let second = picked m _ _ k.select-2.result k.select-2.range-length k.select-2.ensures.value i below in
+    rw (k.fields_of-x.is, k.fields_of-y.is, first, second) (
+      both_picked (on m i) (at k.fields_of-x.high i, at k.fields_of-x.low i) (at k.fields_of-y.high i, at k.fields_of-y.low i))
+
+-- The other sign.
+pub opposite_stands : (l e : ℕ) (x : Pair) (X s : ℚ) → Stands l e x X s → Stands l e (opposite x) (neg X) s
+opposite_stands l e x X s (H, L, size, low, error, A, B) =
+    let (h, hv) = neg_val x.0 H in
+    let (d, dv) = neg_val x.1 L in
+    let n = inside _ _ error in
+    let v = inside _ _ low in
+    let z = inside _ _ size in
+    (h, d, both _ _ (lin z (reify atom) unfold follows in tt) (lin z (reify atom) unfold follows in tt),
+      both _ _ (lin (v & dv) (reify atom) unfold follows in tt) (lin (v & dv) (reify atom) unfold follows in tt),
+      both _ _ (lin (n & dv & hv) (reify atom) unfold follows in tt) (lin (n & dv & hv) (reify atom) unfold follows in tt), A, B)

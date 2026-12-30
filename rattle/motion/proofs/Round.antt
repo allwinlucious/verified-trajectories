@@ -1,7 +1,4 @@
 -- A pair with a bound tells the word of a number: src/round.rt.
---
--- The first float h of a normal pair is the float next to h + l, so neither neighbour of h is nearer to h + l than h is. A
--- number that is nearer to h + l than l is long therefore lies between h and one neighbour.
 from RattleGenerated.Prelude use ThisTarget
 mod Round ⦃this_target : ThisTarget⦄ where
 
@@ -13,6 +10,7 @@ from Rattle.motion.crate.needs use
 from Rattle.motion.crate.proofs.Floats use abs-mag, from-abs
 from Rattle.motion.specs use value, infinity, mag, overflow, Toward
 from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Round use choice, given, held-word, own-word, top
 from Rattle.motion.specs.Lemmas.Words use cleared, either, mag-neg, mag-pos, mono, negated, nonneg, strict, value-of_bits, value-to_bits, zero-word
 from Rattle.multi_axis.specs.Lemmas.Words use finite-word
 from Rattle.pairs.specs use Normal, exact, part, power
@@ -33,176 +31,6 @@ from reals.Solver.Order use abs-neg, abs_of_nonneg, abs_of_nonpos
 from std.Bool use cond, false, false≢true, true
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
-
-held-word : (n : ℕ) → n < infinity → Held binary64 (value n)
-held-word n small =
-    let finite = finite-word n small in
-    let word : n < 2 ^ 64 = omega in
-    subst (Held binary64) (value-of_bits n word finite) (Held-val (of_bits binary64 n) (finite, of_bits-fits binary64 n))
-
-mod _ (h l q off : ℚ) (is : h ≡ fl binary64 (h ⊞ l)) (near : abs ((h ⊞ l) ⊟ q) ≼ off) where
-  -- No float is nearer to h + l than h.
-  nearest : (c : ℚ) → Held binary64 c → abs (h ⊟ (h ⊞ l)) ≼ abs (c ⊟ (h ⊞ l))
-  nearest c held = subst (λ z. abs (z ⊟ (h ⊞ l)) ≼ abs (c ⊟ (h ⊞ l))) (sym is) (fl_nearest binary64 (h ⊞ l) c held)
-
-  -- With c a neighbour of h on the side of l: q lies between them.
-  under : (c : ℚ) → Held binary64 c → h ≺ c → Q0 ≺ l → off ≺ l → (h ≺ q) × (q ≺ c)
-  under c held more up less =
-      let s = from-abs _ _ near in
-      let gap = nearest c held in
-      let own : abs (h ⊟ (h ⊞ l)) ≡ l = elim (abs_cases (h ⊟ (h ⊞ l))) [
-        | inl (p, e) ↦ absurd (up (lin p (reify atom) unfold follows in tt))
-        | inr (_, e) ↦ e ∙ ring (reify atom) (unfold alike in tt)
-      ] in
-      let room : l ≼ c ⊟ (h ⊞ l) = elim (abs_cases (c ⊟ (h ⊞ l))) [
-        | inl (_, e) ↦ lin (gap & own & e) (reify atom) unfold follows in tt
-        | inr (_, e) ↦ absurd (more (lin (gap & own & e) (reify atom) unfold follows in tt))
-      ] in
-      (λ back. less (lin (back & s.1) (reify atom) unfold follows in tt),
-       λ back. less (lin (back & s.0 & room) (reify atom) unfold follows in tt))
-
-  over : (c : ℚ) → Held binary64 c → c ≺ h → l ≺ Q0 → off ≺ qneg l → (c ≺ q) × (q ≺ h)
-  over c held less' down less =
-      let s = from-abs _ _ near in
-      let gap = nearest c held in
-      let own : abs (h ⊟ (h ⊞ l)) ≡ qneg l = elim (abs_cases (h ⊟ (h ⊞ l))) [
-        | inl (_, e) ↦ e ∙ ring (reify atom) (unfold alike in tt)
-        | inr (p, e) ↦ absurd (down (lin p (reify atom) unfold follows in tt))
-      ] in
-      let room : qneg l ≼ (h ⊞ l) ⊟ c = elim (abs_cases (c ⊟ (h ⊞ l))) [
-        | inl (_, e) ↦ absurd (less' (lin (gap & own & e) (reify atom) unfold follows in tt))
-        | inr (_, e) ↦ lin (gap & own & e) (reify atom) unfold follows in tt
-      ] in
-      (λ back. less (lin (back & s.1 & room) (reify atom) unfold follows in tt),
-       λ back. less (lin (back & s.0) (reify atom) unfold follows in tt))
-
-abbrev top : ℕ
-top = 9110782046170513408
-
--- The words m and w of a number whose size p lies from the number of m to that of m + 1.
-toward : (m w : ℕ) (q p : ℚ) → m < top → mag q ≡ p → value m ≼ p → p ≺ value (m + 1)
-    → (((Q0 ≼ q) × (w ≡ m)) ⊎ ((q ≺ Q0) × (((w ≡ m + 9223372036854775808) × (m ≢ 0)) ⊎ ((w ≡ 0) × (m ≡ 0)))))
-    → Toward w (1 // (2 ^ 0)) q
-toward m w q p small size low high sign =
-    let finite : m < infinity = omega in
-    let most = mono (m + 1) 9218868437227405311 omega omega in
-    let more = nonneg 8975249000899010560 omega in
-    (m, finite, lin (size & low) (reify atom) unfold follows in tt,
-     inr (λ back. high (lin (back & size) (reify atom) unfold follows in tt)),
-     (λ back. high (lin (back & size & most & more) (reify atom) unfold follows in tt)), sign)
-
--- The number of a word with or without the sign bit.
-mod _ (w : ℕ) (W : w < 2 ^ 64) (n : ℕ) (N : n ≡ w % 9223372036854775808) where
-  positive : w < 9223372036854775808 → (w ≡ n) × (value n ≡ value w)
-  positive below = let same : w ≡ n = omega in (same, ap value (sym same))
-
-  negative : 9223372036854775808 ≤ w → (w ≡ n + 9223372036854775808) × (value w ≡ qneg (value n))
-  negative above =
-      let same : w ≡ n + 9223372036854775808 = omega in
-      let small : n < 2 ^ 63 = omega in
-      (same, ap value same ∙ negated n small)
-
-abs-above : (l : ℚ) → Q0 ≺ l → abs l ≡ l
-abs-above l up = abs_of_nonneg ℚ_algebra l (lin up (reify atom) unfold follows in tt)
-
-abs-below : (l : ℚ) → l ≺ Q0 → abs l ≡ qneg l
-abs-below l down = abs_of_nonpos ℚ_algebra l (lin down (reify atom) unfold follows in tt)
-
--- The two ways, for a first float that is not negative: the number of n, or of n - 1.
-between : (n : ℕ) (h l q off : ℚ) → 2 ≤ n → n < top → value n ≡ h → h ≡ fl binary64 (h ⊞ l) → abs ((h ⊞ l) ⊟ q) ≼ off
-    → ((Q0 ≺ l) × (off ≺ l)) ⊎ ((l ≺ Q0) × (off ≺ qneg l))
-    → (Q0 ≺ q) × (((Q0 ≺ l) × (value n ≼ q) × (q ≺ value (n + 1))) ⊎ ((l ≺ Q0) × (value (n - 1) ≼ q) × (q ≺ value n)))
-between n h l q off some small is' normal near (inl (up, less)) =
-    let next = strict n (n + 1) omega omega in
-    let first = strict 0 n omega omega in
-    let (a, b) = under h l q off normal near (value (n + 1)) (held-word (n + 1) omega)
-          (λ back. next (lin (back & is') (reify atom) unfold follows in tt)) up less in
-    ((λ back. first (lin (back & a & is' & zero-word) (reify atom) unfold follows in tt)),
-     inl (up, lin (a & is') (reify atom) unfold follows in tt, b))
-between n h l q off some small is' normal near (inr (down, less)) =
-    let before = strict (n - 1) n omega omega in
-    let first = strict 0 (n - 1) omega omega in
-    let (a, b) = over h l q off normal near (value (n - 1)) (held-word (n - 1) omega)
-          (λ back. before (lin (back & is') (reify atom) unfold follows in tt)) down less in
-    ((λ back. first (lin (back & a & zero-word) (reify atom) unfold follows in tt)),
-     inr (down, lin a (reify atom) unfold follows in tt, λ back. b (lin (back & is') (reify atom) unfold follows in tt)))
-
-abbrev choice : ℕ → Bool → Bool → ℕ
-choice w down low = cond down (cond low w (w - 1)) (cond low (w - 1) w)
-
--- The word that the program gives, by the signs of the two floats.
-given : (w n : ℕ) (h l q off : ℚ) (down low : Bool) → w < 2 ^ 64 → n ≡ w % 9223372036854775808 → 2 ≤ n → n < top → value w ≡ h
-    → ((down ≡ true) × (h ≺ Q0)) ⊎ ((down ≡ false) × (Q0 ≼ h))
-    → ((low ≡ true) × (l ≺ Q0)) ⊎ ((low ≡ false) × (Q0 ≺ l))
-    → h ≡ fl binary64 (h ⊞ l) → abs ((h ⊞ l) ⊟ q) ≼ off → off ≺ abs l
-    → (r : ℕ) → r ≡ choice w down low
-    → Toward r (1 // (2 ^ 0)) q
-given w n h l q off down low W N some small is' (inr (up, high)) part' normal near less r got =
-    let below : w < 9223372036854775808 = elim (either 9223372036854775808 w) [
-      | inl over ↦
-          let first = strict 0 n omega omega in
-          absurd (first (lin ((negative w W n N over).1 & is' & high & zero-word) (reify atom) unfold follows in tt))
-      | inr it ↦ it
-    ] in
-    let (same, worth) = positive w W n N below in
-    let way : ((Q0 ≺ l) × (off ≺ l)) ⊎ ((l ≺ Q0) × (off ≺ qneg l)) = elim part' [
-      | inl (_, neg') ↦ inr (neg', subst (λ z. off ≺ z) (abs-below l neg') less)
-      | inr (_, pos') ↦ inl (pos', subst (λ z. off ≺ z) (abs-above l pos') less)
-    ] in
-    let (positive', ends) = between n h l q off some small (worth ∙ is') normal near way in
-    let q0 : Q0 ≼ q = lin positive' (reify atom) unfold follows in tt in
-    elim ends [
-      | inl (pos', a, b) ↦ elim part' [
-          | inl (_, neg') ↦ absurd (neg' (lin pos' (reify atom) unfold follows in tt))
-          | inr (l0, _) ↦ toward n r q q small (mag-pos q q0) a b (inl (q0, got ∙ ap₂ (choice w) up l0 ∙ same))
-        ]
-      | inr (neg', a, b) ↦ elim part' [
-          | inr (_, pos') ↦ absurd (neg' (lin pos' (reify atom) unfold follows in tt))
-          | inl (l1, _) ↦
-              let one : n - 1 + 1 ≡ n = omega in
-              toward (n - 1) r q q omega (mag-pos q q0) a (subst (λ z. q ≺ value z) (sym one) b)
-                (inl (q0, got ∙ ap₂ (choice w) up l1 ∙ ap (λ z. z - 1) same))
-        ]
-    ]
-given w n h l q off down low W N some small is' (inl (dn, high)) part' normal near less r got =
-    let above : 9223372036854775808 ≤ w = elim (either 9223372036854775808 w) [
-      | inl it ↦ it
-      | inr under' ↦
-          let zero' = nonneg n omega in
-          absurd (high (lin ((positive w W n N under').1 & is' & zero') (reify atom) unfold follows in tt))
-    ] in
-    let (same, worth) = negative w W n N above in
-    let way : ((Q0 ≺ qneg l) × (off ≺ qneg l)) ⊎ ((qneg l ≺ Q0) × (off ≺ qneg (qneg l))) = elim part' [
-      | inl (_, neg') ↦ inl (λ back. neg' (lin back (reify atom) unfold follows in tt), subst (λ z. off ≺ z) (abs-below l neg') less)
-      | inr (_, pos') ↦ inr (λ back. pos' (lin back (reify atom) unfold follows in tt),
-          λ back. subst (λ z. off ≺ z) (abs-above l pos') less (lin back (reify atom) unfold follows in tt))
-    ] in
-    let sum' : qneg h ⊞ qneg l ≡ qneg (h ⊞ l) = ring (reify atom) (unfold alike in tt) in
-    let normal' : qneg h ≡ fl binary64 (qneg h ⊞ qneg l) =
-        ap qneg normal ∙ sym (fl-neg binary64 (h ⊞ l)) ∙ ap (fl binary64) (sym sum') in
-    let near' : abs ((qneg h ⊞ qneg l) ⊟ qneg q) ≼ off =
-        subst (λ z. z ≼ off) (sym (ap abs {y = qneg ((h ⊞ l) ⊟ q)} (ring (reify atom) unfold alike in tt) ∙ abs-neg ℚ_algebra _)) near in
-    let value' : value n ≡ qneg h = lin (worth & is') (reify atom) unfold follows in tt in
-    let (positive', ends) = between n (qneg h) (qneg l) (qneg q) off some small value' normal' near' way in
-    let q0 : q ≺ Q0 = λ back. positive' (lin back (reify atom) unfold follows in tt) in
-    let size : mag q ≡ qneg q = mag-neg q (qneg q) (ring (reify atom) (unfold alike in tt)) (lin positive' (reify atom) unfold follows in tt) in
-    elim ends [
-      | inl (pos', a, b) ↦ elim part' [
-          | inr (_, up) ↦ absurd (pos' (lin up (reify atom) unfold follows in tt))
-          | inl (l1, _) ↦
-              let more : n ≢ 0 = omega in
-              toward n r q (qneg q) small size a b (inr (q0, inl (got ∙ ap₂ (choice w) dn l1 ∙ same, more)))
-        ]
-      | inr (neg', a, b) ↦ elim part' [
-          | inl (_, down') ↦ absurd (neg' (lin down' (reify atom) unfold follows in tt))
-          | inr (l0, _) ↦
-              let one : n - 1 + 1 ≡ n = omega in
-              let less1 : w - 1 ≡ n - 1 + 9223372036854775808 = omega in
-              let more : n - 1 ≢ 0 = omega in
-              toward (n - 1) r q (qneg q) omega size a (subst (λ z. qneg q ≺ value z) (sym one) b)
-                (inr (q0, inl (got ∙ ap₂ (choice w) dn l0 ∙ less1, more)))
-        ]
-    ]
 
 -- ---- The program
 
@@ -265,34 +93,6 @@ round-toward_zero-returns k =
       ] in
       given w k.size.result (val h) (val l) q (val k.args.off) down low k.to_bits-word.range k.size.is k.if-size-lt2.is
         k.if-size-ge9110782046170513408.is word (signs h H down refl) part' normal near more r (held-of some ∙ got))
-
--- Nothing is off and nothing lies between: the number is the first float.
-own-word : (w n : ℕ) (h q : ℚ) → w < 2 ^ 64 → n ≡ w % 9223372036854775808 → n < top → value w ≡ h → q ≡ h → (r : ℕ)
-    → ((n ≡ 0) × (r ≡ 0)) ⊎ ((n ≢ 0) × (r ≡ w)) → Toward r (1 // (2 ^ 0)) q
-own-word w n h q W N small word is' r way =
-    let size : value n ≡ mag q = ap value N ∙ cleared w W ∙ ap mag (word ∙ sym is') in
-    let next = strict n (n + 1) omega omega in
-    let high : mag q ≺ value (n + 1) = λ back. next (lin (back & size) (reify atom) unfold follows in tt) in
-    let low : value n ≼ mag q = lin size (reify atom) unfold follows in tt in
-    toward n r q (mag q) small refl low high (elim way [
-      | inl (none, zero') ↦
-          let nothing : value n ≡ Q0 = ap value none ∙ zero-word in
-          inl (elim (≤_dec Q0 q) [
-            | inl up ↦ up
-            | inr down ↦
-                let flip : mag q ≡ qneg q = mag-neg q (qneg q) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt) in
-                absurd (down (lin (flip & size & nothing) (reify atom) unfold follows in tt))
-          ], zero' ∙ sym none)
-      | inr (some, same) ↦ elim (either 9223372036854775808 w) [
-          | inl above ↦
-              let first = strict 0 n omega omega in
-              let (split, worth) = negative w W n N above in
-              inr (λ back. first (lin (back & is' & word & worth & zero-word) (reify atom) unfold follows in tt), inl (same ∙ split, some))
-          | inr below ↦
-              let (split, worth) = positive w W n N below in
-              inl (lin (nonneg n omega & worth & word & is') (reify atom) unfold follows in tt, same ∙ split)
-        ]
-    ])
 
 pub round-toward_zero-returns-then-off-eq0 {𝓁} : round-toward_zero-returns-then-off-eq0-goal {𝓁}
 round-toward_zero-returns-then-off-eq0 k =
