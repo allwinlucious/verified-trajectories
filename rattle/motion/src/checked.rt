@@ -484,11 +484,14 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
         return Err(refusal(input, true));
     }
     let (s, e) = (&input.current, &input.target);
-    if let Some(t) = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &input.limits) {
+    // From rest to rest there is a formula, for each way that the planner does not take for 0.
+    let limited = !missing(v) && !missing(a);
+    let still = limited && target.p != start.p && s.v == 0.0 && s.a == 0.0 && e.v == 0.0 && e.a == 0.0;
+    if !still && let Some(t) = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &input.limits) {
         return briefly(input, t);
     }
     // A target in motion can lie next to a jump of the least time. There the errors that the given limits allow may save a detour.
-    if !missing(v) && !missing(a) && (target.v != 0.0 || target.a != 0.0) {
+    if limited && (still || target.v != 0.0 || target.a != 0.0) {
         let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
         if let Ok(q) = smoothly(input, &start, &target, &limits) {
             return Ok(smooth(input, &q, 1.0));
