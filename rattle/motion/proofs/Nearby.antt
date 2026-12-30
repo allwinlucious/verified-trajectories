@@ -1,0 +1,297 @@
+-- The phases of an answer with a jerk limit, in words, keep the limits that the planner proved of its own, up to what the words are off by.
+from Prim.Native.Nat use ◌^◌
+from Rattle.fast.specs.LeastTime.Contract use phases as planner-phases, real, signed as turn
+from Rattle.fast.specs.LeastTime.Motion use Follows
+from Rattle.fast.specs.LeastTime.Solve use Words
+from Rattle.motion.specs use signed, value
+from Rattle.motion.specs.Lemmas.Beside use Along, beside, Close, Entry, In, Limits, planned, step, Two
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Real use alike as ralike, ring as rring, atom as ratom
+from RattleGenerated.Prelude use Bool, false, List, true, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use total
+from reals.Dedekind use ℝ
+use reals.Field.CompleteField as R
+from reals.Field.FieldLaws use rat-add, rat-mul
+from reals.Rational.Rat use leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_dec
+from reals.Solver.Ring use rat-neg
+from reals.Dedekind.Real use ℝ_field
+from RattleFloats.Solve.Real use ℝ_algebra
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One bound for all phases
+
+-- Each length is off by at most G, and neither a length nor an acceleration at the end of a phase is past L.
+abbrev pub Fine : (J U G L : ℚ) → List Entry → Two → Type 0
+Fine J U G L [] y = ⊤
+Fine J U G L ((k, t, l) ∷ ps) y = In (1 // 1) k × (𝟘 ≤ l) × (l ≤ L) × In G (l - J * U * t) × In L (y.0 + k * l) × Fine J U G L ps (step k l y)
+
+abbrev pub count : List Entry → ℚ
+count [] = 𝟘
+count (p ∷ ps) = (1 // 1) + count ps
+
+abbrev pub cost : (E G L : ℚ) → ℚ
+cost E G L = E * L + G * (L + E)
+
+count-low : (ps : List Entry) → 𝟘 ≤ count ps
+count-low [] = lin tt (reify atom) unfold follows in tt
+count-low (p ∷ ps) = lin (count-low ps) (reify atom) unfold follows in tt
+
+pub close-of : (J U E F G L : ℚ) (ps : List Entry) (α β : ℚ) (y : Two) → 𝟘 ≤ G → 𝟘 ≤ L → 𝟘 ≤ E → 𝟘 ≤ α → Fine J U G L ps y
+    → α + count ps * G ≤ E → β + count ps * cost E G L ≤ F → Close J U E F α β ps y
+close-of J U E F G L [] α β y G0 L0 E0 α0 _ hα hβ = (lin hα (reify atom) unfold follows in tt, lin hβ (reify atom) unfold follows in tt)
+close-of J U E F G L ((k, t, l) ∷ ps) α β y G0 L0 E0 α0 (kK, l0, lL, gap, top, rest) hα hβ =
+    let n0 = count-low ps in
+    let nG : 𝟘 ≤ count ps * G = lin (n0 ✕ G0) (reify atom) unfold follows in tt in
+    let e = G * (L + E) in
+    let more : 𝟘 ≤ E - (α + (1 // 1) * G) = lin (hα & nG) (reify atom) unfold follows in tt in
+    let αE : 𝟘 ≤ E - α = lin (hα & nG & G0) (reify atom) unfold follows in tt in
+    let lg : 𝟘 ≤ L - l = lin lL (reify atom) unfold follows in tt in
+    (l0, ((1 // 1), G, L, e, kK, lin tt (reify atom) unfold follows in tt, G0, gap, top, lin (G0 ✕ more) (reify atom) unfold follows in tt,
+      lin (G0 ✕ L0 & G0 ✕ E0) (reify atom) unfold follows in tt,
+      close-of J U E F G L ps (α + (1 // 1) * G) (β + α * l + e) (step k l y) G0 L0 E0 (lin (α0 & G0) (reify atom) unfold follows in tt) rest
+        (lin hα (reify atom) unfold follows in tt) (lin (hβ & αE ✕ l0 & E0 ✕ lg) (reify atom) unfold follows in tt)))
+
+-- ---- The lists of the planner and of the words
+
+abbrev way : Bool → ℚ
+way true = neg (1 // 1)
+way false = 1 // 1
+
+abbrev back : Bool → ℚ
+back true = 1 // 1
+back false = neg (1 // 1)
+
+abbrev pub Row : Type 0
+Row = ℚ × ℚ × ℚ × ℚ × ℚ
+
+-- p z h k c and b f are the planner's, and P Z H K C and B Φ those of the words.
+abbrev pub five : Bool → (I b f : ℚ) → Row → (B Φ : ℚ) → Row → List Entry
+five t I b f (p, z, h, k, c) B Φ (P, Z, H, K, C) =
+    (way t, I * (p - signed t b), P - signed t B) ∷ (𝟘, I * h, H) ∷ (back t, I * (p + z), P + Z) ∷ (𝟘, I * k, K) ∷ (way t, I * (z + signed t f), Z + signed t Φ) ∷ []
+
+abbrev pub seven : Bool → (I b f : ℚ) → Row → (B Φ : ℚ) → Row → List Entry
+seven t I b f (p, z, h, k, c) B Φ (P, Z, H, K, C) =
+    (way t, I * (p - signed t b), P - signed t B) ∷ (𝟘, I * h, H) ∷ (back t, I * p, P) ∷ (𝟘, I * c, C) ∷ (back t, I * z, Z) ∷ (𝟘, I * k, K)
+      ∷ (way t, I * (z + signed t f), Z + signed t Φ) ∷ []
+
+abbrev pub valued : Words → Row
+valued (p, z, h, k, c) = (value p, value z, value h, value k, value c)
+
+abbrev same : (a : ℚ) → ◌≡◌ {A = ℝ} (real a) (real a)
+same a = refl
+
+sums : (a b : ℚ) → R.◌+◌ (real a) (real b) ≡ real (a + b)
+sums a b = sym (rat-add a b)
+
+muls : (a b : ℚ) → R.◌*◌ (real a) (real b) ≡ real (a * b)
+muls a b = sym (rat-mul a b)
+
+negs : (a : ℚ) → R.neg (real a) ≡ real (neg a)
+negs a = sym (rat-neg ℝ_algebra a)
+
+turned : (t : Bool) (x : ℚ) → turn t (real x) ≡ real (signed t x)
+turned true x = negs x
+turned false x = refl
+
+jerk-up : (t : Bool) (J : ℚ) → turn t (real J) ≡ real (way t * J)
+jerk-up true J = negs J ∙ ap real (ring (reify atom) (unfold alike in tt))
+jerk-up false J = ap real (ring (reify atom) (unfold alike in tt))
+
+jerk-down : (t : Bool) (J : ℚ) → R.neg (turn t (real J)) ≡ real (back t * J)
+jerk-down true J = ap R.neg (negs J) ∙ negs (neg J) ∙ ap real (ring (reify atom) (unfold alike in tt))
+jerk-down false J = negs J ∙ ap real (ring (reify atom) (unfold alike in tt))
+
+none : (J : ℚ) → ◌≡◌ {A = ℝ} R.𝟘 (real (𝟘 * J))
+none J = ap real (ring (reify atom) (unfold alike in tt))
+
+less : (I x y : ℚ) (y' : ℝ) → y' ≡ real y → R.◌*◌ (real I) (R.◌-◌ (real x) y') ≡ real (I * (x - y))
+less I x y y' is =
+    ap (λ y. R.◌*◌ (real I) (R.◌-◌ (real x) y)) is ∙ ap (λ y. R.◌*◌ (real I) (R.◌+◌ (real x) y)) (negs y) ∙ ap (R.◌*◌ (real I)) (sums x (neg y)) ∙ muls I (x + neg y)
+
+plus : (I x y : ℚ) (y' : ℝ) → y' ≡ real y → R.◌*◌ (real I) (R.◌+◌ (real x) y') ≡ real (I * (x + y))
+plus I x y y' is = ap (λ y. R.◌*◌ (real I) (R.◌+◌ (real x) y)) is ∙ ap (R.◌*◌ (real I)) (sums x y) ∙ muls I (x + y)
+
+match : (t : Bool) (row : Words) (J I b f B Φ : ℚ) (w : Row)
+    → planner-phases t row (real b) (real f) (real J) (real I) ≡ planned J (cond (leb (value row.4) 𝟘) (five t I b f (valued row) B Φ w) (seven t I b f (valued row) B Φ w))
+match t (p, z, h, k, c) J I b f B Φ (P, Z, H, K, C) = of (leb (value c) 𝟘)
+  where
+    of : (l : Bool) → cond l (Rattle.motion.specs.Lemmas.Landed.five t (p, z, h, k, c) (real b) (real f) (real J) (real I)) (Rattle.motion.specs.Lemmas.Landed.seven t (p, z, h, k, c) (real b) (real f) (real J) (real I)) ≡ planned J (cond l (five t I b f (valued (p, z, h, k, c)) B Φ (P, Z, H, K, C)) (seven t I b f (valued (p, z, h, k, c)) B Φ (P, Z, H, K, C)))
+    of true = λ n.
+        (jerk-up t J n, less I (value p) _ _ (turned t b) n) ∷ (none J n, muls I (value h) n) ∷ (jerk-down t J n, plus I (value p) _ _ (same (value z)) n)
+          ∷ (none J n, muls I (value k) n) ∷ (jerk-up t J n, plus I (value z) _ _ (turned t f) n) ∷ []
+    of false = λ n.
+        (jerk-up t J n, less I (value p) _ _ (turned t b) n) ∷ (none J n, muls I (value h) n) ∷ (jerk-down t J n, muls I (value p) n)
+          ∷ (none J n, muls I (value c) n) ∷ (jerk-down t J n, muls I (value z) n) ∷ (none J n, muls I (value k) n) ∷ (jerk-up t J n, plus I (value z) _ _ (turned t f) n) ∷ []
+
+-- ---- Two falls without a cruise between them are one
+
+pub joined : (P : Two → Type 0) (k t t' t2 t3 l l' : ℚ) (ps : List Entry) (y : Two) → 𝟘 ≤ l'
+    → Along P ((k, t, l) ∷ (𝟘, t', 𝟘) ∷ (k, t2, l') ∷ ps) y → Along P ((k, t3, l + l') ∷ ps) y
+joined P k t t' t2 t3 l l' ps y l0 (first, (_, (third, rest))) =
+    ((λ s s0 sl. elim (≤_dec s l) [
+        | inl before ↦ first s s0 before
+        | inr after ↦ subst P (one-step s) (third (s - l) (lin (total _ _ after) (reify atom) unfold follows in tt) (lin sl (reify atom) unfold follows in tt))
+      ]),
+     subst (Along P ps) (whole ∙ one-step (l + l')) rest)
+  where
+    one-step : (s : ℚ) → step k (s - l) (step 𝟘 𝟘 (step k l y)) ≡ step k s y
+    one-step s =
+        let a : (step k (s - l) (step 𝟘 𝟘 (step k l y))).0 ≡ (step k s y).0 = ring (reify atom) (unfold alike in tt) in
+        let w : (step k (s - l) (step 𝟘 𝟘 (step k l y))).1 ≡ (step k s y).1 = ring (reify atom) (unfold alike in tt) in
+        λ n. (a n, w n)
+    whole : step k l' (step 𝟘 𝟘 (step k l y)) ≡ step k (l + l' - l) (step 𝟘 𝟘 (step k l y))
+    whole = let e : l' ≡ l + l' - l = ring (reify atom) (unfold alike in tt) in ap (λ x. step k x (step 𝟘 𝟘 (step k l y))) e
+
+-- ---- The words keep the limits of the planner
+
+-- What the words are off by: D each, and none of them is past M.
+abbrev pub Off-by : (D U : ℚ) → Row → Row → Type 0
+Off-by D U (p, z, h, k, c) (P, Z, H, K, C) = In D (P - U * p) × In D (Z - U * z) × In D (H - U * h) × In D (K - U * k) × In D (C - U * c)
+
+abbrev pub Sized : ℚ → Row → Type 0
+Sized M (P, Z, H, K, C) = In M P × In M Z × In M H × In M K × In M C
+
+abbrev pub Forwards : (t : Bool) (c B Φ : ℚ) → Row → Type 0
+Forwards t c B Φ (P, Z, H, K, C) =
+    (𝟘 ≤ P - signed t B) × (𝟘 ≤ H) × (𝟘 ≤ P + Z) × (𝟘 ≤ K) × (𝟘 ≤ Z + signed t Φ) × (𝟘 ≤ C) × (((C ≤ 𝟘) × (c ≤ 𝟘)) ⊎ ((𝟘 < c) × (𝟘 ≤ P) × (𝟘 ≤ Z)))
+
+fine-five : (t : Bool) (J I U D M b f B Φ w : ℚ) (r s : Row) → J * I ≡ 1 // 1 → 𝟘 ≤ D → 𝟘 ≤ M → In D (B - U * b) → In D (Φ - U * f) → In M B → In M Φ → Off-by D U r s → Sized M s → Forwards t r.4 B Φ s
+    → Fine J U (D + D) (M + M) (five t I b f r B Φ s) (B, w)
+fine-five true J I U D M b f B Φ w (p, z, h, k, c) (P, Z, H, K, C) one D0 M0 db df MB MΦ (dp, dz, dh, dk, dc) (MP, MZ, MH, MK, MC) (s0, s1, s2, s3, s4, s5, _) =
+    ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s0, lin (MP.0 & MP.1 & MB.0 & MB.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed true b)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed true b)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s1, lin (MH.0 & MH.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt, lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s2, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & dz.0 & dz.1 & D0 & multiple (U * (p + z)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & dz.0 & dz.1 & D0 & multiple (U * (p + z)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s3, lin (MK.0 & MK.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt, lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s4, lin (MZ.0 & MZ.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed true f)) one) (reify atom) unfold follows in tt, lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed true f)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     tt)))))
+fine-five false J I U D M b f B Φ w (p, z, h, k, c) (P, Z, H, K, C) one D0 M0 db df MB MΦ (dp, dz, dh, dk, dc) (MP, MZ, MH, MK, MC) (s0, s1, s2, s3, s4, s5, _) =
+    ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s0, lin (MP.0 & MP.1 & MB.0 & MB.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed false b)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed false b)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s1, lin (MH.0 & MH.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt, lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s2, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & dz.0 & dz.1 & D0 & multiple (U * (p + z)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & dz.0 & dz.1 & D0 & multiple (U * (p + z)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s3, lin (MK.0 & MK.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt, lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s4, lin (MZ.0 & MZ.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed false f)) one) (reify atom) unfold follows in tt, lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed false f)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     tt)))))
+
+fine-seven : (t : Bool) (J I U D M b f B Φ w : ℚ) (r s : Row) → J * I ≡ 1 // 1 → 𝟘 ≤ D → 𝟘 ≤ M → In D (B - U * b) → In D (Φ - U * f) → In M B → In M Φ → Off-by D U r s → Sized M s → Forwards t r.4 B Φ s
+    → (𝟘 ≤ s.0) × (𝟘 ≤ s.1) → Fine J U (D + D) (M + M) (seven t I b f r B Φ s) (B, w)
+fine-seven true J I U D M b f B Φ w (p, z, h, k, c) (P, Z, H, K, C) one D0 M0 db df MB MΦ (dp, dz, dh, dk, dc) (MP, MZ, MH, MK, MC) (s0, s1, s2, s3, s4, s5, _) (P0, Z0) =
+    ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s0, lin (MP.0 & MP.1 & MB.0 & MB.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed true b)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed true b)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s1, lin (MH.0 & MH.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt, lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), P0, lin (MP.0 & MP.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & D0 & multiple (U * (p)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & D0 & multiple (U * (p)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s5, lin (MC.0 & MC.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dc.0 & dc.1 & D0 & multiple (U * (c)) one) (reify atom) unfold follows in tt, lin (dc.0 & dc.1 & D0 & multiple (U * (c)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), Z0, lin (MZ.0 & MZ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dz.0 & dz.1 & D0 & multiple (U * (z)) one) (reify atom) unfold follows in tt, lin (dz.0 & dz.1 & D0 & multiple (U * (z)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s3, lin (MK.0 & MK.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt, lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s4, lin (MZ.0 & MZ.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed true f)) one) (reify atom) unfold follows in tt, lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed true f)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     tt)))))))
+fine-seven false J I U D M b f B Φ w (p, z, h, k, c) (P, Z, H, K, C) one D0 M0 db df MB MΦ (dp, dz, dh, dk, dc) (MP, MZ, MH, MK, MC) (s0, s1, s2, s3, s4, s5, _) (P0, Z0) =
+    ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s0, lin (MP.0 & MP.1 & MB.0 & MB.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed false b)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & db.0 & db.1 & D0 & multiple (U * (p - signed false b)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s1, lin (MH.0 & MH.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt, lin (dh.0 & dh.1 & D0 & multiple (U * (h)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), P0, lin (MP.0 & MP.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dp.0 & dp.1 & D0 & multiple (U * (p)) one) (reify atom) unfold follows in tt, lin (dp.0 & dp.1 & D0 & multiple (U * (p)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s5, lin (MC.0 & MC.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dc.0 & dc.1 & D0 & multiple (U * (c)) one) (reify atom) unfold follows in tt, lin (dc.0 & dc.1 & D0 & multiple (U * (c)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), Z0, lin (MZ.0 & MZ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dz.0 & dz.1 & D0 & multiple (U * (z)) one) (reify atom) unfold follows in tt, lin (dz.0 & dz.1 & D0 & multiple (U * (z)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s3, lin (MK.0 & MK.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt, lin (dk.0 & dk.1 & D0 & multiple (U * (k)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     ((lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), s4, lin (MZ.0 & MZ.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt,
+     (lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed false f)) one) (reify atom) unfold follows in tt, lin (dz.0 & dz.1 & df.0 & df.1 & D0 & multiple (U * (z + signed false f)) one) (reify atom) unfold follows in tt),
+     (lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt, lin (MP.0 & MP.1 & MZ.0 & MZ.1 & MB.0 & MB.1 & MΦ.0 & MΦ.1 & M0) (reify atom) unfold follows in tt),
+     tt)))))))
+
+pub nearby : (t : Bool) (row : Words) (J I U D M A V β F b f u B Φ w : ℚ) (s : Row) (x : ℝ) (End : ℝ → ℝ → ℝ → Type 1)
+    → 𝟘 < J → 𝟘 < U → J * I ≡ 1 // 1 → 𝟘 ≤ D → 𝟘 ≤ M → In D (B - U * b) → In D (Φ - U * f) → In β (w - J * U * U * u) → In M B → In M Φ
+    → Off-by D U (valued row) s → Sized M s → Forwards t (value row.4) B Φ s
+    → β + (7 // 1) * cost ((16 // 1) * D) (D + D) (M + M) ≤ F
+    → Follows (real V) (real A) (planner-phases t row (real b) (real f) (real J) (real I)) x (real u) (real b) End
+    → Along (Limits J U A V ((16 // 1) * D) F) (cond (leb s.4 𝟘) (five t I b f (valued row) B Φ s) (seven t I b f (valued row) B Φ s)) (B, w)
+nearby t (p', z', h', k', c') J I U D M A V β F b f u B Φ w (P, Z, H, K, C) x End jp up one D0 M0 db df dw MB MΦ off sized on room go = elim on.6 [
+    | inl (C0, c0) ↦
+      let list = five t I b f r B Φ (P, Z, H, K, C) in
+      subst (λ l. Along Kept (cond l list (seven t I b f r B Φ (P, Z, H, K, C))) (B, w)) (sym (leb_yes C 𝟘 C0))
+        (by list (fine-five t J I U D M b f B Φ w r (P, Z, H, K, C) one D0 M0 db df MB MΦ off sized on) (count-five t (P, Z, H, K, C))
+          (subst (λ l. Follows (real V) (real A) (planned J (cond l list (seven t I b f r B Φ (P, Z, H, K, C)))) x (real u) (real b) End) (leb_yes _ 𝟘 c0) go'))
+    | inr (c1, P0, Z0) ↦
+      let list = seven t I b f r B Φ (P, Z, H, K, C) in
+      let all = by list (fine-seven t J I U D M b f B Φ w r (P, Z, H, K, C) one D0 M0 db df MB MΦ off sized on (P0, Z0)) (count-seven t (P, Z, H, K, C))
+            (subst (λ l. Follows (real V) (real A) (planned J (cond l (five t I b f r B Φ (P, Z, H, K, C)) list)) x (real u) (real b) End) (leb_no _ 𝟘 c1) go') in
+      elim (≤_dec C 𝟘) [
+        | inr C1 ↦ subst (λ l. Along Kept (cond l (five t I b f r B Φ (P, Z, H, K, C)) list) (B, w)) (sym (leb_no C 𝟘 C1)) all
+        | inl C0 ↦ subst (λ l. Along Kept (cond l (five t I b f r B Φ (P, Z, H, K, C)) list) (B, w)) (sym (leb_yes C 𝟘 C0))
+            (all.0, (all.1.0, joined Kept (back t) (I * value p') (I * value c') (I * value z') (I * (value p' + value z')) P Z tail after Z0 (subst (λ C. Along Kept (rest C) after) (no-cruise C0) all.1.1)))
+      ]
+  ]
+  where
+    r : Row
+    r = valued (p', z', h', k', c')
+    Kept : Two → Type 0
+    Kept = Limits J U A V ((16 // 1) * D) F
+    go' : Follows (real V) (real A) (planned J (cond (leb (value c') 𝟘) (five t I b f r B Φ (P, Z, H, K, C)) (seven t I b f r B Φ (P, Z, H, K, C)))) x (real u) (real b) End
+    go' = subst (λ ps. Follows (real V) (real A) ps x (real u) (real b) End) (match t (p', z', h', k', c') J I b f B Φ (P, Z, H, K, C)) go
+    no-cruise : C ≤ 𝟘 → C ≡ 𝟘
+    no-cruise h = lin (h & on.5) (reify atom) unfold follows in tt
+    after : Two
+    after = step 𝟘 H (step (way t) (P - signed t B) (B, w))
+    tail : List Entry
+    tail = (𝟘, I * (value k'), K) ∷ (way t, I * (value z' + signed t f), Z + signed t Φ) ∷ []
+    rest : ℚ → List Entry
+    rest C = (back t, I * (value p'), P) ∷ (𝟘, I * (value c'), C) ∷ (back t, I * (value z'), Z) ∷ tail
+    count-five : (t : Bool) (s : Row) → count (five t I b f r B Φ s) ≤ 7 // 1
+    count-five t s = lin tt (reify atom) unfold follows in tt
+    count-seven : (t : Bool) (s : Row) → count (seven t I b f r B Φ s) ≤ 7 // 1
+    count-seven t s = lin tt (reify atom) unfold follows in tt
+    by : (ps : List Entry) → Fine J U (D + D) (M + M) ps (B, w) → count ps ≤ 7 // 1 → Follows (real V) (real A) (planned J ps) x (real u) (real b) End → Along Kept ps (B, w)
+    by ps fine few f =
+        let G0 : 𝟘 ≤ D + D = lin D0 (reify atom) unfold follows in tt in
+        let L0 : 𝟘 ≤ M + M = lin M0 (reify atom) unfold follows in tt in
+        let E0 : 𝟘 ≤ (16 // 1) * D = lin D0 (reify atom) unfold follows in tt in
+        let c0 : 𝟘 ≤ cost ((16 // 1) * D) (D + D) (M + M) = lin (E0 ✕ L0 & G0 ✕ L0 & G0 ✕ E0) (reify atom) unfold follows in tt in
+        let left : 𝟘 ≤ 7 // 1 - count ps = lin few (reify atom) unfold follows in tt in
+        beside J U A V ((16 // 1) * D) F jp up ps D β D0 x u b (B, w) End (db, dw)
+          (close-of J U ((16 // 1) * D) F (D + D) (M + M) ps D β (B, w) G0 L0 E0 D0 fine (lin (left ✕ G0 & D0) (reify atom) unfold follows in tt) (lin (left ✕ c0 & room) (reify atom) unfold follows in tt)) f
