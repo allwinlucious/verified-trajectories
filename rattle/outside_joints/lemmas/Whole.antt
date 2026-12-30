@@ -4,7 +4,7 @@
 from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 use Rattle.group_motion.specs as B
-from Rattle.group_motion.types use Cycles
+from Rattle.group_motion.types use Cycles, group-Pace
 from Rattle.joint_modes.specs use grouped, stands
 use Rattle.joint_modes.specs as J
 use Rattle.joint_modes.specs.Clock as C
@@ -12,6 +12,7 @@ from Rattle.joint_modes.specs.Clock use Regular, snapped
 from Rattle.joint_modes.specs.Lemmas.Instants use cycle-pos
 from Rattle.joint_modes.specs.Lemmas.Whole use Lasts-cycles, Lasts-word, earlier, ends-in, left-all, left-up, motions-lasts, not-before, waited-lasts, whole-word
 from Rattle.joint_modes.specs.Timing use by-itself
+use Rattle.joint_modes.specs.Timing as W
 from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion as Main, Own, Shared, Time
 from Rattle.motion.specs use moment, value
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
@@ -24,7 +25,7 @@ from Rattle.outside_joints.specs use EndedOn, Onward, Readied, Started, Starts, 
 from Rattle.outside_joints.specs.Clock use Moved, Placed, Slid
 from Rattle.outside_joints.specs.Lemmas.Lengths use onward-length
 from Rattle.outside_joints.specs.Lemmas.Starts use spent-none, spent-some
-from Rattle.outside_joints.specs.Timing use Timed
+from Rattle.outside_joints.specs.Timing use Apart, Each, Timed
 from Rattle.outside_joints.types use joints-Plan as Whole, line-Drawn, motion-Motion
 from Rattle.pairs.specs use Pair, exact
 use Rattle.shared_motion.specs as S
@@ -74,7 +75,7 @@ lead-none (x ∷ xs) m is = sym (ap (λ ms. (first m ms).lead.kind) is)
 
 -- ---- What the planner says.
 
-abbrev Result-of : input-Input → Float → Float → motion-Motion → Type 1
+abbrev pub Result-of : input-Input → Float → Float → motion-Motion → Type 1
 Result-of i δ least m = ◌⊎◌ {0, 1} ((k : ℕ) × Ends-cycles k δ least m) (Comes-to-rest i m)
 
 within : (i : input-Input) (δ least : Float) (m : motion-Motion) (k : ℕ) (ms : List Main) → stands i ≡ false
@@ -142,6 +143,41 @@ pub timed-ends : (i : input-Input) (δ least : Float) (m : motion-Motion) → st
 timed-ends i δ least m goes (p, inl (ms, planned, mains-are), is) = within i δ least m p.cycles ms goes planned.0 (sym mains-are.lower ∙ is.lower)
 timed-ends i δ least m goes (p, inr (_, _, ((rs, ls, ms, ready, onward, are), _)), is) =
     back i δ least m p.cycles rs ls ms goes ready.0 ready.2 onward (sym are.lower ∙ is.lower)
+
+empty-one : (pace : group-Pace) (xs : List Main) (y : Main) (ns : List Main) → W.Apart [] pace xs (y ∷ ns) → ⊥
+empty-one pace [] y ns h = h.lower
+empty-one pace (x ∷ xs) y ns h = h.lower
+
+-- The same for the loop, which plans one joint in the mode `Time` as a group of one.
+pub each-ends : (i : input-Input) (δ least : Float) (ms : List motion-Motion) → stands i ≡ false → Each (by-itself i) (Cycles (δ, least)) (Ok ms)
+    → (m : motion-Motion) × (ms ≡ [ m ]) × Result-of i δ least m
+each-ends i δ least ms goes (inl (free, _)) = absurd (false≢true free.lower)
+each-ends i δ least ms goes (inr (_, inl (ns, inl (free, _), is))) = absurd (false≢true free)
+each-ends i δ least ms goes (inr (_, inl (ns, inr (_, (p, planned, apart), _), is))) = only p.motions ns refl apart is.lower
+  where
+    only : (xs ns : List Main) → p.motions ≡ xs → W.Apart (by-itself i) (Cycles (δ, least)) xs ns → ms ≡ joined ns []
+        → (m : motion-Motion) × (ms ≡ [ m ]) × Result-of i δ least m
+    only [] [] _ h _ = absurd h.lower
+    only [] (n ∷ ns) _ h _ = absurd h.lower
+    only (x ∷ xs) [] _ h _ = absurd h.lower
+    only (x ∷ xs) (n ∷ (y ∷ ns)) _ (_, h) _ = absurd (empty-one (Cycles (δ, least)) xs y ns h)
+    only (x ∷ (y ∷ xs)) (n ∷ []) _ (_, h) _ = absurd h.lower
+    only (x ∷ []) (n ∷ []) _ (inl (alone, _), _) _ = absurd (false≢true alone)
+    only (x ∷ []) (n ∷ []) at (inr (_, same), _) is =
+        let m : motion-Motion = record { main = n; lead = O.none } in
+        (m, is, within i δ least m p.cycles p.motions goes planned (ap (λ xs. joined xs []) (at ∙ ap (λ y. [ y ]) (sym same))))
+each-ends i δ least ms goes (inr (_, inr (_, _, ((p, (rs, ls, xs, ready, onward, are), apart), _)))) = only p.motions ms refl apart
+  where
+    only : (qs ms : List motion-Motion) → p.motions ≡ qs → Apart (by-itself i) (Cycles (δ, least)) qs ms → (m : motion-Motion) × (ms ≡ [ m ]) × Result-of i δ least m
+    only [] [] _ h = absurd h.lower
+    only [] (n ∷ ns) _ h = absurd h.lower
+    only (x ∷ xs) [] _ h = absurd h.lower
+    only (x ∷ (y ∷ xs)) (n ∷ []) _ (_, h) = absurd h.lower
+    only (x ∷ []) (n ∷ (y ∷ ns)) _ (_, h) = absurd h.lower
+    only (x ∷ (z ∷ xs)) (n ∷ (y ∷ ns)) _ (_, h) = absurd h.lower
+    only (x ∷ []) (n ∷ []) _ (inl (alone, _, _), _) = absurd (false≢true alone)
+    only (x ∷ []) (n ∷ []) at (inr (_, same), _) =
+        (n, refl, back i δ least n p.cycles rs ls xs goes ready.0 ready.2 onward (sym are.lower ∙ at ∙ ap (λ y. [ y ]) (sym same)))
 
 -- ---- The last cycle.
 

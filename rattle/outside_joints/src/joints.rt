@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-// `joint_modes` is asked first, so every request that it takes keeps its answer.
+// `joint_modes` is asked first unless a joint is surely outside, where it would refuse after most of the work.
 
 use crate::line::{Drawn, aim, draw, follow};
 use crate::motion::{Motion, leaves};
@@ -29,16 +29,20 @@ pub struct Parts {
     pub leads: Vec<Lead>,
 }
 
+#[total]
+fn off(mode: Mode) -> bool
+    ensures { specs.not-off mode ≡ not result }
+{
+    if let Mode::Off = mode { true } else { false }
+}
+
 // Whether the joint has to get back within its limits: a joint that is off does not.
 #[total]
 fn strays(joint: &Joint) -> bool
     ensures { result ≡ true → specs.Strays joint.now }
     ensures back { result ≡ false → ¬ (specs.Strays joint.now) }
 {
-    if let Mode::Off = joint.mode {
-        return false;
-    }
-    outside(&joint.input)
+    !off(joint.mode) && outside(&joint.input)
 }
 
 #[total]
@@ -61,14 +65,12 @@ fn one_strays(joints: &[Joint]) -> bool
 fn surely_strays(joint: &Joint) -> bool
     ensures { result ≡ true → specs.Strays joint.now }
 {
-    if let Mode::Off = joint.mode {
-        return false;
-    }
-    surely(&joint.input)
+    !off(joint.mode) && surely(&joint.input)
 }
 
+/// Whether floats tell of a joint that it starts outside its limits.
 #[total]
-fn one_surely_strays(joints: &[Joint]) -> bool
+pub fn one_surely_strays(joints: &[Joint]) -> bool
     ensures { result ≡ true → specs.One-strays joints.now }
 {
     let mut i = 0;
