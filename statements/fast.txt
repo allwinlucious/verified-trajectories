@@ -955,6 +955,11 @@ use crate::why;
   ensures done
     { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time
   row.now → specs.Done q v.now row.now result }
+#[inline(always)] #[total] pub fn formula<level l>(start: &State, target: &State, limits: &Limits) -> Option<
+  Plan>
+  where l >= 1, logic l
+  ensures planned { (p : _) → result ≡ Some p → specs.Planned start.now target.now limits.now p }
+  ensures late { result ≡ None → specs.Rest-late start.now target.now limits.now }
 #[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
   , u32>
   where l >= 1, logic l
@@ -1021,6 +1026,7 @@ pub const CRUISE: u32 =
 #[derive(Copy, Clone, Drop)] pub struct Root { pub kind: u32, pub x: f64, }
 #[inline(always)] #[total] pub fn range(x: f64) -> bool
   ensures limit { result ≡ true → specs.Limit x }
+  ensures others { result ≡ false → specs.Limit x → ⊥ }
 #[inline(always)] #[total] pub fn sound(x: f64) -> bool
   ensures sized { result ≡ true → specs.Sized-float x }
 #[inline(always)] #[total] pub fn counts(limit: f64, x: f64) -> f64
@@ -1638,6 +1644,7 @@ use crate::level::Row;
   requires { specs.Rest-row r.now
   × specs.Spread 20 30 j }
   ensures time { (t : _) → result ≡ Some t → specs.Rest-time r.now j t }
+  ensures late { result ≡ None → specs.Rest-long r.now j }
 
 == rattle/fast/src/search.rt
 #![dialect(Rust)]
@@ -27457,8 +27464,8 @@ pub from Rattle.fast.specs.Near use Alike, all-of, Arc-near, Arc-sized, bend-of,
   , way-by, Wide-by, wider, Bowed-under, Held-under, Bent-near, Legs, Units
 pub mod Rest
 pub from Rattle.fast.specs.Rest use alike-row, Cubed, Like, Over-by, Rest-asked, Rest-cruises, Rest-held,
-  rest-lasts, Rest-lasts, Rest-limits, Rest-row, Rest-time, Rest-way, Rest-words, Rested-by, Rests-by,
-  Rests-under, Root-by, Shared, Spread
+  rest-lasts, Rest-lasts, Rest-late, Rest-limits, Rest-long, Rest-row, Rest-time, Rest-way, Rest-words,
+  Rested-by, Rests-by, Rests-under, Root-by, Shared, Spread
 pub mod GroupNear
 pub from Rattle.fast.specs.GroupNear use Adds, Closed, Counting-up, Counts-over, Covers-all, Cut, Edge, Ended,
   Faster-by, Inside-by, Lacks, Nearly, Not-after, Part, Rooms, Seconds, Shuts, Since, Slower-by, Vacant-before
@@ -30197,8 +30204,13 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from Rattle.fast.specs.Clause use Finite, Limit
 from Rattle.fast.specs.Group use Is-time
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.LeastTime.Motion use Motion
 from Rattle.fast.types use level-Row, one_check-Limits, one_check-State
 from Rattle.pairs.specs use part, power, Upto
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
 from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -30317,12 +30329,15 @@ Rest-time r j t =
   Is-time t
   × Like (part 50) (rest-lasts r) (val t * val j)
   × (rest-lasts r ≤ nat 7000 * val j)
+abbrev pub Rest-long : level-Row → (j : Float) → Type 0
+Rest-long r j =
+  nat 7000 * (nat 1 - part 47) * val j ≤ rest-lasts r
 abbrev pub Rest-asked : (start target : one_check-State) → one_check-Limits → Type 0
 Rest-asked start target limits =
   Finite start
   × Finite target
-  × Upto 300 start.p
-  × Upto 300 target.p
+  × Upto 996 start.p
+  × Upto 996 target.p
   × (val start.v ≡ 𝟘)
   × (val start.a ≡ 𝟘)
   × (val target.v ≡ 𝟘)
@@ -30330,8 +30345,15 @@ Rest-asked start target limits =
   × Limit limits.v_max
   × Limit limits.a_max
   × Limit limits.j_max
-  × (val limits.v_min ≡ 𝟘)
-  × (val limits.a_min ≡ 𝟘)
+  × (IsFinite limits.v_min
+  × (val limits.v_min ≡ 𝟘))
+  × (IsFinite limits.a_min
+  × (val limits.a_min ≡ 𝟘))
+abbrev pub Rest-late : (start target : one_check-State) → one_check-Limits → Type 1
+Rest-late start target limits =
+  Rest-asked start target limits → (val target.p ≡ val start.p → ⊥) → (s : ℝ) → Motion (real (val target.p -
+  val start.p)) (real 𝟘) (real 𝟘) (real 𝟘) (real 𝟘) (real (val limits.v_max)) (real (val limits.a_max)) (real (
+  val limits.j_max)) s → C.◌≤◌ (real (nat 7000 * (nat 1 - part 43))) s
 
 == rattle/fast/specs/Short.antt
 from Rattle.fast.specs.LeastTime.Motion use Motion
