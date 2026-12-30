@@ -8,6 +8,7 @@ Trial. The case without a jerk limit as what is left of the one with it:
 - `Motion.moves`: its speed is a motion of `Ramp`, without a jerk limit.
 - `average`: the moving average of a motion of `Ramp` over a window `δ` has a jerk of at most `2 K / δ`, takes `δ` longer and gets `(b + c) / 2 * δ` farther.
 - `least_near`: so the least times under a growing jerk limit go to that without one, wherever that one does not jump in the way.
+- `tends`: the same as a limit.
 - `alone`: where it jumps they need not: 1 s without a jerk limit, and never less than 5 s with one.
 - `way_held`: the seven phases with both accelerations held, as one parabola in the speed between them, with `κ = A² e` and `e = 1 / J`; for `e = 0` that of `Ramp`.
 -/
@@ -45,7 +46,7 @@ theorem Motion.moves {L : Recovery.Limits} (m : Motion L.toBounds D v0 a0 vf af 
   finish := m.vel_end
   bound := m.vel_bound
   rate r s h0 h hT := by
-    have hc : ContinuousOn a (Icc 0 T) := continuousOn_of_jerk m.jerk
+    have hc : ContinuousOn a (Icc 0 T) := continuousOn_of_jerk L.j_pos.le m.jerk
     have i1 := integrableOn_segment hc le_rfl h0 (h.trans hT)
     have i2 := integrableOn_segment hc h0 h hT
     have e : vel v0 a s - vel v0 a r = ∫ t in r..s, a t := by
@@ -128,7 +129,7 @@ private lemma vel_slope (m : Ramp.Moves L D b c T x) (hδ : 0 < δ) (t : ℝ) :
   have e2 := integral_add_adjacent_intervals (i (-δ) (t - δ)) (i (t - δ) t)
   have e3 : (∫ s in (0)..t, slope T δ x s) = ((∫ s in (0)..t, held T x s) - ∫ s in (0)..t, held T x (s - δ)) / δ := by
     unfold slope
-    rw [intervalIntegral.integral_div, integral_sub (i 0 t) ((hc.comp (continuous_id.sub continuous_const)).intervalIntegrable 0 t)]
+    rw [intervalIntegral.integral_div, integral_sub (i 0 t) ((by fun_prop : Continuous fun s => held T x (s - δ)).intervalIntegrable 0 t)]
   rw [vel, velocity, e3, shift, eq_div_iff hδ.ne', add_mul, div_mul_cancel₀ _ hδ.ne']
   linarith
 
@@ -173,7 +174,7 @@ private lemma way_average (m : Ramp.Moves L D b c T x) (hδ : 0 < δ) :
     rw [integral_congr before, intervalIntegral.integral_const_mul]
     simp; ring
   simp_rw [e]
-  rw [intervalIntegral.integral_div, integral_sub (iY _ _) ((cY.comp (continuous_id.sub continuous_const)).intervalIntegrable _ _), shift,
+  rw [intervalIntegral.integral_div, integral_sub (iY _ _) ((by fun_prop : Continuous fun t => Y (t - δ)).intervalIntegrable _ _), shift,
     div_eq_iff hδ.ne']
   nlinarith
 
@@ -207,8 +208,9 @@ theorem average (m : Ramp.Moves L D b c T x) (hδ : 0 < δ) {j : ℝ} (hj : 2 * 
   vel_bound t _ := by
     have hc := held_continuous m
     have h : t - δ ≤ t := by linarith
-    have low := integral_mono_on h (intervalIntegrable_const (c := L.lo)) (hc.intervalIntegrable _ _) fun s _ => (held_bound m s).1
-    have high := integral_mono_on h (hc.intervalIntegrable _ _) (intervalIntegrable_const (c := L.hi)) fun s _ => (held_bound m s).2
+    have i := hc.intervalIntegrable (μ := volume) (t - δ) t
+    have low := integral_mono_on h (intervalIntegrable_const (c := L.lo)) i fun s _ => (held_bound m s).1
+    have high := integral_mono_on h i (intervalIntegrable_const (c := L.hi)) fun s _ => (held_bound m s).2
     simp only [intervalIntegral.integral_const, smul_eq_mul] at low high
     rw [show t - (t - δ) = δ by ring] at low high
     rw [vel_slope m hδ]
@@ -227,10 +229,13 @@ end
 
 /-! ### The least times -/
 
+/-- The durations of the motions with a jerk limit. -/
+def durations (L : Recovery.Limits) (D v0 a0 vf af : ℝ) : Set ℝ := {T | ∃ a, Motion L.toBounds D v0 a0 vf af T a}
+
 /-- **Between two least times without a jerk limit:** `S` is the least time under the jerk limit `J` over the way `D`, `T` that without one over the same way,
 and `T'` that over a way that is `(v0 + vf) / 2 * δ` shorter, with `δ = 2 K / J`. If the least time does not jump there, both sides meet as `J` grows. -/
 theorem least_near (L : Recovery.Limits) {S T' δ : ℝ} (hδ : δ = 2 * max L.aMax (-L.aMin) / L.j)
-    (hS : IsLeast (Recovery.durations L D v0 0 vf 0) S) (hT : IsLeast (Ramp.durations (free L) D v0 vf) T)
+    (hS : IsLeast (durations L D v0 0 vf 0) S) (hT : IsLeast (Ramp.durations (free L) D v0 vf) T)
     (hT' : IsLeast (Ramp.durations (free L) (D - (v0 + vf) / 2 * δ) v0 vf) T') : T ≤ S ∧ S ≤ T' + δ := by
   have hK : 0 < max L.aMax (-L.aMin) := lt_max_of_lt_left L.aMax_pos
   have hj := L.j_pos
@@ -244,20 +249,44 @@ theorem least_near (L : Recovery.Limits) {S T' δ : ℝ} (hδ : δ = 2 * max L.a
     simpa [free] using k
 
 /-- From rest to rest nothing jumps: the least time is that without a jerk limit, and at most `2 K / J` more. -/
-theorem least_near_rest (L : Recovery.Limits) {S : ℝ} (hS : IsLeast (Recovery.durations L D 0 0 0 0) S)
+theorem least_near_rest (L : Recovery.Limits) {S : ℝ} (hS : IsLeast (durations L D 0 0 0 0) S)
     (hT : IsLeast (Ramp.durations (free L) D 0 0) T) : T ≤ S ∧ S ≤ T + 2 * max L.aMax (-L.aMin) / L.j :=
   least_near L rfl hS hT (by simpa using hT)
+
+theorem free_symmetric {V A J : ℝ} (hV : 0 < V) (hA : 0 < A) (hJ : 0 < J) :
+    free (.symmetric V A J hV hA hJ) = .symmetric V A hV hA := by
+  simp [free, Recovery.Limits.symmetric, Ramp.Limits.symmetric]
+
+/-- **The limit:** where the least time without a jerk limit does not jump, the least times under a growing jerk limit go to it. -/
+theorem tends {V A v0 vf : ℝ} (hV : 0 < V) (hA : 0 < A) (h0 : v0 ∈ Icc (-V) V) (hf : vf ∈ Icc (-V) V) {S : ℝ → ℝ}
+    (hS : ∀ J, ∀ hJ : 0 < J, IsLeast (durations (.symmetric V A J hV hA hJ) D v0 0 vf 0) (S J))
+    (hc : ContinuousAt (fun d => Ramp.tStar (.symmetric V A hV hA) d v0 vf) D) :
+    Filter.Tendsto S Filter.atTop (nhds (Ramp.tStar (.symmetric V A hV hA) D v0 vf)) := by
+  have zero : Filter.Tendsto (fun J : ℝ => 2 * A / J) Filter.atTop (nhds 0) := Filter.Tendsto.const_div_atTop Filter.tendsto_id _
+  have way : Filter.Tendsto (fun J : ℝ => D - (v0 + vf) / 2 * (2 * A / J)) Filter.atTop (nhds D) := by
+    simpa using tendsto_const_nhds.sub (zero.const_mul ((v0 + vf) / 2))
+  have high := (hc.tendsto.comp way).add zero
+  rw [add_zero] at high
+  have near : ∀ J, 0 < J → Ramp.tStar (.symmetric V A hV hA) D v0 vf ≤ S J ∧
+      S J ≤ Ramp.tStar (.symmetric V A hV hA) (D - (v0 + vf) / 2 * (2 * A / J)) v0 vf + 2 * A / J := fun J hJ => by
+    refine least_near (.symmetric V A J hV hA hJ) ?_ (hS J hJ) ?_ ?_
+    · simp [Recovery.Limits.symmetric]
+    · rw [free_symmetric]; exact Ramp.fastest_isLeast h0 hf
+    · rw [free_symmetric]; exact Ramp.fastest_isLeast h0 hf
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds high ?_ ?_
+  · filter_upwards [Filter.eventually_gt_atTop 0] with J hJ using (near J hJ).1
+  · filter_upwards [Filter.eventually_gt_atTop 0] with J hJ using (near J hJ).2
 
 /-- **Where it jumps:** from the speed 1 to the speed 2 over 3/2, with the limits 3 and 1. The bare ramp takes 1 s, but no motion with a jerk limit takes less than 5 s,
 however large that limit is. -/
 theorem alone {J : ℝ} (hJ : 0 < J) :
     (1 : ℝ) ∈ Ramp.durations (.symmetric 3 1 (by norm_num) (by norm_num)) (3 / 2) 1 2 ∧
-      ∀ S ∈ Recovery.durations (.symmetric 3 1 J (by norm_num) (by norm_num) hJ) (3 / 2) 1 0 2 0, 5 ≤ S := by
+      ∀ S ∈ durations (.symmetric 3 1 J (by norm_num) (by norm_num) hJ) (3 / 2) 1 0 2 0, 5 ≤ S := by
   constructor
   · refine ⟨fun s => 1 + s, ⟨by norm_num, by norm_num, by norm_num, fun s hs => ?_, fun r s _ h _ => ?_, ?_⟩⟩
     · simp only [Ramp.Limits.symmetric]; constructor <;> linarith [hs.1, hs.2]
     · simp only [Ramp.Limits.symmetric]; constructor <;> linarith
-    · rw [integral_add (by simp) (by simp)]; norm_num
+    · rw [intervalIntegral.integral_add (by simp) (by simp)]; norm_num
   · rintro S ⟨a, m⟩
     have k := Motion.moves m
     have k1 := k.tMin_le
@@ -268,10 +297,10 @@ theorem alone {J : ℝ} (hJ : 0 < J) :
       exact k1
     -- the way in the time S is at least that of going down first and then up
     by_contra n
-    push_neg at n
+    push Not at n
     rcases eq_or_lt_of_le hS1 with e | gt
     · -- in 1 s the acceleration would have to be 1 from the start on, and it is 0 there
-      have hc : ContinuousOn a (Icc 0 S) := continuousOn_of_jerk m.jerk
+      have hc : ContinuousOn a (Icc 0 S) := continuousOn_of_jerk hJ.le m.jerk
       have lt := integral_lt_integral_of_continuousOn_of_le_of_exists_lt (a := 0) (b := S) (by linarith) hc
         (continuousOn_const (c := (1 : ℝ))) (fun t ht => (m.acc_bound t ⟨ht.1.le, ht.2⟩).2)
         ⟨0, ⟨le_rfl, m.time_nonneg⟩, by rw [m.acc_start]; norm_num⟩
