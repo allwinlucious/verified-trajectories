@@ -217,7 +217,8 @@ last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak 
 `J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
 that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
 far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
-`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`.
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`. A limit that is
+missing gets a number that no motion as short as the answer reaches, from a guess of its time that is never too short.
 
 <div align="center">
 <picture>
