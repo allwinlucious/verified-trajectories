@@ -31,6 +31,13 @@ pub type Row =
   )) -> Shared
   ensures words { specs.Levelled kind t j found result }
   ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
+#[total] pub fn add_level(out: &mut Vec<Shared>, kind: u32, t: u64, j: u64, found:(bool, u64), from:(u64, u64,
+  u64), to:(u64, u64, u64))
+  ensures
+    { (r : _)
+  × (out.new ≡ out.old ++ [r])
+  × specs.Levelled kind t j found r
+  × specs.Ends r from.0 from.1 from.2 to.0 to.1 to.2 }
 #[total] pub fn coast(placed: bool, t: u64, from:(u64, u64, u64), to:(u64, u64, u64)) -> Shared
   requires
     { (t ≤ 4664418596095524864)
@@ -62,7 +69,6 @@ use motion::sample::toward;
 use pairs::pair::exactly;
 use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times };
 use ramps::input::finite;
-use ramps::near::N;
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Worded, driven, coded, jolt };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero };
@@ -85,12 +91,6 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
   ensures { JerkAt m.now t.now.0 result }
   ensures steps { work.new ≤ work.old + 241244 + 40 * (t.now.3 - 18) }
   ensures passes { at_least work.old 1 ≤ work.new }
-#[total] pub fn jerk_near(m: &Shared, t: &N, work: &mut u64) -> Option<f64>
-  requires { specs.Formed m.now
-  × (qzero ≼ t.now) }
-  ensures { Each result λ out. JerkAt m.now t.now out }
-  ensures steps { work.new ≤ work.old + 118 }
-  ensures least { at_least work.old 18 ≤ work.new }
 #[total] pub fn jerk(m: &Shared, t: f64) -> Result<f64, Error>
   ensures { Jerked m.now t result }
 
@@ -112,30 +112,37 @@ use ramps::near::{ N, at_most, constant, copy, decode, minus, plus, sub, times }
 use crate::sample::{ Shared, four, named };
 use ramps::input::finite;
 ghost { from Rattle.ramps.specs use Each };
-ghost { from Rattle.shared_motion.specs.Near use Begun, Lengths, Passes, Turned };
-ghost { from Rattle.shared_motion.specs.Jerk use jolt, driven };
+ghost { from Rattle.shared_motion.specs.Near use Begun, Holds, Lengths, Passes, Placed, Turned };
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, driven, jolt };
 ghost
-  { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ }
+  { from reals.Rational.Rat use ℚ, leb as reaches, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+  , ◌-◌ as ◌⊟◌ }
   ;
+#[derive(Drop)] #[total] pub struct Place { a: N, w: N, d: N, from: u64, jerk: N, past: bool, }
 #[derive(Drop)] #[total] struct Walk { done: bool, code: u32, told: bool, rate: u32, a: N, w: N, d: N, left: N
   , }
 #[total] #[inline(always)] pub(crate) fn onward(x: &N) -> bool
   ensures { result ≡ true → qzero ≼ x.now }
 #[total] pub(crate) fn formed(m: &Shared) -> bool
   ensures { result ≡ true → specs.Formed m.now }
-#[total] pub fn state(m: &Shared, t: &N) ->(Option<State>, u64)
-  ensures { Each result.0 λ out. specs.Read m.now t.now (Ok out) }
-  ensures only { Each result.0 λ out. (r : _) → specs.Read m.now t.now r → r ≡ Ok out }
+#[total] pub fn place(m: &Shared, t: &N) -> Option<Place>
+  ensures { Each result λ r. Placed m.now t.now r }
+#[total] pub fn state(m: &Shared, at: Place) ->(Option<State>, u64) ghost t: { ℚ }
+  requires { Placed m.now t at }
+  ensures { Each result.0 λ out. specs.Read m.now t (Ok out) }
   ensures most { result.1 ≤ 300 }
+#[total] pub fn jerk(m: &Shared, at: &Place) ->(Option<f64>, u64) ghost t: { ℚ }
+  requires { Placed m.now t at.now }
+  ensures { Each result.0 λ out. JerkAt m.now t out }
+  ensures most { result.1 ≤ 100 }
+#[total] pub fn jerk_alone(m: &Shared, t: &N) -> Option<f64>
+  ensures { Each result λ out. specs.Formed m.now
+  × (qzero ≼ t.now)
+  × JerkAt m.now t.now out }
+#[inline(always)] #[total] pub fn past(at: &Place) -> bool
+  ensures { (m : _) (t : ℚ) → Placed m t at.now → result ≡ reaches (specs.value m.t) t }
 #[total] pub(crate) fn word(bits: u64) -> N
   ensures { result ≡ specs.value bits }
-#[total] pub(crate) fn state_from(m: &Shared, t: &N) ->(Option<State>, u64)
-  ensures { Each result.0 λ out. (qzero ≼ t.now)
-  × specs.Read m.now t.now (Ok out) }
-  ensures most { result.1 ≤ 300 }
-#[total] pub(crate) fn jerk(m: &Shared, t: &N) ->(Option<u64>, u64)
-  ensures { Each result.0 λ w. specs.Toward w (specs.value m.now.den) (jolt m.now t.now) }
-  ensures most { result.1 ≤ 100 }
 
 == rattle/shared_motion/src/phases.rt
 #![dialect(Rattle)]
@@ -369,6 +376,7 @@ Jerked m t (Err _) =
   ⊥
 
 == rattle/shared_motion/specs/Lemmas.antt
+pub mod Forming
 pub mod JerkLimit
 pub mod Once
 pub mod Slopes
@@ -758,9 +766,11 @@ Rated a =
 == rattle/shared_motion/specs/Near.antt
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, List, cond, false, true, ℕ, ◌≡◌, ◌++◌
-from Rattle.shared_motion.specs use Onward, Phase, State3, advance, at, coded, first, last, rest, sign
-from Rattle.shared_motion.types use near-Walk
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Rattle.shared_motion.specs use Formed, Onward, Phase, State3, advance, at, coded, exact, first, last, rest
+  , sign, square, state-is, value
+from Rattle.shared_motion.specs.Jerk use jolt
+from Rattle.shared_motion.types use near-Place, near-Walk, sample-Shared
+from reals.Rational.Rat use ℚ, leb, ◌≤◌ as ◌≼◌, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 abbrev pub speed-here : (c t a w : ℚ) → ℚ
 speed-here c t a w =
   w ⊟ (a ⊠ t ⊞ (1 // (2 ^ 1)) ⊠ (c ⊠ (t ⊠ t)))
@@ -793,7 +803,7 @@ Turned k k' c =
 abbrev pub Begun : near-Walk → (a w s : ℚ) → Type 0
 Begun k a w s =
   (k.done ≡ false)
-  × (k.told ≡ true)
+  × (k.told ≡ false)
   × (k.left ≡ s)
   × (here k ≡ (a, w, Q0))
 abbrev pub Lengths : Bool → (p z h k b f s : ℚ) → (x both r y : ℚ) → Type 0
@@ -802,6 +812,16 @@ Lengths down p z h k b f s x both r y =
   × (both ≡ p ⊞ z)
   × (r ≡ rest down p z h k b f s)
   × (y ≡ last down z f)
+abbrev pub Holds : sample-Shared → ℚ → State3 → near-Place → Type 0
+Holds m t s r =
+  state-is r.a r.w (value m.den ⊠ square m ⊠ value r.from ⊞ r.d) s
+  × (r.jerk ≡ jolt m t)
+  × (r.past ≡ leb (value m.t) t)
+abbrev pub Placed : sample-Shared → ℚ → near-Place → Type 0
+Placed m t r =
+  Formed m
+  × (Q0 ≼ t)
+  × Holds m t (exact m t) r
 
 == rattle/shared_motion/specs/Quick.antt
 from Prim.Native.Nat use ◌^◌

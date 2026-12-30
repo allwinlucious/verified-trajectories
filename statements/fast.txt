@@ -482,6 +482,7 @@ pub mod plain_group;
 pub mod plain_group_near;
 pub mod plain_group_sided;
 pub mod plain_joint;
+pub mod plain_lanes;
 pub mod plain_near;
 pub mod plain_sided;
 pub mod raise;
@@ -1060,10 +1061,10 @@ pub const KEEPS: u32 =
 use pairs::exact::Pair;
 use pairs::pair::exactly;
 use crate::plain::{ EMPTY, Joint, MOST, next_to };
-use crate::plain_answer::guess;
 use crate::plain_check::{ Plain, accept };
 use crate::plain_group_near::{ reach, shut };
-use crate::plain_joint::{ Turn, blocked, certify, speed };
+use crate::plain_joint::{ Turn, blocked, certify, hopeless, lands, speed };
+use crate::plain_lanes::{ guesses, paces };
 use crate::raise::saves;
 use crate::raise_all::{ under_way, widen };
 use crate::pace::{ Pace, SOON };
@@ -1100,8 +1101,9 @@ use pairs::pair::{ above, below, exactly, subtract };
 use crate::plain_answer::guess;
 use crate::plain_check::Plain;
 use crate::pace::{ next, some };
-use crate::plain_joint::{ certify, Turn, lands, not_less, speed, up as raised };
-use crate::plain_near::{ added, beyond, course, hair, joined, product, quotient, root, scaled };
+use crate::plain_joint::{ certify, Turn, hopeless, lands, not_less, speed, up as raised };
+use crate::plain_lanes::opens;
+use crate::plain_near::{ added, beyond, course, hair, joined, quotient, scaled };
 use crate::search::{ Checks, Reason };
 use crate::twice::max;
 #[derive(Copy, Clone, Drop)] pub struct Course { pub past: Pair, pub top: f64, pub low: f64, pub limit: f64, }
@@ -1124,8 +1126,6 @@ use crate::twice::max;
   ensures reaches { specs.Plain-Asked time result }
   ensures sooner { specs.Not-after result time }
 #[derive(Copy, Clone, Drop)] pub struct Near { p: Plain, ghost sane: { specs.Plain-Real p }, }
-const NONE: Pair =
-  Pair { high: f64::INFINITY, low: 0.0 };
 #[total] pub fn quickest(p: &Plain, up: f64, down: f64) -> f64
   requires { specs.Sane p.now }
   requires fits { specs.Leaning-Fits p.now up down }
@@ -1238,12 +1238,28 @@ use crate::plain_near::{ added, joined, quotient, root, scaled };
   where l >= 1, logic l
   requires { specs.Sane p.now }
   ensures arrives { (w : _) → result ≡ Some w → specs.Plain-Arrives p.now time w }
+#[inline(always)] #[total] pub fn hopeless(p: &Plain, limits:(f64, f64), time: f64) -> bool
 #[total] pub fn lands<level l>(p: &Plain, time: f64, w: f64) -> bool
   where l >= 1, logic l
   requires { specs.Sane p.now }
   ensures lands { result ≡ true → specs.Plain-Arrives p.now time w }
 #[total] pub fn strays(p: &Plain, turn: &Turn) -> u32
   requires { specs.Sane p.now }
+
+== rattle/fast/src/plain_lanes.rt
+#![dialect(Rust)]
+use std::simd::StdFloat;
+use std::simd::prelude::*;
+use crate::plain::MOST;
+use crate::plain_check::Plain;
+#[derive(Copy, Clone, Drop)] struct Four { v0: f64x4, vf: f64x4, top: f64x4, a: f64x4, half: f64x4, ad: f64x4,
+  }
+#[inline(always)] #[total] pub fn guesses<level l>(p: &[Plain; MOST], n: usize) -> [f64; MOST]
+  where l >= 1, logic l
+#[inline(always)] #[total] pub fn paces<level l>(p: &[Plain; MOST], n: usize, time: f64) -> [f64; MOST]
+  where l >= 1, logic l
+#[derive(Copy, Clone, Drop)] struct Pair4 { high: f64x4, low: f64x4, }
+#[inline(never)] #[total] pub fn opens(p: &Plain, up: f64, down: f64, time: f64) -> f64
 
 == rattle/fast/src/plain_near.rt
 #![dialect(Rust)]
@@ -25565,7 +25581,7 @@ Run q l s t X w =
   × (path.1 i ≤ real (top-speed s l ⊠ q.j)))
 abbrev pub Falls : Ask → Float → (far : Float) → (t X : ℝ) → Type 0
 Falls q s far t X =
-  X + X + real (val far) < real (faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j))) + real (part 88 ⊠ (size (q.u ⊠ q.j) ⊞
+  X + X + real (val far) < real (faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j))) + real (part 86 ⊠ (size (q.u ⊠ q.j) ⊞
   size (q.w ⊠ q.j))) * t
 abbrev pub Stays-short : gaps-Seen → (s end far from to : Float) → Type 1
 Stays-short v s end far from to =
@@ -25707,7 +25723,8 @@ Usable x p h =
   (Q.𝟘 ≺ val x.span)
   × (IsFinite p
   × (val p ≼ val x.up)
-  × (val x.b ⊟ nat 51 ⊠ val x.span ≼ val p))
+  × (val x.b ⊟ nat 3001 ⊠ val x.span ≼ val p)
+  × (Q.neg (power 50) ≼ val p))
   × (IsFinite h
   × (Q.𝟘 ≼ val h)
   × (val h ≼ power 54))
@@ -25760,7 +25777,7 @@ Turned-by x p h end spare r turned =
   ⊎ (z ≡ val x.down))
   × (size (z ⊞ z ⊞ k ⊟ last-half x p h) ≼ (17 // 8) ⊠ part 53 ⊠ Λ ⊞ part 800))
   × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900)
-  × (Q.neg (val x.f) ⊟ nat 52 ⊠ val x.span ≼ z)
+  × (Q.neg (val x.f) ⊟ nat 3002 ⊠ val x.span ≼ z)
   × (Q.𝟘 ≼ ν)
   × (((1 // 1) ⊟ part 30) ⊠ part 44 ⊠ Λ ≼ D)
   × ((9 // 8) ⊠ ((1 // 1) ⊟ part 30) ⊠ ν ≼ val p ⊞ val x.down)
@@ -25796,10 +25813,10 @@ Peak-below q l s far t =
   let T =
   val t ⊠ q.j in
   way-in (faced s (q.u ⊠ q.j)) (faced s q.b) (faced s q.f) (first-cap s l) T ⊞ val far ⊞ part 610 ≼ faced s ((
-  2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊞ part 88 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊠ T
+  2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊞ part 86 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊠ T
 abbrev pub Falls-to : Ask → (s far : Float) → (t X : ℝ) → Type 0
 Falls-to q s far t X =
-  X + X ≤ real (faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊟ val far ⊟ part 610) + real (part 88 ⊠ (size (q.u ⊠ q.j
+  X + X ≤ real (faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊟ val far ⊟ part 610) + real (part 86 ⊠ (size (q.u ⊠ q.j
   ) ⊞ size (q.w ⊠ q.j))) * t
 abbrev pub Short-until : gaps-Seen → (s far from to t : Float) → Type 1
 Short-until v s far from to t =
@@ -25920,7 +25937,7 @@ Over-level v s t x r =
   size q.b ≼ T → size q.f ≼ T → val x.one ≼ room-up q l s ⊞ (1 // 2) ⊠ (q.b ⊠ q.b) ⊞ level-off q l s → val
   x.first ⊞ val x.last ≼ (5 // 2) ⊠ T → level-way q l s x T ⊞ T ⊠ (part 45 ⊠ (room-up q l s ⊞ room-down q l s)
   ⊞ part 46 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)) ⊞ part 700 ≼ val r ⊞ faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊟ (faced s (
-  q.u ⊠ q.j) ⊞ faced s (q.w ⊠ q.j)) ⊠ T ⊞ (3 // 4) ⊠ part 88 ⊠ speeds ⊠ T)
+  q.u ⊠ q.j) ⊞ faced s (q.w ⊠ q.j)) ⊠ T ⊞ (3 // 4) ⊠ part 86 ⊠ speeds ⊠ T)
 
 == rattle/fast/specs/GroupNear.antt
 from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌, ◌^◌

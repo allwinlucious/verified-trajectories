@@ -281,13 +281,13 @@ class CycleCostChecker(unittest.TestCase):
                                                           "share-costliest share_jerk: 3000 ns, over 1 times the 900 ns of the median share"])
         with self.subTest("many steps of its own allow no more"):
             text = "\n".join(line.replace(" 5000 900 4000", " 1000 900 4000") if line.split()[1] == "share" else line for line in one.splitlines()) + "\n"
-            text = text.replace("share-costliest share ok 5 0 0 7 3 1 1000 900 4000", "share-costliest share ok 5 0 0 7 3 1 15100 3000000 3000000")
+            text = text.replace("share-costliest share ok 5 0 0 7 3 1 1000 900 4000", "share-costliest share ok 5 0 0 7 3 1 15160 3000000 3000000")
             self.assertEqual(self.failures(text, cases), [])
             text = text.replace("share-costliest share_sample ok 5 0 0 0 0 0 0 900 4000", "share-costliest share_sample ok 5 0 0 0 0 0 0 50000 50000")
             self.assertEqual(self.failures(text, cases), ["share-costliest share_sample: 50000 ns, over 40 times the 900 ns of the median share"])
 
     def test_a_part_that_made_no_call_fails(self):
-        self.assert_fails(rows(set_in("ended", calls=0)), "ended: no call was made")
+        self.assert_fails(rows(set_in("jerk", calls=0)), "jerk: no call was made")
 
     def test_a_part_in_which_nothing_succeeded_fails(self):
         self.assert_fails(rows(set_in("duration", code="InvalidInput")), "duration: no case in which every call succeeded")

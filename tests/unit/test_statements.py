@@ -130,7 +130,7 @@ class Lock(unittest.TestCase):
                           "ramps", "fast", "motion", "recovery", "shared_motion", "group_motion", "joint_modes", *OVER)
 
     def test_edited_model(self):
-        self.assert_fails("rattle/recovery/src/close.rt", "λ at off exact. exact }", "λ at off exact. neg exact }", "recovery")
+        self.assert_fails("rattle/recovery/src/close.rt", "λ at size sure exact. exact }", "λ at size sure exact. neg exact }", "recovery")
 
     def test_other_function_called(self):
         self.assert_fails("rattle/recovery/src/main.rt", "match solve::recover(", "match solve::recover_counted(", "recovery")

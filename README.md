@@ -28,8 +28,8 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 | Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
 | Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. |
 | Proved | A stop is refused as too long only if every stop takes more than 7000 s, and no stop is shorter than the one given, also for limits that differ by direction. An acceleration past its limit first goes back to it. |
-| Proved | The same input gives the same bits in `sample`, `duration`, `stop` and a one-joint control cycle that follows its motion, among others. |
-| Proved | For one joint, a stop from within finite limits and such a control cycle report a number of steps with a proved upper limit. No running time is proved. |
+| Proved | The same input gives the same bits in `sample`, `duration`, `stop` and a control cycle that follows its motions, among others. |
+| Proved | For one joint, a stop from within finite limits and a control cycle that follows its motion report a number of steps with a proved upper limit. No running time is proved. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
 | Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
 | Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
@@ -124,8 +124,8 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
-Python wrappers, which are tested but not proved. One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
-once, and nothing plans behind it. **Its new search has open goals,** so `bazel build //fast` fails, and nothing that calls it has a verdict. The crates over it have no open goal of their own. Two test programs, in `tests/programs`, are built without proofs and are no part of the library. See [docs/trust.md](docs/trust.md).
+Python wrappers, which are tested but not proved. One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks an answer
+before it returns it, or has proved beforehand that its formula needs no check. Nothing plans behind it, and no crate has an open goal. Two test programs, in `tests/programs`, are built without proofs and are no part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

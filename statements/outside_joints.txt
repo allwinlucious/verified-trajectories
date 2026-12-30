@@ -21,60 +21,43 @@ deps = [
 
 == rattle/outside_joints/src/clock.rt
 #![dialect(Rattle)]
-use joint_modes::clock::{ self as within, Clock, near_time, paired, reading_at, readings, time };
-use joint_modes::motion::{ Motion as Main, rate };
+use joint_modes::clock::{ self as within, Clock, NOTHING, ended, exact_at, near_at, near_time, paired,
+  reading_at, readings, time, whole_of };
+use joint_modes::motion::Motion as Main;
 use motion::input::{ Error, State };
-use motion::rate::jerk_at;
-use motion::sample::{ summed, wellformed };
+use motion::sample::wellformed;
 use outside::parts::{ self, led, start, upward };
 use pairs::exact::Pair;
 use pairs::pair::{ above, before, below, exactly };
 use pairs::watched::{ Watched, plus };
-use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_sum, set_times };
+use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_sum };
 use ramps::guess::short;
 use ramps::near::{ self, N };
-use shared_motion::jerk as shared;
-use shared_motion::near::state;
-use shared_motion::sample::{ Shared, read };
+use shared_motion::sample::Shared;
 use crate::motion::Motion;
 ghost { from Rattle.joint_modes.specs.Clock use Reached, Regular, UnderwayAt, on };
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
-ghost { from Rattle.joint_modes.types use Own, Shared };
+ghost { from Rattle.joint_modes.types use Shared };
+ghost { from RattleGenerated.Prelude use Bool };
 ghost { from Rattle.pairs.specs use Normal, Within, exact };
 ghost
-  { from Rattle.outside_joints.specs.Clock use Beside, Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending,
-  sampling, state-of as state_of, turning }
+  { from Rattle.outside_joints.specs.Clock use Beside, Commanded, Instant, Moved, Reads, Seen, Slid, longest-as as
+  longest_as, state-of as state_of, steps-of as steps_of }
   ;
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
-#[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64,
-  u64)
-  requires { Regular cycle }
-  ensures exact { Seen whole m.now clock.now cycle result.0 }
-  ensures bounds { (t : _) → Instant whole m.now clock.now cycle t → specs.BoundsOn m.now t result.0 }
-  ensures arrives { (t : _) → Instant whole m.now clock.now cycle t → specs.ArrivesOn m.now t result.0 }
-  ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ result.0 }
-  ensures most { result.1 ≤ 600 }
-  ensures limbs { Reached m.now.main result.2 }
-  ensures steps { result.3 ≤ sampling m.now }
-  ensures least { result.1 ≤ result.3 }
-  ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
-#[total] pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> bool
-  ensures { result ≡ true → (t : _) → Instant whole m.now clock.now cycle t → specs.EndedOn m.now t }
-  ensures back { result ≡ false → (t : _) → Instant whole m.now clock.now cycle t → specs.UnderwayOn m.now t }
-  ensures steps { work.new ≤ work.old + ending m.now }
-  ensures least { at_least work.old 5 ≤ work.new }
-#[total] pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> f64
-  requires { Regular cycle
-  × Shown whole m.now clock.now cycle }
-  ensures exact { (t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t result }
-  ensures only { (r : _) → ((t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t r) → r ≡ result }
-  ensures steps { work.new ≤ work.old + turning m.now }
-  ensures least { at_least work.old 4 ≤ work.new }
 #[inline(always)] #[total] pub fn commands(m1: &Motion, m2: &Motion, m3: &Motion, m4: &Motion, clock: &Clock,
   cycle: f64) -> [Option<(State, bool, f64)>; 4]
   requires { Regular cycle }
   ensures { Beside [m1.now, m2.now, m3.now, m4.now] clock.now cycle result }
+#[inline(never)] #[total] pub fn read(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State,
+  bool, f64), Error>, u64, u64, u64)
+  requires { Regular cycle }
+  ensures { Commanded whole m.now clock.now cycle result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { Reached m.now.main result.2 }
+  ensures steps { result.3 ≤ steps_of m.now }
+  ensures least { result.1 + 15 ≤ result.3 }
 #[inline(always)] #[total] pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State
   , bool, f64), Error>, u64, u64, u64)
   requires { Regular cycle }
@@ -82,8 +65,8 @@ ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌
   ensures refused { (e : _) → result.0 ≡ Err e → Seen whole m.now clock.now cycle (Err e) }
   ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ state_of result.0 }
   ensures most { result.1 ≤ 600 }
-  ensures limbs { Reached m.now.main result.2 }
-  ensures steps { result.3 ≤ sampling m.now + ending m.now + turning m.now }
+  ensures limbs { result.2 ≤ longest_as m.now.main }
+  ensures steps { result.3 ≤ steps_of m.now }
   ensures least { result.1 ≤ result.3 }
   ensures passes { (out : _) → result.0 ≡ Ok out → result.1 + 15 ≤ result.3 }
 
@@ -97,8 +80,9 @@ use pairs::pair::{ above, below, exactly };
 use ramps::fixed::{ F, at_most, blank, set_decode, set_difference };
 use ramps::input::finite;
 use shared_motion::jerk as shared;
+use shared_motion::near;
 use shared_motion::sample::{ Shared, formed };
-use crate::motion::{ Motion, past };
+use crate::motion::Motion;
 ghost { from Rattle.outside_joints.specs.Jerk use Jerked, Later };
 ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 #[total] pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
@@ -110,19 +94,25 @@ use crate::line::{ Drawn, aim, draw, follow };
 use crate::motion::{ Motion, leaves };
 use group_motion::group::Pace;
 use joint_modes::clock::START;
-use joint_modes::joints::{ self as within, Error, Fault, Joint, Mode, crowd, grouped, motions, on_line,
-  passed_on, place };
+use joint_modes::joints::{ self as within, Error, Fault, Joint, Mode, crowd, drifts, grouped, lined, motions,
+  on_line, passed_on, place };
 use joint_modes::motion::Motion as Main;
 use motion::input::{ Error as Refusal, Input };
 use outside::parts::{ Lead, none };
+use outside::plain::surely;
 use outside::plan::{ back, outside };
 use pairs::exact::{ Pair, two_sum };
 #[derive(Drop)] pub struct Plan { pub cycles: u64, pub motions: Vec<Motion>, }
+#[derive(Drop)] pub struct Parts { pub cycles: u64, pub mains: Vec<Main>, pub leads: Vec<Lead>, }
+#[total] pub fn one_surely_strays(joints: &[Joint]) -> bool
+  ensures { result ≡ true → specs.One-strays joints.now }
 #[total] pub fn some_strays(joints: &[Joint]) -> bool
   ensures { result ≡ true → specs.Some-strays joints.now }
   ensures back { result ≡ false → specs.None-strays joints.now }
-#[total] pub fn unled(mains: &[Main]) -> Vec<Motion>
-  ensures { result ≡ specs.unled mains.now }
+#[total] pub fn lead_of(leads: &[Lead], i: usize) -> Lead
+  ensures { result ≡ specs.lead-of leads.now i }
+#[total] pub fn joined(mains: &[Main], leads: &[Lead]) -> Vec<Motion>
+  ensures { result ≡ specs.joined mains.now leads.now }
 #[total] pub fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
   requires { length planned.now ≡ length joints.now }
   ensures { specs.First-leaves joints.now planned.now result }
@@ -131,6 +121,12 @@ use pairs::exact::{ Pair, two_sum };
   ensures { specs.Went joints.now pace result }
   ensures kept { specs.Kept joints.now result }
   ensures exact { specs.Exact-after joints.now pace result }
+#[total] pub fn plan_parts<level l>(joints: &[Joint], pace: Pace) -> Result<Parts, Fault>
+  where l >= 1, logic l
+  ensures planned { specs.Planned joints.now pace (specs.whole result) }
+  ensures bounded { specs.Bounded joints.now (specs.whole result) }
+  ensures kept { specs.Kept joints.now (specs.whole result) }
+  ensures exact { specs.Exact joints.now pace (specs.whole result) }
 #[total] pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures planned { specs.Planned joints.now pace result }
@@ -190,23 +186,17 @@ use pairs::exact::Pair;
 use pairs::pair::{ above, below };
 use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_plus };
 use ramps::input::finite;
-use ramps::near::{ self, N };
 use ramps::nat::{ D, constant, decode, plus, sub, times };
-use shared_motion::near::state;
+use shared_motion::near;
 use shared_motion::quick;
 use shared_motion::sample::{ self as shared, Shared };
 ghost { from Rattle.joint_modes.specs.Clock use Since, StateAt, on };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.outside_joints.specs.Span use whole as length_of };
 ghost { from Rattle.ramps.specs use Each };
-ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.motion.specs.Quick use Timed };
-ghost { from Rattle.outside.specs use begins };
-ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
+ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
 #[derive(Copy, Clone, Drop)] pub struct Motion { pub main: Main, pub lead: Lead, }
-#[total] pub(crate) fn past(lead: &Lead, bits: u64) -> Option<N>
-  ensures { Each result λ t. (qzero ≼ t)
-  × (t ≡ value bits ⊟ begins lead.now) }
 #[total] pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
   ensures { specs.Sampled m.now.main m.now.lead t result }
 #[total] pub fn duration(m: &Motion) -> Result<f64, Error>
@@ -244,7 +234,7 @@ ghost
   { from Rattle.outside_joints.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept,
   Scattered, Timed, Unspread, Single-keeps as Single_keeps }
   ;
-use crate::joints::{ first_leaves, gone, plan_joints_at, some_strays, unled };
+use crate::joints::{ first_leaves, gone, joined, one_surely_strays, plan_joints_at, some_strays };
 use crate::motion::Motion;
 use group_motion::group::Pace;
 use joint_modes::joints::{ Error, Fault, Joint, Mode, free };
@@ -510,10 +500,6 @@ Seen whole m c δ r =
   (t : ℚ)
   × Instant whole m c δ t
   × StateOn m t r
-abbrev pub Shown : Bool → Move → clock-Clock → Float → Type 0
-Shown whole m c δ =
-  (s : input-State)
-  × Seen whole m c δ (Ok s)
 abbrev pub JerkOn : Move → ℚ → Float → Type 0
 JerkOn m t x =
   ((m.lead.kind ≡ 0)
@@ -533,6 +519,13 @@ Reads whole m c δ out =
   × (out.1 ≡ true → EndedOn m t)
   × (out.1 ≡ false → UnderwayOn m t)
   × JerkOn m t out.2)
+abbrev pub Commanded : Bool → Move → clock-Clock → Float → Result (input-State
+  × Bool
+  × Float) input-Error → Type 0
+Commanded whole m c δ (Ok out) =
+  Reads whole m c δ out
+Commanded whole m c δ (Err e) =
+  Seen whole m c δ (Err e)
 abbrev pub Beside : List Move → clock-Clock → Float → List (Option (input-State
   × Bool
   × Float)) → Type 0
@@ -547,21 +540,19 @@ state-of (Ok out) =
   Ok out.0
 state-of (Err e) =
   Err e
-abbrev pub longer : ℕ
-longer =
-  31000
-abbrev pub with-way : Move → ℕ → ℕ
-with-way m n =
-  cond (eqb m.lead.kind 0) n (n + longer)
-abbrev pub sampling : Move → ℕ
-sampling m =
-  with-way m (C.sampling m.main)
-abbrev pub ending : Move → ℕ
-ending m =
-  with-way m (C.ending m.main)
-abbrev pub turning : Move → ℕ
-turning m =
-  with-way m (C.turning m.main)
+abbrev pub longest-as : Main → ℕ
+longest-as (Own tr) =
+  259
+longest-as (Shared m) =
+  336
+abbrev pub steps-as : Main → ℕ
+steps-as (Own tr) =
+  1103137
+steps-as (Shared m) =
+  2674811
+abbrev pub steps-of : Move → ℕ
+steps-of m =
+  cond (eqb m.lead.kind 0) (steps-as m.main) (steps-as m.main + 60000)
 
 == rattle/outside_joints/specs/Jerk.antt
 from RattleFloats.Ieee use Float
@@ -618,9 +609,10 @@ pub mod Jerk
 pub mod Timing
 pub mod Aligned
 pub mod Span
+from Prim.Native.Nat use suc, zero as nought
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false,
-  true, ℕ, ⊤, ◌&&◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+  length, true, ℕ, ⊤, ◌&&◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use Arranged-as
 from Rattle.group_motion.types use group-Pace, group-Plan
@@ -636,7 +628,8 @@ from Rattle.motion.types use input-Error, input-Input, input-State, sample-Traje
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead, parts-Motion
 from Rattle.outside_joints.specs.Aligned use Aims, Drawing, Follows, Unaimed, Unfollowed, Unlined
-from Rattle.outside_joints.types use joints-Plan as Whole, line-Aim, line-Drawn, motion-Motion as Move
+from Rattle.outside_joints.types use joints-Parts as Parts, joints-Plan as Whole, line-Aim, line-Drawn,
+  motion-Motion as Move
 pub from Rattle.shared_motion.specs use Read
 use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
@@ -891,6 +884,20 @@ Started-before o js n =
   (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (r : joints-Joint
   × parts-Lead)
   × Started o x (Ok r)
+abbrev pub Aligned-back : List joints-Joint → Result (Option line-Drawn) joints-Fault → Type 1
+Aligned-back js (Ok o) =
+  Drawing (J.crowd js) (Ok o)
+Aligned-back js (Err f) =
+  (n : ℕ)
+  × (j : joints-Joint)
+  × (e : joints-Error)
+  × (get_elem? js n ≡ Some j)
+  × ((k : ℕ)
+  × Lift { 0, 1 } (J.Place js k n)
+  × Drawing (J.crowd js) (Err (e, k)))
+  × (f ≡ record { error =
+  e; joint =
+  Some n })
 abbrev pub Unready : List joints-Joint → ℕ → joints-Joint → joints-Error → Type 1
 Unready js n j e =
   ◌⊎◌ { 1, 1 } ((k : ℕ)
@@ -935,22 +942,31 @@ Onward js ls pace r =
   (ws : List Pair)
   × Waited ls ws
   × J.Moved-at js ws pace r
+abbrev pub lead-of : List parts-Lead → ℕ → parts-Lead
+lead-of [] n =
+  O.none
+lead-of (l ∷ ls) nought =
+  l
+lead-of (l ∷ ls) (suc n) =
+  lead-of ls n
 abbrev pub joined : List motion-Motion → List parts-Lead → List Move
 joined [] ls =
   []
 joined (m ∷ ms) [] =
-  []
+  record { main =
+  m; lead =
+  O.none } ∷ joined ms []
 joined (m ∷ ms) (l ∷ ls) =
   record { main =
   m; lead =
   l } ∷ joined ms ls
-abbrev pub unled : List motion-Motion → List Move
-unled [] =
-  []
-unled (m ∷ ms) =
-  record { main =
-  m; lead =
-  O.none } ∷ unled ms
+abbrev pub whole : Result Parts joints-Fault → Result Whole joints-Fault
+whole (Ok p) =
+  Ok (record { cycles =
+  p.cycles; motions =
+  joined p.mains p.leads })
+whole (Err f) =
+  Err f
 abbrev pub Gone : List joints-Joint → group-Pace → Whole → Type 1
 Gone js pace p =
   (rs : List joints-Joint)
@@ -981,21 +997,23 @@ Recovered js pace (Err f) =
   × (f ≡ record { error =
   SpeedLimit; joint =
   Some n })))
+abbrev pub Unplanned : List joints-Joint → group-Pace → Type 1
+Unplanned js pace =
+  ◌⊎◌ { 0, 1 } (One-strays js) ((f : joints-Fault)
+  × J.Planned js pace (Err f))
 abbrev pub Planned : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
 Planned js pace (Ok p) =
   ◌⊎◌ { 1, 1 } ((ms : List motion-Motion)
   × J.Planned js pace (Ok (record { cycles =
   p.cycles; motions =
   ms }))
-  × Lift { 0, 1 } (p.motions ≡ unled ms)) (Lift { 0, 1 } (Some-strays js)
-  × ((f : joints-Fault)
-  × J.Planned js pace (Err f))
+  × Lift { 0, 1 } (p.motions ≡ joined ms [])) (Lift { 0, 1 } (Some-strays js)
+  × Unplanned js pace
   × Recovered js pace (Ok p))
 Planned js pace (Err f) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (None-strays js)
   × J.Planned js pace (Err f)) (Lift { 0, 1 } (Some-strays js)
-  × ((g : joints-Fault)
-  × J.Planned js pace (Err g))
+  × Unplanned js pace
   × Recovered js pace (Err f))
 abbrev pub Slow-until : input-Input → Move → Move → Type 0
 Slow-until i m last =
@@ -1139,7 +1157,7 @@ from Rattle.joint_modes.specs.Timing use by-itself, single, Each as Each-within
 from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main, Time,
   SpeedLimit
 from Rattle.outside_joints.specs use All-keep, All-slow, First-leaves, Gone, Keeps, Leaves-at, None-strays,
-  Planned, Some-strays, Went, unled
+  One-strays, Planned, Some-strays, Went, joined
 from Rattle.outside_joints.types use joints-Plan as Whole, motion-Motion as Move
 from native.List use get_elem?
 abbrev pub Timed : input-Input → group-Pace → Result Move joints-Error → Type 1
@@ -1207,6 +1225,10 @@ Scattered js pace (Err f) =
   × (f ≡ record { error =
   SpeedLimit; joint =
   Some n }))))
+abbrev pub Unplanned-within : List joints-Joint → group-Pace → Type 1
+Unplanned-within js pace =
+  ◌⊎◌ { 0, 1 } (One-strays js) ((f : joints-Fault)
+  × Each-within js pace (Err f))
 abbrev pub Each : List joints-Joint → group-Pace → Result (List Move) joints-Fault → Type 1
 Each js pace (Ok ms) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (free pace ≡ true)
@@ -1216,17 +1238,15 @@ Each js pace (Ok ms) =
   ms })))) (Lift { 0, 1 } (free pace ≡ false)
   × ◌⊎◌ { 1, 1 } ((ns : List Main)
   × Each-within js pace (Ok ns)
-  × Lift { 0, 1 } (ms ≡ unled ns)) (Lift { 0, 1 } (Some-strays js)
-  × ((f : joints-Fault)
-  × Each-within js pace (Err f))
+  × Lift { 0, 1 } (ms ≡ joined ns [])) (Lift { 0, 1 } (Some-strays js)
+  × Unplanned-within js pace
   × Scattered js pace (Ok ms)))
 Each js pace (Err f) =
   ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (free pace ≡ true)
   × Planned js pace (Err f)) (Lift { 0, 1 } (free pace ≡ false)
   × ◌⊎◌ { 1, 1 } (Lift { 0, 1 } (None-strays js)
   × Each-within js pace (Err f)) (Lift { 0, 1 } (Some-strays js)
-  × ((g : joints-Fault)
-  × Each-within js pace (Err g))
+  × Unplanned-within js pace
   × Scattered js pace (Err f)))
 abbrev pub Each-bounded : List joints-Joint → Result (List Move) joints-Fault → Type 0
 Each-bounded js (Ok ms) =

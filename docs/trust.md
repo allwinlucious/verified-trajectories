@@ -9,7 +9,7 @@ outside the repository, is on the
 
 | Crate | What it does |
 |---|---|
-| [`fast`](../rattle/fast/) | the planner: one joint, or joints that arrive together, from any state to any state, with a jerk limit or without. It answers in floating point and checks each answer once |
+| [`fast`](../rattle/fast/) | the planner: one joint, or joints that arrive together, from any state to any state, with a jerk limit or without. It answers in floating point. An answer is checked before it is returned, but for those of a formula that is proved to need no check |
 | [`recovery`](../rattle/recovery/) | the [fastest way back](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind) inside the limits from a state outside them |
 | [`motion`](../rattle/motion/) | the library for one joint: `plan`, `plan_axes`, `stop`, `sample`, `duration`, the reason of a refusal |
 | [`shared_motion`](../rattle/shared_motion/), [`group_motion`](../rattle/group_motion/) | a joint of a group at a time, and all joints of a group together |
@@ -163,7 +163,7 @@ formalization of the same mathematics.
     A Rattle program that uses the crates without the C interface is not checked.
 - **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
-  `stop`, `sample`, `duration` and of an `update` that follows its motion name one answer for each input.
+  `stop`, `sample` and `duration` name one answer for each input, and an `update` that follows its motions has one too: by its contract for one joint, by [a theorem](../rattle/joint_loop/lemmas/OneCycle.antt) for several.
 - **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.

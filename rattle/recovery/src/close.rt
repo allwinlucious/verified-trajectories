@@ -1,43 +1,51 @@
 #![dialect(Rattle)]
 
-use pairs::exact::Pair;
-use pairs::pair::{above, below};
-use pairs::once::opposite;
-use pairs::watched::{Watched, add, float, multiply, negated, reach, size};
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{self, opposite};
+use pairs::pair::{above, add, below, exactly, multiply};
+use pairs::watched::{negated, whole};
 use ramps::exact::{self, Exact};
 use std::marker::Model;
 
 use crate::guess::quotient;
 
-ghost { from Rattle.pairs.specs use IsSize, Normal, Upto, Within, nat, part, power, val };
+ghost { from Rattle.pairs.specs use IsFinite, Normal, Within, nat, part, power, val };
 ghost { from Rattle.motion.specs use Positive, Toward, Under, infinity };
-ghost { from Rattle.pairs.specs use exact as sum };
 ghost { from Rattle.ramps.specs use Each };
-ghost { from reals.Rational.Rat use ℚ, 𝟘, abs, neg, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use ℚ, 𝟘, neg, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
 
 const SIGN: u64 = 9223372036854775808;
 const INFINITY: u64 = 9218868437227405312;
-// The word of 2^100.
-const TOP: u64 = 5057542381537067008;
-// 2^100. From a bound of this size on, nothing is known.
-const LOST: f64 = 1267650600228229401496703205376.0;
+// The word of 2^97.
+const TOP: u64 = 5044031582654955520;
+// 2^98. A number whose size is above it is not known.
+const MOST: f64 = 316912650057057350374175801344.0;
+// 2^300, the size of a number that nothing is known about.
+const LOST: f64 = 2037035976334486086268445688409378161051468393665936250636140449354381299763336706183397376.0;
+// 2^100, for what nothing is known about.
+const UNKNOWN: f64 = 1267650600228229401496703205376.0;
+// 2^-100. No size is below half of it, so that a product with an unknown number is not known.
+const FLOOR: f64 = 7.888609052210118e-31;
+// 2^-95, twice of what a number of the size 1 may be off by.
+const SHARE: f64 = 2.524354896707238e-29;
 
-// A number known as the sum of two floats and a bound on what that sum is off by. The proofs see the exact number alone, as with
-// the enclosures of ramps, so only a comparison may answer that it does not know.
+// A number known as the sum of two floats, and a size that is at least that sum. If `sure`, the sum is the number, and else it is off by at most a
+// 2^-96th of the size. The proofs see the exact number alone, as with the enclosures of ramps, so only a comparison may answer that it does not know.
 #[derive(Drop)]
 #[total]
 pub struct Close {
     at: Pair,
-    off: f64,
+    size: f64,
+    sure: bool,
     exact: Exact,
     ghost room: { Within 99 at },
-    ghost bound: { Upto 100 off × IsSize off },
-    ghost near: { val off ≺ power 100 → abs (sum at ⊟ exact) ≼ val off },
+    ghost bound: { IsFinite size × (part 101 ≼ val size) × ((val size ≼ power 98) ⊎ (val size ≡ power 300)) },
+    ghost near: { val size ≼ power 98 → specs.Known at size sure exact },
 }
 
 impl Model for Close {
     ghost Value = { ℚ };
-    ghost Close = { λ at off exact. exact };
+    ghost Close = { λ at size sure exact. exact };
 }
 
 // The number that nothing is known about.
@@ -46,28 +54,32 @@ impl Model for Close {
 fn lost(exact: Exact) -> Close
     ensures { result ≡ exact }
 {
-    Close { at: float(0.0, false).at, off: LOST, exact }
+    Close { at: exactly(0.0), size: LOST, sure: false, exact }
 }
 
 #[total]
 #[inline(always)]
-fn keep(at: Pair, off: f64, exact: Exact) -> Close
-    requires { Normal at × Upto 400 off × IsSize off }
-    requires near { abs (sum at ⊟ exact) ≼ val off }
+fn keep(at: Pair, size: f64, sure: bool, exact: Exact) -> Close
+    requires { Normal at × IsFinite size × (part 101 ≼ val size) }
+    requires near { val size ≼ power 98 → specs.Known at size sure exact }
     ensures { result ≡ exact }
 {
-    // 2^98
-    if size(Watched { at, sure: false }) <= 316912650057057350374175801344.0 && off < LOST { Close { at, off, exact } } else { lost(exact) }
+    if size <= MOST { Close { at, size, sure, exact } } else { lost(exact) }
 }
 
-/// The number of a word, without an error below 2^98.
+/// The number of a word, without an error below 2^97.
 #[total]
 #[inline(always)]
 pub fn word(bits: u64) -> Close
     ensures { result ≡ specs.value bits }
 {
     let exact = exact::word(bits);
-    if bits % SIGN < TOP { keep(float(f64::from_bits(bits), true).at, 0.0, exact) } else { lost(exact) }
+    if bits % SIGN < TOP {
+        let x = f64::from_bits(bits);
+        keep(exactly(x), once::plus(once::size(x), FLOOR), true, exact)
+    } else {
+        lost(exact)
+    }
 }
 
 #[total]
@@ -92,35 +104,27 @@ pub fn longest() -> Close
 pub fn minus(x: &Close) -> Close
     ensures { result ≡ neg x.now }
 {
-    Close { at: opposite(x.at), off: x.off, exact: exact::negated(&x.exact) }
+    Close { at: opposite(x.at), size: x.size, sure: x.sure, exact: exact::negated(&x.exact) }
 }
 
-// More than e and what the rounding of a sum or a product of the size s loses.
+// More than the two sizes, by more than what their sum loses.
 #[total]
 #[inline(always)]
-fn wider(e: f64, s: f64) -> f64
-    requires { Upto 300 e × IsSize e × Upto 300 s × IsSize s }
-    ensures finite { Upto 400 result × IsSize result }
-    ensures wide { (nat 1 ⊞ part 2 ⊞ part 4) ⊠ (val e ⊞ part 100 ⊠ val s) ⊞ part 201 ≼ val result }
+fn sum_size(s: f64, t: f64) -> f64
+    requires { IsFinite s × (part 101 ≼ val s) × (val s ≼ power 300) × IsFinite t × (part 101 ≼ val t) × (val t ≼ power 300) }
+    ensures { IsFinite result × (part 101 ≼ val result) × ((nat 1 ⊞ part 4 ⊞ part 5) ⊠ (val s ⊞ val t) ≼ val result) }
 {
-    // 2^-200 and 2^-100
-    reach(6.223015277861142e-61, reach(e, s, 7.888609052210118e-31), 1.5)
+    once::by(once::plus(s, t), 1.125)
 }
 
-// The sum of two pairs that are off by at most i and k, and what it is off by.
+// The same for a product.
 #[total]
 #[inline(always)]
-fn joined(x: Pair, i: f64, y: Pair, k: f64) -> (Pair, f64)
-    requires { Within 99 x × Upto 100 i × IsSize i × Within 99 y × Upto 100 k × IsSize k }
-    ensures finite { Normal result.0 × Upto 400 result.1 × IsSize result.1 }
-    ensures near {
-        (X Y : ℚ) → abs (sum x ⊟ X) ≼ val i → abs (sum y ⊟ Y) ≼ val k → abs (sum result.0 ⊟ (X ⊞ Y)) ≼ val result.1
-    }
+fn product_size(s: f64, t: f64) -> f64
+    requires { IsFinite s × (part 101 ≼ val s) × (val s ≼ power 300) × IsFinite t × (part 101 ≼ val t) × (val t ≼ power 300) }
+    ensures { IsFinite result × (part 101 ≼ val result) × ((nat 2 ⊞ part 2) ⊠ (val s ⊠ val t) ⊞ part 101 ≼ val result) }
 {
-    let p = Watched { at: x, sure: i == 0.0 };
-    let q = Watched { at: y, sure: k == 0.0 };
-    let r = add(p, q);
-    (r.at, if r.sure { 0.0 } else { wider(reach(i, k, 1.0), reach(size(p), size(q), 1.0)) })
+    once::fused(once::by(s, 2.5), t, FLOOR)
 }
 
 #[total]
@@ -129,11 +133,12 @@ pub fn plus(x: &Close, y: &Close) -> Close
     ensures { result ≡ x.now ⊞ y.now }
 {
     let exact = exact::sum(&x.exact, &y.exact);
-    if x.off >= LOST || y.off >= LOST {
-        return lost(exact);
+    let size = sum_size(x.size, y.size);
+    if x.at.low == 0.0 && y.at.low == 0.0 {
+        keep(two_sum(x.at.high, y.at.high), size, x.sure && y.sure, exact)
+    } else {
+        keep(add(x.at, y.at), size, false, exact)
     }
-    let r = joined(x.at, x.off, y.at, y.off);
-    keep(r.0, r.1, exact)
 }
 
 #[total]
@@ -144,35 +149,27 @@ pub fn sub(x: &Close, y: &Close) -> Close
     plus(x, &minus(y))
 }
 
-// The same for the product.
-#[total]
-#[inline(always)]
-fn product(x: Pair, i: f64, y: Pair, k: f64) -> (Pair, f64)
-    requires { Within 99 x × Upto 100 i × IsSize i × Within 99 y × Upto 100 k × IsSize k }
-    ensures finite { Normal result.0 × Upto 400 result.1 × IsSize result.1 }
-    ensures near {
-        (X Y : ℚ) → abs (sum x ⊟ X) ≼ val i → abs (sum y ⊟ Y) ≼ val k → abs (sum result.0 ⊟ X ⊠ Y) ≼ val result.1
-    }
-{
-    let p = Watched { at: x, sure: i == 0.0 };
-    let q = Watched { at: y, sure: k == 0.0 };
-    let r = multiply(p, q);
-    let a = size(p);
-    let b = size(q);
-    (r.at, if r.sure { 0.0 } else { wider(reach(reach(reach(0.0, a, k), b, i), i, k), reach(0.0, a, b)) })
-}
-
 #[total]
 #[inline(always)]
 pub fn times(x: &Close, y: &Close) -> Close
     ensures { result ≡ x.now ⊠ y.now }
 {
     let exact = exact::product(&x.exact, &y.exact);
-    if x.off >= LOST || y.off >= LOST {
-        return lost(exact);
+    let size = product_size(x.size, y.size);
+    if x.at.low == 0.0 && y.at.low == 0.0 && whole(x.at.high, y.at.high) {
+        keep(two_prod(x.at.high, y.at.high), size, x.sure && y.sure, exact)
+    } else {
+        keep(multiply(x.at, y.at), size, false, exact)
     }
-    let r = product(x.at, x.off, y.at, y.off);
-    keep(r.0, r.1, exact)
+}
+
+// Whether two sure numbers are the same two floats.
+#[total]
+#[inline(always)]
+fn same(x: &Close, y: &Close) -> bool
+    ensures { result ≡ true → x.now ≡ y.now }
+{
+    x.size <= MOST && y.size <= MOST && x.sure && y.sure && x.at.high == y.at.high && x.at.low == y.at.low
 }
 
 /// Whether x ≤ y, if that is known.
@@ -183,11 +180,14 @@ pub fn at_most(x: &Close, y: &Close) -> Option<bool>
     ensures back { result ≡ Some false → y.now ≺ x.now }
 {
     let d = sub(y, x);
-    if above(d.at, d.off) {
+    let (at, off) = about(&d);
+    if above(at, off) {
         Some(true)
-    } else if below(d.at, negated(d.off)) {
+    } else if below(at, negated(off)) {
         Some(false)
-    } else if d.off == 0.0 {
+    } else if d.sure && d.size <= MOST {
+        Some(!below(d.at, 0.0))
+    } else if same(x, y) {
         Some(true)
     } else {
         None
@@ -201,7 +201,7 @@ pub fn about(x: &Close) -> (Pair, f64)
     ensures { specs.Seen-about result }
     ensures near { specs.Is-about result x.now }
 {
-    (x.at, x.off)
+    (x.at, if x.size <= MOST { once::by(x.size, SHARE) } else { UNKNOWN })
 }
 
 /// The two floats, for the guesses. Nothing is claimed about them.
