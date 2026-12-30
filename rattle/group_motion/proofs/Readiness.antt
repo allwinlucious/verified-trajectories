@@ -1,0 +1,143 @@
+-- A joint that is planned is one that the planner can be asked for.
+from RattleGenerated.Prelude use ThisTarget
+mod Readiness ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.group_motion.crate.needs use group-together-plan-time-requires-clause-fair-goal, group-together-plan-time-requires-clause-ready-goal
+from Rattle.group_motion.crate.proofs.Found use asked-at
+from Rattle.group_motion.crate.proofs.Found use all-asked, by-speed, seen-moving, seen-placed
+from Rattle.group_motion.crate.proofs.Start use ruled
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.specs use Proper, All-ready, All-taken, askings, inert, is-placed, placed, planned, ramps, Ready, seen
+from Rattle.group_motion.types use AtLeast, Cycles, Fastest, group-Pace, quick-Asking
+from Rattle.group_motion.specs.Pace use cycle-of
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Rational.Rat use 𝟘, ◌≤◌
+from Rattle.motion.specs use extended, Finite, frozen, frozen-at, infinity, served, zero?
+from Rattle.motion.specs.Lemmas.Allowing use endless-is, taken-limit
+from Rattle.motion.specs.Lemmas.Facts use not_true, which
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Kinds use none-of, word-is
+from Rattle.motion.specs.Rules use HoldsFor, Jerking, Placed, unlimited
+from Rattle.motion.specs.Seen use Allowed
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.types use
+    AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, input-Control, input-Input, JerkLimit, Position, SpeedLimit, TargetAcceleration, TargetPosition, TargetVelocity,
+    Velocity
+from Rattle.pairs.specs use Pair
+from RattleFloats.Ieee use binary64, Float, inf
+use RattleFloats.Ieee as F
+from RattleFloats.Value use IsFinite
+from RattleTriples.Tests use T
+from RattleGenerated.Prelude use Bool, List, Some, cond, eqb, false, length, not, true, ⊤, ℕ, ◌≡◌, ◌||◌, ◌⊎◌
+from native.List use get_elem?
+from std.Bool use false≢true, true≢false
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- The numbers of the request are ones of binary64.
+abbrev pub In-range : input-Input → Type 0
+In-range i =
+    T (F.fits binary64 i.current.p) × T (F.fits binary64 i.current.v) × T (F.fits binary64 i.current.a)
+    × T (F.fits binary64 i.target.p) × T (F.fits binary64 i.target.v) × T (F.fits binary64 i.target.a)
+    × T (F.fits binary64 i.limits.v_max) × T (F.fits binary64 i.limits.a_max) × T (F.fits binary64 i.limits.j_max)
+
+-- A limit that is there, by its word.
+there : (x : Float) → Allowed x → eqb (to_bits x) infinity ≡ false → Limit x
+there x (inl L) _ = L
+there x (inr e) some = absurd (true≢false (sym (ap (λ x. eqb (to_bits x) infinity) e) ∙ some))
+
+at-v : (i : input-Input) (e : Bool) → HoldsFor e i CurrentVelocity → Finite (to_bits i.current.v)
+at-v i true h = h
+at-v i false h = h
+
+to-v : (i : input-Input) (e : Bool) → HoldsFor e i TargetVelocity → Finite (to_bits i.target.v)
+to-v i true h = h
+to-v i false h = h
+
+at-a : (i : input-Input) (e : Bool) → unlimited i ≡ false → HoldsFor e i CurrentAcceleration → Finite (to_bits i.current.a)
+at-a i true jerk h = subst (λ u. Jerking u (Finite (to_bits i.current.a))) jerk h
+at-a i false jerk h = subst (λ u. Jerking u (Finite (to_bits i.current.a))) jerk h
+
+to-a : (i : input-Input) (e : Bool) → HoldsFor e i TargetAcceleration → Finite (to_bits i.target.a)
+to-a i true h = h
+to-a i false h = h
+
+ready-placed : (i : input-Input) → Keeps-rules i → i.control ≡ Position → inert i ≡ false → ramps i ≡ false → In-range i → Ready i
+ready-placed i rules on still flat (cp, cv, ca, tp, tv, ta, v, a, j) =
+    let some : frozen i ≡ false = (none-of (frozen i) _ still).0 in
+    let (zv, rest) = none-of (zero? (to_bits i.limits.v_max)) _ (subst (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ false) on some) in
+    let (za, zj) = none-of (zero? (to_bits i.limits.a_max)) _ rest in
+    let V : Allowed i.limits.v_max = taken-limit i.limits.v_max v (subst (λ c. elim c [ Position ↦ served (to_bits i.limits.v_max) ≡ true | Velocity ↦ ⊤ ]) on (rules SpeedLimit)) zv in
+    let A : Allowed i.limits.a_max = taken-limit i.limits.a_max a (rules AccelerationLimit) za in
+    let J : Allowed i.limits.j_max = taken-limit i.limits.j_max j (rules JerkLimit) zj in
+    (ap is-placed on, finite-is i.current.p cp (at-p (extended i) (rules CurrentPosition)), finite-is i.target.p tp (to-p (extended i) (rules TargetPosition)), V, A,
+     elim (which (eqb (to_bits i.limits.j_max) infinity)) [
+       | inl none ↦ inr (endless-is i.limits.j_max j (word-is _ _ none),
+           there i.limits.a_max A (none-of (not (placed i)) _ (sym (ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) none) ∙ flat)).1)
+       | inr some ↦ inl (some, there i.limits.j_max J some)
+     ],
+     finite-is i.current.v cv (at-v i (extended i) (rules CurrentVelocity)), finite-is i.target.v tv (to-v i (extended i) (rules TargetVelocity)),
+     λ jerk. (finite-is i.current.a ca (at-a i (extended i) jerk (rules CurrentAcceleration)), finite-is i.target.a ta (to-a i (extended i) (rules TargetAcceleration))))
+  where
+    at-p : (e : Bool) → HoldsFor e i CurrentPosition → Finite (to_bits i.current.p)
+    at-p true h = h
+    at-p false h = h
+    to-p : (e : Bool) → HoldsFor e i TargetPosition → Finite (to_bits i.target.p)
+    to-p true h = subst (λ c. Placed c (Finite (to_bits i.target.p))) on h
+    to-p false h = subst (λ c. Placed c (Finite (to_bits i.target.p))) on h
+
+-- By velocity it is asked for one derivative lower.
+ready-moving : (i : input-Input) → Keeps-rules i → i.control ≡ Velocity → inert i ≡ false → ramps i ≡ false → In-range i → Ready (by-speed i)
+ready-moving i rules on still flat (cp, cv, ca, tp, tv, ta, v, a, j) =
+    let some : frozen i ≡ false = (none-of (frozen i) _ still).0 in
+    let (za, zj) = none-of (zero? (to_bits i.limits.a_max)) _ (subst (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ false) on some) in
+    let A : Allowed i.limits.a_max = taken-limit i.limits.a_max a (rules AccelerationLimit) za in
+    let J : Allowed i.limits.j_max = taken-limit i.limits.j_max j (rules JerkLimit) zj in
+    let jerk : eqb (to_bits i.limits.j_max) infinity ≡ false = elim (which (eqb (to_bits i.limits.j_max) infinity)) [
+        | inl none ↦ absurd (false≢true (sym flat ∙ ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) none ∙ ap (λ c. not (is-placed c) || eqb (to_bits i.limits.a_max) infinity) on))
+        | inr some ↦ some
+      ] in
+    (refl, finite-is i.current.v cv (at-v i (extended i) (rules CurrentVelocity)), finite-is i.target.v tv (to-v i (extended i) (rules TargetVelocity)), A, J,
+     inr (refl, there i.limits.j_max J jerk),
+     finite-is i.current.a ca (at-a i (extended i) jerk (rules CurrentAcceleration)), finite-is i.target.a ta (to-a i (extended i) (rules TargetAcceleration)), λ none. absurd (true≢false none))
+
+pub group-together-plan-time-requires-clause-ready {𝓁} : group-together-plan-time-requires-clause-ready-goal {𝓁}
+group-together-plan-time-requires-clause-ready k n a at =
+    let is = k.args.inputs.now in
+    let ws = k.args.waits.now in
+    let asked : k.deref.result.now ≡ askings 0 is ws =
+          k.deref.ensures.value ∙ all-asked k.loop-i.asked is ws k.loop-i.i (omega (k.loop-i-test.is, k.len-3.ensures.value)) k.loop-i.invariant.lower.1 in
+    let (m, i, place, get, p, same) = asked-at 0 is ws n a (ap (λ xs. get_elem? xs n) (sym asked) ∙ at) in
+    let (still, flat) = none-of (inert i) (ramps i) (not_true _ p) in
+    let rules = ruled i (k.refused.ensures.value k.in-None.is m i get) p in
+    let r = k.ranges in
+    let in-range : In-range i =
+          ((r.inputs-items-current-p m i get).0, (r.inputs-items-current-v m i get).0, (r.inputs-items-current-a m i get).0,
+           (r.inputs-items-target-p m i get).0, (r.inputs-items-target-v m i get).0, (r.inputs-items-target-a m i get).0,
+           (r.inputs-items-limits-v_max m i get).0, (r.inputs-items-limits-a_max m i get).0, (r.inputs-items-limits-j_max m i get).0) in
+    subst Ready (sym same) (elim (which (placed i)) [
+      | inl y ↦ subst Ready (sym (seen-placed i y)) (ready-placed i rules (position-of i.control y) still flat in-range)
+      | inr y ↦ subst Ready (sym (seen-moving i y)) (ready-moving i rules (velocity-of i.control y) still flat in-range)
+    ])
+  where
+    position-of : (c : input-Control) → is-placed c ≡ true → c ≡ Position
+    position-of Position h = refl
+    position-of Velocity h = absurd (false≢true h)
+    velocity-of : (c : input-Control) → is-placed c ≡ false → c ≡ Velocity
+    velocity-of Velocity h = refl
+    velocity-of Position h = absurd (true≢false h)
+
+pub group-together-plan-time-requires-clause-fair {𝓁} : group-together-plan-time-requires-clause-fair-goal {𝓁}
+group-together-plan-time-requires-clause-fair k =
+    let (L, l0, _, _, _, C, cycle) = k.beat-beat.ensures.value in
+    (L, l0, C, elim k.match-dates.branch [
+      | inl w ↦ lin (cycle & no-back k.args.pace (k.proper.ensures.value k.if-not-proper.is) & ap cycle-of w.value-field-0-is) (reify atom) unfold follows in tt
+      | inr w ↦ lin (cycle & ap cycle-of w.value-field-0-is) (reify atom) unfold follows in tt
+    ])
+  where
+    no-back : (pace : group-Pace) → Proper pace → 𝟘 ≤ cycle-of pace
+    no-back Fastest proper = lin tt (reify atom) unfold follows in tt
+    no-back (AtLeast m) proper = lin tt (reify atom) unfold follows in tt
+    no-back (Cycles x) proper = lin proper.1.1 (reify atom) unfold follows in tt
