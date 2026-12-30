@@ -69,31 +69,38 @@ use ramps::nat::{ at_most, constant, decode, plus };
 use crate::input::{ Control, Error, Input, Limits as Given };
 use crate::plan::INFINITY;
 use crate::sample::Trajectory;
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
 ghost
   { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told
-  , Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk
+  , Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk
   as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest,
   Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as
   In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as
   Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to
-  , Serves-both as Serves_both, Taken-both as Taken_both, Sided-raised as Sided_raised, Shrinks }
+  , Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as
+  Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as
+  Reached_plain }
   ;
 ghost
-  { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Shrunk-sides as
-  Shrunk_sides, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-speed as low_speed,
-  low-rate as low_rate }
+  { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as
+  Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate }
   ;
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
+ghost { use RattleFloats.Ieee as F };
+ghost
+  { from Rattle.motion.specs.Seen use Allowed-sides as Allowed_sides, downs, Given-jerk-sides as Given_jerk_sides,
+  Given-plain-sides as Given_plain_sides, Instead-sides as Instead_sides, Instead-one as Instead_one,
+  Sided-raised as Sided_raised, wide }
+  ;
 ghost { from std.Bool use cond };
 ghost { from RattleFloats.Value use fl, IsFinite, val };
 ghost
   { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised,
-  Sided-Planned as Sided_Planned, Sided-Planned-jerk as Sided_Planned_jerk }
+  Is-time as Is_time, Sided-Planned as Sided_Planned, Sided-Planned-jerk as Sided_Planned_jerk }
   ;
 ghost { from Rattle.fast.specs.PlainClause use lasted };
 ghost { from Rattle.fast.specs.PlainSided use other-limit as other_limit };
@@ -116,8 +123,9 @@ const ONE: u64 =
   ensures { Scales x unit n result }
   ensures half
     { IsFinite x → size (val x) ≼ (2 ^ 100) // 1 → IsFinite unit → val unit ≡ 2 // 1 → IsFinite result }
+  ensures one { IsFinite x → Halved unit 0 → IsFinite result }
   ensures full
-    { (k : ℕ) → Halved unit k → IsFinite x → size (scaled (whole (2 ^ k)) n (val x)) ≼ (2 ^ 100) // 1 → IsFinite
+    { (k : ℕ) → Halved unit k → IsFinite x → size (scaled (whole (2 ^ k)) n (val x)) ≼ (2 ^ 1020) // 1 → IsFinite
   result }
 #[total] pub fn placed_in(from: f64, to: f64, unit: f64, n: u32) ->(f64, f64)
   requires { n ≤ 3 }
@@ -149,12 +157,29 @@ const ONE: u64 =
   × (result.a_min ≡ l.now.a_min) }
 #[total] pub fn about(start: &State, target: &State, l: &Given) -> f64
 #[total] pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits
+  ensures { Allowed l.now.v_max → Allowed l.now.a_max → Instead l.now result }
+  ensures lower { (result.v_min ≡ from_bits 0)
+  × (result.a_min ≡ from_bits 0) }
 #[total] pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
+  ensures jerk
+    { (r : _) (g : _) → Shrunk_jerk r g l.now → Clause.Limit l.now.j_max → Ordinary_ends start.now target.now →
+  Is_time t → Instead l.now used.now → result.1 ≡ true → Given_jerk result.0 g r start.now target.now (val t)
+  used.now }
+  ensures plain
+    { (r : _) (g : _) → Shrunk_plain r g l.now → l.now.j_max ≡ inf false → Clause.Limit l.now.a_max → Ordinary
+  start.now.v → Ordinary target.now.v → Is_time t → Instead l.now used.now → result.1 ≡ true → Given_plain
+  result.0 g.v_max (val l.now.a_max) r start.now target.now (val t) used.now }
 #[total] pub fn topped(l: &Given, used: &Limits) -> bool
+  ensures
+    { result ≡ true → ((to_bits l.now.v_max ≡ specs.infinity)
+  ⊎ (to_bits l.now.a_max ≡ specs.infinity))
+  ⊎ ((to_bits (F.neg l.now.v_min) ≡ specs.infinity)
+  ⊎ (to_bits (F.neg l.now.a_min) ≡ specs.infinity)) }
 #[total] pub fn brought(x: f64, unit: f64) -> f64
   ensures { (k : ℕ) → Halved unit k → IsFinite x → Said (val unit) x (to_bits result) }
   ensures rounded
     { (k : ℕ) → Halved unit k → IsFinite x → value (to_bits result) ≡ fl binary64 (val x ⊠ val unit) }
+  ensures finite { (k : ℕ) → Halved unit k → IsFinite x → IsFinite result }
 #[total] pub fn peak(x: f64, unit: f64, beside: f64) -> f64
   ensures
     { (k : ℕ) → Halved unit k → IsFinite x → IsFinite beside → Peak_word (val unit) x (val beside) (to_bits result) }
@@ -169,6 +194,8 @@ const ONE: u64 =
   ensures plain
     { (k : ℕ) → Halved unit k → Allowed l.now.v_max → Allowed l.now.a_max → l.now.j_max ≡ inf false → Shrunk_plain (
   whole (2 ^ k)) l.now result }
+  ensures others { (result.v_min ≡ l.now.v_min)
+  × (result.a_min ≡ l.now.a_min) }
 #[total] pub fn brief(d: f64, speeds:(f64, f64), rates:(f64, f64), l: &Given) -> Option<f64>
 #[total] pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
@@ -206,15 +233,42 @@ const ONE: u64 =
   requires even { sided_as input.now ≡ false }
   ensures { Searched input.now result }
 #[total] pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits
+  ensures { Allowed_sides l.now → Instead_sides l.now result }
+  ensures two { Allowed_sides l.now → F.eq result.v_min (from_bits 0) ≡ false }
 #[total] pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
+  ensures jerk
+    { (r : _) (g : _) (h : _) → 1 // 1 ≼ r → Shrunk_jerk r g l.now → Shrunk_jerk r h (downs l.now) → Clause.Limit
+  l.now.j_max → Allowed_sides l.now → Ordinary_ends start.now target.now → Is_time t → Instead_sides l.now
+  used.now → result.1 ≡ true → Given_jerk_sides result.0 g h.v_max h.a_max r start.now target.now (val t)
+  used.now }
+  ensures plain
+    { (r : _) (g : _) (h : _) → 1 // 1 ≼ r → Shrunk_plain r g l.now → Shrunk_plain r h (downs l.now) → l.now.j_max ≡
+  inf false → Clause.Limit l.now.a_max → val (downs l.now) .a_max ≡ val l.now.a_max → Allowed_sides l.now →
+  Ordinary start.now.v → Ordinary target.now.v → Is_time t → Instead_sides l.now used.now → result.1 ≡ true →
+  Given_plain_sides result.0 g.v_max h.v_max (val l.now.a_max) r start.now target.now (val t) used.now }
 #[total] pub fn wider_sides(start: &State, l: &Limits) -> Limits
   ensures raised
-    { Serves_both l.now → Taken_both result → IsFinite start.now.v → IsFinite start.now.a → Sided_raised start.now
-  l.now result }
+    { Serves_both l.now → Taken_both result → IsFinite start.now.v → (Clause.Limit l.now.j_max → IsFinite start.now.a
+  ) → Sided_raised start.now l.now result }
+  ensures finite
+    { Serves_both l.now → Ordinary start.now.v → (Clause.Limit l.now.j_max → Ordinary start.now.a) → IsFinite
+  result.v_max
+  × IsFinite result.v_min
+  × IsFinite result.a_max
+  × IsFinite result.a_min }
+  ensures others { result.j_max ≡ l.now.j_max }
 #[total] pub fn shrunk_sides(given: &Given, unit: f64) -> Given
-  ensures
-    { (k : ℕ) → Halved unit k → Allowed given.now.v_max → Allowed given.now.a_max → Allowed (low_speed given.now) →
-  Allowed (low_rate given.now) → given.now.j_max ≢ inf false → Shrunk_sides (whole (2 ^ k)) given.now result }
+  ensures jerk
+    { (k : ℕ) → Halved unit k → Allowed_sides given.now → given.now.j_max ≢ inf false → Shrunk_jerk (whole (2 ^ k))
+  given.now result
+  × Shrunk_jerk (whole (2 ^ k)) (downs given.now) (downs result) }
+  ensures plain
+    { (k : ℕ) → Halved unit k → Allowed_sides given.now → given.now.j_max ≡ inf false → Shrunk_plain (whole (2 ^ k))
+  given.now result
+  × Shrunk_plain (whole (2 ^ k)) (downs given.now) (downs result) }
+  ensures two
+    { (k : ℕ) → Halved unit k → Allowed_sides given.now → (F.eq result.v_min (from_bits 0) ≡ false)
+  × (F.eq result.a_min (from_bits 0) ≡ false) }
 #[total] pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
   requires rules { Keeps_sided input.now }
@@ -1125,6 +1179,7 @@ from Rattle.fast.specs use Sided-Planned, Sided-Planned-jerk
 from Rattle.fast.specs.PlainClause use lasted
 from Rattle.fast.specs.PlainSided use other-limit
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Plan
+pub from Rattle.motion.specs.Seen use larger-of
 from Rattle.motion.specs.Seen use Limited, Rate-close, Rate-free, Sees-jerk, Sees-plain, Serves-both, Shrinks,
   Sided-raised, Speed-close, Speed-free, Stands, Unit, Worded, Words-jerk, Words-plain
 from Rattle.motion.specs.Sides use HoldsSided
@@ -1136,9 +1191,6 @@ from std.Bool use cond
 abbrev pub Keeps-sided : input-Input → Type 0
 Keeps-sided i =
   (s : reason-Rule) → HoldsSided i.control i s
-abbrev pub larger-of : Float → Float → Float
-larger-of x y =
-  cond (lt x y) y x
 abbrev pub low-speed : input-Limits → Float
 low-speed l =
   other-limit l.v_min l.v_max
@@ -1205,7 +1257,7 @@ Limits-plain-sides i r c s e t l =
   let free =
   Speed-free (val s.v) (val e.v) t (λ g. g ≡ a) in
   let close =
-  Speed-close (val s.v) (val e.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a) in
+  Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
   (l.j_max ≡ inf false)
   × (val l.a_max ≡ a)
   × (l.a_min ≡ neg l.a_max)
@@ -1559,6 +1611,7 @@ pub mod Raised
 pub mod Raise
 pub mod Sides
 pub mod Kinds
+pub mod Allowing
 pub mod Rounding
 pub mod Once
 pub mod Rated
@@ -1568,9 +1621,9 @@ pub mod Left
 pub mod Landed
 pub mod Settling
 pub mod Curving
+pub mod Beside
 pub mod Halting
 pub mod Pulled
-pub mod Beside
 
 == rattle/motion/specs/Lib.antt
 pub mod Lemmas
@@ -3051,9 +3104,10 @@ HoldsEven i =
 == rattle/motion/specs/Seen.antt
 from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from RattleTriples.Tests use T
-from RattleFloats.Ieee use Float, binary64, fits, inf, lt, neg, of_bits, with_sign
+from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg, of_bits, with_sign
 from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.PlainSided use other-limit
 from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.PlainClause use lasted
@@ -3378,6 +3432,154 @@ Sees-jerk i r s e =
   × Reads (r * r * val i.target.v) e.v
   × Reads (r * val i.current.a) s.a
   × Reads (r * val i.target.a) e.a
+abbrev pub If : Bool → (ℚ → Type 0) → ℚ → Type 0
+If full P y =
+  full ≡ true → P y
+abbrev pub Given-jerk : Bool → input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Given-jerk full g r s e t l =
+  let j =
+  val g.j_max in
+  let free =
+  Rate-free (val s.a) (val e.a) j t g.v_max (r * r) in
+  let close =
+  Rate-close (val s.a) (val e.a) j t g.v_max (r * r) in
+  (l.j_max ≡ g.j_max)
+  × (val l.v_min ≡ 𝟘)
+  × (val l.a_min ≡ 𝟘)
+  × Stands g.a_max r l.a_max (If full free) close
+  × Stands g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g'
+  ⊎ free g'))) (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited g.a_max r g'
+  ⊎ close g'))
+abbrev pub Given-plain : Bool → (v : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Given-plain full v a r s e t l =
+  (l.j_max ≡ inf false)
+  × (val l.v_min ≡ 𝟘)
+  × (val l.a_min ≡ 𝟘)
+  × (val l.a_max ≡ a)
+  × Stands v r l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a))) (Speed-close (val s.v) (val
+  e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a))
+abbrev pub larger-of : Float → Float → Float
+larger-of x y =
+  cond (lt x y) y x
+abbrev pub Given-jerk-sides : Bool → input-Limits → (low fall : Float) → (r : ℚ) → one_check-State →
+  one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-jerk-sides full g low fall r s e t l =
+  let j =
+  val g.j_max in
+  let v =
+  larger-of g.v_max low in
+  let a =
+  larger-of g.a_max fall in
+  let free =
+  Rate-free (val s.a) (val e.a) j t v (r * r) in
+  let close =
+  Rate-close (val s.a) (val e.a) j t v (r * r) in
+  let free-speed =
+  Speed-free (val s.v) (val e.v) t (λ g'. Limited a r g'
+  ⊎ free g') in
+  let close-speed =
+  Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited a r g'
+  ⊎ close g') in
+  (l.j_max ≡ g.j_max)
+  × Stands g.a_max r l.a_max (If full free) close
+  × Stands fall r (neg l.a_min) (If full free) close
+  × Stands g.v_max (r * r) l.v_max (If full free-speed) close-speed
+  × Stands low (r * r) (neg l.v_min) (If full free-speed) close-speed
+abbrev pub Given-plain-sides : Bool → (v low : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ
+  ) → one_check-Limits → Type 0
+Given-plain-sides full v low a r s e t l =
+  let free =
+  If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) in
+  let close =
+  Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
+  (l.j_max ≡ inf false)
+  × (val (neg l.a_min) ≡ val l.a_max)
+  × (val l.a_max ≡ a)
+  × Stands v r l.v_max free close
+  × Stands low r (neg l.v_min) free close
+abbrev pub Instead : input-Limits → one_check-Limits → Type 0
+Instead x y =
+  ((IsFinite x.v_max
+  × (y.v_max ≡ x.v_max))
+  ⊎ (x.v_max ≡ inf false))
+  × ((IsFinite x.a_max
+  × (y.a_max ≡ x.a_max))
+  ⊎ (x.a_max ≡ inf false))
+  × (y.j_max ≡ x.j_max)
+  × (val y.v_min ≡ 𝟘)
+  × (val y.a_min ≡ 𝟘)
+  × Limit y.v_max
+  × Limit y.a_max
+abbrev pub downs : input-Limits → input-Limits
+downs l =
+  record { v_max =
+  other-limit l.v_min l.v_max; a_max =
+  other-limit l.a_min l.a_max; j_max =
+  l.j_max; v_min =
+  of_bits binary64 0; a_min =
+  of_bits binary64 0; }
+abbrev pub wide : input-Limits → input-Limits
+wide l =
+  record { v_max =
+  larger-of l.v_max (downs l) .v_max; a_max =
+  larger-of l.a_max (downs l) .a_max; j_max =
+  l.j_max; v_min =
+  l.v_min; a_min =
+  l.a_min; }
+abbrev pub Instead-one : (x y : Float) → Type 0
+Instead-one x y =
+  ((IsFinite x
+  × (y ≡ x))
+  ⊎ (x ≡ inf false))
+  × Limit y
+abbrev pub Instead-sides : input-Limits → one_check-Limits → Type 0
+Instead-sides x y =
+  Instead-one x.v_max y.v_max
+  × Instead-one x.a_max y.a_max
+  × Instead-one (downs x) .v_max (neg y.v_min)
+  × Instead-one (downs x) .a_max (neg y.a_min)
+  × (y.j_max ≡ x.j_max)
+abbrev pub Allowed-sides : input-Limits → Type 0
+Allowed-sides l =
+  (Allowed l.v_max
+  × Allowed l.a_max)
+  × (Allowed (downs l) .v_max
+  × Allowed (downs l) .a_max)
+abbrev pub Ordinary-ends : one_check-State → one_check-State → Type 0
+Ordinary-ends s e =
+  Ordinary s.v
+  × Ordinary e.v
+  × Ordinary s.a
+  × Ordinary e.a
+abbrev pub Reached-speed : one_check-State → one_check-State → (a turn t v : Float) → Type 0
+Reached-speed s e a turn t v =
+  (r : Float)
+  × Reaches s.v e.v a t r
+  × (val r ≤ val v)
+  × ((v ≡ turn)
+  ⊎ (v ≡ r))
+  × Modest v
+abbrev pub Reached-jerk : one_check-State → one_check-State → input-Limits → Float → Float
+  × Float → Type 0
+Reached-jerk s e l t (a, v) =
+  (n turn : Float)
+  × Climbs s.a e.a l.j_max l.v_max t n
+  × ((a ≡ n)
+  ⊎ ((a ≡ l.a_max)
+  × IsFinite l.a_max))
+  × Modest a
+  × Turning-up s.v e.v s.a e.a l.j_max turn
+  × Reached-speed s e a turn t v
+abbrev pub Reached-plain : one_check-State → one_check-State → input-Limits → Float → Float
+  × Float → Type 0
+Reached-plain s e l t (a, v) =
+  (a ≡ l.a_max)
+  × ((turn : Float)
+  × ((val turn ≡ size (val s.v))
+  ⊎ (val turn ≡ size (val e.v)))
+  × Reached-speed s e a turn t v)
 abbrev pub Limits-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits
   → Type 0
 Limits-jerk i r s e t l =
@@ -3539,7 +3741,7 @@ Limits-plain i r c s e t l =
   × (val l.a_min ≡ 𝟘)
   × (val l.a_max ≡ a)
   × Stands (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) (
-  Speed-close (val s.v) (val e.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a))
+  Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a))
 abbrev pub Ramp-words : input-Control → input-Input → (w w0 w1 w2 : ℕ) → sample-Trajectory → Bool → Type 0
 Ramp-words Position i w w0 w1 w2 tr down =
   Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v

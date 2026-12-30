@@ -1,0 +1,140 @@
+-- No arrival that leaves the whole joints time is before that of the planner.
+from RattleGenerated.Prelude use ThisTarget
+mod Soonest ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.fast.specs.Clause use later, table
+from Rattle.fast.specs.Group use Is-time, Read, Saves
+from Rattle.fast.specs.Paced use Kind, Last-until, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, unwaited
+from Rattle.fast.types use plain-Joint
+from Rattle.group_motion.crate.proofs.Arriving use lift, same-wait
+from Rattle.group_motion.crate.proofs.Found use elem-at
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.specs use Answered, chosen, Waits-fit
+from Rattle.group_motion.specs.Asked use Waits-for
+from Rattle.group_motion.types use quick-Answers, quick-Kind, quick-When
+from Rattle.pairs.specs use exact, Pair
+from RattleFloats.Ieee use Float
+use RattleFloats.Proofs.Real as R
+from RattleFloats.Proofs.Real use rat_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, replicate
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+from Rattle.fast.specs.LeastTime.Contract use real
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌≤◌
+from std.Bool use false≢true, true≢false
+from std.Logic use inl, inr, Lift
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- Arrivals at s that the pace allows and that leave each joint time.
+abbrev pub Not-before : quick-When → List Pair → (n : ℕ) → (ℕ → Kind) → Float → Type 1
+Not-before w ws n q t =
+    (s : Float) (k : ℕ) → Is-time s → On-pace w.beat k s
+    → ((i : ℕ) → i <ₙ n → (d : Float) × Lift {0, 1} (Left-for ws i s d) × Mixed-Reaches table (real (val d)) (q i)) → real (val t) ≤ℝ later (real (val s))
+
+-- What an answer says of earlier arrivals.
+pub not-before : (w : quick-When) (kind : quick-Kind) (xs : List plain-Joint) (out : quick-Answers) (wide : Bool) (t : Float) → (it : Answered w kind xs out wide t)
+    → (q : ℕ → Kind) × Read Mixed-Wants xs q × Not-before w it.0 (length xs) q t
+not-before w kind xs out false t (ws, for, (used, ms, places, same, good)) =
+    let (_, _, _, _, _, (q, reads, _, last)) = good in
+    subst (λ xs. (q : ℕ → Kind) × Read Mixed-Wants xs q × Not-before w ws (length xs) q t) same.lower (q, reads, last)
+not-before w kind xs out true t (ws, for, (used, ms, places, (_, _, _, _, (first, t1, c, good, saves)), better)) =
+    let (_, _, _, time, _, (q, reads, _, last)) = good in
+    let (_, _, _, time', _, _) = better in
+    (q, reads, λ s k s-time s-on all. R.≤_trans _ _ _ (rat_mono _ _ (lin (saves & time'.1) (reify atom) unfold follows in tt)) (last s k s-time s-on all))
+
+-- ---- Some of the joints
+
+pub flag : List Bool → ℕ → Bool
+flag [] n = false
+flag (b ∷ bs) zero = b
+flag (b ∷ bs) (suc n) = flag bs n
+
+-- How many flags are up before the place n.
+pub rank : List Bool → ℕ → ℕ
+rank [] n = 0
+rank (b ∷ bs) zero = 0
+rank (b ∷ bs) (suc n) = cond b (suc (rank bs n)) (rank bs n)
+
+pub up-at : {A : Type 0} (bs : List Bool) (xs : List A) (n : ℕ) (x : A) → flag bs n ≡ true → get_elem? xs n ≡ Some x → get_elem? (chosen bs xs) (rank bs n) ≡ Some x
+unfolding flag rank
+up-at [] xs n x up at = absurd (false≢true up)
+up-at (b ∷ bs) [] n x up at = absurd (none-ne-some _ at)
+up-at (true ∷ bs) (y ∷ ys) zero x up at = at
+up-at (false ∷ bs) (y ∷ ys) zero x up at = absurd (false≢true up)
+up-at (true ∷ bs) (y ∷ ys) (suc n) x up at = up-at bs ys n x up at
+up-at (false ∷ bs) (y ∷ ys) (suc n) x up at = up-at bs ys n x up at
+
+-- Where the joint of number m among them stands.
+pub place-of : {A : Type 0} (bs : List Bool) (xs : List A) (m : ℕ) (x : A) → get_elem? (chosen bs xs) m ≡ Some x → (n : ℕ) × (flag bs n ≡ true) × (rank bs n ≡ m) × (get_elem? xs n ≡ Some x)
+unfolding flag rank
+place-of [] xs m x at = absurd (none-ne-some _ at)
+place-of (b ∷ bs) [] m x at = absurd (none-ne-some _ at)
+place-of (true ∷ bs) (y ∷ ys) zero x at = (0, refl, refl, at)
+place-of (true ∷ bs) (y ∷ ys) (suc m) x at = let (n, up, r, at') = place-of bs ys m x at in (suc n, up, ap suc r, at')
+place-of (false ∷ bs) (y ∷ ys) m x at = let (n, up, r, at') = place-of bs ys m x at in (suc n, up, r, at')
+
+pub flag-at : (bs : List Bool) (n : ℕ) → n <ₙ length bs → get_elem? bs n ≡ Some (flag bs n)
+unfolding flag
+flag-at [] n h = absurd (omega only (h))
+flag-at (b ∷ bs) zero h = refl
+flag-at (b ∷ bs) (suc n) h = flag-at bs n omega
+
+pub fewer : {A : Type 0} (bs : List Bool) (xs : List A) → length (chosen bs xs) ≤ₙ length xs
+fewer [] xs = omega
+fewer (b ∷ bs) [] = omega
+fewer (true ∷ bs) (x ∷ xs) = let it = fewer bs xs in omega only (it)
+fewer (false ∷ bs) (x ∷ xs) = let it = fewer bs xs in omega only (it)
+
+-- If all are chosen, all flags are up.
+pub all-up : {A : Type 0} (bs : List Bool) (xs : List A) → length (chosen bs xs) ≡ length xs → (n : ℕ) → n <ₙ length xs → flag bs n ≡ true
+unfolding flag
+all-up [] xs same n h = absurd (omega only (same, h))
+all-up (b ∷ bs) [] same n h = absurd (omega only (h))
+all-up (true ∷ bs) (x ∷ xs) same zero h = refl
+all-up (true ∷ bs) (x ∷ xs) same (suc n) h = all-up bs xs (omega only (same)) n omega
+all-up (false ∷ bs) (x ∷ xs) same n h = absurd (let it = fewer bs xs in omega only (it, same))
+
+pub waits-long : (w : quick-When) (ws : List Pair) → Waits-for w ws → length ws ≡ length w.waits
+unfolding replicate
+waits-long w ws (inl is) = ap length is
+waits-long w ws (inr (_, is)) = ap length is ∙ as-long (length w.waits)
+  where
+    as-long : (n : ℕ) → length (unwaited n) ≡ n
+    as-long zero = refl
+    as-long (suc n) = ap suc (as-long n)
+
+-- The answer for the chosen joints alone counts for all.
+pub alone-counts : (w w' : quick-When) (kind : quick-Kind) (xs : List plain-Joint) (bs : List Bool) (out : quick-Answers) (wide : Bool) (t : Float) (ws : List Pair) (q0 : ℕ → Kind)
+    → Waits-fit w kind (length xs) → Waits-for w ws → (w'.beat ≡ w.beat) → (w'.waits ≡ chosen bs w.waits) → Waits-fit w' kind (length (chosen bs xs))
+    → Read Mixed-Wants xs q0 → Answered w' kind (chosen bs xs) out wide t
+    → (q : ℕ → Kind) × Read Mixed-Wants xs q
+      × ((s : Float) (k : ℕ) → Is-time s → On-pace w.beat k s
+         → ((n : ℕ) → n <ₙ length xs → flag bs n ≡ true → (d : Float) × Lift {0, 1} (Left-for ws n s d) × Mixed-Reaches table (real (val d)) (q n)) → real (val t) ≤ℝ later (real (val s)))
+alone-counts w w' kind xs bs out wide t ws q0 fit for beat-is waits-is fit' reads0 answer =
+    let (q', reads', last) = not-before w' kind (chosen bs xs) out wide t answer in
+    let q : ℕ → Kind = λ n. cond (flag bs n) (q' (rank bs n)) (q0 n) in
+    (q,
+     (λ n x at. pick (λ up. reads' (rank bs n) x (up-at bs xs n x up at)) (reads0 n x at) (flag bs n) refl),
+     λ s k s-time s-on all. last s k s-time (subst (λ b. On-pace b k s) (sym beat-is) s-on) (λ m below.
+       let (x, at-x) = elem-at (chosen bs xs) m below in
+       let (n, up, rank-is, at) = place-of bs xs m x at-x in
+       let short = within xs n x at in
+       let (d, left, reach) = all n short up in
+       let (u, at-u, until) = left.lower in
+       let (v, at-v) = elem-at w.waits n (subst (λ m. n <ₙ m) (sym fit.0) short) in
+       let u-is = same-wait w kind (length xs) ws fit for n v u at-v at-u in
+       let at-v' : get_elem? w'.waits m ≡ Some v = ap (λ ws. get_elem? ws m) waits-is ∙ ap (λ m. get_elem? (chosen bs w.waits) m) (sym rank-is) ∙ up-at bs w.waits n v up at-v in
+       let (u', at-u') = elem-at answer.0 m (subst (λ n. m <ₙ n) (sym (waits-long w' answer.0 answer.1 ∙ fit'.0)) below) in
+       let u'-is = same-wait w' kind (length (chosen bs xs)) answer.0 fit' answer.1 m v u' at-v' at-u' in
+       (d, lift (u', at-u', subst (λ e. Last-until (val s - e) d) (u-is ∙ sym u'-is) until),
+        subst (λ q. Mixed-Reaches table (real (val d)) q) (ap (λ b. cond b (q' (rank bs n)) (q0 n)) up ∙ ap q' rank-is) reach)))
+  where
+    pick : {n : ℕ} {x : plain-Joint} {q1 q2 : Kind} → (flag bs n ≡ true → Mixed-Wants x q1) → Mixed-Wants x q2 → (b : Bool) → flag bs n ≡ b → Mixed-Wants x (cond b q1 q2)
+    pick a b true h = a h
+    pick a b false h = b

@@ -261,14 +261,14 @@ use crate::why;
   &mut f64) -> u32
   where l >= 1, logic l
   ensures answers
-    { result ≡ 0 → specs.Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    { result ≡ 0 → specs.Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new 0 }
   ensures declines { result ≢ 0 → specs.Declines result }
 #[total] pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64, tries: &
   mut u32) -> u32
   where l >= 1, logic l
   ensures answers
     { result ≡ 0 → specs.Group-Answers-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now
-  out.new cycles.new }
+  out.new cycles.new tries.new }
   ensures declines { result ≢ 0 → specs.Declines result }
 #[total] pub fn plan_group<level l>(joints: &[Joint], out: &mut [Move]) -> u32
   where l >= 1, logic l
@@ -792,13 +792,13 @@ impl<level l> Checks<l> for Near
   Either], cycles: &mut f64, tries: &mut u32) -> u32
   where l >= 1, logic l
   ensures answers
-    { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new tries.new }
   ensures declines { result ≢ 0 → specs.Declines result }
 #[inline(never)] #[total] pub fn plan_many<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [
   Near], other: &mut [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,) -> u32
   where l >= 1, logic l
   ensures answers
-    { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new tries.new }
   ensures declines { result ≢ 0 → specs.Declines result }
 #[total] pub fn jerky(x: &Either) -> Move
 #[total] pub fn turning(x: &Either) -> Turn
@@ -1420,14 +1420,14 @@ use crate::why;
   &mut f64) -> u32
   where l >= 1, logic l
   ensures answers
-    { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new 0 }
   ensures declines { result ≢ 0 → specs.Declines result }
 #[total] pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64, tries: &
   mut u32) -> u32
   where l >= 1, logic l
   ensures answers
     { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now
-  out.new cycles.new }
+  out.new cycles.new tries.new }
   ensures declines { result ≢ 0 → specs.Declines result }
 #[total] pub fn plan_group<level l>(joints: &[Joint], out: &mut [Turn]) -> u32
   where l >= 1, logic l
@@ -8123,6 +8123,7 @@ from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg, fl_error_in_binade, s
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, fl, step, val
 from RattleSep.Proofs.Floats use rounded_same
+from reals.Rational.RatLaws use mul-inv
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
 from reals.Rational.RatLaws use nat-add, nat-mul, ℚ_algebra
 use Prim.Native.Nat as N
@@ -8229,6 +8230,21 @@ mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where pub added : cano
   fl_error_units binary64 z units in
   (good, rw value (both _ _ (lin up (reify atom) unfold follows in
   tt) (lin down (reify atom) unfold follows in
+  tt))) pub plain_sum : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → abs (val x
+  + val y) ≤ power 1000 → Good r
+  × (abs (val r - (val x + val y)) ≤ u * abs (val x + val y)) plain_sum is most =
+  let it =
+  add_good x y X Y (more _ most) in
+  let (good, value) =
+  subst (λ z. Good z
+  × (val z ≡ fl binary64 (val x + val y))) (sym (settled r _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand
+  y Y)) it.0)) it in
+  let units =
+  Multiple-add binary64 0 (val x) (val y) (val_units binary64 x X.1 X.0) (val_units binary64 y Y.1 Y.0) in
+  let (up, down) =
+  fl_error_units binary64 (val x + val y) units in
+  (good, rw value (both _ _ (lin up (reify atom) unfold follows in
+  tt) (lin down (reify atom) unfold follows in
   tt))) pub subtracted_is : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → 𝟘 ≤ val
   x → 𝟘 ≤ val y → IsFinite r
   × (val r ≡ fl binary64 (val x - val y)) subtracted_is is x0 y0 =
@@ -8247,11 +8263,33 @@ mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where pub added : cano
   value) pub multiplied : canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y) → abs (val
   x * val y) ≤ power 1000 → Rounds r (val x * val y) multiplied is most =
   gives r _ _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) (mul_good x y X Y (more _ most)) pub
-  divided : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y) → ¬ (val y ≡ 𝟘) → abs (
-  val x / val y) ≤ power 1000 → Rounds r (val x / val y) divided is nonzero most =
+  divided_far : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y) → ¬ (val y ≡ 𝟘) → abs
+  (val x / val y) ≤ nat (2 ^ 1020) → Rounds r (val x / val y) divided_far is nonzero most =
   let (finite, value) =
-  div_val binary64 x y X.0 Y.0 nonzero (in_range _ (more _ most)) in
+  div_val binary64 x y X.0 Y.0 nonzero (in_range _ most) in
   gives r _ _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) ((finite, div-fits binary64 x y), value)
+  pub divided : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y) → ¬ (val y ≡ 𝟘) → abs
+  (val x / val y) ≤ power 1000 → Rounds r (val x / val y) divided is nonzero most =
+  divided_far is nonzero (more _ most)
+pub divided_by_one : (x y r : Float) → Good x → Good y → val y ≡ nat 1 → canonicalize r ≡ F.div binary64 (
+  rounded binary64 x) (rounded binary64 y) → IsFinite r
+divided_by_one x y r X Y one is =
+  let some : ¬ (val y ≡ 𝟘) =
+  λ e. no_one (lin (one & e) (reify atom) unfold follows in
+  tt) in
+  let same : val x / val y ≡ val x =
+  lin (multiple (val x / val y) one & multiple (val x) (mul-inv (val y) some)) (reify atom) unfold follows in
+  tt in
+  let (low, high) =
+  Good_in_range x X in
+  let (finite, _) =
+  div_val binary64 x y X.0 Y.0 some (lin (low & same) (reify atom) unfold follows in
+  tt, lin (high & same) (reify atom) unfold follows in
+  tt) in
+  subst IsFinite (sym (settled r _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) (finite, div-fits
+  binary64 x y))) finite where no_one : nat 1 ≤ 𝟘 → ⊥ no_one h =
+  lin h (reify atom) unfold follows in
+  tt
 pub divided_low : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.div binary64 (rounded binary64 x) (
   rounded binary64 y) → ¬ (val y ≡ 𝟘) → abs (val x / val y) ≤ power 1000 → 𝟘 ≤ val x / val y → 𝟘 ≤ val r
 divided_low x y r X Y is nonzero most low =
@@ -28082,7 +28120,7 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ, ◌≤◌ as ◌≤ℕ◌, 
 from native.List use get_elem?, replicate
 from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ⊤, ◌≡◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, length, List, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window, Within
 use Rattle.fast.specs.Directed as D
@@ -28172,16 +28210,17 @@ Together-on { Q =
   × NoLater-on Reach pace waits (length joints) q (real (val t)))
 abbrev pub Raised-joint : plain-Joint → plain-Joint → Type 0
 Raised-joint x y =
-  Widened x y
+  (Widened x y
+  × (Equal-limits x.limits
+  ⊎ ((val x.limits.v_min ≡ Q.𝟘)
+  × (val x.limits.a_min ≡ Q.𝟘))))
   ⊎ ((¬ (Equal-limits x.limits))
   × (y ≡ x))
 abbrev pub Answered-on : { M : Type 0 } → (List plain-Joint → List M → (t c : Float) → Type 1) → List Pair →
-  List plain-Joint → List M → Float → Type 1
+  List plain-Joint → List M → Float → (tries : ℕ) → Type 1
 Answered-on { M =
-  M } Good waits joints moves c =
-  ((t : Float)
-  × Good joints moves t c)
-  ⊎ (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘)
+  M } Good waits joints moves c tries =
+  cond (eqb tries 2) (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘)
   × ((first : List M)
   × (t t' c' : Float)
   × (raised : List plain-Joint)
@@ -28191,13 +28230,14 @@ Answered-on { M =
   × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y
   )
   × Good raised moves t' c
-  × Saves t t'))
+  × Saves t t')) ((t : Float)
+  × Good joints moves t c)
 abbrev pub Group-on : Window → pace-Pace → List Pair → List plain-Joint → List group_check-Move → (t c : Float
   ) → Type 1
 Group-on W =
   Together-on Wants (Reaches W) (Drives-with (Lands-window W))
 abbrev pub Group-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List group_check-Move → Float
-  → Type 1
+  → ℕ → Type 1
 Group-Answers-on W pace waits =
   Answered-on (Group-on W pace waits) waits
 abbrev pub Plain-Place : Window → Plain-Ask → (miss row : ℚ) → Type 0
@@ -28209,7 +28249,7 @@ abbrev pub Plain-Group-on : Window → pace-Pace → List Pair → List plain-Jo
 Plain-Group-on W =
   Together-on Plain-Wants (Plain-Reaches W) (Plain-Drives-with (Plain-Place W))
 abbrev pub Plain-Group-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn →
-  Float → Type 1
+  Float → ℕ → Type 1
 Plain-Group-Answers-on W pace waits =
   Answered-on (Plain-Group-on W pace waits) waits
 abbrev pub At-once : List Pair → ℕ → Type 0
@@ -28312,8 +28352,8 @@ abbrev pub Mixed-on : Window → pace-Pace → List Pair → List plain-Joint �
   Type 1
 Mixed-on W =
   Together-on Mixed-Wants (Mixed-Reaches W) (Mixed-Drives W)
-abbrev pub Mixed-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → Float →
-  Type 1
+abbrev pub Mixed-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → Float → ℕ
+  → Type 1
 Mixed-Answers-on W pace waits =
   Answered-on (Mixed-on W pace waits) waits
 abbrev pub ended : ℕ → Float → ℚ

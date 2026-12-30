@@ -23,19 +23,21 @@ from Rattle.motion.crate.needs use
 from Rattle.motion.crate.proofs.Floats use word
 from Rattle.motion.crate.proofs.Reaching use greater
 from Rattle.motion.crate.proofs.Sizing use
-    allowed-of, as-limit, eightfold, halved-most, modest-bound, modest-reach, modest-turn, not-both, ok-injective, rate, speed, taken, taken-bound, told-ends, Told-ends, within-time
+    allowed-of, eightfold, halved-most, modest-bound, modest-reach, modest-turn, not-both, ok-injective, rate, speed, taken, taken-bound, told-ends, Told-ends, within-time
 from Rattle.motion.crate.proofs.Moderate use below-top, sided-ends
 from Rattle.motion.crate.proofs.Units use one-unit
 from Rattle.motion.crate.proofs.Wider use from-T, is-true
 from Rattle.motion.crate.proofs.WiderSides use larger-one
 from Rattle.motion.specs use Finite, Limit as Word-limit, sign-bit, value, zero?
 from Rattle.motion.specs.Apart use Found-sides, Held-sides, Keeps-sided, larger-of, Limits-jerk-sides, low-rate, low-speed, Shrunk-sides, Smooth-sides
+from Rattle.motion.crate.proofs.Directions use larger-shrinks
+from Rattle.motion.specs.Lemmas.Allowing use as-limit
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is, limit-room, size-finite
 from Rattle.motion.specs.Lemmas.Kinds use word-is
 from Rattle.motion.specs.Lemmas.Words use either, negated, zero-of, zero-word
 from Rattle.motion.specs.Rules use Placed
-from Rattle.motion.specs.Seen use Allowed, Does, Halved, Modest, Tight, Under, Limited, Rate-close, Rate-free, Sees-jerk, Serves-both, Shrinks, Speed-close, Speed-free, Stands, Taken-both, Words-jerk
+from Rattle.motion.specs.Seen use Allowed, Allowed-sides, downs, Shrunk-jerk, Does, Halved, Modest, Tight, Under, Limited, Rate-close, Rate-free, Sees-jerk, Serves-both, Shrinks, Speed-close, Speed-free, Stands, Taken-both, Words-jerk
 from Rattle.motion.specs.Sides use low, v-low
 from Rattle.motion.types use
     AccelerationLimit, input-Limits, CurrentAcceleration, CurrentPosition, input-Input, JerkLimit, Position, sample-Trajectory, SpeedLimit, TargetAcceleration, TargetPosition
@@ -90,7 +92,7 @@ checked-turned-returns-clause-found k q is = elim k.after-match-plan.branch [
       let planned = w.plan-then-plan-eq3.ensures.planned q (sym w.value-is ∙ is) in
       let (S, _, _, _, _, taken) = served-sides _ _ _ q planned in
       let m = w.wider_sides in
-      (m.result, ((m.range-v_max.0, m.range-a_max.0, m.range-j_max.0), m.range-v_min.0, m.range-a_min.0, inr (m.ensures.raised k.requires taken S.1 S.2), k.requires), planned)
+      (m.result, ((m.range-v_max.0, m.range-a_max.0, m.range-j_max.0), m.range-v_min.0, m.range-a_min.0, inr (m.ensures.raised k.requires taken S.1 (λ _. S.2)), k.requires), planned)
     | inr w ↦
       let R = k.ranges in
       (k.args.limits.now, ((R.limits-v_max.0, R.limits-a_max.0, R.limits-j_max.0), R.limits-v_min.0, R.limits-a_min.0, inl refl, k.requires), k.plan.ensures.planned q (sym w.value-is ∙ is))
@@ -254,47 +256,6 @@ none-over (fin _ _ _) _ = refl
 none-over (inf _) none = absurd none
 none-over (nan _ _ _) none = absurd none
 
--- The larger one of two limits in units is that of the two given ones.
-larger-shrinks : (c : ℚ) (gx gy x y : Float) → nat 1 ≤ c → Limit gx → Limit gy → Shrinks c gx x → Shrinks c gy y → Shrinks c (larger-of gx gy) (larger-of x y)
-larger-shrinks c gx gy x y c1 X' Y' sx sy =
-    let (G, x-most, y-most, _) = larger-one gx gy (larger-of gx gy) refl X'.0 Y'.0 in
-    elim sx [
-      | inr (e, far) ↦ elim sy [
-        | inr (e', _) ↦ subst (λ x. Shrinks c (larger-of gx gy) (larger-of x y)) (sym e)
-            (subst (λ y. Shrinks c (larger-of gx gy) (larger-of (inf false) y)) (sym e') (inr (refl, inr (G, past gx X' far x-most))))
-        | inl (_, L, _) ↦ subst (λ x. Shrinks c (larger-of gx gy) (larger-of x y)) (sym e)
-            (subst (λ b. Shrinks c (larger-of gx gy) (cond b y (inf false))) (sym (none-over y L.0)) (inr (refl, inr (G, past gx X' far x-most))))
-      ]
-      | inl (_, L, is) ↦ elim sy [
-        | inr (e', far) ↦ subst (λ y. Shrinks c (larger-of gx gy) (larger-of x y)) (sym e')
-            (subst (λ b. Shrinks c (larger-of gx gy) (cond b (inf false) x)) (sym (over-all x L.0)) (inr (refl, inr (G, past gy Y' far y-most))))
-        | inl (_, M, is') ↦ either-way L is M is' (lt gx gy) refl
-      ]
-    ]
-  where
-    c0 : 𝟘 ≤ c
-    c0 = lin c1 (reify atom) unfold follows in tt
-    past : (g : Float) → Limit g → (g ≡ inf false) ⊎ (IsFinite g × (nat 1000000000 ≤ c * val g)) → val g ≤ val (larger-of gx gy) → nat 1000000000 ≤ c * val (larger-of gx gy)
-    past g L (inl e) _ = absurd (not-both g L.0 e)
-    past g L (inr (_, far)) most = lin (far & most ✕ c0) (reify atom) unfold follows in tt
-    -- c is at least 1, so that it can be taken away.
-    cancel : (a b : ℚ) → c * a ≤ c * b → a ≤ b
-    cancel a b h = elim (≤_dec a b) [
-        | inl it ↦ it
-        | inr no' ↦
-          let gap : 𝟘 ≤ a - b = lin (total _ _ no') (reify atom) unfold follows in tt in
-          lin (h & gap ✕ c1) (reify atom) unfold follows in tt
-      ]
-    either-way : Limit x → val x ≡ c * val gx → Limit y → val y ≡ c * val gy → (b : Bool) → lt gx gy ≡ b → Shrinks c (larger-of gx gy) (larger-of x y)
-    either-way L is M is' true h =
-        let up = (lt_iff gx gy X'.0 Y'.0).0 (is-true h) in
-        let same : lt x y ≡ true = from-T _ ((lt_iff x y L.0 M.0).1 (λ back. up (cancel (val gy) (val gx) (lin (back & is & is') (reify atom) unfold follows in tt)))) in
-        subst (λ b. Shrinks c (cond b gy gx) (larger-of x y)) (sym h) (subst (λ b. Shrinks c gy (cond b y x)) (sym same) (inl (Y'.0, M, is')))
-    either-way L is M is' false h =
-        let back : val gy ≤ val gx = stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff gx gy X'.0 Y'.0).1 no'))) in
-        let same : lt x y ≡ false = is-false _ (λ h'. (lt_iff x y L.0 M.0).0 (is-true h') (lin (back ✕ c0 & is & is') (reify atom) unfold follows in tt)) in
-        subst (λ b. Shrinks c (cond b gy gx) (larger-of x y)) (sym h) (subst (λ b. Shrinks c gx (cond b y x)) (sym same) (inl (X'.0, L, is)))
-
 -- The numbers that the program puts in place of the limits.
 Placed-limits : (x y : Float) → Type 0
 Placed-limits x y = Limit y × Under x y
@@ -310,9 +271,13 @@ sized-limits i k l ((_, _, _, _, J), _, _) (SV, SA, SVl, SAl, j-is) =
     (allowed-of _ _ _ SV, allowed-of _ _ _ SVl, allowed-of _ _ _ SA, allowed-of _ _ _ SAl, subst Limit (sym j-is) J)
 
 shrunk-by : (i : input-Input) (k : ℕ) (unit : Float) (l : input-Limits) → Read-sides i → Halved unit k
-    → ((k : ℕ) → Halved unit k → Allowed i.limits.v_max → Allowed i.limits.a_max → Allowed (low-speed i.limits) → Allowed (low-rate i.limits) → i.limits.j_max ≢ inf false
-       → Shrunk-sides (nat (2 ^ k)) i.limits l) → Shrunk-sides (nat (2 ^ k)) i.limits l
-shrunk-by i k unit l ((V, Vl, A, Al, J), _, _) halved made = made k halved (inl V) (inl A) (inl Vl) (inl Al) (λ e. not-both _ J.0 e)
+    → ((k : ℕ) → Halved unit k → Allowed-sides i.limits → i.limits.j_max ≢ inf false → Shrunk-jerk (nat (2 ^ k)) i.limits l × Shrunk-jerk (nat (2 ^ k)) (downs i.limits) (downs l))
+    → ((k : ℕ) → Halved unit k → Allowed-sides i.limits → (eq l.v_min (of_bits binary64 0) ≡ false) × (eq l.a_min (of_bits binary64 0) ≡ false)) → Shrunk-sides (nat (2 ^ k)) i.limits l
+shrunk-by i k unit l ((V, Vl, A, Al, J), _, _) halved made two =
+    let all : Allowed-sides i.limits = ((inl V, inl A), (inl Vl, inl Al)) in
+    let ((v, a, j), (v', a', _)) = made k halved all (λ e. not-both _ J.0 e) in
+    let (v-two, a-two) = two k halved all in
+    (v, a, subst (Shrinks _ _) (ap (λ b. cond b l.v_max (fneg l.v_min)) v-two) v', subst (Shrinks _ _) (ap (λ b. cond b l.a_max (fneg l.a_min)) a-two) a', j)
 
 pub checked-sizing_sides-turned-q-requires {𝓁} : checked-sizing_sides-turned-q-requires-goal {𝓁}
 checked-sizing_sides-turned-q-requires k =
@@ -322,7 +287,7 @@ checked-sizing_sides-turned-q-requires k =
           (R.input-limits-v_max.0, R.input-limits-v_min.0, R.input-limits-a_max.0, R.input-limits-a_min.0, R.input-limits-j_max.0) in
     let (n, halved) = k.requires.unit in
     let l = k.shrunk_sides-l.result in
-    let (V, Vl, A, Al, J) = sized-limits i n l read (shrunk-by i n k.args.unit l read halved k.shrunk_sides-l.ensures.value) in
+    let (V, Vl, A, Al, J) = sized-limits i n l read (shrunk-by i n k.args.unit l read halved k.shrunk_sides-l.ensures.jerk k.shrunk_sides-l.ensures.two) in
     serves-of _ _ _ _ _ (k.instead.ensures.value V).0 (k.instead-2.ensures.value Vl).0 (k.instead-3.ensures.value A).0 (k.instead-4.ensures.value Al).0 (inl J)
 
 -- `Limits-jerk-sides` for the numbers, with the jerk limit apart.
@@ -355,7 +320,7 @@ checked-sizing_sides-returns known q is fits =
     let r1 = nat_mono 1 (2 ^ k) (pow_pos k) in
     let rr1 : nat 1 ≤ r * r = lin (r1 ✕ r1 & r1) (reify atom) unfold follows in tt in
     let l = known.shrunk_sides-l.result in
-    let S' = shrunk-by i k known.args.unit l read halved known.shrunk_sides-l.ensures.value in
+    let S' = shrunk-by i k known.args.unit l read halved known.shrunk_sides-l.ensures.jerk known.shrunk_sides-l.ensures.two in
     let (AV, AVl, AA, AAl, J') = sized-limits i k l read S' in
     let (SV, SA, SVl, SAl, SJ) = S' in
     let low = fneg l.v_min in
@@ -364,8 +329,8 @@ checked-sizing_sides-returns known q is fits =
     let a = known.most-2.result in
     let gv = larger-of g.v_max (low-speed g) in
     let ga = larger-of g.a_max (low-rate g) in
-    let Sv : Shrinks (r * r) gv v = subst (Shrinks (r * r) gv) (sym known.most.ensures.value) (larger-shrinks (r * r) _ _ _ _ rr1 GV GVl SV SVl) in
-    let Sa : Shrinks r ga a = subst (Shrinks r ga) (sym known.most-2.ensures.value) (larger-shrinks r _ _ _ _ r1 GA GAl SA SAl) in
+    let Sv : Shrinks (r * r) gv v = subst (Shrinks (r * r) gv) (sym known.most.ensures.value) (larger-shrinks (r * r) _ _ _ _ rr1 SV SVl) in
+    let Sa : Shrinks r ga a = subst (Shrinks r ga) (sym known.most-2.ensures.value) (larger-shrinks r _ _ _ _ r1 SA SAl) in
     let Av = allowed-of _ _ _ Sv in
     let Aa = allowed-of _ _ _ Sa in
     let plan = known.in_ok-q.field-0 in

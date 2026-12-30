@@ -1,0 +1,393 @@
+-- The limits under which the planner is asked, against those of the request.
+from RattleGenerated.Prelude use ThisTarget
+mod Standing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Clause use Counts, Limit
+from Rattle.fast.specs.Group use Is-time
+from Rattle.fast.specs.Paced use Leaning, Uneven, Jerky, Kind, Mixed-Wants, Smooth
+from Rattle.fast.specs.Lemmas.Floats use both, plain as size-plain, sizes
+from Rattle.fast.specs.PlainSided use Below
+use reals.Rational.Rat as Q
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use ≤_dec, ℚ_algebra
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
+from Rattle.group_motion.crate.needs use quick-in_units-returns-goal, quick-without-returns-goal, quick-plan-loop-i-preserved-goal, quick-without-returns-goal
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Times use at-end, length-end
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.specs use Asked-by, is-placed, plainly, placed, Ready, Serves, Stood, two, Without
+from Rattle.group_motion.specs.Asked use All-limits, Serves-even, Serves-sides, Shrunk-by
+from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, lower-of
+from Rattle.group_motion.types use quick-Asking
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs.Sides use a-low, sided, v-low
+from Rattle.fast.specs.PlainSided use other-limit
+from Rattle.motion.specs.Seen use Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, rate, Shrinks, Shrunk-jerk, Shrunk-plain, Stands, top
+from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
+from Rattle.motion.specs.Seen use Halved
+from Rattle.motion.specs.Lemmas.Settling use size_is
+use Rattle.ramps.specs as R
+from RattleFloats.Ieee use binary64, Float, inf, neg
+use RattleFloats.Ieee as F
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ◌≡◌, ◌≢◌, ◌||◌, ◌⊎◌, ◌∷◌, ◌++◌
+from native.List use get_elem?
+from Rattle.pairs.specs use size
+from native.Rat use total
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use false≢true, true≢false
+from RattleTriples.Tests use T
+from Rattle.motion.specs.Lemmas.Allowing use endless-is, turned-fits
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- A joint that is planned has a jerk limit, or it is asked for without one.
+pub plainly-is : (i : input-Input) → Ready i → ((plainly i ≡ false) × Limit i.limits.j_max) ⊎ ((plainly i ≡ true) × (i.limits.j_max ≡ inf false) × Limit i.limits.a_max)
+plainly-is i (on, _, _, _, _, kind, _, _, _, _) = elim kind [
+    | inl (some, j) ↦ inl (ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) on ∙ some, j)
+    | inr (none, a) ↦ inr (ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) on ∙ ap (λ x. eqb (to_bits x) infinity) none, none, a)
+  ]
+
+position-of : (c : input-Control) → is-placed c ≡ true → c ≡ Position
+position-of Position h = refl
+position-of Velocity h = absurd (false≢true h)
+
+pub no-inf : (x : Float) → IsFinite x → x ≡ inf false → ⊥
+no-inf x X e = subst IsFinite e X
+
+same-rate : (x y : Float) → Limit x → Shrinks (nat 1) x y → Limit y × (val y ≡ val x)
+same-rate x y some (inl (_, Y, is)) = (Y, lin is (reify atom) unfold follows in tt)
+same-rate x y some (inr (_, inl none)) = absurd (no-inf x some.0 none)
+same-rate x y some (inr (_, inr (_, large))) = absurd (some.2 (lin large (reify atom) unfold follows in tt))
+
+-- The limits up and down in units, by the kind of the joint.
+abbrev pub Shrinks-by : input-Input → (r : ℚ) → (g l : input-Limits) → Type 0
+Shrinks-by i r g l = cond (plainly i) (Shrunk-plain r g l) (Shrunk-jerk r g l)
+
+of-kind : (i : input-Input) (r : ℚ) (g l : input-Limits) → Ready i → (¬ (i.limits.j_max ≡ inf false) → Shrunk-jerk r g l) → (i.limits.j_max ≡ inf false → Shrunk-plain r g l) → Shrinks-by i r g l
+of-kind i r g l ready jerk plain = elim (plainly-is i ready) [
+    | inl (e, j) ↦ subst (λ b. cond b (Shrunk-plain r g l) (Shrunk-jerk r g l)) (sym e) (jerk (no-inf i.limits.j_max j.0))
+    | inr (e, none, a) ↦ subst (λ b. cond b (Shrunk-plain r g l) (Shrunk-jerk r g l)) (sym e) (plain none)
+  ]
+
+abbrev Two-sides : input-Input → ℚ → input-Limits → Type 0
+Two-sides i r l = (two l.v_min ≡ true) × (two l.a_min ≡ true) × Shrinks-by i r i.limits l × Shrinks-by i r (downs i.limits) (downs l)
+
+abbrev One-side : input-Input → ℚ → input-Limits → Type 0
+One-side i r l = (l.v_min ≡ from_bits 0) × (l.a_min ≡ from_bits 0) × Shrinks-by i r i.limits l
+
+by-sides : (i : input-Input) (r : ℚ) (l : input-Limits) → sided i ≡ true → Two-sides i r l → Shrunk-by i r l
+by-sides i r l e h = subst (λ b. cond b (Two-sides i r l) (One-side i r l)) (sym e) h
+
+by-one : (i : input-Input) (r : ℚ) (l : input-Limits) → sided i ≡ false → One-side i r l → Shrunk-by i r l
+by-one i r l e h = subst (λ b. cond b (Two-sides i r l) (One-side i r l)) (sym e) h
+
+pub quick-in_units-returns {𝓁} : quick-in_units-returns-goal {𝓁}
+quick-in_units-returns k n halved =
+    let i = k.args.own.now in
+    let r = (2 ^ n) // 1 in
+    let ready = k.requires in
+    elim k.if-sided.branch [
+      | inl w ↦
+        let differ : sided i ≡ true = sym k.sided.ensures.value ∙ w.if-sided.is in
+        let ((V, A), (V', A'), _, _, _) = ready.9.0 differ in
+        let allowed : Allowed-sides i.limits = ((inl V, inl A), (inl V', inl A')) in
+        let twos = w.shrunk_sides.ensures.two n halved allowed in
+        subst (Shrunk-by i r) (sym w.value-is) (by-sides i r w.shrunk_sides.result differ
+          (ap not twos.0, ap not twos.1, of-kind i r i.limits w.shrunk_sides.result ready (λ some. (w.shrunk_sides.ensures.jerk n halved allowed some).0) (λ none. (w.shrunk_sides.ensures.plain n halved allowed none).0),
+           of-kind i r (downs i.limits) (downs w.shrunk_sides.result) ready (λ some. (w.shrunk_sides.ensures.jerk n halved allowed some).1) (λ none. (w.shrunk_sides.ensures.plain n halved allowed none).1)))
+      | inr w ↦
+        let even : sided i ≡ false = sym k.sided.ensures.value ∙ w.if-sided.is in
+        subst (Shrunk-by i r) (sym w.value-is) (by-one i r w.shrunk.result even
+          (w.shrunk.ensures.others.0, w.shrunk.ensures.others.1,
+           of-kind i r i.limits w.shrunk.result ready (λ some. w.shrunk.ensures.jerk n halved ready.3 ready.4 some) (λ none. w.shrunk.ensures.plain n halved ready.3 ready.4 none)))
+    ]
+
+pub quick-plan-loop-i-preserved {𝓁} : quick-plan-loop-i-preserved-goal {𝓁}
+quick-plan-loop-i-preserved k =
+    let few = k.loop-i.invariant.0 in
+    let (many-l, many-x, prepared, limited) = k.loop-i.invariant.1 in
+    let i = k.loop-i.i in
+    let ls = k.loop-i.limits in
+    let l' = k.in_units-l.result in
+    let q = k.asked-q.result in
+    let own = k.element-asked_by.value in
+    let ready = k.requires.ready i own k.element-asked_by.is in
+    let longer : (n : ℕ) → suc n ≡ suc i → suc n ≡ k.i.result = λ n e. omega only (e, k.i.is) in
+    (omega only (k.i.is, k.loop-i-test.is),
+     (ap length k.push.ensures.value ∙ length-end ls l' ∙ longer _ (ap suc many-l),
+     ap length k.push-2.ensures.value ∙ length-end k.loop-i.plain q ∙ longer _ (ap suc many-x),
+     (λ n m a l x at-a at-l at-x halved.
+       elim (at-end ls l' l n (ap (λ xs. get_elem? xs n) (sym k.push.ensures.value) ∙ at-l)) [
+         | inl old-l ↦ elim (at-end k.loop-i.plain q x n (ap (λ xs. get_elem? xs n) (sym k.push-2.ensures.value) ∙ at-x)) [
+           | inl old-x ↦ prepared n m a l x at-a old-l old-x halved
+           | inr (n-is, _) ↦ absurd (let short = within ls n l old-l in omega only (short, n-is, many-l, many-x))
+         ]
+         | inr (n-is, l-is) ↦ elim (at-end k.loop-i.plain q x n (ap (λ xs. get_elem? xs n) (sym k.push-2.ensures.value) ∙ at-x)) [
+           | inl old-x ↦ absurd (let short = within k.loop-i.plain n x old-x in omega only (short, n-is, many-l, many-x))
+           | inr (_, x-is) ↦
+             let a-is : own ≡ a = some-injective _ _ (sym k.element-asked_by.is ∙ ap (λ i. get_elem? k.args.asked_by.now i) (sym (n-is ∙ many-l)) ∙ at-a) in
+             let both' : Shrunk-by own.input (nat (2 ^ m)) l' × Asked-by own.input l' (nat (2 ^ m)) q =
+                   (k.in_units-l.ensures.value m halved, k.asked-q.ensures.value m halved) in
+             subst₂ (λ l x. Shrunk-by a.input (nat (2 ^ m)) l × Asked-by a.input l (nat (2 ^ m)) x) l-is x-is
+               (subst (λ a. Shrunk-by a.input (nat (2 ^ m)) l' × Asked-by a.input l' (nat (2 ^ m)) q) a-is both')
+         ]
+       ]),
+     λ all n l at-l. elim k.after-if-free.branch [
+       | inl w ↦ absurd (true≢false (sym w.value-is ∙ all))
+       | inr w ↦ elim (at-end ls l' l n (ap (λ xs. get_elem? xs n) (sym k.push.ensures.value) ∙ at-l)) [
+         | inl old ↦ limited w.if-free.is n l old
+         | inr (_, l-is) ↦ subst Without l-is (w.without.ensures.value w.if-without.is)
+       ]
+     ]))
+
+-- A limit in units is one that the planner takes, or none.
+allowed : (c : ℚ) (x y : Float) → Shrinks c x y → Allowed y
+allowed c x y (inl (_, some, _)) = inl some
+allowed c x y (inr (none, _)) = inr none
+
+both-allowed : (i : input-Input) (r : ℚ) (g l : input-Limits) → Shrinks-by i r g l → Allowed l.v_max × Allowed l.a_max
+both-allowed i r g l = pick (plainly i)
+  where
+    pick : (b : Bool) → cond b (Shrunk-plain r g l) (Shrunk-jerk r g l) → Allowed l.v_max × Allowed l.a_max
+    pick true (v, a, _) = (allowed _ _ _ v, allowed _ _ _ a)
+    pick false (v, a, _) = (allowed _ _ _ v, allowed _ _ _ a)
+
+-- What is known of the limits l in units: those of a joint whose limits differ are two.
+abbrev pub Unit-limits : input-Input → (r : ℚ) → input-Limits → Type 0
+Unit-limits i r l =
+    ((sided i ≡ true) × ((two l.v_min ≡ true) × (two l.a_min ≡ true)) × Shrinks-by i r i.limits l × Shrinks-by i r (downs i.limits) (downs l) × Allowed-sides l)
+    ⊎ ((sided i ≡ false) × (two l.v_min ≡ false) × (l.v_min ≡ from_bits 0) × (l.a_min ≡ from_bits 0) × Shrinks-by i r i.limits l × (Allowed l.v_max × Allowed l.a_max))
+
+pub unit-limits : (i : input-Input) (r : ℚ) (l : input-Limits) → Shrunk-by i r l → Unit-limits i r l
+unit-limits i r l = pick (sided i) refl
+  where
+    pick : (b : Bool) → sided i ≡ b
+        → cond b ((two l.v_min ≡ true) × (two l.a_min ≡ true) × Shrinks-by i r i.limits l × Shrinks-by i r (downs i.limits) (downs l)) ((l.v_min ≡ from_bits 0) × (l.a_min ≡ from_bits 0) × Shrinks-by i r i.limits l)
+        → Unit-limits i r l
+    pick true differ (two-is, two-is', up, down) = inl (differ, (two-is, two-is'), up, down, (both-allowed i r i.limits l up, both-allowed i r (downs i.limits) (downs l) down))
+    pick false even (v, a, up) = inr (even, ap two v, v, a, up, both-allowed i r i.limits l up)
+
+-- The numbers m stand for the limits l.
+abbrev pub Stands-for : input-Limits → one_check-Limits → Type 0
+Stands-for l m =
+    ((two l.v_min ≡ true) × (two m.v_min ≡ true) × Instead-sides l m × All-limits m)
+    ⊎ ((two l.v_min ≡ false) × (two m.v_min ≡ false) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0) × Instead l m)
+
+pub stands-for : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Stood l m → Stands-for l m
+stands-for i r l m (inl (_, (two-is, _), _, _, all)) stood =
+    let (it, two-m) = subst (λ b. cond b (Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0))) two-is stood all in
+    inl (two-is, two-m, it, (it.0.1, it.2.1, it.1.1, it.3.1))
+stands-for i r l m (inr (_, two-is, _, _, _, all)) stood =
+    let (it, v, a) = subst (λ b. cond b (Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0))) two-is stood in
+    inr (two-is, ap two v, v, a, it all.0 all.1)
+
+limit-of : (x : Float) → Allowed x → ¬ (to_bits x ≡ infinity) → Limit x
+limit-of x (inl some) h = some
+limit-of x (inr e) h = absurd (h (ap to_bits e))
+
+-- Limits of which none is missing stand for themselves.
+pub instead-of-all : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Without l
+    → (m ≡ record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; }) → Stands-for l m
+instead-of-all i r l m (inr (_, two-is, v-is, a-is, _, (v, a))) ((v-some, a-some), _) is =
+    let V = limit-of l.v_max v v-some in
+    let A = limit-of l.a_max a a-some in
+    subst (Stands-for l) (sym is) (inr (two-is, two-is, v-is, a-is, (inl (V.0, refl), inl (A.0, refl), refl, ap val v-is ∙ none, ap val a-is ∙ none, V, A)))
+  where
+    none : val (from_bits 0) ≡ 𝟘
+    none = lin zero-float (reify atom) unfold follows in tt
+instead-of-all i r l m (inl (_, (two-is, two-is'), _, _, ((v, a), (v', a')))) ((v-some, a-some), (v-some', a-some')) is =
+    let V = limit-of l.v_max v v-some in
+    let A = limit-of l.a_max a a-some in
+    let (v'-is, V') = down l.v_min l.v_max v' two-is v-some' in
+    let (a'-is, A') = down l.a_min l.a_max a' two-is' a-some' in
+    subst (Stands-for l) (sym is) (inl (two-is, two-is,
+      ((inl (V.0, refl), V), (inl (A.0, refl), A), (inl (subst IsFinite (sym v'-is) V'.0, sym v'-is), V'), (inl (subst IsFinite (sym a'-is) A'.0, sym a'-is), A'), refl), (V, V', A, A')))
+  where
+    down : (low high : Float) → Allowed (other-limit low high) → two low ≡ true → ¬ (to_bits (neg low) ≡ infinity) → (other-limit low high ≡ neg low) × Limit (neg low)
+    down low high it two-is some =
+        let is : other-limit low high ≡ neg low = ap (λ b. cond b high (neg low)) (false-of _ two-is) in
+        (is, limit-of (neg low) (subst Allowed is it) some)
+      where
+        false-of : (b : Bool) → not b ≡ true → b ≡ false
+        false-of true h = absurd (false≢true h)
+        false-of false h = refl
+
+-- Without a missing one they hold in full.
+kept : (c : ℚ) (x l y : Float) → Shrinks c x l → (IsFinite l × (y ≡ l)) ⊎ (l ≡ inf false) → ¬ (to_bits l ≡ infinity) → IsFinite x × (val y ≡ c * val x)
+kept c x l y (inl (X, _, is)) (inl (_, same)) some = (X, ap val same ∙ is)
+kept c x l y (inr (none, _)) _ some = absurd (some (ap to_bits none))
+kept c x l y (inl _) (inr none) some = absurd (some (ap to_bits none))
+
+in-full-even : (x : plain-Joint) (l : input-Limits) (t : Float) → (¬ (to_bits l.v_max ≡ infinity)) × (¬ (to_bits l.a_max ≡ infinity)) → Serves-even true x l t
+in-full-even x l t (v-some, a-some) =
+    ((λ r g (v, a, j) _ _ _ (v', a', j', v0, a0, _, _).
+        (j' ∙ j, v0, a0, inl (kept r g.a_max l.a_max x.limits.a_max a a' a-some), inl (kept (r * r) g.v_max l.v_max x.limits.v_max v v' v-some))),
+     λ r g (v, a, j) none _ _ _ _ (v', a', j', v0, a0, _, _).
+        (j' ∙ none, v0, a0, elim a' [ | inl (_, same) ↦ ap val same | inr e ↦ absurd (a-some (ap to_bits e)) ],
+         inl (kept r g.v_max l.v_max x.limits.v_max v v' v-some)))
+
+in-full-sides : (x : plain-Joint) (l : input-Limits) (t : Float) → (two l.v_min ≡ true) × (two l.a_min ≡ true) → Without l → Serves-sides true x l t
+in-full-sides x l t (v-two, a-two) ((v-some, a-some), (v-some', a-some')) =
+    ((λ r g h _ (v, a, j) (v', a', _) _ _ _ _ ((V, _), (A, _), (V', _), (A', _), j').
+        (j' ∙ j, inl (kept r g.a_max l.a_max x.limits.a_max a A a-some), inl (kept r h.a_max (downs l).a_max _ a' A' (down-some l.a_min l.a_max a-two a-some')),
+         inl (kept (r * r) g.v_max l.v_max x.limits.v_max v V v-some), inl (kept (r * r) h.v_max (downs l).v_max _ v' V' (down-some l.v_min l.v_max v-two v-some')))),
+     λ r g h _ (v, a, j) (v', a', _) none _ same _ _ _ _ ((V, _), (A, _), (V', _), (A', _), j').
+        (j' ∙ none, its _ _ (down-some l.a_min l.a_max a-two a-some') A' ∙ same ∙ sym (its _ _ a-some A), its _ _ a-some A,
+         inl (kept r g.v_max l.v_max x.limits.v_max v V v-some), inl (kept r h.v_max (downs l).v_max _ v' V' (down-some l.v_min l.v_max v-two v-some'))))
+  where
+    its : (x y : Float) → ¬ (to_bits x ≡ infinity) → (IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false) → val y ≡ val x
+    its x y some (inl (_, e)) = ap val e
+    its x y some (inr e) = absurd (some (ap to_bits e))
+    down-some : (low high : Float) → two low ≡ true → ¬ (to_bits (neg low) ≡ infinity) → ¬ (to_bits (other-limit low high) ≡ infinity)
+    down-some low high two-is some = pick (F.eq low (from_bits 0)) two-is
+      where
+        pick : (b : Bool) → not b ≡ true → ¬ (to_bits (cond b high (neg low)) ≡ infinity)
+        pick true h = absurd (false≢true h)
+        pick false h = some
+
+pub in-full : (i : input-Input) (r : ℚ) (x : plain-Joint) (l : input-Limits) (t : Float) → Unit-limits i r l → Without l → Serves true x l t
+in-full i r x l t (inl (_, twos, _, _, _)) all = subst (λ b. cond b (Serves-sides true x l t) (Serves-even true x l t)) (sym twos.0) (in-full-sides x l t twos all)
+in-full i r x l t (inr (_, one, _, _, _, _)) all = subst (λ b. cond b (Serves-sides true x l t) (Serves-even true x l t)) (sym one) (in-full-even x l t all.0)
+
+-- The limits for motions of the time t.
+pub limits-as : (full : Bool) (i : input-Input) (r : ℚ) (l : input-Limits) (x : plain-Joint) (t : Float) → Ready i → nat 1 ≤ r → Unit-limits i r l → Serves full x l t
+    → Ordinary x.current.v × Ordinary x.target.v → (¬ (l.j_max ≡ inf false) → Ordinary-ends x.current x.target) → Is-time t → Stands-for l x.limits
+    → cond (plainly i) (Limits-plain full i r x.current x.target (val t) x.limits) (Limits-jerk full i r x.current x.target (val t) x.limits)
+limits-as full i r l x t ready r1 (inr (even, one, _, _, shrunk, _)) serves speeds ends time (inl (two-is, _, _, _)) = absurd (false≢true (sym one ∙ two-is))
+limits-as full i r l x t ready r1 (inl (_, twos, _, _, _)) serves speeds ends time (inr (one, _, _, _, _)) = absurd (false≢true (sym one ∙ twos.0))
+limits-as full i r l x t ready r1 (inr (even, one, _, _, shrunk, _)) serves speeds ends time (inr (_, _, _, _, instead)) =
+    let (jerk, plain) = subst (λ b. cond b (Serves-sides full x l t) (Serves-even full x l t)) one serves in
+    let S = x.current in
+    let E = x.target in
+    elim (plainly-is i ready) [
+      | inl (e, j) ↦
+        let small : Shrunk-jerk r i.limits l = subst (λ b. cond b (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l)) e shrunk in
+        subst (λ b. cond b (Limits-plain full i r S E (val t) x.limits) (Limits-jerk full i r S E (val t) x.limits)) (sym e)
+          (subst (λ b. cond b (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r S E (val t) x.limits) (Given-jerk full i.limits r S E (val t) x.limits)) (sym even)
+            (let j' = subst Limit (sym small.2) j in jerk r i.limits small j' (ends (no-inf l.j_max j'.0)) time instead))
+      | inr (e, none, a) ↦
+        let small : Shrunk-plain r i.limits l = subst (λ b. cond b (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l)) e shrunk in
+        let (A, a-is) = same-rate i.limits.a_max l.a_max a small.1 in
+        let it = plain r i.limits small (small.2 ∙ none) A speeds.0 speeds.1 time instead in
+        subst (λ b. cond b (Limits-plain full i r S E (val t) x.limits) (Limits-jerk full i r S E (val t) x.limits)) (sym e)
+          (subst (λ b. cond b (Given-plain-sides full (top i.control i.limits) (lower-of i.control i.limits) (val (rate i.control i.limits)) r S E (val t) x.limits)
+                (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r S E (val t) x.limits)) (sym even)
+            (subst (λ c. Given-plain full (top c i.limits) (val (rate c i.limits)) r S E (val t) x.limits) (sym (position-of i.control ready.0))
+              (subst (λ a. Given-plain full i.limits.v_max a r S E (val t) x.limits) a-is it)))
+    ]
+limits-as full i r l x t ready r1 (inl (differ, twos, shrunk, shrunk', all)) serves speeds ends time (inl (_, _, instead, _)) =
+    let (jerk, plain) = subst (λ b. cond b (Serves-sides full x l t) (Serves-even full x l t)) twos.0 serves in
+    let (_, (_, D), v-is, a-is', same) = ready.9.0 differ in
+    let S = x.current in
+    let E = x.target in
+    elim (plainly-is i ready) [
+      | inl (e, j) ↦
+        let small : Shrunk-jerk r i.limits l = subst (λ b. cond b (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l)) e shrunk in
+        let small' : Shrunk-jerk r (downs i.limits) (downs l) = subst (λ b. cond b (Shrunk-plain r (downs i.limits) (downs l)) (Shrunk-jerk r (downs i.limits) (downs l))) e shrunk' in
+        subst (λ b. cond b (Limits-plain full i r S E (val t) x.limits) (Limits-jerk full i r S E (val t) x.limits)) (sym e)
+          (subst (λ b. cond b (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r S E (val t) x.limits) (Given-jerk full i.limits r S E (val t) x.limits)) (sym differ)
+            (let j' = subst Limit (sym small.2) j in
+             subst₂ (λ v a. Given-jerk-sides full i.limits v a r S E (val t) x.limits) (sym v-is) (sym a-is') (jerk r i.limits (downs i.limits) r1 small small' j' all (ends (no-inf l.j_max j'.0)) time instead)))
+      | inr (e, none, a) ↦
+        let small : Shrunk-plain r i.limits l = subst (λ b. cond b (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l)) e shrunk in
+        let small' : Shrunk-plain r (downs i.limits) (downs l) = subst (λ b. cond b (Shrunk-plain r (downs i.limits) (downs l)) (Shrunk-jerk r (downs i.limits) (downs l))) e shrunk' in
+        let (A, a-is) = same-rate i.limits.a_max l.a_max a small.1 in
+        let (_, d-is) = same-rate (downs i.limits).a_max (downs l).a_max D small'.1 in
+        let it = plain r i.limits (downs i.limits) r1 small small' (small.2 ∙ none) A (d-is ∙ ap val (same e) ∙ sym a-is) all speeds.0 speeds.1 time instead in
+        subst (λ b. cond b (Limits-plain full i r S E (val t) x.limits) (Limits-jerk full i r S E (val t) x.limits)) (sym e)
+          (subst (λ b. cond b (Given-plain-sides full (top i.control i.limits) (lower-of i.control i.limits) (val (rate i.control i.limits)) r S E (val t) x.limits)
+                (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r S E (val t) x.limits)) (sym differ)
+            (subst (λ c. Given-plain-sides full (top c i.limits) (lower-of c i.limits) (val (rate c i.limits)) r S E (val t) x.limits) (sym (position-of i.control ready.0))
+              (subst₂ (λ v a. Given-plain-sides full i.limits.v_max v a r S E (val t) x.limits) (sym v-is) a-is it)))
+    ]
+
+-- What the planner reads of the ends is ordinary.
+counted-size : (y r c : ℚ) → Counts y r c → r < nat 1000000000 → y ≤ nat (2 ^ 31)
+counted-size y r c (inl (small, _)) few = lin (small & total _ _ few) (reify atom) unfold follows in tt
+counted-size y r c (inr ((_, small), _)) few = lin (small & total _ _ few) (reify atom) unfold follows in tt
+
+within-limit : (y r : ℚ) → y ≤ r → r < nat 1000000000 → y ≤ nat (2 ^ 31)
+within-limit y r small few = lin (small & total _ _ few) (reify atom) unfold follows in tt
+
+small-size : (x : ℚ) → R.size x ≤ nat (2 ^ 31) → size x ≤ nat (2 ^ 31)
+small-size x h = subst (λ y. y ≤ nat (2 ^ 31)) (sym (size_is x)) h
+
+abbrev neg-of : ℚ → ℚ
+neg-of = Q.neg
+
+few : {r : ℚ} → r < nat 1000000000 → r ≤ nat 1000000000
+few h = total _ _ h
+
+counted : (y r c : ℚ) → Counts y r c → r ≤ nat 1000000000 → y ≤ nat (2 ^ 31)
+counted y r c (inl (small, _)) few = lin (small & few) (reify atom) unfold follows in tt
+counted y r c (inr ((_, small), _)) few = lin (small & few) (reify atom) unfold follows in tt
+
+pub below-most : {least most : Float} {x : ℚ} → val most ≤ nat 1000000000 → Below least most x → x ≤ nat 1000000000
+below-most few (_, inl (_, is)) = lin (few & is) (reify atom) unfold follows in tt
+below-most few (_, inr (_, _, small)) = small
+
+pub both-sides : (x b : ℚ) → x ≤ b → neg-of x ≤ b → size x ≤ b
+both-sides x b up down = elim (≤_dec 𝟘 x) [
+    | inl x0 ↦ lin (size-plain x x0 & up) (reify atom) unfold follows in tt
+    | inr far ↦ lin (sym (O.abs-neg ℚ_algebra x) ∙ size-plain (neg-of x) (lin (total _ _ far) (reify atom) unfold follows in tt) & down) (reify atom) unfold follows in tt
+  ]
+
+pub ordinary : (x : plain-Joint) (q : Kind) → Mixed-Wants x q → (Ordinary x.current.v × Ordinary x.target.v) × (¬ (x.limits.j_max ≡ inf false) → Ordinary-ends x.current x.target)
+ordinary x (Jerky q) (_, wants) =
+    let asks = wants.2 in
+    let (c, counts, _) = asks.16 in
+    let a : Ordinary x.current.v = (asks.0.1, small-size _ (counted-size (R.size (val x.current.v)) (val x.limits.v_max) c (subst (λ u. Counts (R.size u) (val x.limits.v_max) c) asks.10 counts) asks.2.2)) in
+    let b : Ordinary x.target.v = (asks.1.1, small-size _ (within-limit _ _ asks.7 asks.2.2)) in
+    let d : Ordinary x.current.a = (asks.0.2, small-size _ (counted-size (R.size (val x.current.a)) (val x.limits.a_max) q.a (subst (λ u. Counts (R.size u) (val x.limits.a_max) q.a) asks.11 asks.15) asks.3.2)) in
+    let e : Ordinary x.target.a = (asks.1.2, small-size _ (within-limit _ _ asks.8 asks.3.2)) in
+    ((a, b), λ _. (a, b, d, e))
+ordinary x (Uneven q l) (_, _, _, asks, _) =
+    let (S, E, V, A, J) = asks.2 in
+    let (c, count, _, _, _, _) = asks.17 in
+    let (c', count', _, _, _, _) = asks.18 in
+    let down = below-most (few V.2) asks.3 in
+    let fall = below-most (few A.2) asks.4 in
+    let a : Ordinary x.current.v = (S.1, both-sides _ _ (counted (val x.current.v) _ c (subst (λ u. Counts u (val x.limits.v_max) c) asks.6 count) (few V.2))
+          (counted (neg-of (val x.current.v)) _ c' (subst (λ u. Counts (neg-of u) asks.0 c') asks.6 count') down)) in
+    let b : Ordinary x.target.v = (E.1, both-sides _ _ (lin (asks.8 & asks.19 & few V.2) (reify atom) unfold follows in tt) (lin (asks.8 & asks.20 & down) (reify atom) unfold follows in tt)) in
+    let d : Ordinary x.current.a = (S.2, both-sides _ _ (counted (val x.current.a) _ l.rise (subst (λ u. Counts u (val x.limits.a_max) l.rise) asks.7 asks.13) (few A.2))
+          (counted (neg-of (val x.current.a)) _ l.fall (subst (λ u. Counts (neg-of u) asks.1 l.fall) asks.7 asks.14) fall)) in
+    let e : Ordinary x.target.a = (E.2, both-sides _ _ (lin (asks.9 & asks.15 & few A.2) (reify atom) unfold follows in tt) (lin (asks.9 & asks.16 & fall) (reify atom) unfold follows in tt)) in
+    ((a, b), λ _. (a, b, d, e))
+ordinary x (Leaning q) (none, _, _, asks, _, _) =
+    let V = asks.1.0 in
+    let (down, below, w-low, count') = asks.5 in
+    let small = below-most (few V.2) below in
+    let u-is = asks.4.1 in
+    let w-is = asks.4.2 in
+    ((((asks.0.1, both-sides _ _ (counted (val x.current.v) _ q.up (subst (λ u. Counts u (val x.limits.v_max) q.up) u-is asks.7) (few V.2))
+         (counted (neg-of (val x.current.v)) _ q.down (subst (λ u. Counts (neg-of u) down q.down) u-is count') small)),
+       (asks.0.3, both-sides _ _ (lin (w-is & asks.6 & few V.2) (reify atom) unfold follows in tt) (lin (w-is & w-low & small) (reify atom) unfold follows in tt)))), λ some. absurd (some none))
+ordinary x (Smooth q) (none, wants) =
+    let asks = wants.2 in
+    (((asks.0.1, counted-size (size (val x.current.v)) (val x.limits.v_max) q.v (subst (λ u. Counts (size u) (val x.limits.v_max) q.v) asks.4.1 asks.5) asks.1.0.2),
+     (asks.0.3, within-limit _ _ asks.3 asks.1.0.2)), λ some. absurd (some none))
+
+pub quick-without-returns {𝓁} : quick-without-returns-goal {𝓁}
+quick-without-returns k is = elim k.after-if-v_max-lt.branch [
+    | inl w ↦
+      let l = k.args.l.now in
+      let r = k.ranges in
+      ((up l.v_max r.l-v_max.0 w.if-v_max-lt.is, up l.a_max r.l-a_max.0 w.if-a_max-lt.is), (down l.v_min r.l-v_min.0 w.if-v_min.is, down l.a_min r.l-a_min.0 w.if-a_min.is))
+    | inr w ↦ absurd (true≢false (sym (ap not w.value-is) ∙ is))
+  ]
+  where
+    up : (x : Float) → T (F.fits binary64 x) → F.lt x (inf false) ≡ true → ¬ (to_bits x ≡ infinity)
+    up x fits less e = false≢true (ap (λ x. F.lt x (inf false)) (sym (endless-is x fits e)) ∙ less)
+    turned : (x : Float) → F.lt (inf true) x ≡ true → F.neg x ≡ inf false → ⊥
+    turned (F.inf true) less e = false≢true less
+    turned (F.inf false) less e = false≢true (ap (λ x. F.lt x (inf false)) (sym e) ∙ refl)
+    turned (F.fin s m n) less e = subst IsFinite e tt
+    turned (F.nan a b c) less e = false≢true less
+    down : (x : Float) → T (F.fits binary64 x) → F.lt (inf true) x ≡ true → ¬ (to_bits (neg x) ≡ infinity)
+    down x fits less e = turned x less (endless-is (F.neg x) (turned-fits x fits) e)
