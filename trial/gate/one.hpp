@@ -200,11 +200,13 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
             low = high;
         }
     }
+    double hair = 4 * U;
     for (int i = 0; i < 60; i++) {
         double x = (low + high) / 2;
         const double by = rate(q, m), next = high - over(o, m, high) / by;
         if (by > 0 && high - next <= 4 * U * high) return high;
         if (by > 0 && next > low) x = next;
+        else if (by > 0 && low - next < hair * high && low + hair * high < high) x = low + hair * high, hair *= 8;  // the step ended a hair short
         if (!(x > low && x < high)) return high;
         const Shape n = furthest(q, x);
         if (over(o, n, x) >= 0) high = x, m = n; else low = x;
