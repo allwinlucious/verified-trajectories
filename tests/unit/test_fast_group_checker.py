@@ -79,6 +79,9 @@ class FastGroupChecker(unittest.TestCase):
         class Never:
             raised = False
 
+            def call(self, *asked):
+                return 9
+
             def plan(self, joints, jerk, raised=True):
                 return 9, []
 
