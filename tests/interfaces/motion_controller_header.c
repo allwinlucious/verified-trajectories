@@ -56,7 +56,7 @@ int main(void) {
     {
         const double wrong[] = {NAN, -1, -INFINITY, 1e-7, 1e9};
         size_t i;
-        state = c.current;
+        state = c.place[0].now.joint.current;
         for (i = 0; i < sizeof wrong / sizeof *wrong; i++) {
             motion_limits bad = limits;
             bad.v_max = wrong[i];
@@ -98,7 +98,7 @@ int main(void) {
     CHECK(memcmp(&c, &before, sizeof c) == 0);
 
     /* The cycle time can change during a stop; one out of range is refused. */
-    CHECK(motion_controller_set_cycle(&c, 0.002) == MOTION_OK && c.cycle == 0.002);
+    CHECK(motion_controller_set_cycle(&c, 0.002) == MOTION_OK && c.head.cycle == 0.002);
     before = c;
     CHECK(motion_controller_set_cycle(&c, 0) == MOTION_INVALID_INPUT && motion_controller_set_cycle(&c, NAN) == MOTION_INVALID_INPUT);
     CHECK(motion_controller_set_cycle(NULL, 0.001) == MOTION_INVALID_INPUT && memcmp(&c, &before, sizeof c) == 0);

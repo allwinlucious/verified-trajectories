@@ -2,11 +2,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Shared ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, bit_and, ◌%◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, bit_and, ◌%◌, ◌≤◌ as ◌≦◌, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.core.specs.Numbers.Simd use replicate
 from Rattle.motion.specs.Lemmas.Words use mono, nonneg
-from Rattle.pairs.specs use IsFinite, Pair, Upto, exact, part, power, val
+from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
 from Rattle.pairs.specs.Lemmas.Sizes use both
 from Rattle.shared_motion.specs use value
 from Rattle.shared_motion.types use sample-Shared
@@ -14,22 +14,23 @@ from Rattle.switches.crate.needs use shared-during-returns-goal, shared-few-retu
 from Rattle.switches.crate.proofs.Early use early-finds
 from Rattle.switches.crate.proofs.Finds use Ranged, fifty, finds, read
 from Rattle.switches.crate.proofs.Rows use first-of, second-of
+from Rattle.switches.crate.proofs.Parts use one-is
+from Rattle.switches.crate.proofs.Rounding use same, zero as nought
 from Rattle.switches.crate.proofs.Steps use inside
-from Rattle.switches.specs.Group use Grows, Leans, Moves, Rowed, Sorted, Turns
+from Rattle.switches.specs.Group use Grows, Leans, Moves, Sorted, Turns
 from Rattle.switches.specs.Start use Reaches, Soon
 from Rattle.switches.contracts use start-Way-Value
 from Rattle.motion.specs.Lemmas.Facts use which
-from Rattle.switches.specs use Each, Lost_product, at, count, differ, lane, on
-from Rattle.switches.specs.Shared use Answers, Finds, Small, Taken, nth
+from Rattle.switches.specs use Each, Lost_product, at, differ, lane, on
+from Rattle.switches.specs.Shared use Answers, Finds, nth
 from native.Bits use bit_and-two-pow-sub-one
 from RattleFloats.Ieee use eq, Float, binary64, fin, inf, nan, of_bits
 use RattleFloats.Ieee as F
-from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.Bounds use T_of_true
 from RattleTriples.Tests use T
 from native.Bool use leb
 from Rattle.shared_motion.specs.Jerk use JerkAt
-from Rattle.motion.types use input-State
-from RattleGenerated.Prelude use None, Option, Some, inl, inr
+from RattleGenerated.Prelude use Some, inl, inr, ◌⊎◌
 from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from native.Rat use computes, total
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
@@ -40,7 +41,7 @@ from RattleFloats.Proofs.FloatOps use le_iff, lt_iff
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from Rattle.pairs.specs.Lemmas.Sizes use off
 from reals.Rational.RatLaws use ≤_trans
-from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, false≢true, not, or-false, true, ◌&&◌, ◌||◌
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
 
 -- One word of one of four motions.
@@ -56,11 +57,15 @@ every P a b c d pa pb pc pd (suc zero) = pb
 every P a b c d pa pb pc pd (suc (suc zero)) = pc
 every P a b c d pa pb pc pd (suc (suc (suc i))) = pd
 
-agree : (a b : Bool) → not (differ a b) ≡ true → b ≡ a
-agree true true is = refl
-agree false false is = refl
-agree true false is = absurd (false≢true is)
-agree false true is = absurd (false≢true is)
+-- With the weight 1 (`one`) the row that turns up first counts alone, with 0 (`none`) the other one.
+sort : (one none low high far : Bool) → far ≡ (one && high || not one && low) → (not (differ low high) || (one || none)) ≡ true
+    → ((low ≡ far) ⊎ (one ≡ true)) × ((high ≡ far) ⊎ (none ≡ true))
+sort true none low high far is told = (inr refl, inl (sym (is ∙ or-false high)))
+sort false true low high far is told = (inl (sym is), inr refl)
+sort false false true true far is told = (inl (sym is), inl (sym is))
+sort false false false false far is told = (inl (sym is), inl (sym is))
+sort false false true false far is told = absurd (false≢true told)
+sort false false false true far is told = absurd (false≢true told)
 
 then' : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
 then' true b is yes' = is
@@ -113,17 +118,28 @@ shared-states-returns k timely i below taken kind few before told =
     let r = k.ranges in
     let word = λ (x : List Float) (g : sample-Shared → ℕ) (is : at x i ≡ from_bits (nth (g a) (g b) (g c) (g d) i)).
       let it : at x i ≡ from_bits (g (nth a b c d i)) = is ∙ ap from_bits (field g a b c d i) in it in
-    let all = sym (k.both-8.ensures.value i below) ∙ told in
-    let left = sym (k.both-4.ensures.value i below) ∙ first-of _ _ all in
-    let right = sym (k.both-7.ensures.value i below) ∙ second-of _ _ all in
+    let all = sym (k.both-10.ensures.value i below) ∙ told in
+    let left = sym (k.both-6.ensures.value i below) ∙ first-of _ _ all in
+    let right = sym (k.both-9.ensures.value i below) ∙ second-of _ _ all in
     let sorts = sym (k.both-sorts.ensures.value i below) ∙ first-of _ _ left in
-    let rows = sym (k.both-3.ensures.value i below) ∙ second-of _ _ left in
-    let vp = sym (k.both-5.ensures.value i below) ∙ first-of _ _ right in
-    let aj = sym (k.both-6.ensures.value i below) ∙ second-of _ _ right in
-    let same = agree _ _ (sym (k.unless-2.ensures.value i below ∙ ap not (k.differ.ensures.value i below)) ∙ first-of _ _ sorts) in
+    let rows = sym (k.both-5.ensures.value i below) ∙ second-of _ _ left in
+    let vp = sym (k.both-7.ensures.value i below) ∙ first-of _ _ right in
+    let aj = sym (k.both-8.ensures.value i below) ∙ second-of _ _ right in
+    let one = on k.equal-one.result i in
+    let none = on k.equal-2.result i in
+    let far = on k.either-far.result i in
+    let far-is : far ≡ (one && on k.sorted-high.result.far i || not one && on k.sorted-low.result.far i) = k.either-far.ensures.value i below
+          ∙ ap₂ (λ a b. a || b) (k.both.ensures.value i below) (k.both-2.ensures.value i below ∙ ap (λ a. a && on k.sorted-low.result.far i) (k.unless.ensures.value i below)) in
+    let alike = sym (k.either-alike.ensures.value i below ∙ ap₂ (λ a b. a || b) (k.unless-3.ensures.value i below ∙ ap not (k.differ.ensures.value i below)) (k.either-2.ensures.value i below)) ∙ first-of _ _ sorts in
+    let (low-same, high-same) = sort one none _ _ far far-is alike in
+    let is-one : one ≡ true → IsFinite (at k.four-c.result i) → val (at k.four-c.result i) ≡ nat 1 = λ yes' C.
+      same _ (of_bits binary64 4607182418800017408) C tt (sym (k.equal-one.ensures.value i below ∙ ap (eq (at k.four-c.result i)) (k.all.ensures.value i below)) ∙ yes') ∙ one-is.1 in
+    let is-none : none ≡ true → IsFinite (at k.four-c.result i) → val (at k.four-c.result i) ≡ 𝟘 = λ yes' C.
+      same _ (of_bits binary64 0) C tt (sym (k.equal-2.ensures.value i below ∙ ap (eq (at k.four-c.result i)) (k.all-zero.ensures.value i below)) ∙ yes') ∙ nought in
+    let low-same' : (on k.sorted-low.result.far i ≡ far) ⊎ (IsFinite (at k.four-c.result i) → val (at k.four-c.result i) ≡ nat 1) = elim low-same [ inl is ↦ inl is | inr yes' ↦ inr (is-one yes') ] in
+    let high-same' : (on k.sorted-high.result.far i ≡ far) ⊎ (IsFinite (at k.four-c.result i) → val (at k.four-c.result i) ≡ 𝟘) = elim high-same [ inl is ↦ inl is | inr yes' ↦ inr (is-none yes') ] in
     let F = k.if-any in
-    let far = on k.sorted-low.result.far i in
-    let near = sym (k.either-2.ensures.value i below ∙ ap (λ x. x || on F.value-field-3 i) (k.unless-3.ensures.value i below)) ∙ second-of _ _ sorts in
+    let near = sym (k.either-3.ensures.value i below ∙ ap (λ x. x || on F.value-field-3 i) (k.unless-4.ensures.value i below)) ∙ second-of _ _ sorts in
     let lows : Each λ i. Sorted (nth a b c d i).l0 (on k.sorted-low.result.far i) (on k.sorted-low.result.early i) (on k.sorted-low.result.late i) = λ i below.
       subst (λ n. Sorted n (on k.sorted-low.result.far i) (on k.sorted-low.result.early i) (on k.sorted-low.result.late i))
         (k.words.ensures.value i below ∙ field (λ m. m.l0) a b c d i) (k.sorted-low.ensures.value i below) in
@@ -167,9 +183,9 @@ shared-states-returns k timely i below taken kind few before told =
     let Goal = Finds M k.args.t (at k.toward_zero-p.result.0 i) (at k.toward_zero-v.result.0 i) (at k.toward_zero-a.result.0 i) (at k.toward_zero-jerk.result.0 i) in
     let usual = λ (ways : Old (lane w.lean i) (on w.known i) (lane w.speed i) (lane w.place i) (at w.most.push i) (at w.most.fast i) (at w.most.far i))
         (trn : lane F.value-field-1 i ≡ lane k.turning-turn.result.0 i) (sr : on F.value-field-2 i ≡ on k.turning-turn.result.1 i) (there : on F.value-field-3 i ≡ on k.between-inside.result i).
-      let it : Goal = finds M k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
+      let it : Goal = finds M k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
       wJ wE wB wF w1 w2 w3 w4 w5 w6 w7 w8 wC wV wP timely taken kind few before
-      (k.begun-x.ensures.value i below) rowed-d rowed-u same (λ far. k.between-inside.ensures.value i below (sym there ∙ then' _ _ near far))
+      (k.begun-x.ensures.value i below) rowed-d rowed-u low-same' high-same' (λ far. k.between-inside.ensures.value i below (sym there ∙ then' _ _ near far))
       (k.less_one-o.ensures.value i below) (k.joined-square.ensures.value i below) ways.0 ways.1
       ways.2 (subst₂ (λ t s. Turns (at k.one_row-down.result.rate i) (at k.one_row-up.result.rate i) (at k.four-c.result i) (lane k.less_one-o.result i) J t s) (sym trn) (sym sr) turned)
       (k.off.ensures.value i below) (k.toward_zero-v.ensures.value i below (first-of _ _ vp))
@@ -185,7 +201,7 @@ shared-states-returns k timely i below taken kind few before told =
       | inl way ↦
         let ag = on k.back-against.result i in
         let fresh = on k.either-fresh.result i in
-        let fresh-is = k.either-fresh.ensures.value i below ∙ ap (λ b. ag || b) (k.both-2.ensures.value i below ∙ ap₂ (λ a b. a && b) (k.either.ensures.value i below ∙ ap (λ a. a || on k.equal.result i) (k.unless.ensures.value i below)) (k.both.ensures.value i below)) in
+        let fresh-is = k.either-fresh.ensures.value i below ∙ ap (λ b. ag || b) (k.both-4.ensures.value i below ∙ ap₂ (λ a b. a && b) (k.either.ensures.value i below ∙ ap (λ a. a || on k.equal.result i) (k.unless-2.ensures.value i below)) (k.both-3.ensures.value i below)) in
         let (c1, c2, c3, c4, c5, c6, c7) = way.chosen.ensures.value i below in
         let W = way.value-field-0-is in
         let trn = ap (λ z. lane z i) way.value-field-1-is ∙ way.choose.ensures.value i below in
@@ -206,11 +222,11 @@ shared-states-returns k timely i below taken kind few before told =
             let ways = moved New _ _ _ _ _ _ _ _ _ _ _ _ _ _
                 (ap (λ z. lane z.lean i) W ∙ one-way _ c1 yes', ap (λ z. on z.known i) W ∙ one-way _ c2 yes', ap (λ z. lane z.speed i) W ∙ one-way _ c3 yes', ap (λ z. lane z.place i) W ∙ one-way _ c4 yes',
                   ap (λ z. at z.most.push i) W ∙ one-way _ c5 yes', ap (λ z. at z.most.fast i) W ∙ one-way _ c6 yes', ap (λ z. at z.most.far i) W ∙ one-way _ c7 yes') soon in
-            early-finds M k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
+            early-finds M k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
               wJ wE wB wF w1 w2 w3 w4 w5 w6 w7 w8 wC wV wP timely taken kind few before
               (k.begun-x.ensures.value i below) rowed-d rowed-u
               (k.one_row-down.ensures.opens (λ i. (nth a b c d i).l0) lows i below (first-of _ _ rows)) (k.one_row-up.ensures.opens (λ i. (nth a b c d i).h0) highs i below (second-of _ _ rows))
-              same (k.back-against.ensures.value i below) (λ n.
+              low-same' high-same' (k.back-against.ensures.value i below) (λ n.
                 let (still, df, uf) = near-by fresh ag far _ _ _ fresh-is yes' n in
                 (λ y. (sym (k.equal.ensures.value i below ∙ ap (λ z. eq Bf z) (k.all-zero.ensures.value i below)) ∙ still y,
                     k.between-inside.ensures.value i below (sym (there ∙ ap (λ a. a || on k.between-inside.result i) n) ∙ then' _ _ near y)), df, uf))

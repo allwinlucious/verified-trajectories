@@ -14,6 +14,11 @@ import motion  # noqa: E402
 OK = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
 
 
+def head_of(raw):
+    """The head of a controller for one joint or for several."""
+    return getattr(raw, "head", raw)
+
+
 class Wrapper(unittest.TestCase):
     def setUp(self):
         self.library = mock.Mock()
@@ -94,8 +99,8 @@ class Wrapper(unittest.TestCase):
         with mock.patch.object(motion.controller, "_call") as call:
             controller = motion.Controller(0.001)
             call.side_effect = self.call.side_effect = library
-            controller._raw.current = motion._State(1, 2, 3)
-            controller._raw.mode = 1  # it follows a motion
+            controller._raw.place[0].now.joint.current = motion._State(1, 2, 3)
+            controller._raw.head.mode = 1  # it follows a motion
             for name, call_it in (("motion_controller_stop", lambda v_max: controller.stop(v_max, 2, 9)),
                                   ("motion_controller_update", lambda v_max: controller.update((1, 2, 3), (4, 0, 0), v_max, 2, 9)),
                                   ("motion_stop", lambda v_max: motion.stop((1, 2, 3), v_max, 2, 9))):
@@ -284,7 +289,7 @@ class Wrapper(unittest.TestCase):
             controller.update(**OK)
             self.assertIsNotNone(call.call_args.args[2])
             # During one no argument is touched, and an error is the library's own.
-            controller._raw.mode = 2
+            controller._raw.head.mode = 2
             broken, endless = Broken(), iter(int, 1)
             for given in (dict(current=broken), dict(target=broken),
                           dict(current=broken, target=broken, v_max=broken, a_max=broken, control=broken),
@@ -315,7 +320,7 @@ class Wrapper(unittest.TestCase):
             with self.assertRaises(motion.InvalidInput):
                 controller.set_cycle("fast")
             call.assert_not_called()
-            controller._raw.mode = 2  # a stop reads no timing
+            controller._raw.head.mode = 2  # a stop reads no timing
             controller.update(**OK, min_duration="1", whole_cycles=None)
             self.assertEqual(call.call_args.args[0], "motion_controller_update")
 
@@ -350,7 +355,7 @@ class Wrapper(unittest.TestCase):
 
         def library(name, controller, *_):
             if name == "motion_controller_stop":
-                controller._obj.mode = 2
+                controller._obj.head.mode = 2
 
         with mock.patch.object(motion.controller, "_call", side_effect=library) as call:
             for name in ("current", "target"):
@@ -369,7 +374,7 @@ class Wrapper(unittest.TestCase):
         for name in ("motion_controller_init", "motion_joints_controller_init"):
             getattr(self.library, name).return_value = 0
         one, several = motion.Controller(0.001), motion.JointController(0.001)
-        one._raw.mode = several._raw.mode = 1
+        head_of(one._raw).mode = head_of(several._raw).mode = 1
         joint = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
         yield one, lambda: one.update(**OK), lambda: one.stop(1, 1, 1), "motion_controller_"
         yield several, lambda: several.update([joint]), lambda: several.stop([(1, 1, 1)]), "motion_joints_controller_"
@@ -384,11 +389,11 @@ class Wrapper(unittest.TestCase):
                     inside.set()
                     asked.wait(5)
                     stopping.join(0.2)  # time enough for a stop that does not wait
-                    raw._obj.mode = old.mode
+                    head_of(raw._obj).mode = head_of(old).mode
                     return 0
 
                 def brake(raw, *_):
-                    raw._obj.mode = 2
+                    head_of(raw._obj).mode = 2
                     return 0
 
                 def request():
@@ -402,16 +407,16 @@ class Wrapper(unittest.TestCase):
                 update()
                 stopping.join(5)
                 self.assertFalse(stopping.is_alive())
-                self.assertEqual(controller._raw.mode, 2)
+                self.assertEqual(head_of(controller._raw).mode, 2)
 
     def test_a_release_from_another_thread_before_the_call_makes_the_input_count(self):
         for controller, update, stop, name in self.one_and_several():
             with self.subTest(name=name):
-                controller._raw.mode = 2
+                head_of(controller._raw).mode = 2
 
                 class Lock:
                     def __enter__(self):  # the other thread was faster
-                        controller._raw.mode = 3
+                        head_of(controller._raw).mode = 3
 
                     def __exit__(self, *_):
                         pass
@@ -427,8 +432,8 @@ class Wrapper(unittest.TestCase):
             for other in (copy.copy(controller), copy.deepcopy(controller)):
                 with self.subTest(name=name):
                     self.assertEqual(bytes(other._raw), bytes(controller._raw))
-                    other._raw.mode = 2
-                    self.assertEqual(controller._raw.mode, 1)
+                    head_of(other._raw).mode = 2
+                    self.assertEqual(head_of(controller._raw).mode, 1)
                     self.assertIsNot(other._lock, controller._lock)
 
     def test_a_loop_for_several_joints(self):
@@ -508,7 +513,7 @@ class Wrapper(unittest.TestCase):
         controller = motion.Controller(0.001)
         self.library.motion_controller_stop.return_value = 1
         for mode, reason in ((0, "no state was commanded yet"), (1, "outside the accepted range")):
-            controller._raw.mode = mode
+            controller._raw.head.mode = mode
             with self.subTest(mode=mode), self.assertRaisesRegex(motion.InvalidInput, reason):
                 controller.stop(1, 1, 1)
 

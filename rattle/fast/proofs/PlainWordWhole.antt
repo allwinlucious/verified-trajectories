@@ -1,0 +1,593 @@
+-- Without a jerk limit: the words of the fastest motion, as a whole.
+from RattleGenerated.Prelude use ThisTarget
+mod PlainWordWhole ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    plain_answer-words-inverse-each-requires-goal, plain_answer-words-neg-requires-goal, plain_answer-words-two_sum-requires-goal,
+    plain_answer-words-two_sum-2-requires-goal, plain_answer-words-first-t1-requires-goal, plain_answer-words-last-t3-requires-goal,
+    plain_answer-words-two_sum-ramps-requires-goal, plain_answer-words-hold-t2-requires-goal, plain_answer-words-two_sum-all-requires-goal,
+    plain_answer-words-plus-requires-goal, plain_answer-words-plus-2-requires-goal, plain_answer-words-returns-clause-written-goal,
+    plain_answer-words-returns-then-high-top-clause-written-goal
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.PlainBase use Open, Word, bits, both, less, no, not_less, parts, plain, sizes, triangle, u
+from Rattle.fast.crate.proofs.PlainSide use grown
+from Rattle.fast.crate.proofs.PlainWordFloats use high_top, once_top
+from Rattle.fast.specs.GroupSteps use Inverse
+from Rattle.fast.specs.Plain use Cut, Plain-First, Plain-Last, Plain-Pairs, Plain-Rest, Plain-Written, Rated, Reciprocal, Sane, request
+from Rattle.fast.specs.Steps use Turned
+from Rattle.fast.types use plain_check-Peak, plain_check-Plain
+from Rattle.pairs.specs use IsSum, Normal, Once, Pair, Upto, Within, exact, part, power, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Proofs.Rounding use fl-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleGenerated.Prelude use Bool, false, true
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+flat : (x : ℚ) → size (neg x) ≡ size x
+flat = O.abs-neg ℚ_algebra
+
+abbrev by_side : Bool → ℚ → ℚ
+by_side d x = cond d (neg x) x
+
+side_size : (d : Bool) (x : ℚ) → size (by_side d x) ≡ size x
+side_size true x = flat x
+side_size false _ = refl
+
+-- The request and the peak turned so that the first ramp goes up.
+record Faced (p : plain_check-Plain) (q : plain_check-Peak) (W : Pair) (b c : Float) : Type 0 where
+  normal : Normal W
+  is : exact W ≡ by_side q.down (exact q.w)
+  high_is : val W.0 ≡ by_side q.down (val q.w.0)
+  first : Good b
+  first_is : val b ≡ by_side q.down (val p.v0)
+  last : Good c
+  last_is : val c ≡ by_side q.down (val p.vf)
+
+faced : (p : plain_check-Plain) (q : plain_check-Peak) (W : Pair) (b c : Float) → Sane p → Normal q.w → Word p.v0 → Word p.vf
+    → ((q.down ≡ true) × Turned q.w W × (b ≡ F.neg p.v0) × (c ≡ F.neg p.vf)) ⊎ ((q.down ≡ false) × (W ≡ q.w) × (b ≡ p.v0) × (c ≡ p.vf)) → Faced p q W b c
+faced p q W b c s N V U (inl (down, (M, is), b_is, c_is)) =
+    let (B, bv) = Good-neg p.v0 (s.0.0, V) in
+    let (C, cv) = Good-neg p.vf (s.0.1, U) in
+    let turn : (x : ℚ) → neg x ≡ by_side q.down x = λ x. subst (λ d. neg x ≡ by_side d x) (sym down) refl in
+    record {
+      normal = M; is = is ∙ turn _;
+      high_is = M.2 ∙ ap (fl binary64) is ∙ fl-neg binary64 _ ∙ ap neg (sym N.2) ∙ turn _;
+      first = subst Good (sym b_is) B; first_is = ap val b_is ∙ bv ∙ turn _;
+      last = subst Good (sym c_is) C; last_is = ap val c_is ∙ cv ∙ turn _;
+    }
+faced p q W b c s N V U (inr (down, is, b_is, c_is)) =
+    let turn : (x : ℚ) → x ≡ by_side q.down x = λ x. subst (λ d. x ≡ by_side d x) (sym down) refl in
+    record {
+      normal = subst Normal (sym is) N; is = ap exact is ∙ turn _; high_is = ap (λ z. val z.0) is ∙ turn _;
+      first = subst Good (sym b_is) (s.0.0, V); first_is = ap val b_is ∙ turn _;
+      last = subst Good (sym c_is) (s.0.1, U); last_is = ap val c_is ∙ turn _;
+    }
+
+cut_more : (e m r t s : ℚ) → e ≤ m → t ≡ s → Cut e r t → Cut m r s
+cut_more e m r t s le is (r0, way) = subst (Cut m r) is (r0, elim way [
+    | inl near ↦ inl (lin (near & le) (reify atom) unfold follows in tt)
+    | inr (zero, low) ↦ inr (zero, lin (low & le) (reify atom) unfold follows in tt)
+  ])
+
+cut_top : (e r t : ℚ) → 𝟘 ≤ e → Cut e r t → r ≤ size t + e
+cut_top e r t e0 (_, way) = elim way [
+    | inl near ↦ lin (near & sizes (r - t) & sizes t) (reify atom) unfold follows in tt
+    | inr (zero, _) ↦ lin (zero & e0 & sizes t) (reify atom) unfold follows in tt
+  ]
+
+mod _ (p : plain_check-Plain) (s : Sane p) (q : plain_check-Peak) (Q : Plain-Pairs q) (W : Pair) (b c : Float) (f : Faced p q W b c) (wh wl : Float) (o : Open W wh wl) where
+  abbrev a : ℚ
+  a = val p.a
+
+  abbrev w : ℚ
+  w = exact W
+
+  abbrev all : ℚ
+  all = size w + size (val b) + size (val c)
+
+  a_low : part 20 ≤ a
+  a_low = s.1.1.0
+
+  w_top : size w ≤ power 205
+  w_top = lin (ap size f.is ∙ side_size q.down (exact q.w) & Q.1.1) (reify atom) unfold follows in tt
+
+  b_top : size (val b) ≤ power 30
+  b_top = lin (ap size f.first_is ∙ side_size q.down (val p.v0) & s.2 & s.1.0.1) (reify atom) unfold follows in tt
+
+  c_top : size (val c) ≤ power 30
+  c_top = lin (ap size f.last_is ∙ side_size q.down (val p.vf) & s.3 & s.1.0.1) (reify atom) unfold follows in tt
+
+  all0 : 𝟘 ≤ all
+  all0 = lin (sizes w & sizes (val b) & sizes (val c)) (reify atom) unfold follows in tt
+
+  all_top : all ≤ power 206
+  all_top = lin (w_top & b_top & c_top) (reify atom) unfold follows in tt
+
+  less_b : Upto 1000 (F.neg b) × (val (F.neg b) ≡ neg (val b))
+  less_b = let (N, is) = Good-neg b f.first in ((N.0, lin (ap size is ∙ flat (val b) & b_top) (reify atom) unfold follows in tt), is)
+
+  first_ready : Upto 1000 wh
+  first_ready = (o.high.0, lin ((high_top o _ w_top).0) (reify atom) unfold follows in tt)
+
+  last_ready : Upto 1000 c
+  last_ready = (f.last.0, lin c_top (reify atom) unfold follows in tt)
+
+  mod _ (U : Pair) (up : IsSum wh (F.neg b) U) where
+    up_is : exact U ≡ val wh - val b
+    up_is = lin (up.1 & less_b.1) (reify atom) unfold follows in tt
+
+    up_top : size (exact U) ≤ (nat 1 + u) * size w + size (val b)
+    up_top =
+        let e = grown (val wh) w _ o.near & sizes (val wh) & sizes (val b) in
+        both _ _ (lin (up_is & e) (reify atom) unfold follows in tt) (lin (up_is & e) (reify atom) unfold follows in tt)
+
+    up_within : Within 300 U × Upto 300 wl
+    up_within = ((up.0, lin (up_top & w_top & b_top) (reify atom) unfold follows in tt), (o.low.0, lin (o.small & w_top) (reify atom) unfold follows in tt))
+
+    mod _ (t1 : Float) (one : Plain-First U wl p.a t1) where
+      first_cut : Cut (part 53 * size (w - val b) + (5 // 8) * part 100 * all + part 1000) (a * val t1) (w - val b)
+      first_cut =
+          let is : exact U + val wl ≡ w - val b = lin (up_is & o.is) (reify atom) unfold follows in tt in
+          cut_more _ _ _ _ _ (lin (ap size is & up_top & o.small & sizes w & sizes (val b) & sizes (val c)) (reify atom) unfold follows in tt) is one.1
+
+      first_most : a * val t1 ≤ power 208
+      first_most =
+          let e0 : 𝟘 ≤ part 53 * size (w - val b) + (5 // 8) * part 100 * all + part 1000 = lin (sizes (w - val b) & all0) (reify atom) unfold follows in tt in
+          let top : size (w - val b) ≤ all = both _ _ (lin (sizes w & sizes (val b) & sizes (val c)) (reify atom) unfold follows in tt) (lin (sizes w & sizes (val b) & sizes (val c)) (reify atom) unfold follows in tt) in
+          lin (cut_top _ _ _ e0 first_cut & top & all_top & all0) (reify atom) unfold follows in tt
+
+      time_of : (t m : ℚ) → 𝟘 ≤ a * t → a * t ≤ m → (𝟘 ≤ t) × (t ≤ power 20 * m)
+      time_of t m low top =
+          let a0 : 𝟘 < a = lin a_low (reify atom) unfold follows in tt in
+          let t0 : 𝟘 ≤ t = O.mul_cancel ℚ_algebra 𝟘 t a a0 (lin low (reify atom) unfold follows in tt) in
+          (t0, lin (t0 ✕ a_low & top) (reify atom) unfold follows in tt)
+
+      first_time : (𝟘 ≤ val t1) × (val t1 ≤ power 228)
+      first_time = let (l, h) = time_of (val t1) _ first_cut.0 first_most in (l, lin h (reify atom) unfold follows in tt)
+
+      mod _ (C : Pair) (turn : IsSum c (F.neg b) C) where
+        turn_is : exact C ≡ val c - val b
+        turn_is = lin (turn.1 & less_b.1) (reify atom) unfold follows in tt
+
+        turn_top : size (exact C) ≤ size (val b) + size (val c)
+        turn_top = both _ _ (lin (turn_is & sizes (val b) & sizes (val c)) (reify atom) unfold follows in tt) (lin (turn_is & sizes (val b) & sizes (val c)) (reify atom) unfold follows in tt)
+
+        turn_within : Within 300 C × Upto 400 t1
+        turn_within = ((turn.0, lin (turn_top & b_top & c_top) (reify atom) unfold follows in tt), (one.0, lin (plain (val t1) first_time.0 & first_time.1) (reify atom) unfold follows in tt))
+
+        mod _ (t3 : Float) (three : Plain-Last t1 C p.a t3) where
+          abbrev left : ℚ
+          left = a * val t1 - (val c - val b)
+
+          last_cut : Cut ((nat 1 + part 40) * part 53 * size left + (5 // 8) * part 100 * all + part 1000) (a * val t3) left
+          last_cut =
+              let is : a * val t1 - exact C ≡ left = lin turn_is (reify atom) unfold follows in tt in
+              cut_more _ _ _ _ _ (lin (ap size is & turn_top & all0 & sizes w) (reify atom) unfold follows in tt) is three.1
+
+          last_time : (𝟘 ≤ val t3) × (val t3 ≤ power 231)
+          last_time =
+              let e0 : 𝟘 ≤ (nat 1 + part 40) * part 53 * size left + (5 // 8) * part 100 * all + part 1000 = lin (sizes left & all0) (reify atom) unfold follows in tt in
+              let facts = first_most & first_cut.0 & sizes (val b) & sizes (val c) & b_top & c_top in
+              let top : size left ≤ power 209 = both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+              let (l, h) = time_of (val t3) (power 211) last_cut.0 (lin (cut_top _ _ _ e0 last_cut & top & all_top) (reify atom) unfold follows in tt) in
+              (l, lin h (reify atom) unfold follows in tt)
+
+          ramps_ready : Upto 1000 t1 × Upto 1000 t3
+          ramps_ready = ((one.0, lin (plain (val t1) first_time.0 & first_time.1) (reify atom) unfold follows in tt), (three.0, lin (plain (val t3) last_time.0 & last_time.1) (reify atom) unfold follows in tt))
+
+          mod _ (R : Pair) (both_ : IsSum t1 t3 R) (rh rl : Float) (r : Open R rh rl) where
+            abbrev ramps : ℚ
+            ramps = val t1 + val t3
+
+            ramps0 : 𝟘 ≤ ramps
+            ramps0 = lin (first_time.0 & last_time.0) (reify atom) unfold follows in tt
+
+            ramps_size : size (exact R) ≡ ramps
+            ramps_size = ap size both_.1 ∙ plain ramps ramps0
+
+            hold_ready : Within 600 q.time × Within 600 R
+            hold_ready = ((Q.0.0, lin Q.0.1 (reify atom) unfold follows in tt), (both_.0, lin (ramps_size & first_time.1 & last_time.1) (reify atom) unfold follows in tt))
+
+            -- Without a hold the duration is the sum of the ramps.
+            short_near : size (val t1 + val (bits 0) + val t3 - val rh) ≤ (nat 1 + part 20) * u * (val t1 + val (bits 0) + val t3)
+            short_near =
+                let e = r.near & sizes (val rh - exact R) & ramps_size & both_.1 & no & ramps0 in
+                both _ _ (lin e (reify atom) unfold follows in tt) (lin e (reify atom) unfold follows in tt)
+
+            mod _ (t2 : Float) (two : Plain-Rest q.time R t2) where
+              abbrev rest : ℚ
+              rest = exact q.time - val t1 - val t3
+
+              hold_cut : Cut ((nat 1 + part 40) * part 53 * size rest + part 101 * (size (exact q.time) + val t1 + val t3)) (val t2) rest
+              hold_cut =
+                  let is : exact q.time - exact R ≡ rest = lin both_.1 (reify atom) unfold follows in tt in
+                  cut_more _ _ _ _ _ (lin (ap size is & ramps_size) (reify atom) unfold follows in tt) is two.1
+
+              hold_top : val t2 ≤ power 523
+              hold_top =
+                  let time = Q.0.1 & sizes (exact q.time) & first_time & last_time in
+                  let top : size rest ≤ power 521 = both _ _ (lin time (reify atom) unfold follows in tt) (lin time (reify atom) unfold follows in tt) in
+                  let e0 : 𝟘 ≤ (nat 1 + part 40) * part 53 * size rest + part 101 * (size (exact q.time) + val t1 + val t3) = lin (sizes rest & time) (reify atom) unfold follows in tt in
+                  lin (cut_top _ _ _ e0 hold_cut & top & time) (reify atom) unfold follows in tt
+
+              rh_top : (size (val rh) ≤ power 235) × (size (val rl) ≤ power 200)
+              rh_top = let (h, l) = high_top r (power 232) (lin (ramps_size & first_time.1 & last_time.1) (reify atom) unfold follows in tt) in (lin h (reify atom) unfold follows in tt, lin l (reify atom) unfold follows in tt)
+
+              all_ready : Upto 1000 rh × Upto 1000 t2
+              all_ready = ((r.high.0, lin rh_top.0 (reify atom) unfold follows in tt), (two.0, lin (plain (val t2) hold_cut.0 & hold_top) (reify atom) unfold follows in tt))
+
+              mod _ (A : Pair) (sum : IsSum rh t2 A) (ah al : Float) (e : Open A ah al) where
+                abbrev lasts : ℚ
+                lasts = val t1 + val t2 + val t3
+
+                A_top : size (exact A) ≤ power 524
+                A_top = lin (ap size sum.1 & triangle (val rh) (val t2) & rh_top.0 & plain (val t2) hold_cut.0 & hold_top) (reify atom) unfold follows in tt
+
+                plus_ready : Upto 1000 al × Upto 1000 rl
+                plus_ready = ((e.low.0, lin ((high_top e _ A_top).1) (reify atom) unfold follows in tt), (r.low.0, lin rh_top.1 (reify atom) unfold follows in tt))
+
+                mod _ (g : Float) (gn : Once (val al + val rl) g) where
+                  sum_ready : Upto 1000 ah × Upto 1000 g
+                  sum_ready =
+                      let l = once_top _ g (power 530) gn (lin (triangle (val al) (val rl) & (high_top e _ A_top).1 & rh_top.1) (reify atom) unfold follows in tt) in
+                      ((e.high.0, lin ((high_top e _ A_top).0) (reify atom) unfold follows in tt), (gn.0, lin l (reify atom) unfold follows in tt))
+
+                  long_near : (x : Float) → Once (val ah + val g) x → size (lasts - val x) ≤ (nat 1 + part 20) * u * lasts
+                  long_near x (_, xn) =
+                      let t0 = hold_cut.0 in
+                      let l0 : 𝟘 ≤ lasts = lin (ramps0 & t0) (reify atom) unfold follows in tt in
+                      let whole : val ah + val al + val rl ≡ lasts = lin (e.is & sum.1 & r.is & both_.1) (reify atom) unfold follows in tt in
+                      let rs = r.small & ramps_size & sizes (val rl) in
+                      let A_size : size (exact A) ≤ (nat 1 + u) * lasts = both _ _ (lin (e.is & whole & rs & t0 & ramps0) (reify atom) unfold follows in tt) (lin (e.is & whole & rs & t0 & ramps0) (reify atom) unfold follows in tt) in
+                      let small : size (val al + val rl) ≤ (nat 2 + part 50) * u * lasts = lin (triangle (val al) (val rl) & e.small & A_size & rs & t0 & l0) (reify atom) unfold follows in tt in
+                      let g_off = gn.1 & sizes (val g - (val al + val rl)) & small & l0 in
+                      let y_top : size (val ah + val g) ≤ (nat 1 + part 90) * lasts = both _ _ (lin (whole & g_off) (reify atom) unfold follows in tt) (lin (whole & g_off) (reify atom) unfold follows in tt) in
+                      let facts = xn & sizes (val x - (val ah + val g)) & y_top & g_off & whole & l0 in
+                      both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)
+
+-- ---- The goals
+
+reciprocal : (a r : Float) → Inverse a r → Reciprocal a r
+reciprocal a r (R, near) = (R, subst (λ z. z ≤ part 52) (same_size (val r * val a - nat 1)) near)
+
+pub plain_answer-words-inverse-each-requires {𝓁} : plain_answer-words-inverse-each-requires-goal {𝓁}
+plain_answer-words-inverse-each-requires k =
+    let (low, high) = k.requires.0.1.1 in
+    (k.requires.0.0.3, lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
+
+pub plain_answer-words-neg-requires {𝓁} : plain_answer-words-neg-requires-goal {𝓁}
+plain_answer-words-neg-requires k = k.requires.1.1.0
+
+pub plain_answer-words-two_sum-requires {𝓁} : plain_answer-words-two_sum-requires-goal {𝓁}
+plain_answer-words-two_sum-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    (first_ready p s q Q W b c f wh wl o, (less_b p s q Q W b c f wh wl o).0)
+
+pub plain_answer-words-first-t1-requires {𝓁} : plain_answer-words-first-t1-requires-goal {𝓁}
+plain_answer-words-first-t1-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let w_ = up_within p s q Q W b c f wh wl o U up in
+    ((s.0.3, s.1.1), reciprocal k.args.p.now.a k.inverse-each.result k.inverse-each.ensures.near, w_.0, w_.1)
+
+pub plain_answer-words-two_sum-2-requires {𝓁} : plain_answer-words-two_sum-2-requires-goal {𝓁}
+plain_answer-words-two_sum-2-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    (last_ready p s q Q W b c f wh wl o, (less_b p s q Q W b c f wh wl o).0)
+
+pub plain_answer-words-last-t3-requires {𝓁} : plain_answer-words-last-t3-requires-goal {𝓁}
+plain_answer-words-last-t3-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let w_ = turn_within p s q Q W b c f wh wl o U up t1 one C turn in
+    ((s.0.3, s.1.1), reciprocal k.args.p.now.a k.inverse-each.result k.inverse-each.ensures.near, w_.0, w_.1)
+
+pub plain_answer-words-two_sum-ramps-requires {𝓁} : plain_answer-words-two_sum-ramps-requires-goal {𝓁}
+plain_answer-words-two_sum-ramps-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    ramps_ready p s q Q W b c f wh wl o U up t1 one C turn t3 three
+
+pub plain_answer-words-hold-t2-requires {𝓁} : plain_answer-words-hold-t2-requires-goal {𝓁}
+plain_answer-words-hold-t2-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    let R = k.two_sum-ramps.result in
+    let both_ = k.two_sum-ramps.ensures.sum in
+    let rh = k.fields_of-ramps.high in
+    let rl = k.fields_of-ramps.low in
+    let r = parts R rh rl k.fields_of-ramps.is k.ranges-fields_of-ramps.ramps-high.0 k.ranges-fields_of-ramps.ramps-low.0 both_.0 in
+    hold_ready p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r
+
+pub plain_answer-words-two_sum-all-requires {𝓁} : plain_answer-words-two_sum-all-requires-goal {𝓁}
+plain_answer-words-two_sum-all-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    let R = k.two_sum-ramps.result in
+    let both_ = k.two_sum-ramps.ensures.sum in
+    let rh = k.fields_of-ramps.high in
+    let rl = k.fields_of-ramps.low in
+    let r = parts R rh rl k.fields_of-ramps.is k.ranges-fields_of-ramps.ramps-high.0 k.ranges-fields_of-ramps.ramps-low.0 both_.0 in
+    let t2 = k.hold-t2.result in
+    let two = k.hold-t2.ensures.near in
+    all_ready p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r t2 two
+
+pub plain_answer-words-plus-requires {𝓁} : plain_answer-words-plus-requires-goal {𝓁}
+plain_answer-words-plus-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    let R = k.two_sum-ramps.result in
+    let both_ = k.two_sum-ramps.ensures.sum in
+    let rh = k.fields_of-ramps.high in
+    let rl = k.fields_of-ramps.low in
+    let r = parts R rh rl k.fields_of-ramps.is k.ranges-fields_of-ramps.ramps-high.0 k.ranges-fields_of-ramps.ramps-low.0 both_.0 in
+    let t2 = k.hold-t2.result in
+    let two = k.hold-t2.ensures.near in
+    let A = k.two_sum-all.result in
+    let sum = k.two_sum-all.ensures.sum in
+    let ah = k.fields_of-all.high in
+    let al = k.fields_of-all.low in
+    let e = parts A ah al k.fields_of-all.is k.ranges-fields_of-all.all-high.0 k.ranges-fields_of-all.all-low.0 sum.0 in
+    plus_ready p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r t2 two A sum ah al e
+
+pub plain_answer-words-plus-2-requires {𝓁} : plain_answer-words-plus-2-requires-goal {𝓁}
+plain_answer-words-plus-2-requires k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    let R = k.two_sum-ramps.result in
+    let both_ = k.two_sum-ramps.ensures.sum in
+    let rh = k.fields_of-ramps.high in
+    let rl = k.fields_of-ramps.low in
+    let r = parts R rh rl k.fields_of-ramps.is k.ranges-fields_of-ramps.ramps-high.0 k.ranges-fields_of-ramps.ramps-low.0 both_.0 in
+    let t2 = k.hold-t2.result in
+    let two = k.hold-t2.ensures.near in
+    let A = k.two_sum-all.result in
+    let sum = k.two_sum-all.ensures.sum in
+    let ah = k.fields_of-all.high in
+    let al = k.fields_of-all.low in
+    let e = parts A ah al k.fields_of-all.is k.ranges-fields_of-all.all-high.0 k.ranges-fields_of-all.all-low.0 sum.0 in
+    sum_ready p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r t2 two A sum ah al e k.plus.result k.plus.ensures.near
+
+pub plain_answer-words-returns-then-high-top-clause-written {𝓁} : plain_answer-words-returns-then-high-top-clause-written-goal {𝓁}
+plain_answer-words-returns-then-high-top-clause-written k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    let R = k.two_sum-ramps.result in
+    let both_ = k.two_sum-ramps.ensures.sum in
+    let rh = k.fields_of-ramps.high in
+    let rl = k.fields_of-ramps.low in
+    let r = parts R rh rl k.fields_of-ramps.is k.ranges-fields_of-ramps.ramps-high.0 k.ranges-fields_of-ramps.ramps-low.0 both_.0 in
+    let qh_is : val k.fields_of-q-w.high ≡ val q.w.0 = ap (λ z. val z.0) (sym k.fields_of-q-w.is) in
+    let high_is : val wh ≡ by_side q.down (val q.w.0) = ap (λ z. val z.0) (sym k.fields_of-w.is) ∙ f.high_is in
+    let H : IsFinite k.fields_of-q-w.high = subst IsFinite (ap (λ z. z.0) k.fields_of-q-w.is) Q.1.0.0 in
+    let shape : (b_ c_ w_ : ℚ) → Type 0 = λ b_ c_ w_.
+      let all_ = size w_ + size b_ + size c_ in
+      Cut (part 53 * size (w_ - b_) + (5 // 8) * part 100 * all_ + part 1000) (val p.a * val t1) (w_ - b_)
+      × Cut ((nat 1 + part 40) * part 53 * size (val p.a * val t1 - (c_ - b_)) + (5 // 8) * part 100 * all_ + part 1000) (val p.a * val t3) (val p.a * val t1 - (c_ - b_)) in
+    let cuts = subst (λ b_. shape b_ (by_side q.down (val p.vf)) (by_side q.down (exact q.w))) f.first_is (subst (λ c_. shape (val b) c_ (by_side q.down (exact q.w))) f.last_is
+        (subst (λ w_. shape (val b) (val c) w_) f.is (first_cut p s q Q W b c f wh wl o U up t1 one, last_cut p s q Q W b c f wh wl o U up t1 one C turn t3 three))) in
+    ((r.high.0, H, one.0, tt, three.0), qh_is, cuts.0, cuts.1, short_near p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r,
+      inl (no, subst (λ z. z < val p.top) high_is (less wh p.top o.high.0 s.0.2 k.if-high-top.is)))
+
+pub plain_answer-words-returns-clause-written {𝓁} : plain_answer-words-returns-clause-written-goal {𝓁}
+plain_answer-words-returns-clause-written k =
+    let p = k.args.p.now in
+    let q = k.args.q.now in
+    let (s, Q) = k.requires in
+    let f : Faced p q k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 = faced p q _ _ _ s Q.1.0 k.ranges.p-v0.0 k.ranges.p-vf.0 (elim k.if-down.branch [
+      | inl way ↦ inl (way.if-down.is, rw way.value-field-0-is way.neg.ensures.turned, way.value-field-1-is, way.value-field-2-is)
+      | inr way ↦ inr (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is)
+    ]) in
+    let W = k.if-down.value-field-0 in
+    let b = k.if-down.value-field-1 in
+    let c = k.if-down.value-field-2 in
+    let wh = k.fields_of-w.high in
+    let wl = k.fields_of-w.low in
+    let o = parts W wh wl k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 f.normal in
+    let U = k.two_sum.result in
+    let up = k.two_sum.ensures.sum in
+    let t1 = k.first-t1.result in
+    let one = k.first-t1.ensures.near in
+    let C = k.two_sum-2.result in
+    let turn = k.two_sum-2.ensures.sum in
+    let t3 = k.last-t3.result in
+    let three = k.last-t3.ensures.near in
+    let R = k.two_sum-ramps.result in
+    let both_ = k.two_sum-ramps.ensures.sum in
+    let rh = k.fields_of-ramps.high in
+    let rl = k.fields_of-ramps.low in
+    let r = parts R rh rl k.fields_of-ramps.is k.ranges-fields_of-ramps.ramps-high.0 k.ranges-fields_of-ramps.ramps-low.0 both_.0 in
+    let t2 = k.hold-t2.result in
+    let two = k.hold-t2.ensures.near in
+    let A = k.two_sum-all.result in
+    let sum = k.two_sum-all.ensures.sum in
+    let ah = k.fields_of-all.high in
+    let al = k.fields_of-all.low in
+    let e = parts A ah al k.fields_of-all.is k.ranges-fields_of-all.all-high.0 k.ranges-fields_of-all.all-low.0 sum.0 in
+    let qh_is : val k.fields_of-q-w.high ≡ val q.w.0 = ap (λ z. val z.0) (sym k.fields_of-q-w.is) in
+    let high_is : val wh ≡ by_side q.down (val q.w.0) = ap (λ z. val z.0) (sym k.fields_of-w.is) ∙ f.high_is in
+    let H : IsFinite k.fields_of-q-w.high = subst IsFinite (ap (λ z. z.0) k.fields_of-q-w.is) Q.1.0.0 in
+    let shape : (b_ c_ w_ : ℚ) → Type 0 = λ b_ c_ w_.
+      let all_ = size w_ + size b_ + size c_ in
+      Cut (part 53 * size (w_ - b_) + (5 // 8) * part 100 * all_ + part 1000) (val p.a * val t1) (w_ - b_)
+      × Cut ((nat 1 + part 40) * part 53 * size (val p.a * val t1 - (c_ - b_)) + (5 // 8) * part 100 * all_ + part 1000) (val p.a * val t3) (val p.a * val t1 - (c_ - b_)) in
+    let cuts = subst (λ b_. shape b_ (by_side q.down (val p.vf)) (by_side q.down (exact q.w))) f.first_is (subst (λ c_. shape (val b) c_ (by_side q.down (exact q.w))) f.last_is
+        (subst (λ w_. shape (val b) (val c) w_) f.is (first_cut p s q Q W b c f wh wl o U up t1 one, last_cut p s q Q W b c f wh wl o U up t1 one C turn t3 three))) in
+    ((k.plus-2.ensures.near.0, H, one.0, two.0, three.0), qh_is, cuts.0, cuts.1, long_near p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r t2 two A sum ah al e k.plus.result k.plus.ensures.near k.plus-2.result k.plus-2.ensures.near,
+      inr (subst (λ z. val p.top ≤ z) high_is (not_less wh p.top o.high.0 s.0.2 k.if-high-top.is), hold_cut p s q Q W b c f wh wl o U up t1 one C turn t3 three R both_ rh rl r t2 two))

@@ -157,25 +157,31 @@ class StressLibrary(unittest.TestCase):
                 _, _, plan, T = model.verdict(library.case, 0, library.raw)
                 model.check_grid(library, library.case, plan, library.row, library.raw, T, 100)
 
-    def test_a_raise_that_saves_too_little(self):
-        """It is right only if the change takes more than 7000 s under the limits as given, for then no motion is found under those."""
+    def counts_a_rescue(self, case, raw):
+        before = model.SEEN["rescued"]
+        model.verdict(case, 0, raw)
+        self.assertEqual(model.SEEN["rescued"], before + 1)
+
+    def test_only_few_raises_may_save_nothing(self):
+        model.few_rescued(20, 1000)
+        with self.assertRaisesRegex(ValueError, "without a saving"):
+            model.few_rescued(21, 1000)
+
+    def test_a_raise_that_ends_barely_before_7000_s_saves_too_little(self):
+        """The change takes longer than that under the limits as given, but the raise doesn't save 0.1 %."""
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         for change in (7000*(1 + 100*2.0**-52), 6990.):
             case, a = (V, 0., 1., 0., 0., 1. + change, 0., 1., 1., INF), 1 + 1024*2.0**-52
             words = [*map(bits, (0., 1., 0., 0., case[5], 0., 1., 0., a, float((Q(case[5]) - 1)/Q(a)))), 0, 0, 0]
             raw = Recorded(model.raised(case, 1024), 0, 0, words).raw
             with self.subTest(change):
-                if change > 7000:
-                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
-                else:
-                    with self.assertRaisesRegex(ValueError, "limits raised without need"):
-                        model.verdict(case, 0, raw)
+                self.counts_a_rescue(case, raw)
 
     def test_the_tally_counts_each_nearby_answer_once(self):
         cases = [RECORDED[0][0]]*150
 
         def check(*_):
-            model.SEEN.update(("nearby", "detour"))
+            model.SEEN.update(("nearby", "detour", "rescued"))
             return "ok", 0, Q(1), 0., 0.
         results, clock = queue.Queue(), iter([0]*2 + [2]*100)
         with mock.patch.multiple(model, Library=mock.Mock(), draw=lambda *_: list(cases), check_case=check, replanned=lambda *_: None), \
@@ -183,7 +189,8 @@ class StressLibrary(unittest.TestCase):
             model.Library.return_value.plan.return_value = (0, None, 0.)
             model.work("", None, 1, 1, bytearray(512), results)
         tally = results.get()[0]
-        self.assertEqual((tally["cases"], tally["nearby answers"], tally["detours that a raise would save"]), (300, 300, 300))
+        self.assertEqual((tally["cases"], tally["nearby answers"], tally["detours that a raise would save"],
+                          tally["raises that save nothing"]), (300, 300, 300, 300))
 
     def test_a_raise_that_the_largest_acceleration_limit_does_not_show(self):
         """Up to 641 numbers further every motion takes more than 7000 s."""
@@ -196,7 +203,7 @@ class StressLibrary(unittest.TestCase):
             raw = Recorded(model.raised(case, k), 2, 0, words).raw
             with self.subTest(k=k):
                 self.assertEqual(model.raise_of(case, raw), k - 2)
-                self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                self.counts_a_rescue(case, raw)
 
     def test_the_short_motion_next_to_a_jump_also_without_a_speed_limit(self):
         """Braking from 3 to 2 ends less than one rounding step past the target. On it only a detour of more than 7000 s is possible. It may also end

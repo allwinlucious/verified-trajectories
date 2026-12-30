@@ -999,7 +999,7 @@ input.
 long as `δ` stays the same. Each `update` that succeeds answers with the **state** to command, **finished**, **new_calculation**
 (this call planned), **time** (`t`, rounded to nearest) and **jerk** (chapter 8).
 
-A request can have a **timing**, a minimum duration and whole cycles (below). For one joint it is then a call of `update_timed`,
+A request can have a **timing**, a minimum duration and whole cycles (below). For one joint it is then a call of `update`,
 which has every clause that this chapter and the next cite of `update`.
 
 The controller is plain data that the caller holds. For several joints it is a **head** of 40 bytes and a list of **places**, one
@@ -1067,7 +1067,7 @@ minimum duration* and *whole cycles* say.
   joint that has to move cannot meet the timing, for example a minimum above 7000 s, the answer is `TrajectoryDuration`: with its
   name if it waits for no other, without a name if the group cannot.
 
-- **Contract:** `controller update_timed: updated` (`Asked`, `Followed`); `joint_loop update` (`Uncalculated`, `Goes`);
+- **Contract:** `controller update: updated` (`Asked`, `Followed`); `joint_loop update` (`Uncalculated`, `Goes`);
   `joint_modes plan_joints_each: planned, bounded, kept` (`Apart`, `Unspread`); `joint_modes clock::sample: exact, arrives`
   (`snapped`).
 - **Theorem:** the end in the planned cycle, for one joint over the whole loop: `ends-in-its-cycle` in
@@ -1329,12 +1329,15 @@ Rounding toward zero never makes a number larger, so a sample keeps every bound 
 the acceleration jumps, without a jerk limit, a sample has that of the phase that begins.
 
 A joint of a group is sampled in the same way (`move_sample` in C), and so is a motion at the exact product of a count and a cycle
-time.
+time. In C `motion_moves_sample` reads all joints of a plan at one time, because four joints in motion, side by side, mostly take less time
+than four calls. Each joint gets what `move_sample` gives; the call stops at the first joint with an error and returns it, and the places
+from that joint on stay as they were. An empty list, or an output of another length, is refused, and nothing is written.
 
 For a motion with a way back `t` counts from the start of the way back, and `sample` reads the part that `t` is in.
 
-- **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `motion sample_cycle: exact, bounds,
-  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample_cycle: exact, bounds, arrives`.
+- **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `shared_motion sample: exact` (`exact`, `opened`, `lifted`);
+  `joint_modes sample: exact, bounds, arrives`, also for a joint alone at the product of a count and a cycle time;
+  `ffi motion_moves_sample` (`SamplesCall`).
 
 ### Promise: the duration
 
@@ -1585,11 +1588,12 @@ This is proved where the contract of a function admits one answer only:
 | `plan` otherwise, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
-- **Contract:** `motion sample: only`, `motion duration: only`, `motion sample_cycle: only`, `controller
-  update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `joint_loop controller` (`Makes`),
+- **Contract:** `motion sample: only`, `motion duration: only`, `joint_modes sample: only`, `controller
+  update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `ffi motion_joints_controller_init` (`InitCall`),
   `joint_loop release`; `outside stop: only`, `controller protective_stop: only`, `joint_loop protective_stop`.
-- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `sample-one`, `cycle-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/proofs/Samples.antt),
-  for a joint in a group or alone; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
+- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
+  for a joint in a group or alone; `call-one` and `moves-one` in [Called.antt](../tests/attacks/joint_loop/proofs/Called.antt), for
+  `motion_move_sample` and `motion_moves_sample`, also with a way back; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
   joint in a group, and `one-number`, for a motion with a way back too, in [Jerks.antt](../tests/attacks/queries/proofs/Jerks.antt); `motion_extrema`, `motion_first_time_at`,
   `motion_first_time_at_speed` and `motion_phases` in [only.rt](../tests/attacks/queries/src/only.rt); `own-one` and `one-span` in
@@ -1633,15 +1637,15 @@ The planner itself computes in floating point, without exact numbers and without
 numbers that its lengths come from, with all the numbers that are tried for them.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
-3,130 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+3,132 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
 the source; tests ask for the exact count of some calls. For the controller for several joints each joint keeps to these limits,
 but no clause adds them up.
 
-- **Contract:** `controller follow_counted: most, limbs, steps`; `motion sample_cycle_counted: most, limbs, steps`;
-  `shared_motion sample_cycle_counted: most, limbs, steps`; `motion stop_counted: work, ready, nearly,
+- **Contract:** `controller follow_counted: most, limbs, steps`; `joint_modes sample: most, limbs, steps, single`;
+  `motion stop_counted: work, ready, nearly,
   open, free, least`.
 
 ### Promise: no memory while following

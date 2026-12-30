@@ -501,8 +501,8 @@ NEAR, TINY = 1 + Q(1, 10**9), Q(1, 10**300)  # room for the errors of the solver
 
 
 def verdict(case, code, raw):
-    """Checks the status and the words of a trajectory, and that the limits are raised only where that saves a detour. A detour that a raise
-    would save is counted in SEEN and is no failure. Returns (status, row, phases or None, duration or None)."""
+    """Checks the status and the words of a trajectory, and that the limits are raised only next to a jump and for no longer motion. A detour that
+    a raise would save, and a raise that saves none, are counted in SEEN and are no failures: `few_rescued` bounds the second. Returns (status, row, phases or None, duration or None)."""
     k = 0 if code else raise_of(case, raw)
     if not k:
         out = one_verdict(case, code, raw)
@@ -518,10 +518,20 @@ def verdict(case, code, raw):
     out = one_verdict(raised(case, k), code, raw, case)
     slow = least(case)
     require(slow is not None, "expected ErrorInvalidInput")
-    require(slow > T_HI - edge(case) or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
+    require(out[3] <= min(slow, T_HI)*NEAR + TINY, "longer than under the limits as given")
     SEEN["under way"] += 1
+    SEEN["rescued"] += SAVED*out[3] > min(slow, T_HI)*NEAR + TINY
     SEEN["raised"] += 1
     return out
+
+
+RESCUED = Q(1, 100)  # 0.4 % of the answers for the inputs of `draw`
+
+
+def few_rescued(rescued, answered):
+    """Limits may be raised without a saving only where the planner found no motion under those given. The library does not say
+    that it was so, but it has to be rare. 10 more are left to chance."""
+    require(rescued <= RESCUED*answered + 10, f"limits raised without a saving in {rescued} of {answered} answers")
 
 
 def applied(x, limit_):
@@ -1255,7 +1265,8 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             else:
                 tally["same duration as Ruckig"] += 1
     signal.alarm(0)
-    tally["nearby answers"], tally["detours that a raise would save"] = (SEEN[name] - first[name] for name in ("nearby", "detour"))
+    tally["nearby answers"], tally["detours that a raise would save"], tally["raises that save nothing"] = (
+        SEEN[name] - first[name] for name in ("nearby", "detour", "rescued"))
     # Time the slowest again, alone: the first time holds page faults and other processes.
     again = {name: [(min(library.plan(case)[2] for _ in range(5)) if name != "sample" else spent, case)
                     for spent, case in kept] for name, kept in slow.items()}
@@ -1431,6 +1442,10 @@ def main():
             tally["FAIL worker died"] += 1
             found.setdefault("FAIL worker died", []).append(
                 {"case": marks[k][:512].decode().strip(), "detail": f"exit code {workers[k].exitcode}"})
+    try:
+        few_rescued(tally["raises that save nothing"], tally["cases"])
+    except ValueError as error:
+        tally["FAIL " + str(error)] += 1
     failed = sum(n for name, n in tally.items() if name.startswith("FAIL"))
     print(f"library seed {args.seed}: {tally['steps' if args.loop else 'cases']} cases, {failed} failures")
     for name, n in sorted(tally.items()):

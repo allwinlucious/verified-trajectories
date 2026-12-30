@@ -65,6 +65,7 @@ pub fn sized(x: f64) -> f64
 // to each other than any motion goes have an exact difference there.
 #[total]
 fn placed(from: f64, to: f64) -> (f64, f64)
+    ensures ends { IsFinite result.1 → IsFinite from × IsFinite to }
     ensures way { IsFinite from → IsFinite to → IsFinite result.1 → Placed from to result.0 result.1 }
 {
     if from.abs() < HUGE && to.abs() < HUGE && !faint(from) && !faint(to) {
@@ -489,7 +490,7 @@ fn rested<level l>(input: &Input) -> Option<Trajectory>
     Some(smooth(input, &q, 1.0))
 }
 
-// The same where a limit is missing. The guess of the time is never shorter than the motion, and less than 8 times as long.
+// The same where a limit is missing. The guess of the time is never shorter than the motion.
 #[total]
 fn open<level l>(input: &Input, from: &State, to: &State) -> Option<Trajectory>
     where l >= 1, logic l
@@ -756,6 +757,10 @@ pub fn told(start: &State, target: &State, by: Units) -> (State, State)
     }
     ensures still { IsFinite result.0.a }
 {
+    if by.time == 1.0 && by.length == 1.0 {
+        let (from, to) = placed(start.p, target.p);
+        return (State { p: from, v: sized(start.v), a: 0.0 }, State { p: to, v: sized(target.v), a: target.a });
+    }
     let (from, to) = placed_in(over(start.p, by.length, 1), over(target.p, by.length, 1), by.time, 2);
     (State { p: from, v: paced(start.v, by), a: 0.0 }, State { p: to, v: paced(target.v, by), a: target.a })
 }
@@ -842,7 +847,32 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
+    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
+    if let Some(q) = plain::resting(&start, &target, &limits) {
+        return Ok(ramped(input, &q, Units { time: 1.0, length: 1.0 }));
+    }
+    if let Some(motion) = readily(input, &start, &target, &limits) {
+        return Ok(motion);
+    }
     sliding(input, &start, &target, input.limits.v_max, input.limits.a_max, &mut 0)
+}
+
+// A request with all its limits, not of a very short motion, if the planner reads its numbers as they are.
+#[total]
+fn readily<level l>(input: &Input, start: &State, target: &State, limits: &Limits) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures found {
+        (tr : _) → result ≡ Some tr → (q : _) × Plain_Planned_found start.now target.now limits.now q
+            × Words_plain input.now (1 // 1) (1 // 1) q tr
+    }
+{
+    if missing(limits.v_max) || !((target.p - start.p).abs() + (start.v.abs() + target.v.abs()) >= 0.000000001) {
+        return None;
+    }
+    match plain::plan_raised(start, target, limits, &mut 0) {
+        Ok(q) => Some(ramped(input, &q, Units { time: 1.0, length: 1.0 })),
+        Err(_) => None,
+    }
 }
 
 // Velocity control under a jerk limit: the speed is the place, the acceleration the speed, and the jerk limit the acceleration limit.

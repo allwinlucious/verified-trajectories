@@ -1,0 +1,56 @@
+-- What the contract of the C calls in include/motion_controller.h refuses, for one joint: for every program, every memory and every request.
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some, ℕ, ◌≡◌, ◌≢◌
+from Rattle.controller.types use Stopping
+from Rattle.joint_loop.types use several-Head
+from Rattle.motion.types use input-Input, input-Limits
+from Rattle.motion_ffi.specs.JointsOnline use stored
+from Rattle.motion_ffi.specs.Online use meant, mode-code
+from Rattle.motion_ffi.specs.Single use CycleCall, Kept-as, StopCall, TimedCall, Update
+from Rattle.motion_ffi.types use Request, online-Cycle, online-Memory, online-Settings
+from Rattle.attack_joint_loop.crate.proofs.Calls use stopping
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- A call of `update` with another status than 0 leaves the head, the motion held and the output.
+pub one-error-keeps : (old after : online-Memory) (q : Option Request) (s : Option online-Settings) (o o' : Option online-Cycle) (status : ℕ)
+    → TimedCall (Some (old, after)) q s (Some (o, o')) status → status ≢ 0 → Kept-as old after × (o' ≡ o)
+one-error-keeps old after q s o o' status (inl (_, refused)) bad = (refused.1, refused.2)
+one-error-keeps old after q s o o' status (inr (c, c', Ok _, _, _, _, _, _, put)) bad = absurd (bad put.0)
+one-error-keeps old after q s o o' status (inr (c, c', Err f, is, is', left, _, _, put)) bad = ((is' ∙ ap stored left.0 ∙ sym is, left.1), put.1)
+
+-- So does a stop that is refused, and another cycle time.
+pub one-stop-keeps : (old after : online-Memory) (l : input-Limits) (status : ℕ)
+    → StopCall (Some (old, after)) (Some l) status → status ≢ 0 → Kept-as old after
+one-stop-keeps old after l status (inl (_, _, kept)) bad = kept
+one-stop-keeps old after l status (inr (c, c', Ok _, _, _, _, _, _, s)) bad = absurd (bad s)
+one-stop-keeps old after l status (inr (c, c', Err f, is, is', left, _, _, _)) bad = (is' ∙ ap stored left.0 ∙ sym is, left.1)
+
+pub one-cycle-keeps : (old after : online-Memory) (δ : Float) (status : ℕ) → CycleCall (Some (old, after)) δ status → status ≢ 0 → Kept-as old after
+one-cycle-keeps old after δ status (inl (_, _, kept)) bad = kept
+one-cycle-keeps old after δ status (inr (c, c', Ok _, _, _, _, _, _, s)) bad = absurd (bad s)
+one-cycle-keeps old after δ status (inr (c, c', Err f, is, is', left, _, _, _)) bad = (is' ∙ ap stored left.0 ∙ sym is, left.1)
+
+-- While the memory stands for a controller that stops, all requests and settings get the same answer, null ones too.
+pub one-stop-hears-nothing : (c : several-Head) (old after : online-Memory) (q p : Option Request) (s t : Option online-Settings)
+    (o o' : Option online-Cycle) (status : ℕ)
+    → old.head ≡ stored c → c.mode ≡ Stopping → Update old after q s o o' status → Update old after p t o o' status
+one-stop-hears-nothing c old after q p s t o o' status from mode h = again h
+  where
+    still : (d : several-Head) → old.head ≡ stored d → d.mode ≡ Stopping
+    still d is = stopping d.mode (sym (ap (λ m. m.mode) (sym from ∙ is)) ∙ ap mode-code mode)
+
+    again : Update old after q s o o' status → Update old after p t o o' status
+    again (inl (inl none, refused)) = inl (inl none, refused)
+    again (inl (inr (d, is, inl strange), refused)) = inl (inr (d, is, inl strange), refused)
+    again (inl (inr (d, is, inr (moving, _)), refused)) = absurd (moving (still d is))
+    again (inr (d, d', r, is, is', left, inl (moving, _), well, put)) = absurd (moving (still d is))
+    again (inr (d, d', r, is, is', left, inr goes, well, put)) = inr (d, d', r, is, is', left, inr goes, well, put)
+
+-- With another status than 1 the request was read as it is, unless there is a stop: a request without a meaning is never served.
+pub one-hears-a-request : (c : several-Head) (old after : online-Memory) (q : Option Request) (s : Option online-Settings) (o o' : Option online-Cycle)
+    (status : ℕ) → old.head ≡ stored c → c.mode ≢ Stopping → Update old after q s o o' status → status ≢ 1 → (i : input-Input) × (q ≡ meant i)
+one-hears-a-request c old after q s o o' status from awake (inl (_, refused)) other = absurd (other refused.0)
+one-hears-a-request c old after q s o o' status from awake (inr (d, d', r, is, is', left, inl (_, (i, w, asks, _, _)), well, put)) other = (i, asks)
+one-hears-a-request c old after q s o o' status from awake (inr (d, d', r, is, is', left, inr (asleep, _), well, put)) other =
+    absurd (awake (stopping c.mode (sym (ap (λ m. m.mode) (sym is ∙ from)) ∙ ap mode-code asleep)))

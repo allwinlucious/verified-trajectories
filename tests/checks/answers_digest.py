@@ -17,7 +17,8 @@ limits near 1e9, arbitrary bits), and three denser kinds:
 
 A line is the name of a job, the number of its calls that returned 0, the number of its calls, and the SHA-256 of
 every result code and every byte that the library wrote or was to leave alone. `compare` fails on a file without
-jobs, on a job that is in one file only or twice in a file, and on any line that differs.
+jobs, on a job that is in one file only or twice in a file, and on any line that differs. A job `moves ...` of a library
+without motion_moves_sample has the digest `missing`: `compare` counts those that only the first library misses, and fails on the others.
 """
 import ctypes
 import hashlib
@@ -41,7 +42,7 @@ CYCLES = 160  # of the controller within a motion; half as many again after its 
 FORGED = 600
 GROUPS = 200
 SHARED = 1500
-STOPPING = 2  # _Controller.mode during a protective stop: `update` then follows whatever its input
+STOPPING = 2  # _Head.mode during a protective stop: `update` then follows whatever its input
 
 
 def dense_job(library, c, stops):
@@ -110,8 +111,9 @@ def forged_job(library, row, flip, words, time, count, cycle):
         record.call(library.motion_jerk(ctypes.byref(forged), 0.0, ctypes.byref(jerk)), jerk)
         zero = motion._State(0.0, 0.0, 0.0)
         own = motion._Move(0, 0, (ctypes.c_uint64 * 41)(row | flip << 32, *words))
-        memory = online._Controller(cycle=cycle, count=count, mode=STOPPING, current=zero, target=zero,
-                                    limits=motion._Limits(1.0, 1.0, 1.0), motion=own)
+        joint = motion._Joint(current=zero, target=zero, limits=motion._Limits(1.0, 1.0, 1.0))
+        memory = online._Controller(online._Head(cycle=cycle, mode=STOPPING, size=1),
+                                    (online._Place * 1)(online._Place(now=online._Held(joint=joint, motion=own, count=count))))
         for _ in range(5):
             out = room(online._Output)
             record.call(library.motion_controller_update(
@@ -171,13 +173,20 @@ def jobs(library):
     return out
 
 
+MISSING = "missing"
+
+
 def write(library, out=sys.stdout):
     names = set()
     for name, job in jobs(library):
         if name in names:
             raise SystemExit(f"two jobs are named {name!r}")
         names.add(name)
-        data, codes = job()
+        answers = job()
+        if answers is None:
+            out.write(f"{name}\t0\t0\t{MISSING}\n")
+            continue
+        data, codes = answers
         digest = hashlib.sha256(data).hexdigest()
         out.write(f"{name}\t{sum(code == 0 for code in codes)}\t{len(codes)}\t{digest}\n")
     return 0
@@ -190,7 +199,7 @@ def read(path):
         if not line.strip():
             continue
         fields = line.split("\t")
-        if len(fields) != 4 or len(fields[3]) != 64:
+        if len(fields) != 4 or len(fields[3]) != 64 and not (fields[0].startswith("moves ") and fields[1:] == ["0", "0", MISSING]):
             failures.append(f"{path}:{number}: not a line of this tool")
             continue
         if fields[0] in rows:
@@ -206,15 +215,18 @@ def compare(before_path, after_path):
     before, failures = read(before_path)
     after, more = read(after_path)
     failures += more
+    new = [name for name in before if before[name][2] == MISSING and after.get(name, before[name])[2] != MISSING]
+    failures += [f"{name}: its function is missing in {after_path}" for name in after if after[name][2] == MISSING]
     for name in before:
         if name not in after:
             failures.append(f"{name}: only in {before_path}")
-        elif before[name] != after[name]:
+        elif before[name] != after[name] and name not in new:
             failures.append(f"{name}: differs ({' '.join(before[name])} against {' '.join(after[name])})")
     failures += [f"{name}: only in {after_path}" for name in after if name not in before]
     calls = sum(int(row[1]) for row in after.values())
     answered = sum(int(row[0]) for row in after.values())
-    return failures, f"{len(after)} jobs of {calls} calls, {answered} of them answered with 0"
+    summary = f"{len(after)} jobs of {calls} calls, {answered} of them answered with 0"
+    return failures, summary + (f"; {len(new)} jobs not compared, as the first library has no such function" if new else "")
 
 
 def main(argv):
