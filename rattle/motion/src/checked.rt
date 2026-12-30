@@ -18,13 +18,13 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Sided-raised as Sided_raised };
-ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Shrunk-sides as Shrunk_sides, Sided, Smooth-sides as Smooth_sides, low-speed as low_speed, low-rate as low_rate };
+ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Sided-raised as Sided_raised, Shrinks };
+ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Shrunk-sides as Shrunk_sides, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-speed as low_speed, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
 ghost { from std.Bool use cond };
 ghost { from RattleFloats.Value use fl, IsFinite, val };
-ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised, Sided-Planned-jerk as Sided_Planned_jerk };
+ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised, Sided-Planned as Sided_Planned, Sided-Planned-jerk as Sided_Planned_jerk };
 ghost { from Rattle.fast.specs.PlainClause use lasted };
 ghost { from Rattle.fast.specs.PlainSided use other-limit as other_limit };
 ghost { from Rattle.pairs.specs use size };
@@ -575,7 +575,7 @@ pub struct Units {
 fn ramped<level l>(input: &Input, q: &plain::Plan, by: Units) -> Trajectory
     where l >= 1, logic l
     ensures {
-        (r : _) (k : ℕ) (s e : _) (l : _) → In_units by.time r → Halved by.length k → Plain_Planned_raised s e l q.now
+        (r : _) (k : ℕ) (s e : _) (l : _) → In_units by.time r → Halved by.length k → Plain_Planned_raised s e l q.now ⊎ Sided_Planned s e l q.now
             → Words_plain input.now (val by.time) (whole (2 ^ k)) q.now result
     }
 {
@@ -654,6 +654,7 @@ pub fn told(start: &State, target: &State, by: Units) -> (State, State)
         (r : _) (k : ℕ) → In_units by.time r → Halved by.length k → IsFinite result.1.p → IsFinite result.0.v → IsFinite result.1.v
             → Told r (whole (2 ^ k)) start.now target.now result.0 result.1
     }
+    ensures still { IsFinite result.0.a }
 {
     let (from, to) = placed_in(over(start.p, by.length, 1), over(target.p, by.length, 1), by.time, 2);
     (State { p: from, v: paced(start.v, by), a: 0.0 }, State { p: to, v: paced(target.v, by), a: target.a })
@@ -917,6 +918,9 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
 #[total]
 pub(crate) fn uneven_velocity<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires rules { Keeps_sided input.now }
+    requires asked { input.now.control ≡ Velocity }
+    ensures { Sided input.now result }
 {
     let (c, g, l) = (&input.current, &input.target, &input.limits);
     let (start, target) = (State { p: c.v, v: c.a, a: 0.0 }, State { p: g.v, v: g.a, a: 0.0 });
@@ -937,15 +941,34 @@ pub(crate) fn uneven_velocity<level l>(input: &Input) -> Result<Trajectory, Erro
     slid_sides(input, &start, &target, Units { time: unit_below(own_time(input)), length: 1.0 }).ok_or(Error::TrajectoryDuration)
 }
 
+// A limit of the speed in these units.
+#[inline(always)]
+#[total]
+fn speed_in(v: f64, by: Units) -> f64
+    ensures {
+        (r : _) (k : ℕ) → In_units by.time r → Halved by.length k → Allowed v
+            → (IsFinite v → (1 // 1 ≼ r ⊠ whole (2 ^ k)) ⊎ (4722366482869645 // (2 ^ 72) ≼ r ⊠ whole (2 ^ k) ⊠ val v)) → Shrinks (r ⊠ whole (2 ^ k)) v result
+    }
+{
+    counted(over(over(v, by.length, 1), by.time, 1))
+}
+
 // `slid` with a limit of the speed for each direction.
 #[total]
 fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) -> Option<Trajectory>
     where l >= 1, logic l
+    requires rules { Keeps_sided input.now }
+    requires asked { input.now.control ≡ Velocity }
+    requires asks { Asks_plain input.now start.now target.now input.now.limits.a_max input.now.limits.j_max }
+    requires units {
+        (r : _) × (k : ℕ) × Suits by.time by.length input.now.limits.a_max input.now.limits.j_max r k
+            × Suits by.time by.length (low_rate input.now.limits) input.now.limits.j_max r k
+    }
+    ensures { (tr : _) → result ≡ Some tr → Plainly_sides input.now tr }
 {
     let (start, target) = told(start, target, by);
     let l = &input.limits;
-    let limit = |x: f64| counted(over(over(x, by.length, 1), by.time, 1));
-    let (up, low, a) = (limit(l.a_max), limit(below(l.a_min, l.a_max)), over(l.j_max, by.length, 1));
+    let (up, low, a) = (speed_in(l.a_max, by), speed_in(below(l.a_min, l.a_max), by), over(l.j_max, by.length, 1));
     if !missing(up) && !missing(low) {
         if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: -a }, by) {
             return Some(tr);
@@ -975,6 +998,13 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
 #[total]
 fn ramps_sides<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32>
     where l >= 1, logic l
+    requires { Serves_both limits.now }
+    requires still { IsFinite start.now.a }
+    ensures found {
+        (r : _) (k : ℕ) (o : _) → In_units by.time r → Halved by.length k → result ≡ Ok o
+            → (m : _) × (q : _) × (o.1 ≡ q.ramps.time) × Held_sides start.now limits.now m × Sided_Planned start.now target.now m q
+                × (val by.time ⊠ lasted q.ramps ≼ 7000 // 1) × Words_plain input.now (val by.time) (whole (2 ^ k)) q o.0
+    }
 {
     let q = match plain_sided::plan(start, target, limits) {
         Err(why::START) => plain_sided::plan(start, target, &wider_sides(start, limits))?,
