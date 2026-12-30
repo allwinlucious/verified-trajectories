@@ -12,7 +12,7 @@ int main() {
     while (scanf(" %199[^|]| %la", what, &t) == 2) {
         for (double &y : x) if (scanf("%la", &y) != 1) return 1;
         const gate::Ask q{x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], 1 / (Real)x[8], x[9], x[10], 0}; const auto o = gate::read(q, false, ROUNDED); const Real T = t;
-        bool can = T >= o.first && !(T > o.from && T < o.to); Real most = 1e9; for (int g = 0; g < 2; ++g) { const Real v = gate::over(o, gate::furthest(o.side[g], T), T); most = wide::fmin(most, v / o.may(T)); can &= v >= 0; }
+        bool can = T * (1 + 0x1p-50) >= o.first && !(T > o.from && T < o.to); Real most = 1e9; for (int g = 0; g < 2; ++g) { const Real v = gate::over(o, gate::furthest(o.side[g], T), T); most = wide::fmin(most, v / o.may(T)); can &= v >= 0; }
         printf("%s: %s (time over the first %.3g, way over %.3g of what counts)\n", what, can ? "YES, a breach" : "no", (double)((T - o.first) / T), (double)most);
     }
 }
