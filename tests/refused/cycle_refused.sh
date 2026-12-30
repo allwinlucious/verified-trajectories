@@ -1,6 +1,6 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
-# At the end, the same for the searches and the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
+# At the end, the same for the search of rattle/recovery, the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
 # of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, a place without a motion in
 # rattle/joint_loop, and the states of all joints in rattle/ffi.
 #
@@ -282,31 +282,25 @@ refused "a jerk on enclosures after the end" "near-jolted-returns" src/near.rt \
 refused "a motion on enclosures whose rows are not looked at" "near-formed-returns" src/near.rt \
   "    if let Some(_) = runs(m, &j) { true } else { false }" "    true"
 
-# ---- The counted search of rattle/ramps: its number is specs.probes of the word returned, and at most 93.
-next_package ramps
+# ---- The counted search of rattle/recovery: its number is specs.probes of the word returned, and at most 93.
+next_package recovery
 
-refused "a search of ramps that does not add one per probe" "motion-search-returns-clause-count" src/motion.rt \
+refused "a search of recovery that does not add one per probe" "solve-search-returns-clause-count" src/solve.rt \
   "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1)"
-refused "a search of ramps that reports 0 probes" "motion-search-returns-clause-count" src/motion.rt \
+refused "a search of recovery that reports 0 probes" "solve-search-returns-clause-count" src/solve.rt \
   "    (rest.0, rest.1 + 1)" "    (rest.0, 0)"
 # A bracket of one word takes no probe.
-refused "a search of ramps that reports a probe where it made none" "motion-search-returns" src/motion.rt \
+refused "a search of recovery that reports a probe where it made none" "solve-search-returns" src/solve.rt \
   "if hi == lo + 1 { return (lo, 0); }" "if hi == lo + 1 { return (lo, 1); }"
 # 85 probes occur (tests/checks/search_probes.py), so 84 is false.
-refused "a bound of 84 probes for every bracket" "motion-search-returns-clause-most" src/motion.rt \
+refused "a bound of 84 probes for every bracket" "solve-search-returns-clause-most" src/solve.rt \
   "    ensures most { result.1 ≤ 93 }" "    ensures most { result.1 ≤ 84 }"
-refused "a step of ramps that grows fourfold" "motion-pick-returns" src/motion.rt \
+refused "a step of recovery that grows fourfold" "solve-pick-returns" src/solve.rt \
   "{ step * 8 } else { step }" "{ step * 4 } else { step }"
-refused "a probe next to the lower end in place of the midpoint" "motion-pick-returns" src/motion.rt \
+refused "a probe next to the lower end in place of the midpoint" "solve-pick-returns" src/solve.rt \
   "if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }" \
   "if step < hi - lo { (lo + step, wider) } else { (lo + 1, step) }"
-# Where a comparison of enclosures does not tell, the word can be too low as well as too high.
-refused "a search on enclosures that takes a word that they cannot tell for too high" "near_motion-search-returns" src/near_motion.rt \
-  "        None => (None, 0),
-    };
-    (rest.0, rest.1 + 1)" "        None => search(x, y, q, root, lo, mid, guess, next.1),
-    };
-    (rest.0, rest.1 + 1)"
+next_package ramps
 # The first constant is the least word of a limit. The word below it is none.
 refused "a limit just below 1e-6" "input-limit_counted-returns" src/input.rt \
   "4517329193108106637 <= x" "4517329193108106636 <= x"
@@ -318,8 +312,8 @@ refused "a last cycle on enclosures at its own time" "clock-near_place-returns" 
   "    if near::at_most(&at, &end)? { Some(end) } else { Some(at) }" "    Some(at)"
 
 # Three cycles are not two.
-refused "a sample one cycle early" "clock-cycled-returns" src/clock.rt \
-  "paired(&Clock { count, passed: 0 }, cycle)?" "paired(&Clock { count: if count == 3 { 2 } else { count }, passed: 0 }, cycle)?"
+refused "a sample one cycle early" "clock-reading-returns" src/clock.rt \
+  "reading_at(m, paired(clock, cycle)?, whole)" "reading_at(m, paired(&Clock { count: if clock.count == 3 { 2 } else { clock.count }, passed: clock.passed }, cycle)?, whole)"
 
 # ---- The mix of two rows by the weight, where it needs no rounding.
 next_package shared_motion

@@ -162,7 +162,8 @@ fn read(tr: &Trajectory, count: u64, cycle: f64, work: &mut u64) -> (Result<Stat
     decided(tr, &j, &time, before, &mut s0, &mut s1, &mut s2, work)
 }
 
-/// `sample_cycle`, and what it cost. The second result is the number of words that its searches
+/// The state at the time count · cycle, each value rounded toward zero, and what it cost. It refuses words that are not a
+/// trajectory, as `sample` does. The second result is the number of words that its searches
 /// tried: at most 600, three searches on enclosures and, only where an enclosure could not tell,
 /// three more on exact numbers, each of at most 100 words. The third is the length in 64-bit limbs of
 /// the longest of the three exact numbers of the state (the acceleration, the speed times `j`, the
@@ -175,7 +176,7 @@ fn read(tr: &Trajectory, count: u64, cycle: f64, work: &mut u64) -> (Result<Stat
 ///
 /// The numbers are what the program reports. The clauses `least` and `passes` tie the steps to the words tried and to
 /// the seven phases from below; that nothing else is lost is read from the bodies. The first result is the one
-/// result that the clause `exact` admits, as for `sample_cycle`.
+/// result that the clause `exact` admits.
 #[total]
 pub fn sample_cycle_counted(tr: &Trajectory, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64, u64)
     ensures exact { specs.SampledCycle tr.now count cycle result.0 }
@@ -193,20 +194,7 @@ pub fn sample_cycle_counted(tr: &Trajectory, count: u64, cycle: f64) -> (Result<
     (state, tried, longest, work)
 }
 
-/// The state at the time count · cycle, each value rounded toward zero. It refuses words that are not a
-/// trajectory, as `sample` does.
-#[total]
-pub fn sample_cycle(tr: &Trajectory, count: u64, cycle: f64) -> Result<State, Error>
-    ensures exact { specs.SampledCycle tr.now count cycle result }
-    ensures bounds { specs.CycleBounds tr.now count cycle result }
-    ensures arrives { specs.CycleArrives tr.now count cycle result }
-    ensures only { (r : _) → specs.SampledCycle tr.now count cycle r → r ≡ result }
-{
-    let mut work = 0;
-    read(tr, count, cycle, &mut work).0
-}
-
-/// `ended`, which adds its steps to `work`: one for each of the seven phases that the enclosures may pass, and those of the exact
+/// Whether the motion has ended by the time count · cycle, compared exactly. It runs no search, and adds its steps to `work`: one for each of the seven phases that the enclosures may pass, and those of the exact
 /// numbers where the enclosures cannot tell.
 #[total]
 pub fn ended_counted(tr: &Trajectory, count: u64, cycle: f64, work: &mut u64) -> bool
@@ -230,14 +218,4 @@ pub fn ended_counted(tr: &Trajectory, count: u64, cycle: f64, work: &mut u64) ->
     moment(&mut time, count, cycle.to_bits(), &mut left, &mut s0, work);
     set_times(&mut left, &j, &time, work);
     at_most(&total, &left, work)
-}
-
-/// Whether the motion has ended by the time count · cycle, compared exactly. It runs no search.
-#[total]
-pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> bool
-    ensures { result ≡ true → specs.Ended tr.now count cycle }
-    ensures back { result ≡ false → specs.Underway tr.now count cycle }
-{
-    let mut work = 0;
-    ended_counted(tr, count, cycle, &mut work)
 }

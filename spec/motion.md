@@ -965,7 +965,7 @@ input.
 long as `δ` stays the same. Each `update` that succeeds answers with the **state** to command, **finished**, **new_calculation**
 (this call planned), **time** (`t`, rounded to nearest) and **jerk** (chapter 8).
 
-A request can have a **timing**, a minimum duration and whole cycles (below). For one joint it is then a call of `update_timed`,
+A request can have a **timing**, a minimum duration and whole cycles (below). For one joint it is then a call of `update`,
 which has every clause that this chapter and the next cite of `update`.
 
 The controller is plain data that the caller holds. For several joints it is a **head** of 40 bytes and a list of **places**, one
@@ -1033,7 +1033,7 @@ minimum duration* and *whole cycles* say.
   joint that has to move cannot meet the timing, for example a minimum above 7000 s, the answer is `TrajectoryDuration`: with its
   name if it waits for no other, without a name if the group cannot.
 
-- **Contract:** `controller update_timed: updated` (`Asked`, `Followed`); `joint_loop update` (`Uncalculated`, `Goes`);
+- **Contract:** `controller update: updated` (`Asked`, `Followed`); `joint_loop update` (`Uncalculated`, `Goes`);
   `joint_modes plan_joints_each: planned, bounded, kept` (`Apart`, `Unspread`); `joint_modes clock::sample: exact, arrives`
   (`snapped`).
 - **Theorem:** the end in the planned cycle, for one joint over the whole loop: `ends-in-its-cycle` in
@@ -1300,8 +1300,8 @@ from that joint on stay as they were. An empty list, or an output of another len
 
 For a motion with a way back `t` counts from the start of the way back, and `sample` reads the part that `t` is in.
 
-- **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `motion sample_cycle: exact, bounds,
-  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample_cycle: exact, bounds, arrives`;
+- **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `motion sample_cycle_counted: exact, bounds,
+  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample: exact, bounds, arrives`;
   `ffi motion_moves_sample` (`SamplesCall`).
 
 ### Promise: the duration
@@ -1552,10 +1552,10 @@ This is proved where the contract of a function admits one answer only:
 | `plan`, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
-- **Contract:** `motion sample: only`, `motion duration: only`, `motion sample_cycle: only`, `controller
-  update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `joint_loop controller` (`Makes`),
+- **Contract:** `motion sample: only`, `motion duration: only`, `motion sample_cycle_counted: only`, `controller
+  update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `ffi motion_joints_controller_init` (`InitCall`),
   `joint_loop release`; `outside stop: only`, `controller protective_stop: only`, `joint_loop protective_stop`.
-- **Theorem:** `sample-one`, `cycle-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
+- **Theorem:** `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
   for a joint in a group or alone; `call-one` and `moves-one` in [Called.antt](../tests/attacks/joint_loop/proofs/Called.antt), for
   `motion_move_sample` and `motion_moves_sample`, also with a way back; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
