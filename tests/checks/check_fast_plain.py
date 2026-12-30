@@ -11,6 +11,7 @@ The requests of `ANSWERED` have to get one. Every wrong answer that
 was ever given is in fast_plain_wrong.txt with the clause that it breaks, and has to be refused by that clause.
 """
 import ctypes
+import math
 import random
 import sys
 from collections import Counter
@@ -32,8 +33,13 @@ RIGHT = (
     ((0.0, 0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 0.0, 0.0), [True, True]),
     ((0.0, 2.0**-199, 0.0, 2.0**-199, 1.0, 1.0), (0.0, 2.0**-199, 0.0, 0.0, 0.0), [True, True]),
 )
-# A ramp of 2000 s ends beside the target, and the fastest motion to the target itself takes 10000 s.
-ANSWERED = ((0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),)
+# A ramp of 2000 s ends beside the target, and the fastest motion to the target itself takes 10000 s. Then targets one number or two behind the
+# joint, at the speed that it has.
+ANSWERED = (
+    (0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),
+    (1e-22, 1 / 3, 9.999999999999999e-23, 1 / 3, 1.0, 1.0),
+    (-1.2067128158354301e-12, 1 / 3, -1.2067128158354306e-12, 1 / 3, 1.0, 1.0),
+)
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
 FEWEST = 56  # kept wrong answers, and none broke the clause "keeps"
 
@@ -176,6 +182,11 @@ def fresh(rng, kind):
             vf = max(-v, min(v, v0 + rng.choice((-1, 1)) * v * 10 ** rng.uniform(-16, -1)))
         ramp, row = abs(F(vf) - F(v0)) / F(a), min(16 * max(abs(v0), abs(vf)), 8 * v) * UNIT
         p0, pf = 0.0, float(ramp * ((F(v0) + F(vf)) / 2 + F(rng.uniform(-3, 3)) * F(row)))
+    if kind == "beside the target":
+        # A few numbers from it, at the same speed or one a few numbers off.
+        p0, v0 = rng.choice((-1, 1)) * 10 ** rng.uniform(-25, 2), rng.choice((-1, 1)) * 10 ** rng.uniform(-3, 3)
+        v, a = abs(v0) * rng.uniform(1.01, 4), 10 ** rng.uniform(-1, 3)
+        pf, vf = p0 + rng.randint(-5, 5) * math.ulp(p0), v0 + rng.choice((0, rng.randint(-5, 5))) * math.ulp(v0)
     if kind == "at the limits":
         v0, vf = rng.choice(((v, vf), (-v, vf), (v0, v), (v0, -v), (v, v)))
     return p0, v0, pf, vf, v, a
@@ -219,7 +230,7 @@ def restarted(given, r, t):
     return p + u * x - s * b * x * x / 2, max(-down, min(v, u - s * b * x)), *given[2:]
 
 
-KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "restarted")
+KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "beside the target", "restarted")
 
 
 def read_cases():
