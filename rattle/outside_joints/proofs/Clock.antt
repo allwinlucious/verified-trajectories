@@ -2,6 +2,26 @@ from RattleGenerated.Prelude use ThisTarget
 mod Clock ⦃this_target : ThisTarget⦄ where
 
 -- One motion in two parts at the time on a clock: src/clock.rt.
+from RattleFloats.Value use IsFinite
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.outside.specs.Lemmas.Part use planned-forward
+from native.Rat use mul-pos
+from RattleFloats.Proofs.FloatOps use val-zero
+from reals.Rational.Rat use neg
+from RattleFloats.Solve.Rat use multiple
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.motion.specs.Lemmas.Settling use loaded_in, wider_float
+from Rattle.motion.specs.Lemmas.Words use either, strict
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.pairs.specs use Normal, Upto, exact
+from RattleFloats.Proofs.ErrorFree use Held-val
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Ieee use binary64
+from RattleFloats.Value use fl, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+use native.Rat
+from reals.Rational.Rat use computes
+from Rattle.pairs.specs use power
 from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 use Rattle.joint_modes.specs as J
@@ -70,6 +90,18 @@ from Rattle.outside_joints.crate.needs use
     clock-jerk_exact-jerk_at-requires-clause-unnamed-1-goal, clock-jerk_exact-jerk_at-in-Shared-requires-clause-unnamed-1-goal,
     clock-jerk_exact-returns-clause-exact-goal, clock-jerk_exact-returns-clause-only-goal, clock-reading-returns-goal,
     clock-command-returns-in-Some-clause-only-goal
+from Rattle.outside_joints.crate.needs use
+    clock-landed-plus-end-requires-goal,
+    clock-landed-overflow_sub-last-goal,
+    clock-landed-above-requires-goal,
+    clock-landed-returns-then-before-goal,
+    clock-landed-returns-goal,
+    clock-forward-returns-goal,
+    clock-passed-since-past-requires-goal, clock-passed-landed-requires-goal, clock-passed-returns-goal, clock-passed-returns-in-Shared-goal, clock-reading_led-reading_at-back-requires-goal, clock-reading-returns-then-kind-ne0-goal,
+    clock-reading_led-passed-past-requires-goal,
+    clock-reading_led-reading_at-requires-goal,
+    clock-reading_led-returns-then-above-goal,
+    clock-reading_led-returns-goal
 from Rattle.outside_joints.specs use ArrivesOn, BoundsOn, EndedOn, StateOn, UnderwayOn, Past, offset, part, spent
 from Rattle.outside_joints.specs.Clock use Shown, Instant, JerkOn, Moved, Reads, Seen, Slid
 from Rattle.outside_joints.specs.Lemmas.Instants use instant-one, seen-one
@@ -79,7 +111,7 @@ use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
-from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌-◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌-◌
 from native.Rat use leb→≤, total, ≤_antisymm
 from reals.Rational.Rat use ℚ, leb, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
 from std.Bool use false≢true
@@ -901,6 +933,260 @@ plain-reads whole m c δ out z (state, bounds, arrives, over, under, turn) =
 
 pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
 clock-reading-returns k = λ out is. plain-reads k.args.whole k.args.m.now k.args.clock.now k.args.cycle out k.if-kind-ne0.is (k.reading.ensures.value out is)
+
+hundred : value 5057542381537067008 ≼ power 100
+unfolding computes
+hundred = tt
+
+past-hundred : value 5062045981164437504 ≼ power 101
+unfolding computes
+past-hundred = tt
+
+short : (x : Float) (w : ℕ) → x ≡ from_bits w → w ≤ 5057542381537067008 → Upto 100 x × (val x ≡ value w)
+short x w is low = loaded_in 100 5057542381537067008 hundred omega x w is omega omega
+
+told-not : {b : Bool} {x y : ℚ} → (b ≡ true → y ≺ x) × (y ≺ x → b ≡ true) → b ≡ false → x ≼ y
+told-not {b} {x} {y} told off = native.Rat.stable _ _ (λ more. false≢true (sym off ∙ told.1 more))
+
+-- A word near 2^100 is read as itself when it is rounded.
+stays-word : (w : ℕ) → w ≤ 5062045981164437504 → fl binary64 (value w) ≡ value w
+stays-word w low =
+    let (up, is) = loaded_in 101 5062045981164437504 past-hundred omega (from_bits w) w refl omega omega in
+    subst (λ z. fl binary64 z ≡ z) is (Held-val (from_bits w) (up.0, of_bits-fits binary64 w))
+
+-- The number x, whose nearest float has the word n, rounded up: the next word if x is above that float, and else that word.
+rounded-up : (x : ℚ) (n : ℕ) → fl binary64 x ≡ value n → n ≤ 5057542381537067008 → value n ≺ x → O.Upward x (Some (n + 1))
+rounded-up x n near low above =
+    (omega only low,
+     native.Rat.stable _ _ (λ over.
+       strict n (n + 1) omega (omega only low)
+         (subst₂ (λ a b. a ≼ b) (stays-word (n + 1) (omega only low)) near (fl_mono binary64 _ _ (total _ _ over)))),
+     λ s less back.
+       let most = mono s n (omega only less) (omega only low) in
+       above (lin (most & back) (reify atom) unfold follows in tt))
+
+rounded-self : (x : ℚ) (n : ℕ) → fl binary64 x ≡ value n → n ≤ 5057542381537067008 → x ≼ value n → O.Upward x (Some n)
+rounded-self x n near low most =
+    (omega only low, most,
+     λ s less back.
+       strict s n less (omega only low)
+         (subst₂ (λ a b. a ≼ b) near (stays-word s (omega only (less, low))) (fl_mono binary64 _ _ back)))
+
+upward-one : (x : ℚ) (a b : ℕ) → O.Upward x (Some a) → O.Upward x (Some b) → a ≡ b
+upward-one x a b p q =
+    let ab : a ≤ b = elim (either a b) [ inl le ↦ le | inr lt ↦ absurd (p.2 b lt q.1) ] in
+    let ba : b ≤ a = elim (either b a) [ inl le ↦ le | inr lt ↦ absurd (q.2 a lt p.1) ] in
+    omega only (ab, ba)
+
+pub clock-landed-plus-end-requires {𝓁} : clock-landed-plus-end-requires-goal {𝓁}
+clock-landed-plus-end-requires k =
+    let from = k.requires.3 in
+    ((from.0, lin (from.1 & wide) (reify atom) unfold follows in tt),
+     wider_float 100 998 _ (lin tt (reify atom) unfold follows in tt) (short _ k.args.x.now.t k.from_bits-length.ensures.value k.if-t-gt5057542381537067008.is).0)
+  where
+    wide : power 101 ≼ power 998
+    wide = lin tt (reify atom) unfold follows in tt
+
+pub clock-landed-overflow_sub-last {𝓁} : clock-landed-overflow_sub-last-goal {𝓁}
+clock-landed-overflow_sub-last k = omega only k.if-word-eq0.is
+
+pub clock-landed-above-requires {𝓁} : clock-landed-above-requires-goal {𝓁}
+clock-landed-above-requires k =
+    (k.plus-end.ensures.near.0, subst IsFinite (ap (λ p. p.0) k.fields_of-end-at.is) k.plus-end.ensures.near.0.0)
+
+pub clock-landed-returns-then-before {𝓁} : clock-landed-returns-then-before-goal {𝓁}
+clock-landed-returns-then-before k = λ out is.
+    let (normal, _, _, _, past) = k.requires in
+    let b = exact k.args.from.at in
+    let t = exact k.args.at in
+    let length = (short _ k.args.x.now.t k.from_bits-length.ensures.value k.if-t-gt5057542381537067008.is).1 in
+    let (_, end) = k.plus-end.ensures.sure k.if-not-sure.is in
+    let over = k.before-2.ensures.exact.0 k.if-before.is in
+    subst (λ p. Normal p × Moved true (Shared k.args.x.now) b t (exact p ⊞ b)) (some-injective _ _ is)
+      (normal, inr ((λ slid. over (lin (slid.3 & end & length) (reify atom) unfold follows in tt)), lin past (reify atom) unfold follows in tt))
+
+pub clock-landed-returns {𝓁} : clock-landed-returns-goal {𝓁}
+clock-landed-returns k = λ out is.
+    let (normal, at-normal, some, from, past) = k.requires in
+    let x = k.args.x.now in
+    let b = exact k.args.from.at in
+    let t = exact k.args.at in
+    let (length-up, length) = short _ x.t k.from_bits-length.ensures.value k.if-t-gt5057542381537067008.is in
+    let E = exact k.plus-end.result.at in
+    let (_, sum) = k.plus-end.ensures.sure k.if-not-sure.is in
+    let end : E ≡ b ⊞ value x.t = lin (sum & length) (reify atom) unfold follows in tt in
+    let within : t ≼ E = told-not k.before-2.ensures.exact k.if-before.is in
+    let n = k.to_bits-word.result in
+    let (fin, _, near) = k.plus-end.ensures.near.0 in
+    let high : k.plus-end.result.at.0 ≡ k.fields_of-end-at.high = ap (λ p. p.0) k.fields_of-end-at.is in
+    let word : value n ≡ val k.plus-end.result.at.0 = ap value k.to_bits-word.ensures.value ∙ value-to_bits _ (subst IsFinite high fin) k.ranges-fields_of-end-at.end-at-high.0 ∙ ap val (sym high) in
+    let near' : fl binary64 E ≡ value n = sym near ∙ sym word in
+    let low = k.if-word-gt5057542381537067008.is in
+    let beyond : val k.fields_of-end-at.high ≡ value n = sym (word ∙ ap val high) in
+    let last : (w : ℕ) × O.Upward E (Some w) × (val k.from_bits-last.result ≡ value (w - 1)) = elim k.if-above.branch [
+      | inl w ↦ (n + 1, rounded-up E n near' low (subst (λ z. z ≺ E) beyond (k.above.ensures.exact.0 w.if-above.is)),
+          subst (λ m. val k.from_bits-last.result ≡ value m) (let one : n ≡ n + 1 - 1 = omega in one) (short _ n (k.from_bits-last.ensures.value ∙ ap from_bits w.value-is) low).1)
+      | inr w ↦ (n, rounded-self E n near' low (subst (λ z. E ≼ z) beyond (told-not k.above.ensures.exact w.if-above.is)),
+          (short _ (n - 1) (k.from_bits-last.ensures.value ∙ ap from_bits w.value-is) (omega only low)).1)
+    ] in
+    let (w, up, before-end) = last in
+    elim k.if-above-2.branch [
+      | inl y ↦
+        let after : value (w - 1) ≺ t = subst (λ z. z ≺ t) before-end (k.above-2.ensures.exact.0 y.if-above-2.is) in
+        let least : 𝟘 ≼ value x.t = nonneg x.t (omega only k.if-t-gt5057542381537067008.is) in
+        let slid : Slid x b t =
+            (w, subst (λ z. O.Upward z (Some w)) end up, after, subst (λ z. t ≼ z) end within, lin least (reify atom) unfold follows in tt) in
+        let (normal', number) = y.exactly.ensures.number in
+        subst (λ p. Normal p × Moved true (Shared x) b t (exact p ⊞ b)) (some-injective _ _ (sym y.value-is ∙ is))
+          (normal', inl (slid, lin (number & length) (reify atom) unfold follows in tt))
+      | inr y ↦
+        let not-after : t ≼ value (w - 1) = subst (λ z. t ≼ z) before-end (told-not k.above-2.ensures.exact y.if-above-2.is) in
+        subst (λ p. Normal p × Moved true (Shared x) b t (exact p ⊞ b)) (some-injective _ _ (sym y.value-is ∙ is))
+          (normal, inr ((λ slid.
+              let one = upward-one (b ⊞ value x.t) slid.0 w slid.1 (subst (λ z. O.Upward z (Some w)) end up) in
+              subst (λ v. value (v - 1) ≺ t) one slid.2 not-after), lin past (reify atom) unfold follows in tt))
+    ]
+
+turned : {t : ℚ} → t ≺ 𝟘 → 𝟘 ≺ neg t
+turned less back = less (lin back (reify atom) unfold follows in tt)
+
+pub clock-forward-returns {𝓁} : clock-forward-returns-goal {𝓁}
+clock-forward-returns k = λ is t before. elim k.match-m.branch [
+      | inl w ↦ elim w.after-if-j.branch [
+          | inl y ↦
+            let x = w.in-Own.field-0 in
+            let proper = y.wellformed.ensures.value y.if-wellformed.is in
+            let small : x.j < 2 ^ 63 = omega only y.if-j-lt9223372036854775808.is in
+            let rate : 𝟘 ≺ value x.j = subst (λ z. z ≺ value x.j) zero-word (strict 0 x.j (omega only y.if-j.is) small) in
+            let least : 𝟘 ≼ M.length-of x = planned-forward x (proper.1 rate) in
+            subst (λ m. C.UnderwayAt m t) (sym w.in-Own.is) (λ back. mul-pos _ _ rate (turned before) (lin (back & least) (reify atom) unfold follows in tt))
+          | inr y ↦ absurd (false≢true (sym y.value-is ∙ sym w.value-is ∙ is))
+        ]
+      | inr w ↦
+        let x = w.in-Shared.field-0 in
+        let least : 𝟘 ≼ value x.t = nonneg x.t (grind only (sym w.value-is ∙ is)) in
+        subst (λ m. C.UnderwayAt m t) (sym w.in-Shared.is) (λ back. before (lin (back & least & multiple t (sym one)) (reify atom) unfold follows in tt))
+    ]
+
+pub clock-passed-since-past-requires {𝓁} : clock-passed-since-past-requires-goal {𝓁}
+clock-passed-since-past-requires k = (k.requires.0, total _ _ k.requires.1, k.requires.2)
+
+pub clock-passed-landed-requires {𝓁} : clock-passed-landed-requires-goal {𝓁}
+clock-passed-landed-requires k =
+    let (normal, past) = k.since-past.ensures.value _ k.in_ok-past.is in
+    (normal, k.requires.0, k.requires.1, k.requires.2, past)
+
+still-there : (x : Main) (from t s : ℚ) → s ≡ t → Moved false x from t s
+still-there (Own tr) from t s is = is
+still-there (Shared x) from t s is = is
+
+pub clock-passed-returns-in-Shared {𝓁} : clock-passed-returns-in-Shared-goal {𝓁}
+clock-passed-returns-in-Shared k = λ out is.
+    let (normal, moved) = k.landed.ensures.value out is in
+    (normal, subst₂ (λ w x. Moved w x (exact k.args.from.at) (exact k.args.at) (exact out ⊞ exact k.args.from.at)) (sym k.if-whole.is) (sym k.in-Shared.is) moved)
+
+pub clock-passed-returns {𝓁} : clock-passed-returns-goal {𝓁}
+clock-passed-returns k = λ out is.
+    let b = exact k.args.from.at in
+    let t = exact k.args.at in
+    let (normal, past) = k.since-past.ensures.value _ k.in_ok-past.is in
+    let same : exact k.in_ok-past.field-0 ⊞ b ≡ t = lin past (reify atom) unfold follows in tt in
+    subst (λ p. Normal p × Moved k.args.whole k.args.m.now.main b t (exact p ⊞ b)) (some-injective _ _ is)
+      (normal, elim k.if-whole.branch [
+        | inl w ↦ subst₂ (λ w x. Moved w x b t (exact k.in_ok-past.field-0 ⊞ b)) (sym w.if-whole.is) (sym w.in-Own.is) same
+        | inr w ↦ subst (λ w. Moved w k.args.m.now.main b t (exact k.in_ok-past.field-0 ⊞ b)) (sym w.if-whole.is) (still-there k.args.m.now.main b t _ same)
+      ])
+
+-- What a loop reads after the main part has begun, from what it reads of that part.
+from-start : (whole : Bool) (m : motion-Motion) (c : clock-Clock) (δ : Float) (p : ℚ) (out : _) → m.lead.kind ≢ 0
+    → Instant whole m c δ (p ⊞ O.begins m.lead) → 𝟘 ≺ p → K.Answers m.main p out → Reads whole m c δ out
+from-start whole m c δ p out some placed later (state, bounds, arrives, over, under, turn) =
+    let l = m.lead in
+    let t = p ⊞ O.begins l in
+    let after : O.begins l ≼ t = lin (total _ _ later) (reify atom) unfold follows in tt in
+    let back : p ≡ t ⊟ O.begins l = ring (reify atom) unfold alike in tt in
+    let gone' : p ≡ spent t l = back ∙ sym (spent-some t l some) in
+    let there : (u : ℚ) → Instant whole m c δ u → t ≡ u = λ u is. instant-one whole m c δ t u placed is in
+    ((t, placed, inr (some, inl (after, subst (λ u. C.StateAt m.main u (Ok out.0)) back state))),
+     λ u is. subst (λ u. BoundsOn m u (Ok out.0) × ArrivesOn m u (Ok out.0) × (out.1 ≡ true → EndedOn m u) × (out.1 ≡ false → UnderwayOn m u) × JerkOn m u out.2) (there u is)
+       ((λ _. ((λ _. ((bounds later).0, λ V keeps un. (bounds later).1 V keeps (subst (J.Unramped m.main) (sym gone') un))), λ _ before. absurd (before after))),
+        (λ i fits held _ _ done. arrives i fits held later (subst (λ u. J.span m.main ≼ value (J.rate m.main) ⊠ u) (sym gone') done)),
+        (λ on. subst (λ u. J.span m.main ≼ value (J.rate m.main) ⊠ u) gone' (over on)),
+        (λ off. subst (λ u. value (J.rate m.main) ⊠ u ≺ J.span m.main) gone' (under off)),
+        inr (some, inl (after, subst (λ u. K.JerkAt m.main u out.2) back turn))))
+
+-- And before.
+before-start : (whole : Bool) (m : motion-Motion) (c : clock-Clock) (δ : Float) (t : ℚ) (s : input-State) (over : Bool) (x : Float) → m.lead.kind ≢ 0
+    → Instant whole m c δ t → t ≺ O.begins m.lead → UnderwayOn m t → K.Answers (Own (O.led m.lead)) t (s, over, x)
+    → Reads whole m c δ (s, false, x)
+before-start whole m c δ t s over x some placed before under (state, bounds, _, _, _, turn) =
+    ((t, placed, inr (some, inr (before, state))),
+     λ u is. subst (λ u. BoundsOn m u (Ok s) × ArrivesOn m u (Ok s) × (false ≡ true → EndedOn m u) × (false ≡ false → UnderwayOn m u) × JerkOn m u x)
+         (instant-one whole m c δ t u placed is)
+       (back-bounds m t (Ok s) some before bounds, back-arrives m t (Ok s) some before, (λ on. absurd (false≢true on)), (λ _. under),
+        inr (some, inr (before, turn))))
+
+unsnapped : (x : Main) (t : ℚ) → C.snap false x t ≡ t
+unsnapped (Own tr) t = refl
+unsnapped (Shared x) t = refl
+
+-- Before the main part nothing is moved to its end.
+unmoved-before : (whole : Bool) (x : Main) (b t p : ℚ) → Moved whole x b t (p ⊞ b) → p ≺ 𝟘 → p ⊞ b ≡ t
+unmoved-before whole (Own tr) b t p moved before = moved
+unmoved-before false (Shared x) b t p moved before = moved
+unmoved-before true (Shared x) b t p (inl (slid, is)) before = absurd (before (lin (slid.4 & is) (reify atom) unfold follows in tt))
+unmoved-before true (Shared x) b t p (inr (_, is)) before = is
+
+pub clock-reading_led-passed-past-requires {𝓁} : clock-reading_led-passed-past-requires-goal {𝓁}
+clock-reading_led-passed-past-requires k =
+    let (normal, time, some) = k.paired-at.ensures.value _ k.in_ok-at.is in
+    (normal, subst (λ z. 𝟘 ≺ z) (sym time) some, (k.paired.ensures.value _ k.in_ok-paired.is).0)
+
+pub clock-reading_led-reading_at-requires {𝓁} : clock-reading_led-reading_at-requires-goal {𝓁}
+clock-reading_led-reading_at-requires k =
+    ((k.passed-past.ensures.value _ k.in_ok-past.is).0, refl,
+     subst (λ z. z ≺ exact k.in_ok-past.field-0) (val-zero _ _) (k.above.ensures.exact.0 k.if-above.is))
+
+pub clock-reading_led-reading_at-back-requires {𝓁} : clock-reading_led-reading_at-back-requires-goal {𝓁}
+clock-reading_led-reading_at-back-requires k =
+    let (normal, time, some) = k.paired-at.ensures.value _ k.in_ok-at.is in
+    (normal, refl, subst (λ z. 𝟘 ≺ z) (sym time) some)
+
+pub clock-reading_led-returns-then-above {𝓁} : clock-reading_led-returns-then-above-goal {𝓁}
+clock-reading_led-returns-then-above k = λ out is.
+    let m = k.args.m.now in
+    let past = k.in_ok-past.field-0 in
+    let moved = (k.passed-past.ensures.value _ k.in_ok-past.is).1 in
+    let start = (k.paired.ensures.value _ k.in_ok-paired.is).1 in
+    let time = (k.paired-at.ensures.value _ k.in_ok-at.is).1 in
+    let later = subst (λ z. z ≺ exact past) (val-zero _ _) (k.above.ensures.exact.0 k.if-above.is) in
+    let placed = inr (k.requires.1, subst₂ (λ b t. Moved k.args.whole m.main b t (exact past ⊞ b)) start time moved) in
+    from-start k.args.whole m k.args.clock.now k.args.cycle (exact past) out k.requires.1 placed later
+      (subst (λ t. K.Answers m.main t out) (unsnapped m.main (exact past)) (k.reading_at.ensures.value out is))
+
+pub clock-reading_led-returns {𝓁} : clock-reading_led-returns-goal {𝓁}
+clock-reading_led-returns k = λ out is.
+    let m = k.args.m.now in
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let b = O.begins m.lead in
+    let past = k.in_ok-past.field-0 in
+    let moved = (k.passed-past.ensures.value _ k.in_ok-past.is).1 in
+    let start = (k.paired.ensures.value _ k.in_ok-paired.is).1 in
+    let time = (k.paired-at.ensures.value _ k.in_ok-at.is).1 in
+    let below' = subst (λ z. exact past ≺ z) (val-zero _ _) (k.below.ensures.exact.0 k.if-not-below.is) in
+    let moved' = subst₂ (λ b t. Moved k.args.whole m.main b t (exact past ⊞ b)) start time moved in
+    let same : exact past ⊞ b ≡ on c δ = unmoved-before k.args.whole m.main b (on c δ) (exact past) moved' below' in
+    let before : on c δ ≺ b = λ back. below' (lin (back & same) (reify atom) unfold follows in tt) in
+    let spent' : exact past ≡ spent (on c δ) m.lead = lin (same & spent-some (on c δ) m.lead k.requires.1) (reify atom) unfold follows in tt in
+    let read = subst₂ (λ x t. K.Answers x t k.in_ok-back.field-0) (ap Own k.led.ensures.value) time (k.reading_at-back.ensures.value _ k.in_ok-back.is) in
+    subst (Reads k.args.whole m c δ) (some-injective _ _ is)
+      (before-start k.args.whole m c δ (on c δ) k.in_ok-back.field-0.0 k.in_ok-back.field-0.1 k.in_ok-back.field-0.2 k.requires.1
+        (inr (k.requires.1, subst (λ s. Moved k.args.whole m.main b (on c δ) s) same moved')) before
+        (subst (λ u. value (J.rate m.main) ⊠ u ≺ J.span m.main) spent' (k.forward.ensures.value k.if-not-forward.is (exact past) below')) read)
+
+pub clock-reading-returns-then-kind-ne0 {𝓁} : clock-reading-returns-then-kind-ne0-goal {𝓁}
+clock-reading-returns-then-kind-ne0 k = k.reading_led.ensures.value
 
 pub clock-command-returns-in-Some-clause-only {𝓁} : clock-command-returns-in-Some-clause-only-goal {𝓁}
 clock-command-returns-in-Some-clause-only k r seen =

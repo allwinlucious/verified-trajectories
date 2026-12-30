@@ -34,8 +34,9 @@ for crate in "${solvers[@]}"; do
 done
 targets=("${binaries[@]}")
 for library in "${libraries[@]}"; do targets+=("//$library"); done
-# The shared library of include/motion.h and the two controller headers: a join of the proved crates, which checks no proof itself.
-shared=//ffi:motion_shared
+# The shared library of include/motion.h and the two controller headers, and that of the planner alone, which the tests load: joins of
+# proved crates, which check no proof themselves.
+shared=(//ffi:motion_shared //fast:fast_shared)
 
 cd rattle
 bazel=(bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g)
@@ -55,7 +56,7 @@ expected=$({
   printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${binaries[@]}"
   printf '//%s @@rattle+//bazel:rules.bzl%%_library\n' "${libraries[@]}"
   printf '%s.tests @@rattle+//bazel:rules.bzl%%_library\n' "${targets[@]}"
-  printf '%s @@rattle+//bazel:rules.bzl%%_hosted_binary\n' "$shared"
+  printf '%s @@rattle+//bazel:rules.bzl%%_hosted_binary\n' "${shared[@]}"
 } | LC_ALL=C sort)
 diff -u <(echo "$expected") <(echo "$found")
 
@@ -80,7 +81,7 @@ if [ "${1:-}" = check ]; then
 fi
 
 # Building a library checks its theorem.
-"${bazel[@]}" build "${options[@]}" "${targets[@]}" "$shared"
+"${bazel[@]}" build "${options[@]}" "${targets[@]}" "${shared[@]}"
 
 for binary in "${binaries[@]}"; do
   path="bazel-bin/${binary#//}"

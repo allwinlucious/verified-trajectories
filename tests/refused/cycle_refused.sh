@@ -1,6 +1,7 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
-# At the end, the same for the searches and the check of a limit of rattle/ramps and the clocks of rattle/joint_modes and rattle/outside_joints.
+# At the end, the same for the searches and the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
+# of rattle/shared_motion, and the start of the main part in rattle/outside.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -315,6 +316,25 @@ next_package joint_modes
 refused "a last cycle on enclosures at its own time" "clock-near_place-returns" src/clock.rt \
   "    if near::at_most(&at, &end)? { Some(end) } else { Some(at) }" "    Some(at)"
 
+# Three cycles are not two.
+refused "a sample one cycle early" "clock-cycled-returns" src/clock.rt \
+  "paired(&Clock { count, passed: 0 }, cycle)?" "paired(&Clock { count: if count == 3 { 2 } else { count }, passed: 0 }, cycle)?"
+
+# ---- The mix of two rows by the weight, where it needs no rounding.
+next_package shared_motion
+
+refused "the row of the weight 0 for the weight 1" "quick-mixed-returns" src/quick.rt \
+  "    if c == 1.0 {
+        return y;" "    if c == 1.0 {
+        return x;"
+
+# ---- The time since the main part began, after a way back.
+next_package outside
+
+refused "a time of the whole taken for one of the main part" "parts-passed-returns" src/parts.rt \
+  "    since(exactly(t), paired(lead)?)" "    let from = paired(lead)?;
+    Some(exactly(t))"
+
 # ---- The same after a way back. A time next to the end may have to move to it, and before its start the main part has no state.
 next_package outside_joints
 
@@ -325,5 +345,11 @@ refused "a time before the end on enclosures taken for the end" "clock-clear-ret
 refused "a time on enclosures before the main part" "motion-past-returns" src/motion.rt \
   "    if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }" "    Some(out)"
 
+refused "a time on pairs of floats before the main part" "motion-sample-moment-requires" src/motion.rt \
+  "        if below(time, 0.0) {
+            return sample::sample(&led(&m.lead), t);
+        }
+" ""
+
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 51 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 55 ]

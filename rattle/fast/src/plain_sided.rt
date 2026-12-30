@@ -302,13 +302,25 @@ fn held(v: &View, m: &Miss, r: &Ramp, s: &Shared, time: &N) -> N
     sum(&sum(&own, &times(&s.part, time)), &sum(&turn, &s.square))
 }
 
-/// The least time to test: `short`, or 0 where that is not surely above it.
+/// The least time to test: `short`, or 0 where that is not surely above it. With the target ahead the joint has to go that way at some instant, and
+/// what it takes to turn first is later than both if its speeds lead away. The errors would hide there on which side the target is.
 #[inline(always)]
 #[total]
-fn first(short: &N, still: bool) -> N
-    ensures first { (result ≡ 𝟘) ⊎ (result ≡ short.now) }
+fn first(v: &View, m: &Miss, r: &Ramp, short: &N, still: bool) -> N
+    ensures first {
+        (q : _) → specs.Sided-View q v.now
+            → (result ≡ 𝟘) ⊎ ((result ≡ short.now) ⊎ ((𝟘 ≺ q.d) × (result ≡ specs.Sided-turns q m.now.speed m.now.place r.now.most r.now.time)))
+    }
 {
-    if !still && under(&constant(0, 0), short) { copy(short) } else { constant(0, 0) }
+    let zero = constant(0, 0);
+    if less(&zero, &v.d) {
+        let errors = sum(&times(&v.both, &m.place), &times(&v.rise, &m.speed));
+        let turns = sub(&r.time, &times(&constant(2, 0), &sum(&r.most, &errors)));
+        if under(short, &turns) && under(&zero, &turns) {
+            return turns;
+        }
+    }
+    if !still && under(&zero, short) { copy(short) } else { zero }
 }
 
 /// Whether surely every motion that ends within three quarters of the errors takes `time`, seen in the direction up, or down if `flip`. The
@@ -324,12 +336,12 @@ pub fn clear<level l>(p: &Sided, flip: bool, time: &N) -> bool
     let r = ramp(&v, if flip { p.w <= p.u } else { p.w >= p.u });
     let whole = times(&v.area, time);
     let short = sub(&r.time, &times(&r.twice, &m.speed));
-    if !under(&short, &whole) {
-        return under(&whole, &short);
+    let start = first(&v, &m, &r, &short, p.u == p.w);
+    if !under(&start, &whole) {
+        return under(&whole, &start);
     }
     let past = sub(&times(&constant(4, 0), &times(&v.area, &times(&v.both, &v.d))), &times(&times(&constant(2, 0), &r.time), &sum(&v.from, &v.to)));
     let s = shared(&v, &m);
-    let start = first(&short, p.u == p.w);
     if !less(&free(&v, &m, &r, &s, &start), &past) {
         return false;
     }

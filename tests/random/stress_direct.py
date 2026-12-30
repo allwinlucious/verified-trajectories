@@ -1,6 +1,4 @@
-"""Targets next to the end of every motion at which the least time can jump: which answers are short, and what Ruckig returns.
-
-    python tests/random/stress_direct.py BINARY [--ruckig HARNESS] [--seeds 1 2 3] [--states 3000] [--rows] [--before OTHER]
+"""Targets next to the end of every motion at which the least time can jump: check_late_replans.py asks the library for them.
 
 The least time for a displacement can jump at the end of these motions between two end states (docs/math.md, chapter 4):
 
@@ -18,22 +16,12 @@ Two kinds of target stay outside, where the spec allows no other answer than the
     near 0        a target so close to the start that the rounding error is more than 2^-10 of it, 0 above all. The spec allows an answer
                   for another displacement only within that share of the target
 
-A detour is counted there, and is no failure.
-
 A target is such an end, rounded and then moved by up to two units in the last place, so by a rounding error of the move. An
 answer is *short* if it takes the time of that motion, *quicker* if it takes less, and else a *detour*. All states are valid and
-each of these motions keeps the limits, so an answer has to be there. BINARY is position_jerk_general; HARNESS is Ruckig through its
-public interface (tests/ruckig/harness.cpp); OTHER is an older position_jerk_general, and no answer may be longer than its. With --rows a miss is given as a share of 2^-49 |d|, the bound of the
-spec for a displacement alone. The exit code is 1 if a row is missing or refused, if an answer is quicker than the direct
-motion, longer than OTHER's, or a detour that takes longer than the short motion by more than MORE: the spec allows the short motion there, and
-nothing but this test sees a program that does not give it, because the detour is the least motion to the exact target.
+each of these motions keeps the limits, so an answer has to be there. 
 """
-import argparse
 import math
 import random
-import subprocess
-import sys
-from collections import Counter
 from decimal import Decimal as D, getcontext
 
 getcontext().prec = 60
@@ -224,71 +212,5 @@ def returns(seed, count):
     return out
 
 
-def ask(program, text, count):
-    rows = [row.split() for row in subprocess.run([program], input=text, capture_output=True, text=True).stdout.splitlines()]
-    if [row[0] for row in rows] != [str(i) for i in range(count)]:
-        sys.exit(f"{program}: missing rows")
-    return rows
-
-
-def duration(case, row):
-    if row[1] != "ok":
-        return None
-    s, p, z, h, k, c = map(float, row[2:8])
-    return ((p - s*case[2]) + (p + z) + (z + s*case[4]) + h + k + c)/case[7]
-
-
 def kind(t, least):
     return "refused" if t is None else "quicker" if t < least*(1 - SAME) else "short" if t < least*(1 + SAME) else "detour"
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("binary")
-    parser.add_argument("--ruckig")
-    parser.add_argument("--before", help="an older position_jerk_general: no answer may be longer than its")
-    parser.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
-    parser.add_argument("--states", type=int, default=3000)
-    parser.add_argument("--rows", action="store_true", help="print each target where one is short and the other not")
-    args = parser.parse_args()
-    tally, wrong, longest = Counter(), Counter(), Counter()
-    for seed in args.seeds:
-        batch = moves(seed, args.states) + moves(seed, args.states, True) + returns(seed, args.states//10)
-        text = "".join(f"{i} pjgeneral {' '.join(map(repr, case))}\n" for i, (_, case, _) in enumerate(batch))
-        rows = ask(args.binary, text, len(batch))
-        others = ask(args.ruckig, text, len(batch)) if args.ruckig else [None]*len(batch)
-        older = ask(args.before, text, len(batch)) if args.before else [None]*len(batch)
-        for (place, case, least), row, other, old in zip(batch, rows, others, older):
-            t = duration(case, row)
-            name = kind(t, least)
-            fault = ("refused" if t is None else "quicker than the direct motion" if place == "direct" and name == "quicker"
-                     else "a detour that the spec avoids" if place not in ("lone ramp", "near 0") and t > least*(1 + MORE) else None)
-            if fault:
-                wrong[fault] += 1
-                if wrong[fault] < 4:
-                    print(f"FAIL {fault}, {place}: {least} s, answer {t}:", *case)
-            if old:
-                before = duration(case, old)
-                name += f", before {kind(before, least)}"
-                longest[place] = max(longest[place], before/least if before else 0)
-                if t is not None and before is not None and t > before*(1 + 1e-12):
-                    wrong["longer than before"] += 1
-            if other:
-                r = float(other[2]) if int(other[1]) >= 0 else None
-                name += f", Ruckig {kind(r, least)}"
-                if args.rows and kind(t, least) != kind(r, least):
-                    size = 2**-49*abs(case[0])
-                    miss = "" if r is None or not size else f" misses by {abs(float(other[4]) - case[0])/size:.2f}"
-                    print(name, f"{place} {least:.4f} s answer {t} Ruckig {r}{miss}:", *case)
-            tally[place, name] += 1
-    for (place, name), count in sorted(tally.items()):
-        print(f"{count:8}  {place:13} {name}")
-    for place, times in sorted(longest.items()):
-        print(f"{times:8.1f}  {place:13} times the time of the motion, at most, before")
-    for fault, count in wrong.items():
-        print(f"{count:8}  FAIL {fault}")
-    return 1 if wrong else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

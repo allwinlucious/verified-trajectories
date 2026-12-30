@@ -1,4 +1,4 @@
-"""The checker of rattle/fixed_duration_general accepts right answers and refuses wrong ones."""
+"""The checker check_fixed_duration_general.py accepts right answers and refuses wrong ones."""
 import math
 import sys
 import unittest
@@ -6,7 +6,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fixed_duration_general import IMPOSSIBLE, INVALID, check_line, fixed_cases
+from check_fixed_duration_general import IMPOSSIBLE, INVALID, check_line
 from common import sign
 
 ONES = (1.0, 1.0, 1.0)
@@ -194,9 +194,6 @@ class Checker(unittest.TestCase):
         joint = (after / 4, 0.0, 0.0, 0.5, 0.0, *ONES)
         self.refuses("refused a duration", error, joint, after, IMPOSSIBLE)
         self.assertEqual(error(joint, math.nextafter(after, 0), IMPOSSIBLE), IMPOSSIBLE)
-
-    def test_cases_repeat(self):
-        self.assertEqual(repr(fixed_cases(200, 3)), repr(fixed_cases(200, 3)))
 
 
 if __name__ == "__main__":

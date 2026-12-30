@@ -12,7 +12,7 @@
     python tests/checks/check_fixed_directional.py ruckig CASES > build/fixed_directional_moves.txt
     python tests/checks/check_fixed_directional.py against CASES RESULTS RUCKIG
 
-`check` holds each answer of rattle/fixed_duration_general to spec/motion.md, "a given duration with
+`check` holds each answer to spec/motion.md, "a given duration with
 limits per direction". With equal limits the answer is checked as a `fixedgeneral` answer, by
 check_fixed_duration_general.py. With different limits:
 

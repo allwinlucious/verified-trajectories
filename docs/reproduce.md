@@ -3,8 +3,7 @@
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
-built library and of every binary. The six binaries that `tests/checks/check.py` judges get at least 2,000 cases there of each of nine kinds,
-not the full case files. The proofs come first; then the wrong programs, the answers, the library and the packages are checked in jobs side
+built library and of its two text programs. The proofs come first; then the wrong programs, the answers, the library and the packages are checked in jobs side
 by side, and a last job, `rattle`, fails unless all of them passed. On a pull request, proofs whose inputs did not change come
 from a cache ([what that rests on](trust.md#the-tools)).
 
@@ -359,7 +358,7 @@ docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tes
 
 ## Clean room
 
-Each crate in `rattle/` (one Bazel package per phase: `velocity/`, `position/`, …) is written by an implementer who starts
+Each crate in `rattle/` is written by an implementer who starts
 fresh, without this project's history. The implementer gets the description of the problem, Rattle's documentation and the tools to check the work, and nothing about how
 other libraries solve the problem. This is the brief, so anyone can see what was and wasn't given.
 
@@ -374,7 +373,7 @@ other libraries solve the problem. This is the brief, so anyone can see what was
   and Rattle's own repository at the pinned commit, for its guide, reference and examples.
 - A compiler built by [`tools/bootstrap_job.sh`](../tools/bootstrap_job.sh), and two ways to prove: the `rattle` Docker
   service, locally, or [`tools/prove_job.sh`](../tools/prove_job.sh) on a remote x86-64 Linux host.
-- The case generator and the strict checker for its program, in [`tests/`](../tests/).
+- The checks of what it writes, in [`tests/`](../tests/).
 
 ### What the implementer does not get
 
