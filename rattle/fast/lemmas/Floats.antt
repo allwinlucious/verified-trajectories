@@ -12,6 +12,7 @@ from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg, fl_error_in_binade, s
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, fl, step, val
 from RattleSep.Proofs.Floats use rounded_same
+from reals.Rational.RatLaws use mul-inv
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
 from reals.Rational.RatLaws use nat-add, nat-mul, ℚ_algebra
 use Prim.Native.Nat as N
@@ -102,6 +103,16 @@ mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where
       let (up, down) = fl_error_units binary64 z units in
       (good, rw value (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)))
 
+  -- So is their sum.
+  pub plain_sum : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x + val y) ≤ power 1000 → Good r × (abs (val r - (val x + val y)) ≤ u * abs (val x + val y))
+  plain_sum is most =
+      let it = add_good x y X Y (more _ most) in
+      let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 (val x + val y))) (sym (settled r _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand y Y)) it.0)) it in
+      let units = Multiple-add binary64 0 (val x) (val y) (val_units binary64 x X.1 X.0) (val_units binary64 y Y.1 Y.0) in
+      let (up, down) = fl_error_units binary64 (val x + val y) units in
+      (good, rw value (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)))
+
   -- The rounding itself, which keeps the order.
   pub subtracted_is : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
       → 𝟘 ≤ val x → 𝟘 ≤ val y → IsFinite r × (val r ≡ fl binary64 (val x - val y))
@@ -116,11 +127,27 @@ mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where
       → abs (val x * val y) ≤ power 1000 → Rounds r (val x * val y)
   multiplied is most = gives r _ _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) (mul_good x y X Y (more _ most))
 
+  pub divided_far : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
+      → ¬ (val y ≡ 𝟘) → abs (val x / val y) ≤ nat (2 ^ 1020) → Rounds r (val x / val y)
+  divided_far is nonzero most =
+      let (finite, value) = div_val binary64 x y X.0 Y.0 nonzero (in_range _ most) in
+      gives r _ _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) ((finite, div-fits binary64 x y), value)
+
   pub divided : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
       → ¬ (val y ≡ 𝟘) → abs (val x / val y) ≤ power 1000 → Rounds r (val x / val y)
-  divided is nonzero most =
-      let (finite, value) = div_val binary64 x y X.0 Y.0 nonzero (in_range _ (more _ most)) in
-      gives r _ _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) ((finite, div-fits binary64 x y), value)
+  divided is nonzero most = divided_far is nonzero (more _ most)
+
+-- A quotient by 1 is as finite as the number.
+pub divided_by_one : (x y r : Float) → Good x → Good y → val y ≡ nat 1 → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r
+divided_by_one x y r X Y one is =
+    let some : ¬ (val y ≡ 𝟘) = λ e. no_one (lin (one & e) (reify atom) unfold follows in tt) in
+    let same : val x / val y ≡ val x = lin (multiple (val x / val y) one & multiple (val x) (mul-inv (val y) some)) (reify atom) unfold follows in tt in
+    let (low, high) = Good_in_range x X in
+    let (finite, _) = div_val binary64 x y X.0 Y.0 some (lin (low & same) (reify atom) unfold follows in tt, lin (high & same) (reify atom) unfold follows in tt) in
+    subst IsFinite (sym (settled r _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) (finite, div-fits binary64 x y))) finite
+  where
+    no_one : nat 1 ≤ 𝟘 → ⊥
+    no_one h = lin h (reify atom) unfold follows in tt
 
 -- A quotient of numbers from 0 on is one.
 pub divided_low : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)

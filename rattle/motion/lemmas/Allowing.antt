@@ -1,0 +1,157 @@
+-- The limits of a request as the planner takes them, or missing.
+from Prim.Native.Nat use suc, zero, ◌^◌, ◌%◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.motion.specs use infinity, value, served, zero?, Limit as Word-limit
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Kinds use both, one-of, usual-limit, word-is
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Facts use to_path, which
+from Rattle.motion.specs.Lemmas.Settling use zero_of
+from Rattle.motion.specs.Lemmas.Words use cleared, either, mag-pos, strict, value-to_bits, zero-of, zero-word
+from Rattle.fast.specs.PlainSided use other-limit
+from Rattle.motion.specs.Seen use Allowed
+from Rattle.motion.specs.Sides use low, matches
+from RattleFloats.Ieee use Float, binary64, inf, of_bits
+use RattleFloats.Ieee as F
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-lt, to_bits-of_bits
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleTriples.Tests use T
+from RattleGenerated.Prelude use Bool, eqb, false, ltb, true, ℕ, ◌+◌, ◌-◌, ◌&&◌, ◌||◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌⊎◌
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Rational.Rat use nat, neg, 𝟘, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub Kinds : ℕ → Type 0
+Kinds l = (l ≡ infinity) ⊎ ((l % (2 ^ 63) ≡ 0) ⊎ Word-limit l)
+
+pub kinds : (l : ℕ) → served l ≡ true → Kinds l
+kinds l e = elim (one-of _ _ e) [
+    | inl s ↦ elim (one-of _ _ s) [
+        | inl i ↦ inl (word-is _ _ i)
+        | inr z ↦ inr (inl (word-is _ _ z))
+      ]
+    | inr u ↦ inr (inr (usual-limit l u))
+  ]
+
+pub endless-is : (x : Float) → T (F.fits binary64 x) → to_bits x ≡ infinity → x ≡ inf false
+endless-is x fits is = sym (of_bits-to_bits binary64 x fits) ∙ ap (of_bits binary64) is
+
+pub as-limit : (x : Float) → T (F.fits binary64 x) → Word-limit (to_bits x) → Limit x
+as-limit x fits L =
+    let X = finite-is x fits (limit-finite _ L) in
+    let (lo, hi) = subst (λ v. (4722366482869645 // 4722366482869645213696 ≤ v) × (v < nat 1000000000)) (value-to_bits x X fits) L in
+    (X, lo, hi)
+
+pub taken-limit : (x : Float) → T (F.fits binary64 x) → served (to_bits x) ≡ true → zero? (to_bits x) ≡ false → Allowed x
+taken-limit x fits s z = elim (kinds _ s) [
+    | inl e ↦ inr (endless-is x fits e)
+    | inr (inl none) ↦ absurd (some (to_bits x) none z)
+    | inr (inr L) ↦ inl (as-limit x fits L)
+  ]
+  where
+    some : (w : ℕ) → w % (2 ^ 63) ≡ 0 → zero? w ≡ false → ⊥
+    some w e h = absurd (false≢true (sym h ∙ ap (λ n. eqb n 0) e))
+
+-- The opposite float stands for the opposite number.
+pub opposite : (x : Float) → val (F.neg x) ≡ neg (val x)
+unfolding val
+opposite (F.fin true m e) = ring (reify atom) (unfold alike in tt)
+opposite (F.fin false m e) = refl
+opposite (F.inf s) = lin tt (reify atom) unfold follows in tt
+opposite (F.nan a b c) = lin tt (reify atom) unfold follows in tt
+
+none-less : nat 1 ≤ 𝟘 → ⊥
+none-less h = lin h (reify atom) unfold follows in tt
+
+pub turned-fits : (x : Float) → T (F.fits binary64 x) → T (F.fits binary64 (F.neg x))
+unfolding F.fits
+turned-fits (F.fin _ zero _) h = h
+turned-fits (F.fin _ (suc _) _) h = h
+turned-fits (F.inf _) h = h
+turned-fits (F.nan _ _ _) h = h
+
+-- The word of the opposite float has the other sign.
+pub other-sign : (x : Float) → T (F.fits binary64 x) → ((2 ^ 63 ≤ₙ to_bits x) × (to_bits x ≡ to_bits (F.neg x) + 2 ^ 63)) ⊎ ((to_bits x <ₙ 2 ^ 63) × (to_bits (F.neg x) ≡ to_bits x + 2 ^ 63))
+other-sign x fits = pick x (to_bits-lt binary64 x fits) (to_bits-lt binary64 (F.neg x) (turned-fits x fits))
+  where
+    pick : (x : Float) → to_bits x <ₙ 2 ^ 64 → to_bits (F.neg x) <ₙ 2 ^ 64
+        → ((2 ^ 63 ≤ₙ to_bits x) × (to_bits x ≡ to_bits (F.neg x) + 2 ^ 63)) ⊎ ((to_bits x <ₙ 2 ^ 63) × (to_bits (F.neg x) ≡ to_bits x + 2 ^ 63))
+    pick (F.fin true m e) a b = inl (omega, omega)
+    pick (F.fin false m e) a b = inr (omega only b, omega)
+    pick (F.inf true) a b = inl (omega, omega)
+    pick (F.inf false) a b = inr (omega, omega)
+    pick (F.nan true q p) a b = inl (omega, omega)
+    pick (F.nan false q p) a b = inr (omega only b, omega)
+
+nil : 𝟘 ≡ val (of_bits binary64 0)
+unfolding val
+nil = lin tt (reify atom) unfold follows in tt
+
+-- A float equals 0 where its word is that of a zero.
+pub zero-same : (x : Float) → T (F.fits binary64 x) → F.eq x (of_bits binary64 0) ≡ zero? (to_bits x)
+zero-same x fits = elim (which (F.eq x (of_bits binary64 0))) [
+    | inl e ↦ e ∙ sym (ap (λ n. eqb n 0) (none (finite x e) (zero_of x (finite x e) e)))
+    | inr e ↦ elim (which (zero? (to_bits x))) [
+        | inl z ↦
+          let w0 : to_bits x % (2 ^ 63) ≡ 0 = word-is _ _ z in
+          let X = finite-is x fits (omega only w0) in
+          absurd (false≢true (sym e ∙ to_path _ ((eq_iff x (of_bits binary64 0) X tt).1 (sym (value-to_bits x X fits) ∙ zero-of _ (to_bits-lt binary64 x fits) w0 ∙ nil))))
+        | inr z ↦ e ∙ sym z
+      ]
+  ]
+  where
+    finite : (x : Float) → F.eq x (of_bits binary64 0) ≡ true → IsFinite x
+    finite (F.fin _ _ _) _ = tt
+    finite (F.inf _) h = absurd (false≢true h)
+    finite (F.nan _ _ _) h = absurd (false≢true h)
+    none : IsFinite x → val x ≡ 𝟘 → to_bits x % (2 ^ 63) ≡ 0
+    none X is = elim (either 1 (to_bits x % (2 ^ 63))) [
+        | inl some ↦
+          let more = strict 0 (to_bits x % (2 ^ 63)) (omega only some) omega in
+          let size = cleared (to_bits x) (to_bits-lt binary64 x fits) in
+          absurd (none-less (lin (more & zero-word & size & mag-pos (value (to_bits x)) (lin (value-to_bits x X fits & is) (reify atom) unfold follows in tt) & value-to_bits x X fits & is) (reify atom) unfold follows in tt))
+        | inr small ↦ omega only small
+      ]
+
+-- The word of the limit downwards is that of its float.
+pub low-is : (hi lo : Float) → T (F.fits binary64 hi) → T (F.fits binary64 lo) → Word-limit (low (to_bits hi) (to_bits lo))
+    → (of_bits binary64 (low (to_bits hi) (to_bits lo)) ≡ other-limit lo hi) × Limit (other-limit lo hi)
+low-is hi lo fits fits' L = (is, subst Limit is (as-limit _ (of_bits-fits binary64 w) (subst Word-limit (sym (to_bits-of_bits binary64 w (omega only (limit-low w L)))) L)))
+  where
+    w : ℕ
+    w = low (to_bits hi) (to_bits lo)
+    less : (m n : ℕ) → m ≡ n + 2 ^ 63 → m - 2 ^ 63 ≡ n
+    less m n is = omega only is
+    pick : (b : Bool) → F.eq lo (of_bits binary64 0) ≡ b → zero? (to_bits lo) ≡ b → of_bits binary64 (cond b (to_bits hi) (to_bits lo - 2 ^ 63)) ≡ cond b hi (F.neg lo)
+    pick true e z = of_bits-to_bits binary64 hi fits
+    pick false e z = elim (other-sign lo fits') [
+        | inl (_, is) ↦ ap (of_bits binary64) (less (to_bits lo) (to_bits (F.neg lo)) is) ∙ of_bits-to_bits binary64 (F.neg lo) (turned-fits lo fits')
+        | inr (small, _) ↦
+          let w0 : w ≡ 0 = ap (λ b. cond b (to_bits hi) (to_bits lo - 2 ^ 63)) z ∙ omega only small in
+          absurd (none-less (lin (limit-pos w L & ap value w0 & zero-word) (reify atom) unfold follows in tt))
+      ]
+    both-ways : (b : Bool) → F.eq lo (of_bits binary64 0) ≡ b → zero? (to_bits lo) ≡ b → of_bits binary64 w ≡ other-limit lo hi
+    both-ways b e z = ap (λ b. of_bits binary64 (cond b (to_bits hi) (to_bits lo - 2 ^ 63))) z ∙ pick b e z ∙ sym (ap (λ b. cond b hi (F.neg lo)) e)
+    is : of_bits binary64 w ≡ other-limit lo hi
+    is = elim (which (zero? (to_bits lo))) [
+        | inl z ↦ both-ways true (zero-same lo fits' ∙ z) z
+        | inr z ↦ both-ways false (zero-same lo fits' ∙ z) z
+      ]
+
+-- An infinite limit downwards stands only beside an infinite one upwards.
+pub endless-low : (hi lo : Float) → T (F.fits binary64 lo) → (matches (to_bits hi) (to_bits lo) ≡ true) ⊎ Word-limit (low (to_bits hi) (to_bits lo)) → to_bits (F.neg lo) ≡ infinity → to_bits hi ≡ infinity
+endless-low hi lo fits h none = 
+    let w : to_bits lo ≡ infinity + 2 ^ 63 = elim (other-sign lo fits) [ | inl (_, is) ↦ omega only (is, none) | inr (small, is) ↦ absurd (omega only (is, none)) ] in
+    let z : zero? (to_bits lo) ≡ false = ap zero? w in
+    elim h [
+      | inl m ↦
+        let it = (both _ _ (sym (ap (λ b. b || (ltb (to_bits hi) (2 ^ 63) && eqb (to_bits lo) (to_bits hi + 2 ^ 63))) z) ∙ m)).1 in
+        omega only (word-is (to_bits lo) (to_bits hi + 2 ^ 63) it, w)
+      | inr L ↦
+        let is : low (to_bits hi) (to_bits lo) ≡ infinity = ap (λ b. cond b (to_bits hi) (to_bits lo - 2 ^ 63)) z ∙ omega only w in
+        absurd (omega only (limit-finite _ L, is))
+    ]
