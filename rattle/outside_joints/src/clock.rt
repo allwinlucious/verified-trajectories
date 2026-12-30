@@ -3,7 +3,7 @@
 // One motion in two parts at the time on a loop's clock: chapters 4 and 6 of spec/motion.md. Without a way back every function
 // here is that of joint_modes::clock. A cycle that follows calls the allocator nowhere here.
 
-use joint_modes::clock::{self as within, Clock, NOTHING, ended, exact_at, near_at, near_time, paired, reading_at, readings, time, whole_of};
+use joint_modes::clock::{self as within, Clock, ended, exact_at, paired, reading_at, readings, time};
 use joint_modes::motion::Motion as Main;
 use motion::input::{Error, State};
 use motion::sample::wellformed;
@@ -12,14 +12,9 @@ use pairs::exact::Pair;
 use pairs::pair::{above, before, below, exactly};
 use pairs::watched::{Watched, plus};
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference, set_sum};
-use ramps::guess::short;
-use ramps::near::{self, N};
 use shared_motion::sample::Shared;
 
 use crate::motion::Motion;
-
-// The bits of the infinity.
-const INFINITY: u64 = 9218868437227405312;
 
 // The word of 2^100.
 const TOP: u64 = 5057542381537067008;
@@ -91,48 +86,6 @@ fn place(at: &mut F, from: &mut F, past: &mut F, m: &Motion, clock: &Clock, cycl
     }
     set_difference(past, at, from, work);
     at_most(from, at, work)
-}
-
-// Whether enclosures tell that the choice of `slides` changes nothing: it is false, or the time is the end. `low` is meant to be a word a little below the end of the whole.
-#[total]
-fn clear(at: &N, from: &N, x: &Shared, low: u64) -> bool
-    ensures { result ≡ true → (¬ (Slid x.now from.now at.now)) ⊎ (at.now ≡ from.now ⊞ value x.now.t) }
-{
-    let end = near::plus(from, &near::decode(x.t));
-    if let Some(false) = near::at_most(at, &end) {
-        return true;
-    }
-    if let (Some(true), Some(true)) = (near::at_most(at, &end), near::at_most(&end, at)) {
-        return true;
-    }
-    if low >= INFINITY {
-        return false;
-    }
-    let low = near::decode(low);
-    if let (Some(false), Some(true)) = (near::at_most(&end, &low), near::at_most(at, &low)) { true } else { false }
-}
-
-// What `place` finds, where enclosures tell: whether the main part has begun, and the time since then.
-#[total]
-fn near_place(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(bool, N)>
-    requires { m.now.lead.kind ≢ 0 }
-    ensures { Each result λ r. Instant whole m.now clock.now cycle (r.1 ⊞ specs.begins m.now.lead) }
-    ensures begun { Each result λ r. r.0 ≡ true → qzero ≼ r.1 }
-    ensures before { Each result λ r. r.0 ≡ false → r.1 ≺ qzero }
-    ensures time { Each result λ r. r.1 ⊞ specs.begins m.now.lead ≡ on clock.now cycle }
-{
-    let at = near_time(clock, cycle);
-    let from = near::plus(&near::decode(m.lead.d1), &near::decode(m.lead.d2));
-    if whole {
-        if let Main::Shared(x) = &m.main {
-            if !clear(&at, &from, x, short(m.lead.d1, m.lead.d2, x.t)) {
-                return None;
-            }
-        }
-    }
-    let past = near::sub(&at, &from);
-    let begun = near::at_most(&near::constant(0, 0), &past)?;
-    Some((begun, past))
 }
 
 // Moves a time that `slides` to the end. `past` is the time `at` less `from`.
@@ -243,9 +196,9 @@ fn back(m: &Motion, clock: &Clock, cycle: f64, over: bool) -> (Result<(State, bo
     requires before { Instant whole m.now clock.now cycle (on clock.now cycle) × (on clock.now cycle ≺ specs.begins m.now.lead) }
     requires over { (over ≡ true → specs.EndedOn m.now (on clock.now cycle)) × (over ≡ false → specs.UnderwayOn m.now (on clock.now cycle)) }
     ensures { Commanded whole m.now clock.now cycle result.0 }
-    ensures most { result.1 ≤ 600 }
+    ensures most { result.1 ≤ 300 }
     ensures limbs { result.2 ≤ 259 }
-    ensures steps { result.3 ≤ 1103137 }
+    ensures steps { result.3 ≤ 1102727 }
     ensures least { result.1 + 15 ≤ result.3 }
 {
     let got = within::read(&Main::Own(led(&m.lead)), clock, cycle, false);
@@ -255,13 +208,13 @@ fn back(m: &Motion, clock: &Clock, cycle: f64, over: bool) -> (Result<(State, bo
     }
 }
 
-/// What `command` gives, without the pairs: on enclosures, and by exact numbers what those leave open.
+/// What `command` gives, without the pairs: by exact numbers.
 #[inline(never)]
 #[total]
 pub fn read(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<(State, bool, f64), Error>, u64, u64, u64)
     requires { Regular cycle }
     ensures { Commanded whole m.now clock.now cycle result.0 }
-    ensures most { result.1 ≤ 600 }
+    ensures most { result.1 ≤ 300 }
     ensures limbs { Reached m.now.main result.2 }
     ensures steps { result.3 ≤ reading_most m.now }
     ensures least { result.1 + 15 ≤ result.3 }
@@ -269,18 +222,7 @@ pub fn read(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<(Stat
     if m.lead.kind == 0 {
         return within::read(&m.main, clock, cycle, whole);
     }
-    let mut work = 25;
-    let mut quick = (NOTHING, 0);
-    if let Some((begun, past)) = near_place(m, clock, cycle, whole) {
-        if begun {
-            quick = near_at(&m.main, &past, &mut work);
-            if let Some(out) = whole_of(&quick.0) {
-                return (Ok(out), quick.1, 0, work);
-            }
-        } else if forward(&m.main) {
-            return back(m, clock, cycle, false);
-        }
-    }
+    let mut work = 15;
     let mut at = blank();
     let mut from = blank();
     let mut past = blank();
@@ -289,8 +231,8 @@ pub fn read(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<(Stat
         let got = back(m, clock, cycle, over);
         return (got.0, got.1, got.2, got.3 + work);
     }
-    let got = exact_at(&m.main, &past, &quick.0, &mut work);
-    (got.0, quick.1 + got.1, got.2, work)
+    let got = exact_at(&m.main, &past, &mut work);
+    (got.0, got.1, got.2, work)
 }
 
 /// What a loop commands at the time on the clock: the state, each value rounded toward zero, whether the motion has ended, and the jerk.
@@ -305,7 +247,7 @@ pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<(S
     ensures { (out : _) → result.0 ≡ Ok out → Reads whole m.now clock.now cycle out }
     ensures refused { (e : _) → result.0 ≡ Err e → Seen whole m.now clock.now cycle (Err e) }
     ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ state_of result.0 }
-    ensures most { result.1 ≤ 600 }
+    ensures most { result.1 ≤ 300 }
     ensures limbs { Reached m.now.main result.2 }
     ensures steps { result.3 ≤ reading_most m.now }
     ensures least { result.1 ≤ result.3 }

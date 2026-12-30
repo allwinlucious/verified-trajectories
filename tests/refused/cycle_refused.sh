@@ -33,20 +33,6 @@ open(path, "w").write(text.replace(old, new))
 PY
 }
 
-# without FILE NAME...: takes the answers of these goals out of a file of proofs.
-without() {
-  python3 - "$package/$1" "${@:2}" <<'PY'
-import re, sys
-path, names = sys.argv[1], sys.argv[2:]
-text = open(path).read()
-for name in names:
-    text, found = re.subn(rf"(?ms)^pub {re.escape(name)} .*?(?=^\S(?!{re.escape(name[1:])} )|\Z)", "", text)
-    if found != 1:
-        sys.exit(f"{path}: {found} answers of {name}, not one")
-open(path, "w").write(text)
-PY
-}
-
 # The goals that the last run failed at, from its errors alone: those that an error lists as not proved, and those whose answer in proofs/ an
 # error is in. None if any error is of another kind than a wrong program causes: a parse error, for one, takes all answers of its file away, and
 # then their goals are listed as not proved. An answer that names a fact which the changed program no longer has counts as failed.
@@ -126,15 +112,8 @@ refused "an exact search that does not add one per word" "sample-search-returns-
   "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1)"
 refused "an exact search that adds two per word" "sample-search-returns-clause-count" src/sample.rt \
   "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1 + 2)"
-refused "a search on enclosures that does not add one per word" "near-below-returns-clause-count" src/near.rt \
-  "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1)"
 refused "a search of plan on the numbers of the heap that does not add one per word" "plan-search-returns-clause-count" src/plan.rt \
   "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1)"
-# Where a comparison is not known the search ends on a word that it tried. `stopped` gives the count as specs.stops of
-# some word, which is never 0. See the accepted trial at the end for what it does not say.
-refused "a search on enclosures that does not count the word that it could not place" \
-  "near-below-returns-in-None-clause-stopped" src/near.rt \
-  "        None => return (None, 1)," "        None => return (None, 0),"
 # 88 words occur for the bracket up to the word of +∞ (tests/checks/search_probes.py), so 87 is false.
 refused "a bound of 87 words for every bracket" "sample-search-returns-clause-most" src/sample.rt \
   "    ensures most { result.1 ≤ 100 }
@@ -154,15 +133,7 @@ refused "a bound of 87 words for every bracket" "sample-search-returns-clause-mo
 refused "a step that grows fourfold" "sample-probe-returns" src/sample.rt \
   "{ step * 8 } else { step }" "{ step * 4 } else { step }"
 
-# ---- The answers at an exact time, on enclosures and on exact numbers. No clause has an allowance.
-refused "a state on enclosures of words with a phase of negative length" "near-read-given-requires" src/near.rt \
-  "    if !wellformed(tr) {
-        return (None, 0);
-    }
-    given(tr, t)" "    given(tr, t)"
-# A walk that no phase stops has reached the end.
-refused "a walk on enclosures that never reaches the end" "near-given-stopped-requires" src/near.rt \
-  "stopped(tr, state, end.4)" "stopped(tr, state, Some(end.4.unwrap_or(0)))"
+# ---- The answers at an exact time. No clause has an allowance. A walk that no phase stops has reached the end.
 refused "an exact walk that never reaches the end" "sample-read-stopped-requires" src/sample.rt \
   "stopped(tr, state, stop)" "stopped(tr, state, Some(stop.unwrap_or(0)))"
 # The exact numbers are written into numbers that the caller lends. The scale of the position, 6 j², written
@@ -171,31 +142,31 @@ refused "an exact walk that never reaches the end" "sample-read-stopped-requires
 refused "an exact cycle that writes the scale of the position into the wrong number" "sample-read" src/sample.rt \
   "    set_times(&mut y, &s2, &s1, work);" "    set_times(&mut m, &s2, &s1, work);"
 
-# ---- The duration, on enclosures first. Its published clause `exact` (specs.Lasts) has no allowance either.
-# A motion whose last phase is not empty lasts longer than its first six phases.
-refused "a duration on enclosures that leaves out the last phase" "near-spanned-returns" src/near.rt \
-  "    Some((j, t6))" "    Some((j, t5))"
+# ---- The duration on exact numbers. Its published clause `exact` (specs.Lasts) has no allowance either.
 # The float guess is the quotient of the leading bits, not the quotient rounded toward zero.
-refused "a duration that is the guess, without the search" "near-lasts-returns" src/near.rt \
-  "    let found = toward(sum, &j, 0);
-    match found.0 {" \
-  "    let found = (Some(crate::guess::quotient(lead(&sum), lead(&j))), 0);
-    match found.0 {"
+refused "a duration that is the guess, without the search" "sample-lasting-returns" src/sample.rt \
+  "    let found = toward(&total, &j, &mut m, &mut s0, &mut s1, &mut s2, &mut work);" \
+  "    let found = (Some(crate::guess::quotient(lead(&total), lead(&j))), 0);"
 # Lasts allows no duration for a scale that is not positive: those words are no trajectory.
-refused "a duration for a scale that is not positive" "near-spanned-returns" src/near.rt \
-  "    let j = decode(tr.j);
-    if at_most(&j, &zero())? {
-        return None;
+refused "a duration for a scale that is not positive" "sample-lasting" src/sample.rt \
+  "    if at_most(&j, &s0, &mut work) {
+        return (Err(Error::InvalidInput), 0);
     }
-    let t0 = phase(tr, &j, 0)?.0;" "    let j = decode(tr.j);
-    let t0 = phase(tr, &j, 0)?.0;"
-# Where the enclosures do not tell, the motion still lasts as long as it lasts.
-refused "an exact duration of zero where the enclosures do not tell" "sample-lasting-returns" src/sample.rt \
-  "        Some(x) => (Ok(f64::from_bits(x)), before + found.1)," \
-  "        Some(_) => (Ok(0.0), before + found.1),"
+    let mut total = blank();" "    let mut total = blank();"
+refused "a duration of zero where floats do not tell" "sample-lasting-returns" src/sample.rt \
+  "        Some(x) => (Ok(f64::from_bits(x)), found.1)," \
+  "        Some(_) => (Ok(0.0), found.1),"
 refused "an exact sum of phase lengths that takes the sixth phase twice and leaves out the last" "sample-summed-returns" src/sample.rt \
   "    phase(&mut len, &mut acc, tr, 6, &mut s0, &mut s1, &mut s2, &mut s3, work);" \
   "    phase(&mut len, &mut acc, tr, 5, &mut s0, &mut s1, &mut s2, &mut s3, work);"
+
+# ---- A speed that is held, as a sum of products. The second ramp adds half of w0 (w0 + 2 w1), not as much as the hold.
+refused "a speed held without what the middle phase adds" "curve-cruising-returns" src/curve.rt \
+  "summed(with(with(with(with(alone(v0), k.high, w0), k.low, w0), k.high, w1), k.low, w1))" \
+  "summed(with(with(with(alone(v0), k.high, w0), k.low, w0), k.high, w1))"
+refused "a held speed that goes the wrong way" "curve-cruising-returns" src/curve.rt \
+  "let twice = if down { negated(doubled(w0)) } else { doubled(w0) };" \
+  "let twice = if down { doubled(w0) } else { negated(doubled(w0)) };"
 
 # ---- What is no trajectory. `sample` refuses words with a phase of negative length (specs.Proper).
 refused "a sample that takes words with a phase of negative length" "sample-wellformed-returns" src/sample.rt \
@@ -207,21 +178,6 @@ refused "a sample that takes words with a phase of negative length" "sample-well
 # read from the bodies (docs/determinism-and-running-time.md).
 change src/sample.rt "    let tried = got_a.1 + got_v.1 + got_p.1;" "    let tried = got_v.1 + got_p.1;" || failures=$((failures + 1))
 accepted "an exact cycle that leaves out the words of one search"
-
-# `stopped` names no word: the comparison claims nothing where it does not tell. A search that gave up after 20 words
-# may report the way to its first word, 1.
-change src/near.rt "    (rest.0, rest.1 + 1)" "    match rest.0 {
-        Some(r) => (Some(r), rest.1 + 1),
-        None => (None, 1),
-    }" || failures=$((failures + 1))
-without proofs/Counting.antt near-below-returns-clause-probes near-below-returns-clause-count \
-  near-below-returns-clause-stopped || failures=$((failures + 1))
-without proofs/EnclosedGoals.antt near-below-returns || failures=$((failures + 1))
-cp "$root/tests/refused/Undercount.antt" "$package/proofs/Undercount.antt"
-sed -i 's/^pub mod Counting$/pub mod Undercount\npub mod Counting/' "$package/proofs/Lib.antt"
-sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, stride$/from Rattle.motion.crate.proofs.Undercount use near-below-returns-clause-probes\n&/' \
-  "$package/proofs/Counting.antt"
-accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
 # ---- The motion of a joint in a group, in rattle/shared_motion.
 next_package shared_motion
@@ -242,25 +198,24 @@ refused "a row with a phase of negative length" "sample-fills-returns" src/sampl
     }
 " ""
 
-# On enclosures a comparison can have no answer, and then the walk has none.
-refused "a phase that ends where nobody knows whether it does" "near-pass-returns" src/near.rt \
-  "            Some(stops) => stops,
-            None => return false," "            Some(stops) => stops,
-            None => false,"
-# At a switch the rate is that of the phase that begins (specs.coded), while the state stops in the one that ends.
-refused "a rate on enclosures of the phase that ends at a switch" "near-pass-returns" src/near.rt \
-  "        let goes = match at_most(&zero(), &rest) {
-            Some(goes) => goes," "        let goes = match at_most(&rest, &zero()) {
-            Some(stops) => !stops,"
-refused "a state on enclosures of a walk that has not arrived" "near-levelled-returns" src/near.rt \
-  "&decode(m.l0), &b, &decode(m.raf), &all)?;
-    if !x.done {
-        return None;
-    }" "&decode(m.l0), &b, &decode(m.raf), &all)?;"
-refused "a jerk on enclosures after the end" "near-driving-returns" src/near.rt \
-  "if k.told { k.rate } else { 0 }" "k.rate"
-refused "a motion on enclosures whose rows are not looked at" "near-formed-returns" src/near.rt \
-  "    if let Some(_) = rated(m, &j, true, &zero()) { true } else { false }" "    true"
+# ---- Counted from the end. The words are rounded, so a row does not end with just the speed that was asked for, and the walk back
+# passes the last ramp first, with the other sign.
+refused "the speed of the target taken for the speed that a row ends with" "quick-late" src/quick.rt \
+  "before(closing_speed(true, m.l0, word(m.l1), word(m.l2), word(m.l3), word(m.l4), b, f, until, v0, j), x.twice, push, long)" \
+  "before((two_prod(doubled(j), word(m.vf)), 1.0e-300), x.twice, push, long)"
+refused "a row that ends with a speed without the hold that is left over" "quick-closing_speed-returns" src/quick.rt \
+  "    if n == 1 {
+        return told(x);" "    if n <= 1 {
+        return told(x);"
+refused "a row that ends with a speed without the acceleration at its end" "quick-squares-returns" src/quick.rt \
+  "with(with(with(with(with(with(with(alone(0.0), doubled(j), v), pp, p), pp, h), zz, z), zz, l), aimed(down, f), f), aimed(!down, b), b)" \
+  "with(with(with(with(with(with(alone(0.0), doubled(j), v), pp, p), pp, h), zz, z), zz, l), aimed(!down, b), b)"
+refused "a walk from the end with the signs of the way there" "quick-turned-returns" src/quick.rt \
+  "code: if p.code == 1 { 2 } else { if p.code == 2 { 1 } else { 0 } }" "code: p.code"
+refused "a walk from the end that begins at the start" "quick-along-walk-requires-clause-legs" src/quick.rt \
+  "if ends { [turned(p6)," "if false { [turned(p6),"
+refused "a held speed of one row for a joint that follows both" "quick-cruising" src/quick.rt \
+  "|| !(down || m.weight == ONE) || n != 1" "|| n != 1"
 
 # ---- The counted search of rattle/recovery: its number is specs.probes of the word returned, and at most 93.
 next_package recovery
@@ -288,21 +243,25 @@ refused "a limit just below 1e-6" "input-limit_counted-returns" src/input.rt \
 # ---- The clock of rattle/joint_modes. The last of a whole number of cycles is at the end of a motion, whose duration is rounded up.
 next_package joint_modes
 
-refused "a last cycle on enclosures at its own time" "clock-near_snap-returns" src/clock.rt \
-  "    if near::at_most(&at, &end)? { Some(end) } else { Some(at) }" "    Some(at)"
+refused "a last cycle at its own time" "clock-snap-returns" src/clock.rt \
+  "        set_decode(at, m.t, work);
+    }
+}" "        set_decode(at, before, work);
+    }
+}"
 
 # The rounded product is another time than count · cycle for most counts.
-refused "a cycle at the rounded time" "clock-near_time-returns" src/clock.rt \
-  "near::times(&near::constant(clock.count, 0), &near::decode(cycle.to_bits()))" "near::decode(((clock.count as f64) * cycle).to_bits())"
+refused "a cycle at the rounded time" "clock-time-returns" src/clock.rt \
+  "        set_times(out, s0, s1, work);" "        set_decode(out, ((clock.count as f64) * cycle).to_bits(), work);"
 # The state at the start is not the state at count · cycle: a cycle that stands still.
 refused "an exact cycle that stands still at the start" "clock-time-returns" src/clock.rt \
   "        set_constant(s0, clock.count, 0, work);" "        set_constant(s0, 0, 0, work);"
 # `least` asks for a step for each word reported and for fifteen more.
 refused "a counted cycle that reports 0 for everything" "clock-read-returns-clause-least" src/clock.rt \
-  "    (got.0, quick.1 + got.1, got.2, work)" "    (got.0, 0, 0, 0)"
-change src/clock.rt "    (got.0, quick.1 + got.1, got.2, work)" "    (got.0, 0, 0, 15)" || failures=$((failures + 1))
+  "    (got.0, got.1, got.2, work)" "    (got.0, 0, 0, 0)"
+change src/clock.rt "    (got.0, got.1, got.2, work)" "    (got.0, 0, 0, 15)" || failures=$((failures + 1))
 accepted "a counted cycle that reports 0 words, a length of 0 and 15 steps"
-# What enclosures tell of a group may be a part. The rest is read from exact numbers at the same instant.
+# The exact numbers are read at the instant of the last cycle.
 refused "an exact rest of a cycle at the time that is not moved to the end" "clock-read-exact_at-got-requires-clause-unnamed-1" src/clock.rt \
   "place(&mut at, m, clock, cycle, whole, &mut work);" "place(&mut at, m, clock, cycle, false, &mut work);"
 # Three cycles are not two.
@@ -323,16 +282,15 @@ next_package outside
 refused "a time of the whole taken for one of the main part" "parts-passed-returns" src/parts.rt \
   "    since(exactly(t), paired(lead)?)" "    let from = paired(lead)?;
     Some(exactly(t))"
-refused "a time on enclosures before the main part" "parts-past-returns" src/parts.rt \
-  "    if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }" "    Some(out)"
 
 # ---- The same after a way back. A time next to the end may have to move to it, and before its start the main part has no state.
 next_package outside_joints
 
-refused "a time next to the end on enclosures that is not moved" "clock-clear-returns" src/clock.rt \
-  "(near::at_most(&end, &low), near::at_most(at, &low)) { true } else { false }" "(near::at_most(&end, &low), near::at_most(at, &low)) { true } else { true }"
-refused "a time before the end on enclosures taken for the end" "clock-clear-returns" src/clock.rt \
-  "(near::at_most(at, &end), near::at_most(&end, at))" "(near::at_most(at, &end), near::at_most(at, &end))"
+refused "an exact time next to the end that is not moved" "clock-place" src/clock.rt \
+  "            if slides(at, from, x, work) {
+                set_decode(past, x.t, work);
+                return true;
+            }" "            let _ = slides(at, from, x, work);"
 refused "a time on pairs of floats before the main part" "motion-sample-start_at-found-requires" src/motion.rt \
   "        if below(time, 0.0) {
             return sample::sample(&led(&m.lead), t);
@@ -345,10 +303,8 @@ next_package switches
 
 refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
   "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
-refused "the second ramp of a row from its start" "shared-states-returns" src/shared.rt \
-  "either(unless(far), equal(b, zero))" "either(unless(far), far)"
-refused "the sort of the row that does not count" "shared-states-returns" src/shared.rt \
-  "either(both(one, high.far), both(unless(one), low.far))" "low.far"
+refused "the first ramp of one row for both" "shared-states-returns" src/shared.rt \
+  "let fresh = both(down.fresh, up.fresh);" "let fresh = down.fresh;"
 
 # ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
 next_package joint_loop
@@ -372,4 +328,4 @@ refused "an output of another length that is no error" "samples-motion_moves_sam
         return OK;"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 66 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 60 ]

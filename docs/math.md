@@ -925,8 +925,7 @@ binary64 number, those a little nearer to 0 round to the word before it, however
 over the same steps looks at each one for what it loses. Where it finds that nothing was lost, the sum is exact, and the
 bound is 0. It may miss that: products of two floats other than 0 count as lost up to `2⁻⁹⁶⁰`, even if they are exact,
 and so does half of a product if the factor that is halved has no half, such as `2⁻¹⁰⁷⁴`. Then the bound stays. Where
-this does not tell either, the state is searched on enclosures, and only where those cannot tell is it computed with
-exact numbers. The same bound decides on which side of a switch between two phases a time lies.
+this does not tell either, the state is computed with exact numbers. The same bound decides on which side of a switch between two phases a time lies.
 
 Without a jerk limit the proof is in [`Quick.antt`](../rattle/motion/proofs/Quick.antt), and holds for the scale 1, for
 motions whose words `p0` to `w2` are up to `2¹⁰⁰` in size, and for times from 0 to `2¹⁰⁰` but not −0.0.
@@ -942,7 +941,7 @@ added up from the phases. It is not taken as `t` less what is left of `t`, becau
 The proofs are in [`Curving.antt`](../rattle/motion/lemmas/Curving.antt), for one phase,
 [`Curve.antt`](../rattle/motion/proofs/Curve.antt) and [`Walking.antt`](../rattle/motion/proofs/Walking.antt). They hold
 for `j` from `2⁻⁶⁰` to `2⁶⁰`, for motions whose other words but `lim` are up to `2⁶⁰` in size, and for times from 0 to
-`2⁶⁰` but not −0.0. All else starts with the enclosures. So do the last moments before a stop, where the speed is so
+`2⁶⁰` but not −0.0. All else is found with exact numbers. So are the last moments before a stop, where the speed is so
 close to 0 that its last digit is finer than the bound.
 
 **So is a sample of a joint that moves in a group.** Its words name phases that hold only if none has a negative length, so all lengths of a level or a row are found on pairs
@@ -956,7 +955,30 @@ scale `num/den`, and its start is added last. Next to a switch, within the error
 proofs are in [`Quick.antt`](../rattle/shared_motion/proofs/Quick.antt) of `shared_motion` and the files that it uses. They hold for the
 rate `j` from `2⁻⁶⁰` to `2⁶⁰`, a duration up to `2⁵⁰` s, a weight from 0 to 1, a denominator from `2⁻⁴⁰` to `2⁴⁰`, a numerator up to
 `2⁴⁰` and other words up to `2⁶⁰` in size, and for times from 0 to `2⁶⁰` but not −0.0. At the time 0 a joint whose speed or
-acceleration jumps there is left out. Where the pairs do not tell, enclosures and exact numbers decide.
+acceleration jumps there is left out. Where the pairs do not tell, exact numbers decide.
+
+**Three numbers are told by a formula where that walk loses too much.** Its bound is a part of the largest terms, so it is too wide for a
+small result of large ones, and for a speed that is a float exactly.
+
+- **Near the end** of a motion of two rows, with less than half of it left, the speed and the acceleration are counted from the end. The speed `E` with
+  which a row ends does not depend on the time. For a row that turns the acceleration `b` into `p`, holds that for the length `h`, turns it into `−z`,
+  holds that for `l` and ends with `f`,
+
+      2·j·E = 2·j·v₀ + 2p·(p + h) − 2z·(z + l) + f² − b²,
+
+  for the row that starts upward, with the other sign of the last four terms for the other. The hold that is not among the words is what the others
+  leave of `j·T`. The last ramps, walked from the end, then take away what the row still gains, and only two small numbers are left to subtract. The two rows do not end with the same `E`:
+  their words are rounded, and `E` is the speed that these words give, not the target. So it is computed and not taken from the request.
+- **Early** in such a motion no more of a phase is taken than the time that has passed. So the sizes are those of what has been added, and not those of
+  the whole row.
+- **On a hold at the speed limit** the speed is a sum of a few products of words, and none of them is of the time. This is asked first for a joint that
+  follows one row as it is, and for rows 3 and 4 of a motion of its own.
+
+The sums of products are held as three floats ([`triple.rt`](../rattle/pairs/src/triple.rt)), with one more for what is lost, about `2⁻¹⁵⁰` of the
+largest term: two would lose the digits that are left when the terms cancel. The proofs are in
+[`Triple.antt`](../rattle/pairs/proofs/Triple.antt), [`Closing.antt`](../rattle/shared_motion/proofs/Closing.antt) for `E`,
+[`Nearing.antt`](../rattle/shared_motion/proofs/Nearing.antt) and [`Coasting.antt`](../rattle/motion/proofs/Coasting.antt).
+Without a formula stay the last moments of a motion that ends at rest: there the speed itself is next to 0.
 
 **So is a control cycle that follows a motion,** for one joint and for each joint of several. After `k ≤ 2⁵³` cycles the time `k·δ` is a
 product of two binary64 numbers, so one pair holds it exactly. Once the cycle time has changed, the time is a whole number of ticks of `2⁻⁷²` s.
