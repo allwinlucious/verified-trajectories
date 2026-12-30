@@ -1,0 +1,294 @@
+-- The phases of a planned joint in words, beside those of the planner.
+from Rattle.fast.specs.FixedTime.Contract use left, phases
+from Rattle.fast.specs.LeastTime.Contract use real, signed as turn
+from Rattle.motion.specs use advance, sign, signed, State3
+from Rattle.motion.specs.Lemmas.Beside use Along, Entry, In, planned, step, Two
+from Rattle.motion.specs.Lemmas.Reals use radd, rmul, rsub
+from Rattle.motion.specs.Lemmas.Nearby use same as as-is, back, five, jerk-down, jerk-up, less, muls, none, plus, seven, turned, way
+from Rattle.motion.specs.Lemmas.RowLeft use cruise-left, first-left, left-of, second-left
+from Rattle.motion.specs.Lemmas.Loose use idle-phase, Rough
+from Rattle.fast.specs.Group use closing, opening
+from Rattle.fast.specs.Directed use Follows
+from RattleFloats.Proofs.Sizes use rat-abs
+from RattleFloats.Solve.Real use ℝ_algebra
+from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path
+use Rattle.shared_motion.specs as S
+from Rattle.fast.specs.LeastTime.Solve use value
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, List, true, ℕ, ⊤, [], ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use leb→≤, total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Rational.Rat use abs, leb, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use false≢true, not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The phases that a sample walks over
+
+abbrev pub Agree : List Entry → List S.Phase → Type 0
+Agree [] [] = ⊤
+Agree [] (p ∷ ps) = ⊥
+Agree (e ∷ es) [] = ⊥
+Agree ((k, t, l) ∷ es) ((l', c) ∷ ps) = (l ≡ l') × (k ≡ sign c) × Agree es ps
+
+abbrev pub Both : (Two → Type 0) → State3 → Type 0
+Both P x = P (x.0, x.1)
+
+advanced : (P : Two → Type 0) (k s : ℚ) (c : ℕ) (x : State3) → k ≡ sign c → P (step k s (x.0, x.1)) → Both P (advance (sign c) s x)
+advanced P k s c x is h =
+    let r = sign c in
+    let e : step k s (x.0, x.1) ≡ (x.0 + r * s, x.1 + x.0 * s + (1 // 2) * (r * (s * s))) = ap (λ k. step k s (x.0, x.1)) is in
+    subst P e h
+
+-- What holds along the phases holds at every time of a sample.
+pub state-at : (P : Two → Type 0) (es : List Entry) (ps : List S.Phase) (x : State3) (s : ℚ) → Agree es ps → S.Onward ps → Both P x → Along P es (x.0, x.1) → 𝟘 ≤ s → s ≤ S.lengths ps
+    → Both P (S.at ps s x).0
+state-at P [] [] x s _ _ start _ _ _ = start
+state-at P [] (p ∷ ps) x s never _ _ _ _ _ = absurd never
+state-at P (e ∷ es) [] x s never _ _ _ _ _ = absurd never
+state-at P ((k, t, l) ∷ es) ((l', c) ∷ ps) x s (l-is, k-is, agree) (l0, on) start (here, rest) s0 most = elim (≤_dec s l') [
+    | inl inside ↦
+      subst (λ b. Both P (cond b (advance (sign c) s x, c) (S.at ps (s - l') (advance (sign c) l' x))).0) (sym (leb_yes s l' inside))
+        (advanced P k s c x k-is (here s s0 (lin (inside & l-is) (reify atom) unfold follows in tt)))
+    | inr past ↦
+      let up : l' ≤ s = total _ _ past in
+      let next : Both P (advance (sign c) l' x) = advanced P k l' c x k-is (here l' l0 (lin l-is (reify atom) unfold follows in tt)) in
+      let r = sign c in
+      let to : step k l (x.0, x.1) ≡ (x.0 + r * l', x.1 + x.0 * l' + (1 // 2) * (r * (l' * l'))) = ap (λ l. step k l (x.0, x.1)) l-is ∙ ap (λ k. step k l' (x.0, x.1)) k-is in
+      subst (λ b. Both P (cond b (advance (sign c) s x, c) (S.at ps (s - l') (advance (sign c) l' x))).0) (sym (leb_no s l' past))
+        (state-at P es ps (advance (sign c) l' x) (s - l') agree on next (subst (Along P es) to rest) (lin up (reify atom) unfold follows in tt) (lin most (reify atom) unfold follows in tt))
+  ]
+
+-- ---- The phases of a row: n says which length is what the others leave of the time
+
+abbrev pub mid : (n : ℕ) (t : Bool) (I b f p z h k τ B Φ P Z H K s : ℚ) → List Entry
+mid n t I b f p z h k τ B Φ P Z H K s =
+    let l = left-of t p z h k b f τ in
+    let L = left-of t P Z H K B Φ s in
+    cond (eqb n 1) (seven t I b f (p, z, h, k, l) B Φ (P, Z, H, K, L))
+      (five t I b f (p, z, cond (eqb n 0) l h, cond (eqb n 0) k l, 𝟘) B Φ (P, Z, cond (eqb n 0) L H, cond (eqb n 0) K L, 𝟘))
+
+abbrev pub One : ℕ → Type 0
+One n = (n ≡ 1) ⊎ ((n ≡ 0) ⊎ (n ≡ 2))
+
+way-code : (t : Bool) → way t ≡ sign (S.up t)
+way-code true = refl
+way-code false = refl
+
+back-code : (t : Bool) → back t ≡ sign (S.back t)
+back-code true = refl
+back-code false = refl
+
+pub mid-agree : (n : ℕ) (t : Bool) (I b f p z h k τ B Φ P Z H K s : ℚ) → One n → Agree (mid n t I b f p z h k τ B Φ P Z H K s) (S.ramps t n P Z H K B Φ s)
+mid-agree n t I b f p z h k τ B Φ P Z H K s one = elim one [
+    | inl is ↦ subst (λ n. Agree (mid n t I b f p z h k τ B Φ P Z H K s) (S.ramps t n P Z H K B Φ s)) (sym is)
+        (refl, u, (refl, refl, (refl, d, (refl, refl, (refl, d, (refl, refl, (refl, u, tt)))))))
+    | inr (inl is) ↦ subst (λ n. Agree (mid n t I b f p z h k τ B Φ P Z H K s) (S.ramps t n P Z H K B Φ s)) (sym is)
+        (refl, u, (refl, refl, (refl, d, (refl, refl, (refl, u, tt)))))
+    | inr (inr is) ↦ subst (λ n. Agree (mid n t I b f p z h k τ B Φ P Z H K s) (S.ramps t n P Z H K B Φ s)) (sym is)
+        (refl, u, (refl, refl, (refl, d, (refl, refl, (refl, u, tt)))))
+  ]
+  where
+    u : way t ≡ sign (S.up t)
+    u = way-code t
+    d : back t ≡ sign (S.back t)
+    d = back-code t
+
+left-is : (t : Bool) (n p z h k : ℕ) (b f J τ : ℚ) (T : ℝ) → R.◌*◌ (real J) T ≡ real τ
+    → left t (n, p, z, h, k) (real b) (real f) (real J) T ≡ real (left-of t (value p) (value z) (value h) (value k) b f τ)
+left-is t n p z h k b f J τ T is =
+    rsub is (radd (radd (radd (radd (rsub (as-is (value p)) (turned t b)) (as-is (value h))) (radd (as-is (value p)) (as-is (value z)))) (as-is (value k))) (radd (as-is (value z)) (turned t f)))
+
+pub mid-planned : (n : ℕ) (t : Bool) (p z h k : ℕ) (J I b f τ B Φ P Z H K s : ℚ) (T : ℝ) → One n → R.◌*◌ (real J) T ≡ real τ
+    → phases t (n, p, z, h, k) (real b) (real f) (real J) (real I) T ≡ planned J (mid n t I b f (value p) (value z) (value h) (value k) τ B Φ P Z H K s)
+mid-planned n t p z h k J I b f τ B Φ P Z H K s T one T-is = elim one [
+    | inl is ↦ subst (λ n. phases t (n, p, z, h, k) (real b) (real f) (real J) (real I) T ≡ planned J (mid n t I b f (value p) (value z) (value h) (value k) τ B Φ P Z H K s)) (sym is)
+        (λ m. (up m, less I (value p) _ _ (turned t b) m) ∷ (none J m, muls I (value h) m) ∷ (down m, muls I (value p) m) ∷ (none J m, gone m) ∷ (down m, muls I (value z) m)
+            ∷ (none J m, muls I (value k) m) ∷ (up m, plus I (value z) _ _ (turned t f) m) ∷ [])
+    | inr (inl is) ↦ subst (λ n. phases t (n, p, z, h, k) (real b) (real f) (real J) (real I) T ≡ planned J (mid n t I b f (value p) (value z) (value h) (value k) τ B Φ P Z H K s)) (sym is)
+        (λ m. (up m, less I (value p) _ _ (turned t b) m) ∷ (none J m, gone m) ∷ (down m, plus I (value p) _ _ (as-is (value z)) m)
+            ∷ (none J m, muls I (value k) m) ∷ (up m, plus I (value z) _ _ (turned t f) m) ∷ [])
+    | inr (inr is) ↦ subst (λ n. phases t (n, p, z, h, k) (real b) (real f) (real J) (real I) T ≡ planned J (mid n t I b f (value p) (value z) (value h) (value k) τ B Φ P Z H K s)) (sym is)
+        (λ m. (up m, less I (value p) _ _ (turned t b) m) ∷ (none J m, muls I (value h) m) ∷ (down m, plus I (value p) _ _ (as-is (value z)) m)
+            ∷ (none J m, gone m) ∷ (up m, plus I (value z) _ _ (turned t f) m) ∷ [])
+  ]
+  where
+    up : turn t (real J) ≡ real (way t * J)
+    up = jerk-up t J
+    down : R.neg (turn t (real J)) ≡ real (back t * J)
+    down = jerk-down t J
+    gone : R.◌*◌ (real I) (left t (n, p, z, h, k) (real b) (real f) (real J) T) ≡ real (I * left-of t (value p) (value z) (value h) (value k) b f τ)
+    gone = ap (R.◌*◌ (real I)) (left-is t n p z h k b f J τ T T-is) ∙ muls I _
+
+-- ---- What the words are off by
+
+-- The acceleration at which the length that is left is held.
+abbrev pub held-at : (n : ℕ) (P Z : ℚ) → ℚ
+held-at n P Z = cond (eqb n 1) 𝟘 (cond (eqb n 0) (abs P) (abs Z))
+
+abbrev pub Rough-in : (J U D M C : ℚ) → List Entry → ℚ → Type 0
+Rough-in J U D M C es a = Rough J U (D + D) ((8 // 1) * M) ((100 // 1) * D) C es a
+
+pub mid-rough : (n : ℕ) (t : Bool) (J I U D δ M b f B Φ p z h k P Z H K τ s C : ℚ) (ps : List Entry) → One n
+    → (n ≡ 0 → (h ≡ 𝟘) × (H ≡ 𝟘)) → (n ≡ 2 → (k ≡ 𝟘) × (K ≡ 𝟘))
+    → J * I ≡ 1 // 1 → 𝟘 ≤ D → 𝟘 ≤ δ → 𝟘 ≤ M → In D (B - U * b) → In D (Φ - U * f) → In M B → In M Φ
+    → In D (P - U * p) → In D (Z - U * z) → In D (H - U * h) → In D (K - U * k) → In δ (s - U * τ)
+    → S.Onward (S.ramps t n P Z H K B Φ s) → s ≤ M
+    → 𝟘 ≤ C - (δ + (10 // 1) * D) * (held-at n P Z + (100 // 1) * D) → ((a C' : ℚ) → a ≡ Φ → 𝟘 ≤ C' → Rough-in J U D M C' ps a)
+    → Rough-in J U D M C (mid n t I b f p z h k τ B Φ P Z H K s ++ ps) B
+mid-rough n t J I U D δ M b f B Φ p z h k P Z H K τ s C ps one = elim one [
+    | inl is ↦ subst Of (sym is) (λ _ _ one' D0 δ0 M0 db df MB MΦ dp dz dh dk gap (s0, (s1, (s2, (s3, (s4, (s5, (s6, _))))))) sm room rest.
+        cruise-left t J I U D δ M b f B Φ p z h k P Z H K τ s C ps one' D0 δ0 M0 db df MB MΦ dp dz dh dk gap (s0, s1, s2, s3, s4, s5, s6) sm room rest)
+    | inr (inl is) ↦ subst Of (sym is) (λ first _ one' D0 δ0 M0 db df MB MΦ dp dz dh dk gap on sm room rest.
+        let (h0, H0) = first refl in
+        subst (λ h. Rough-in J U D M C (mid 0 t I b f p z h k τ B Φ P Z H K s ++ ps) B) (sym h0)
+          (subst (λ H. Rough-in J U D M C (mid 0 t I b f p z 𝟘 k τ B Φ P Z H K s ++ ps) B) (sym H0)
+            (let (s0, (s1, (s2, (s3, (s4, _))))) = subst (λ H. S.Onward (S.ramps t 0 P Z H K B Φ s)) H0 on in
+             first-left t J I U D δ M b f B Φ p z k P Z K τ s C ps one' D0 δ0 M0 db df MB MΦ dp dz dk gap (s0, s1, s2, s3, s4) sm
+               (lin (room & D0 ✕ (sizes P).2 & D0 ✕ D0) (reify atom) unfold follows in tt) rest)))
+    | inr (inr is) ↦ subst Of (sym is) (λ _ second one' D0 δ0 M0 db df MB MΦ dp dz dh dk gap on sm room rest.
+        let (k0, K0) = second refl in
+        subst (λ k. Rough-in J U D M C (mid 2 t I b f p z h k τ B Φ P Z H K s ++ ps) B) (sym k0)
+          (subst (λ K. Rough-in J U D M C (mid 2 t I b f p z h 𝟘 τ B Φ P Z H K s ++ ps) B) (sym K0)
+            (let (s0, (s1, (s2, (s3, (s4, _))))) = subst (λ K. S.Onward (S.ramps t 2 P Z H K B Φ s)) K0 on in
+             second-left t J I U D δ M b f B Φ p z h P Z H τ s C ps one' D0 δ0 M0 db df MB MΦ dp dz dh gap (s0, s1, s2, s3, s4) sm
+               (lin (room & D0 ✕ (sizes Z).2 & D0 ✕ D0) (reify atom) unfold follows in tt) rest)))
+  ]
+  where
+    Of : ℕ → Type 0
+    Of n =
+        (n ≡ 0 → (h ≡ 𝟘) × (H ≡ 𝟘)) → (n ≡ 2 → (k ≡ 𝟘) × (K ≡ 𝟘))
+        → J * I ≡ 1 // 1 → 𝟘 ≤ D → 𝟘 ≤ δ → 𝟘 ≤ M → In D (B - U * b) → In D (Φ - U * f) → In M B → In M Φ
+        → In D (P - U * p) → In D (Z - U * z) → In D (H - U * h) → In D (K - U * k) → In δ (s - U * τ)
+        → S.Onward (S.ramps t n P Z H K B Φ s) → s ≤ M
+        → 𝟘 ≤ C - (δ + (10 // 1) * D) * (held-at n P Z + (100 // 1) * D) → ((a C' : ℚ) → a ≡ Φ → 𝟘 ≤ C' → Rough-in J U D M C' ps a)
+        → Rough-in J U D M C (mid n t I b f p z h k τ B Φ P Z H K s ++ ps) B
+
+-- Both ends taken apart: the acceleration B goes to 0 first and Φ is built up last.
+abbrev pub around : (I b f B Φ : ℚ) → List Entry → List Entry
+around I b f B Φ es = (back (S.negative B), I * abs b, S.height B) ∷ (es ++ ((way (S.negative Φ), I * abs f, S.height Φ) ∷ []))
+
+pub height-is : (B : ℚ) → S.height B ≡ abs B
+height-is B = of _ refl
+  where
+    of : (c : Bool) → leb 𝟘 B ≡ c → signed (not c) B ≡ abs B
+    of true is = sym (plain B (leb→≤ _ _ (of_path _ is)))
+    of false is = sym (O.abs_of_nonpos ℚ_algebra B (total _ _ (λ up. false≢true (sym is ∙ leb_yes 𝟘 B up))))
+
+pub down-to : (B : ℚ) → B + back (S.negative B) * S.height B ≡ 𝟘
+down-to B = of (S.negative B)
+  where
+    of : (c : Bool) → B + back c * signed c B ≡ 𝟘
+    of true = ring (reify atom) (unfold alike in tt)
+    of false = ring (reify atom) (unfold alike in tt)
+
+unit-way : (c : Bool) → In (1 // 1) (way c)
+unit-way true = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+unit-way false = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
+unit-back : (c : Bool) → In (1 // 1) (back c)
+unit-back true = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+unit-back false = (lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
+pub build-up : (Φ : ℚ) → way (S.negative Φ) * S.height Φ ≡ Φ
+build-up Φ = of (S.negative Φ)
+  where
+    of : (c : Bool) → way c * signed c Φ ≡ Φ
+    of true = ring (reify atom) (unfold alike in tt)
+    of false = ring (reify atom) (unfold alike in tt)
+
+-- Two numbers that differ by little differ by no more in size.
+pub size-near : (x y D : ℚ) → In D (x - y) → In D (abs x - abs y)
+size-near x y D (lo, hi) =
+    let up : abs x ≤ abs y + D = both x _ (lin (hi & sizes y) (reify atom) unfold follows in tt) (lin (lo & sizes y) (reify atom) unfold follows in tt) in
+    let down : abs y ≤ abs x + D = both y _ (lin (lo & sizes x) (reify atom) unfold follows in tt) (lin (hi & sizes x) (reify atom) unfold follows in tt) in
+    (lin down (reify atom) unfold follows in tt, lin up (reify atom) unfold follows in tt)
+
+pub scaled : (U b : ℚ) → 𝟘 ≤ U → abs (U * b) ≡ U * abs b
+scaled U b U0 = product U b ∙ ap (λ x. x * abs b) (plain U U0)
+
+pub around-rough : (J I U D M b f B Φ C : ℚ) (es : List Entry)
+    → J * I ≡ 1 // 1 → 𝟘 ≤ U → 𝟘 ≤ D → 𝟘 ≤ M → In D (B - U * b) → In D (Φ - U * f) → In M B → In M Φ
+    → (((ps : List Entry) → ((a C' : ℚ) → a ≡ 𝟘 → 𝟘 ≤ C' → Rough-in J U D M C' ps a) → Rough-in J U D M C (es ++ ps) 𝟘))
+    → Rough-in J U D M C (around I b f B Φ es) B
+around-rough J I U D M b f B Φ C es one U0 D0 M0 db df MB MΦ inner =
+    let gB = size-near B (U * b) D db in
+    let gΦ = size-near Φ (U * f) D df in
+    let hB = height-is B in
+    let hΦ = height-is Φ in
+    let sb = scaled U b U0 in
+    let sf = scaled U f U0 in
+    let bM : abs B ≤ M = both B M (lin MB.1 (reify atom) unfold follows in tt) (lin MB.0 (reify atom) unfold follows in tt) in
+    let fM : abs Φ ≤ M = both Φ M (lin MΦ.1 (reify atom) unfold follows in tt) (lin MΦ.0 (reify atom) unfold follows in tt) in
+    let zero = down-to B in
+    (lin (hB & sizes B) (reify atom) unfold follows in tt, lin (hB & bM & M0) (reify atom) unfold follows in tt,
+     inl (unit-back (S.negative B),
+          (lin (gB.0 & hB & sb & D0 & multiple (U * abs b) one) (reify atom) unfold follows in tt, lin (gB.1 & hB & sb & D0 & multiple (U * abs b) one) (reify atom) unfold follows in tt),
+          (lin (zero & M0) (reify atom) unfold follows in tt, lin (zero & M0) (reify atom) unfold follows in tt),
+          subst (Rough-in J U D M C (es ++ (last ∷ []))) (sym zero)
+            (inner (last ∷ []) (λ a C' is C0.
+              (lin (hΦ & sizes Φ) (reify atom) unfold follows in tt, lin (hΦ & fM & M0) (reify atom) unfold follows in tt,
+               inl (unit-way (S.negative Φ),
+                    (lin (gΦ.0 & hΦ & sf & D0 & multiple (U * abs f) one) (reify atom) unfold follows in tt, lin (gΦ.1 & hΦ & sf & D0 & multiple (U * abs f) one) (reify atom) unfold follows in tt),
+                    (lin (is & build-up Φ & MΦ.0 & M0) (reify atom) unfold follows in tt, lin (is & build-up Φ & MΦ.1 & M0) (reify atom) unfold follows in tt), C0))))))
+  where
+    last : Entry
+    last = (way (S.negative Φ), I * abs f, S.height Φ)
+
+agree-both : (es : List Entry) (ps : List S.Phase) (es' : List Entry) (ps' : List S.Phase) → Agree es ps → Agree es' ps' → Agree (es ++ es') (ps ++ ps')
+agree-both [] [] es' ps' _ h' = h'
+agree-both [] (p ∷ ps) es' ps' never _ = absurd never
+agree-both (e ∷ es) [] es' ps' never _ = absurd never
+agree-both ((k, t, l) ∷ es) ((l', c) ∷ ps) es' ps' (a, b, h) h' = (a, b, agree-both es ps es' ps' h h')
+
+pub around-agree : (n : ℕ) (t : Bool) (I b f B Φ P Z H K s : ℚ) (es : List Entry) → Agree es (S.ramps t n P Z H K 𝟘 𝟘 (s - (S.height B + S.height Φ)))
+    → Agree (around I b f B Φ es) (S.apart t n P Z H K B Φ s)
+around-agree n t I b f B Φ P Z H K s es h =
+    (refl, back-code (S.negative B), agree-both es _ _ _ h (refl, way-code (S.negative Φ), tt))
+
+planned-both : (J : ℚ) (es es' : List Entry) → planned J (es ++ es') ≡ planned J es ++ planned J es'
+planned-both J [] es' = refl
+planned-both J ((k, t, l) ∷ es) es' = λ i. (real (k * J), real t) ∷ planned-both J es es' i
+
+-- ---- The planner's course as phases with these words beside them
+
+idle-last : (L H N P k k' t : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → t ≡ R.𝟘
+    → Follows L H N P (ps ++ ((k, t) ∷ [])) x u b End → Follows L H N P (ps ++ ((k', t) ∷ [])) x u b End
+idle-last L H N P k k' t [] x u b End is f = idle-phase L H N P k k' t [] x u b End is f
+idle-last L H N P k k' t ((j, l) ∷ ps) x u b End is (h, f) = (h, idle-last L H N P k k' t ps _ _ _ End is f)
+
+-- An acceleration has the same sign for the planner, or it took it for 0.
+abbrev pub Same-way : (b B : ℚ) → Type 0
+Same-way b B = (b ≡ 𝟘) ⊎ (S.negative b ≡ S.negative B)
+
+pub around-planned : (J I b f B Φ : ℚ) (L H N P : ℝ) (es : List Entry) (x u : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → Same-way b B → Same-way f Φ
+    → Follows L H N P (opening b (real J) (real I) ++ (planned J es ++ closing f (real J) (real I))) x u (real b) End → Follows L H N P (planned J (around I b f B Φ es)) x u (real b) End
+around-planned J I b f B Φ L H N P es x u End sb sf go =
+    let at-b : Follows L H N P ((real (back (S.negative b) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative f) * J), real (I * abs f)) ∷ []))) x u (real b) End =
+          subst (λ ps. Follows L H N P ps x u (real b) End)
+            (λ m. (jerk-down (S.negative b) J m, long b m) ∷ (planned J es ++ ((jerk-up (S.negative f) J m, long f m) ∷ []))) go in
+    let at-B : Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative f) * J), real (I * abs f)) ∷ []))) x u (real b) End = elim sb [
+          | inl z ↦ idle-phase L H N P _ _ _ _ x u (real b) End (idle b z) at-b
+          | inr is ↦ subst (λ c. Follows L H N P ((real (back c * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative f) * J), real (I * abs f)) ∷ []))) x u (real b) End) is at-b
+        ] in
+    let whole : Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative Φ) * J), real (I * abs f)) ∷ []))) x u (real b) End = elim sf [
+          | inl z ↦ idle-last L H N P _ _ _ ((real (back (S.negative B) * J), real (I * abs b)) ∷ planned J es) x u (real b) End (idle f z) at-B
+          | inr is ↦ subst (λ c. Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way c * J), real (I * abs f)) ∷ []))) x u (real b) End) is at-B
+        ] in
+    subst (λ ps. Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ ps) x u (real b) End) (sym (planned-both J es _)) whole
+  where
+    long : (b : ℚ) → R.◌*◌ (real I) (R.abs (real b)) ≡ real (I * abs b)
+    long b = ap (R.◌*◌ (real I)) (sym (rat-abs ℝ_algebra b)) ∙ muls I (abs b)
+    idle : (b : ℚ) → b ≡ 𝟘 → real (I * abs b) ≡ R.𝟘
+    idle b z = ap real (lin (multiple I (ap abs z ∙ plain 𝟘 (lin tt (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt)
+
+-- The time that is left between the ramps at both ends, times the jerk limit.
+pub between-time : (J I T b f : ℚ) → J * I ≡ 1 // 1
+    → R.◌*◌ (real J) (R.◌-◌ (real T) (R.◌*◌ (real I) (R.◌+◌ (R.abs (real b)) (R.abs (real f))))) ≡ real (J * T - (abs b + abs f))
+between-time J I T b f one =
+    ap (R.◌*◌ (real J)) (rsub refl (rmul refl (radd (sym (rat-abs ℝ_algebra b)) (sym (rat-abs ℝ_algebra f))))) ∙ rmul refl refl ∙ ap real (lin (multiple (neg (abs b + abs f)) one) (reify atom) unfold follows in tt)

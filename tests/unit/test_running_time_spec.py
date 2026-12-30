@@ -74,26 +74,18 @@ def expected_work():
     def stop(clause, form):
         return bound("motion", "stop_counted", clause, form)
 
-    searchless = stop("searchless", "Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + N")
-    any_stop = stop("steps", "tried.new ≤ tried.old + N")
-    for clause, form in (("none", "even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old"),
-                         ("counted", "Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old")):
-        if f"ensures {clause} {{ {form} }}" not in " ".join(contract("motion", "stop_counted").split()):
-            raise AssertionError(f"motion stop_counted: {clause}")
+    ordinary = stop("work", "Ordinary limits.now → work.new ≤ work.old + N")
+    unjerked = stop("free", "even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) "
+                            "→ to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + N")
     rows = [
         ("a cycle of a controller for one joint that follows a motion", own, tried, short),
         ("the same, planned with a timing", shared, tried, long),
         ("the same two for a motion with a way back", f"{back:,} more", tried, "as above"),
         ("a sample at a cycle, one joint", *sample("motion")),
         ("a sample at a cycle, a joint in a group in motion", *sample("shared_motion")),
-        ("a `stop` under equal limits from within them, all three finite and none of them 0",
-         searchless, 0, ""),
-        ("one under equal limits with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit",
-         searchless, 0, ""),
-        ("the same limits, from any other state without a way back", stop("work", "Ordinary limits.now → work.new ≤ work.old + N"),
-         stop("single", "Ordinary limits.now → tried.new ≤ tried.old + N"), ""),
-        ("one under equal limits with an `a_max` that is `∞` or 0, or a `j_max` of 0", "none", any_stop, ""),
-        ("a `stop` under limits per direction", "none", any_stop, ""),
+        ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "none", ""),
+        ("the same without a jerk limit", unjerked, 100, ""),
+        ("any other `stop` without a way back", "none", "none", ""),
         ("a `stop` with a way back, and every call that plans", "none", "none", ""),
     ]
     return [[c if isinstance(c, str) else f"{c:,}" for c in row] for row in rows]

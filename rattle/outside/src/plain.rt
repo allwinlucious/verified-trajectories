@@ -1,13 +1,15 @@
 #![dialect(Rust)]
 
-//! What doubles tell of a way back, with more to spare than their sums lose. Where they do not, pairs or exact numbers are asked.
+//! What doubles tell of a start and of its way back, with more to spare than their sums lose. Where they do not, pairs or exact numbers are asked.
 
 use motion::input::{Control, Input};
+use motion::sides::sided;
 
 use crate::parts::Lead;
 
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from RattleFloats.Value use IsFinite, val };
-ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌//◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use nat as whole, neg, 𝟘, ◌//◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
 
 const INFINITY: u64 = 9218868437227405312;
 const LEAST: f64 = 1.4932217896051502e-300; // 2^-996
@@ -18,8 +20,85 @@ const SHARE: f64 = 9.094947017729282e-13; // 2^-40
 #[inline(always)]
 fn usual(l: f64) -> bool
     ensures { result ≡ true → IsFinite l × ((1 // (2 ^ 20)) ≼ val l) × (val l ≼ whole (2 ^ 30)) }
+    ensures limit { result ≡ true → specs.Limit (to_bits l) }
 {
     l >= 0.000001 && l < 1000000000.0
+}
+
+// Whether x is a number within [-l, l].
+#[total]
+#[inline(always)]
+fn held(x: f64, l: f64) -> bool
+    ensures { result ≡ true → IsFinite l → IsFinite x × (neg (val l) ≼ val x) × (val x ≼ val l) }
+{
+    x <= l && -l <= x
+}
+
+// 2^-30 of a limit is far more than what counts as within it, a relative 1e-12, and than what these few sums lose.
+#[total]
+#[inline(always)]
+fn more(l: f64) -> f64
+    requires { IsFinite l × ((1 // (2 ^ 41)) ≼ val l) × (val l ≼ whole (2 ^ 70)) }
+    ensures { IsFinite result × (val l ⊠ (whole 1 ⊞ (1 // (2 ^ 31))) ≼ val result) }
+{
+    l + l * 9.313225746154785e-10
+}
+
+// Whether the number x is surely outside [-l, l].
+#[total]
+#[inline(always)]
+fn past(x: f64, l: f64) -> bool
+    requires { IsFinite x × IsFinite l × ((1 // (2 ^ 41)) ≼ val l) × (val l ≼ whole (2 ^ 70)) }
+    ensures { result ≡ true → (val l ⊠ (whole 1 ⊞ (1 // (2 ^ 31))) ≼ val x) ⊎ (val x ≼ neg (val l ⊠ (whole 1 ⊞ (1 // (2 ^ 31))))) }
+{
+    let most = more(l);
+    x > most || x < -most
+}
+
+// Whether the speed v is surely outside [-l, l] once the acceleration a is taken away at the jerk j: v j ± a² / 2 against l j.
+#[total]
+#[inline(always)]
+fn turned(v: f64, a: f64, j: f64, l: f64) -> bool
+    requires speed { IsFinite v × (neg (val l) ≼ val v) × (val v ≼ val l) }
+    requires rate { IsFinite a × (neg (whole (2 ^ 30)) ≼ val a) × (val a ≼ whole (2 ^ 30)) }
+    requires jerk { IsFinite j × ((1 // (2 ^ 20)) ≼ val j) × (val j ≼ whole (2 ^ 30)) }
+    requires limit { IsFinite l × ((1 // (2 ^ 20)) ≼ val l) × (val l ≼ whole (2 ^ 30)) }
+    ensures {
+        result ≡ true → (s : _) → ((𝟘 ≼ val a) × (s ≡ val v ⊠ val j ⊞ val a ⊠ val a ⊠ (1 // 2))) ⊎ ((val a ≼ 𝟘) × (s ≡ val v ⊠ val j ⊞ neg (val a ⊠ val a ⊠ (1 // 2))))
+            → (val l ⊠ val j ⊠ (whole 1 ⊞ (1 // (2 ^ 32))) ≼ s) ⊎ (s ≼ neg (val l ⊠ val j ⊠ (whole 1 ⊞ (1 // (2 ^ 32)))))
+    }
+{
+    let half = a * a * 0.5;
+    let sum = if a < 0.0 { v * j - half } else { v * j + half };
+    past(sum, l * j)
+}
+
+/// Whether the start of a joint in position control is so far outside its limits that doubles tell, and no rule before that one is broken.
+#[total]
+#[inline(always)]
+pub fn surely(input: &Input) -> bool
+    ensures { result ≡ true → specs.Out input.now }
+{
+    let Control::Position = input.control else {
+        return false;
+    };
+    let (l, s, e) = (&input.limits, &input.current, &input.target);
+    if !(usual(l.v_max) && usual(l.a_max) && held(e.v, l.v_max) && held(s.v, f64::MAX) && held(s.p, f64::MAX) && held(e.p, f64::MAX)) || sided(input) {
+        return false;
+    }
+    if l.j_max.to_bits() == INFINITY {
+        return e.a == 0.0 && past(s.v, l.v_max);
+    }
+    if !(usual(l.j_max) && held(e.a, l.a_max) && held(s.a, f64::MAX)) {
+        return false;
+    }
+    if !held(s.v, l.v_max) {
+        return past(s.v, l.v_max);
+    }
+    if !held(s.a, l.a_max) {
+        return past(s.a, l.a_max);
+    }
+    turned(s.v, s.a, l.j_max, l.v_max)
 }
 
 /// Whether a² is below 4 j v, so that the acceleration a can be reached and left between -v and v.

@@ -1,0 +1,147 @@
+-- What the limit of the speed says of the accelerations of a row: the one at which the longer hold is held is so low that, over the whole duration, it would change the
+-- speed by no more than some multiples of the limit. So a duration that is off by its rounding costs next to nothing.
+from Rattle.fast.specs.Directed use distance, Follows, speed
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.motion.specs use signed
+from Rattle.motion.specs.Lemmas.Beside use Entry, In, planned
+from Rattle.motion.specs.Lemmas.Loose use Turns, turning
+from Rattle.motion.specs.Lemmas.Nearby use back, way
+from Rattle.motion.specs.Lemmas.RowLeft use left-of
+from Rattle.fast.specs.Lemmas.Floats use plain, product, sizes
+from Rattle.pairs.specs use part
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, false, List, true, ⊤, [], ◌++◌, ◌∷◌, ◌≡◌
+from native.Rat use total
+from reals.Dedekind use ℝ
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Rates and lengths, in σ.
+abbrev pub Stretch : Type 0
+Stretch = ℚ × ℚ
+
+abbrev pub timed : ℚ → List Stretch → List Entry
+timed I [] = []
+timed I ((k, l) ∷ ls) = (k, I * l, 𝟘) ∷ timed I ls
+
+-- Twice the change of the speed in each stretch is at most 2 C.
+abbrev pub Sweeps : ℚ → List Stretch → ℚ → Type 0
+Sweeps C [] b = ⊤
+Sweeps C ((k, l) ∷ ls) b = (𝟘 ≤ l) × In C (b * l + (1 // 2) * (k * (l * l))) × Sweeps C ls (b + k * l)
+
+swept : (J I V : ℚ) (ls : List Stretch) (b : ℚ) → 𝟘 ≤ J → J * I ≡ 1 // 1 → Turns J V (timed I ls) b → Sweeps (J * V) ls b
+swept J I V [] b J0 one h = tt
+swept J I V ((k, l) ∷ ls) b J0 one (t0, (lo, hi), rest) =
+    let undo : J * (I * l) ≡ l = lin (multiple l one) (reify atom) unfold follows in tt in
+    let is : J * (b * (I * l) + (1 // 2) * (k * J) * (I * l) * (I * l)) ≡ b * l + (1 // 2) * (k * (l * l)) =
+          again J b k (I * l) ∙ ap (λ l. b * l + (1 // 2) * (k * (l * l))) undo in
+    let next : b + k * J * (I * l) ≡ b + k * l = lin (multiple k undo) (reify atom) unfold follows in tt in
+    let l0 : 𝟘 ≤ l = lin (undo & J0 ✕ t0) (reify atom) unfold follows in tt in
+    (l0, (lin (is & J0 ✕ below _ _ lo) (reify atom) unfold follows in tt, lin (is & J0 ✕ below _ _ hi) (reify atom) unfold follows in tt),
+     swept J I V ls (b + k * l) J0 one (subst (Turns J V (timed I ls)) next rest))
+  where
+    again : (J b k y : ℚ) → J * (b * y + (1 // 2) * (k * J) * y * y) ≡ b * (J * y) + (1 // 2) * (k * (J * y * (J * y)))
+    again J b k y = ring (reify atom) (unfold alike in tt)
+    below : (x y : ℚ) → x ≤ y → 𝟘 ≤ y - x
+    below x y h = lin h (reify atom) unfold follows in tt
+
+pub sweeping : (J I L H N P : ℚ) (ls : List Stretch) (x : ℝ) (u b : ℚ) (End : ℝ → ℝ → ℝ → Type 1) → 𝟘 ≤ J → J * I ≡ 1 // 1
+    → Follows (real L) (real H) (real N) (real P) (planned J (timed I ls)) x (real u) (real b) End → Sweeps (J * (H - L)) ls b
+sweeping J I L H N P ls x u b End J0 one go = swept J I (H - L) ls b J0 one (turning J L H N P (timed I ls) x u b End go)
+
+-- ---- The stretches of a row
+
+abbrev pub first-held : (t : Bool) (b f p z k τ : ℚ) → List Stretch
+first-held t b f p z k τ = (way t, p - signed t b) ∷ (𝟘, left-of t p z 𝟘 k b f τ) ∷ (back t, p + z) ∷ (𝟘, k) ∷ (way t, z + signed t f) ∷ []
+
+abbrev pub second-held : (t : Bool) (b f p z h τ : ℚ) → List Stretch
+second-held t b f p z h τ = (way t, p - signed t b) ∷ (𝟘, h) ∷ (back t, p + z) ∷ (𝟘, left-of t p z h 𝟘 b f τ) ∷ (way t, z + signed t f) ∷ []
+
+-- |x y| ≤ (x² + y²) / 2, both ways.
+pub mixed : (x y : ℚ) → (𝟘 ≤ x * x + (2 // 1) * (x * y) + y * y) × (𝟘 ≤ x * x - (2 // 1) * (x * y) + y * y)
+mixed x y = (lin (square (x + y)) (reify atom) unfold follows in tt, lin (square (x - y)) (reify atom) unfold follows in tt)
+  where
+    square : (x : ℚ) → 𝟘 ≤ x * x
+    square x = elim (≤_dec 𝟘 x) [
+        | inl up ↦ lin (up ✕ up) (reify atom) unfold follows in tt
+        | inr down ↦ let d : 𝟘 ≤ neg x = lin (total _ _ down) (reify atom) unfold follows in tt in lin (d ✕ d) (reify atom) unfold follows in tt
+      ]
+
+pub gap : {x y : ℚ} → x ≤ y → 𝟘 ≤ y - x
+gap h = lin h (reify atom) unfold follows in tt
+
+-- The first peak is held for the longer time: longer than the other but for ε.
+pub first-low : (t : Bool) (C b f p z k τ ε : ℚ) → 𝟘 ≤ ε → b * b ≤ (4 // 1) * C → Sweeps C (first-held t b f p z k τ) b
+    → k ≤ left-of t p z 𝟘 k b f τ + ε → abs p * τ ≤ (60 // 1) * C + abs p * ε
+first-low true C b f p z k τ ε ε0 bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) longer = elim (≤_dec 𝟘 p) [
+    | inl up ↦ lin (multiple τ (plain p up) & multiple ε (plain p up) & up ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v1.0 & v1.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+    | inr down ↦
+      let low : 𝟘 ≤ neg p = lin (total _ _ down) (reify atom) unfold follows in tt in
+      let is = O.abs_of_nonpos ℚ_algebra p (total _ _ down) in
+      lin (multiple τ is & multiple ε is & low ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v1.0 & v1.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+  ]
+first-low false C b f p z k τ ε ε0 bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) longer = elim (≤_dec 𝟘 p) [
+    | inl up ↦ lin (multiple τ (plain p up) & multiple ε (plain p up) & up ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v1.0 & v1.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+    | inr down ↦
+      let low : 𝟘 ≤ neg p = lin (total _ _ down) (reify atom) unfold follows in tt in
+      let is = O.abs_of_nonpos ℚ_algebra p (total _ _ down) in
+      lin (multiple τ is & multiple ε is & low ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v1.0 & v1.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+  ]
+
+-- The second peak is held for the longer time: longer than the other but for ε.
+pub second-low : (t : Bool) (C b f p z h τ ε : ℚ) → 𝟘 ≤ ε → b * b ≤ (4 // 1) * C → Sweeps C (second-held t b f p z h τ) b
+    → h ≤ left-of t p z h 𝟘 b f τ + ε → abs z * τ ≤ (60 // 1) * C + abs z * ε
+second-low true C b f p z h τ ε ε0 bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) longer = elim (≤_dec 𝟘 z) [
+    | inl up ↦ lin (multiple τ (plain z up) & multiple ε (plain z up) & up ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v3.0 & v3.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+    | inr down ↦
+      let low : 𝟘 ≤ neg z = lin (total _ _ down) (reify atom) unfold follows in tt in
+      let is = O.abs_of_nonpos ℚ_algebra z (total _ _ down) in
+      lin (multiple τ is & multiple ε is & low ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v3.0 & v3.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+  ]
+second-low false C b f p z h τ ε ε0 bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) longer = elim (≤_dec 𝟘 z) [
+    | inl up ↦ lin (multiple τ (plain z up) & multiple ε (plain z up) & up ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v3.0 & v3.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+    | inr down ↦
+      let low : 𝟘 ≤ neg z = lin (total _ _ down) (reify atom) unfold follows in tt in
+      let is = O.abs_of_nonpos ℚ_algebra z (total _ _ down) in
+      lin (multiple τ is & multiple ε is & low ✕ gap longer & v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & v3.0 & v3.1 & bb & (mixed p b).0 & (mixed p b).1 & (mixed p z).0 & (mixed p z).1 & (mixed p f).0 & (mixed p f).1 & (mixed z b).0 & (mixed z b).1 & (mixed z f).0 & (mixed z f).1) (reify atom) unfold follows in tt
+  ]
+
+-- The squares of all accelerations of the row.
+abbrev pub Peaks : (C b f p z : ℚ) → Type 0
+Peaks C b f p z = (p * p ≤ (6 // 1) * C) × (z * z ≤ (8 // 1) * C) × (f * f ≤ (10 // 1) * C)
+
+pub first-peaks : (t : Bool) (C b f p z k τ : ℚ) → b * b ≤ (4 // 1) * C → Sweeps C (first-held t b f p z k τ) b → Peaks C b f p z
+first-peaks true C b f p z k τ bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) = (lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt)
+first-peaks false C b f p z k τ bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) = (lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt)
+
+pub second-peaks : (t : Bool) (C b f p z h τ : ℚ) → b * b ≤ (4 // 1) * C → Sweeps C (second-held t b f p z h τ) b → Peaks C b f p z
+second-peaks true C b f p z h τ bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) = (lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt)
+second-peaks false C b f p z h τ bb (s0, v0, (s1, v1, (s2, v2, (s3, v3, (s4, v4, _))))) = (lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt, lin (v0.0 & v0.1 & v2.0 & v2.1 & v4.0 & v4.1 & bb & (mixed b b).0) (reify atom) unfold follows in tt)
+
+-- |x y| is at most half the sum of the squares.
+pub mixed-size : (x y X Y : ℚ) → x * x ≤ X → y * y ≤ Y → abs x * abs y ≤ (1 // 2) * (X + Y)
+mixed-size x y X Y hx hy =
+    let m = mixed (abs x) (abs y) in
+    lin (m.1 & hx & hy & same-square x & same-square y) (reify atom) unfold follows in tt
+  where
+    same-square : (x : ℚ) → abs x * abs x ≡ x * x
+    same-square x = sym (product x x) ∙ plain (x * x) (lin (mixed x 𝟘).0 (reify atom) unfold follows in tt)
+
+-- What the hold that is left may be shorter by than the other one.
+abbrev pub hair : (τ b f : ℚ) → ℚ
+hair τ b f = part 44 * (τ + abs b + abs f) + part 800
+
+-- For one peak x of the row, alone and with the ramps at both ends.
+pub low-peak : (C b f x τ e : ℚ) → b * b ≤ (4 // 1) * C → f * f ≤ (10 // 1) * C → x * x ≤ (8 // 1) * C → 𝟘 ≤ τ → abs x * τ ≤ (60 // 1) * C + abs x * hair (τ + e) b f → 𝟘 ≤ e → e ≤ abs b + abs f
+    → abs x * (τ + e) ≤ (90 // 1) * C + part 700
+low-peak C b f x τ e bb ff xx τ0 low e0 ends =
+    let xb = mixed-size x b _ _ xx bb in
+    let xf = mixed-size x f _ _ xx ff in
+    let (_, _, x0) = sizes x in
+    let one = mixed (abs x) (1 // 1) in
+    let sq = mixed-size x x _ _ xx xx in
+    lin (low & xb & xf & x0 ✕ gap ends & one.1 & sq & bb & (mixed b b).0 & x0 ✕ τ0 & x0 ✕ e0) (reify atom) unfold follows in tt
+

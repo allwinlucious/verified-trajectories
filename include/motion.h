@@ -150,8 +150,7 @@ typedef struct {
     uint64_t way[6];
 } motion_trajectory;
 
-/* Plans a motion from input->current to input->target under input->limits: the solver for the
- * input answers, under its proved contract. It is proved that what motion_sample returns for
+/* Plans a motion from input->current to input->target under input->limits. It is proved that what motion_sample returns for
  * the answered motion stays within the limits and ends on the target, within stated bounds:
  * "Promise: within the limits" and "the least time, on the target" in spec/motion.md. The speed limit is one of them in
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
@@ -168,8 +167,9 @@ typedef struct {
  * from its rounded sample may never reach a target that moves: the least time jumps, and a state a
  * rounding error away can need a detour. Such a loop calls motion_replan instead.
  *
- * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is the least motion for the target exactly
- * as given or, there, for the end of a short motion that is a rounding error off, under the limits as given or raised by a hair as above.
+ * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is compared with every motion that ends within
+ * three quarters of the errors of the table in spec/motion.md, so a short motion that ends that near is not passed over for a detour. The
+ * limits may be raised by a hair to save one.
  * What is proved and tested of this is in "What is missing" in docs/library.md. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
 
@@ -300,7 +300,7 @@ uint32_t motion_check(const motion_input *MOTION_RESTRICT input, motion_reason *
 
 /* Several joints, as many as there are. Each is at rest at `start` and comes to rest at `target`, all in one duration up to
  * rounding. Every limit has to be in [1e-6, 1e9), also for motion_check_axes and motion_shortest_times: a motion_trajectory has room
- * only for the motions of the solver from rest to rest, which needs all three limits. motion_plan_joints takes infinite and zero limits. */
+ * only for a motion from rest to rest under all three limits. motion_plan_joints takes infinite and zero limits. */
 typedef struct {
     double start, target;
     motion_limits limits;
@@ -433,7 +433,7 @@ typedef struct {
 
 /* The duration of a whole plan is `last`: from then on all of its joints have ended. `first` is less where they arrive
  * separately: with MOTION_INDEPENDENT or MOTION_TIME_IF_NECESSARY, and for a joint that is off or at its target already, which ends at 0.
- * The joints of a moving group have the same duration, as the same double. Those of a group from rest to rest arrive together too, but
+ * The joints of a group of motion_plan_joints have the same duration, as the same double. Those of motion_plan_axes arrive together too, but
  * their durations can differ by rounding: do not ask first == last to learn whether joints arrived together. The motions are compared
  * exactly, and both times are what motion_move_duration gives for that joint. That number is rounded up for a joint with a way back and
  * toward zero for one without, so first can be one rounding step more than last where the two ends are that close.
