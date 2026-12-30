@@ -202,12 +202,41 @@ fn held<level l>(cap: f64, other: f64, end: f64, c: Counted, spare: Counted, r: 
     let (_, e) = around(0.0, 2.0 * cap * xa - c.high, false);
     let (_, l) = around(0.0, 2.0 * cap * xb - c.high, true);
     // With a small limit the least change of x is a long time, so the end is tried as near as numbers are, too.
-    let near = beyond(root(less(times(twice, float(xb)), c)));
+    let square = less(times(twice, float(xb)), c);
+    let near = beyond(root(square));
     let (r1, r2) = around(-cap, -c.high, false);
     let k = cap * cap + r.wide.high + c.high;
     let (t1, t2) = zeros(2.0, 1.5 * cap, k);
     let (i1, i2) = zeros(6.0, 3.0 * cap, k);
-    clear(&q, &needs, &[e, near, l, r1, r2, t1, t2, i1, i2], from, to)
+    no_peak(&q, &needs, twice, square, near, &[e, near, l, r1, r2, t1, t2, i1, i2], from, to)
+}
+
+/// `clear` for the polynomial of `held`, where the square of x is `most` at most, which is about at `near`. The next number after a peak can be a
+/// longer time than an answer may be late, but its square is known to more digits.
+#[total]
+fn no_peak<level l>(q: &Quartic, needs: &Needs, twice: Counted, most: Counted, near: f64, cuts: &[f64], from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    ensures clears { result ≡ true → specs.Clears-to q.now needs.now twice most from to }
+    ensures finite { result ≡ true → specs.IsFinite from × specs.IsFinite to }
+{
+    if clear(q, needs, cuts, from, to) {
+        return true;
+    }
+    let last = near * (1.0 - HAIR);
+    between(last, to) && (last > 0.0) && ends_short(q, twice, most, last) && clear(q, needs, cuts, from, last)
+}
+
+/// Whether x⁴ - `twice` x³ + c2 x² + c0 is surely below 0 for every x from `last` on whose square is `most` at most.
+#[total]
+fn ends_short<level l>(q: &Quartic, twice: Counted, most: Counted, last: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.IsFinite last }
+    ensures short { result ≡ true → specs.Ends-short q.now twice most last }
+{
+    let x = float(last);
+    let square = times(x, x);
+    let rise = sum(most, q.c2);
+    negative(minus(sum(rise, square))) && negative(less(sum(times(most, rise), q.c0), times(times(twice, square), x)))
 }
 
 /// The motions with both peaks held: x is by how much the speed between them is above the least at which the first is held.
