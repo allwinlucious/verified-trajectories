@@ -1,0 +1,287 @@
+-- When the group may arrive, in units of the planner.
+from RattleGenerated.Prelude use ThisTarget
+mod Times ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Lemmas.Floats use both, product, plain, sizes
+from Rattle.fast.types use pace-Pace
+from Rattle.group_motion.crate.needs use quick-when-loop-i-preserved-goal, quick-when-returns-goal
+from Rattle.group_motion.crate.proofs.Asking use unit-one
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Pace use from-T, under
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.specs use Fair, Moving, Ready, Stays, Still, unlimited, Waited, Waits-longer
+from Rattle.group_motion.specs.Asked use All-still, When-in
+from Rattle.group_motion.specs.Seen use lag, Wait-in
+from Rattle.group_motion.types use quick-Asking
+from Rattle.motion.specs use infinity, mag
+from Rattle.motion.specs.Lemmas.Settling use size_is
+from Rattle.motion.specs.Seen use Exactly-or-tiny, Halved, scaled, Scales
+from Rattle.pairs.specs use exact, Pair, size
+from RattleFloats.Ieee use binary64, Float, fin, inf, nan, of_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_mono, pow_pos
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, [], length, eqb, false, not, Some, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌||◌, ◌⊎◌, ◌++◌, ◌∷◌
+from RattleTriples.Tests use T
+from native.List use get_elem?
+from native.Rat use nat_mono, stable, total, ≤_antisymm
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use cond, false≢true, true≢false
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- One number
+
+one-more : (k : ℕ) → nat 1 ≤ nat (2 ^ k)
+one-more k = nat_mono 1 (2 ^ k) (pow_pos k)
+
+at-most : (k : ℕ) → k ≤ₙ 1000 → nat (2 ^ k) ≤ nat (2 ^ 1000)
+at-most k few = nat_mono (2 ^ k) (2 ^ 1000) (pow_mono few)
+
+no-less : nat 1 ≤ 1 // 2 → ⊥
+no-less h = lin h (reify atom) unfold follows in tt
+
+-- A time in units is exact.
+abbrev In-full : (x unit y : Float) → Type 0
+In-full x unit y =
+    Scales x unit 1 y × (IsFinite x → Halved unit 0 → IsFinite y)
+    × ((k : ℕ) → Halved unit k → IsFinite x → size (scaled (nat (2 ^ k)) 1 (val x)) ≤ nat (2 ^ 1020) → IsFinite y)
+
+exactly : (x unit y : Float) (k : ℕ) → In-full x unit y → Halved unit k → IsFinite x → (k ≡ 0) ⊎ (abs (val x) ≤ nat 8000) → IsFinite y × (val y ≡ nat (2 ^ k) * val x)
+exactly x unit y k (scales, one, full) halved X small =
+    let Y : IsFinite y = elim small [
+        | inl none ↦ one X (subst (Halved unit) none halved)
+        | inr most ↦ full k halved X (let (a, b, c) = sizes (val x) in let r1 = one-more k in let r2 = at-most k halved.0 in
+            subst (λ z. z ≤ nat (2 ^ 1020)) (sym (size-is (nat (2 ^ k) * val x)))
+              (lin (product (nat (2 ^ k)) (val x) & ap (λ z. z * abs (val x)) (plain (nat (2 ^ k)) (lin r1 (reify atom) unfold follows in tt))
+                 & (r0-of k) ✕ (left most) & r2) (reify atom) unfold follows in tt))
+      ] in
+    (Y, elim (scales (nat (2 ^ k)) (inl (k, halved, refl)) Y).1 [
+      | inl e ↦ e
+      | inr (half, _, _) ↦ absurd (no-less (lin (one-more k & half) (reify atom) unfold follows in tt))
+    ])
+  where
+    size-is : (x : ℚ) → size x ≡ abs x
+    size-is x = refl
+    left : {a b : ℚ} → a ≤ b → 𝟘 ≤ b - a
+    left h = lin h (reify atom) unfold follows in tt
+    r0-of : (k : ℕ) → 𝟘 ≤ nat (2 ^ k)
+    r0-of k = lin (one-more k) (reify atom) unfold follows in tt
+
+-- ---- The words of the states
+
+val-of-inf : (s : Bool) → val (inf s) ≡ 𝟘
+val-of-inf s = unfold val computes in refl
+
+same-val : (x y : Float) → F.eq x y ≡ true → val x ≡ val y
+same-val (fin a b c) (fin d e f) h = (eq_iff (fin a b c) (fin d e f) tt tt).0 (subst T (sym h) tt)
+same-val (inf a) (inf b) h = val-of-inf a ∙ sym (val-of-inf b)
+same-val (fin _ _ _) (inf _) h = absurd (false≢true h)
+same-val (inf _) (fin _ _ _) h = absurd (false≢true h)
+same-val (nan _ _ _) y h = absurd (false≢true h)
+same-val (fin _ _ _) (nan _ _ _) h = absurd (false≢true h)
+same-val (inf _) (nan _ _ _) h = absurd (false≢true h)
+
+other-val : (x y : Float) → IsFinite x → IsFinite y → F.eq x y ≡ false → val x ≡ val y → ⊥
+other-val x y X Y h same = subst T h ((eq_iff x y X Y).1 same)
+
+-- ---- The list of the waits
+
+at-end : {A : Type 0} (xs : List A) (y x : A) (n : ℕ) → get_elem? (xs ++ (y ∷ [])) n ≡ Some x → (get_elem? xs n ≡ Some x) ⊎ ((n ≡ length xs) × (y ≡ x))
+at-end [] y x zero h = inr (refl, some-injective _ _ h)
+at-end [] y x (suc n) h = absurd (none-ne-some _ h)
+at-end (z ∷ zs) y x zero h = inl h
+at-end (z ∷ zs) y x (suc n) h = elim (at-end zs y x n h) [ | inl e ↦ inl e | inr (e, s) ↦ inr (ap suc e, s) ]
+
+length-end : {A : Type 0} (xs : List A) (y : A) → length (xs ++ (y ∷ [])) ≡ suc (length xs)
+length-end [] y = refl
+length-end (x ∷ xs) y = ap suc (length-end xs y)
+
+pair-is : (w : Pair) → exact w ≡ val w.0 + val w.1
+pair-is w = refl
+
+-- A wait in units.
+in-units : (k : ℕ) (w x y : Pair) → Waits-longer w x → (val y.0 ≡ nat (2 ^ k) * val x.0) → (val y.1 ≡ nat (2 ^ k) * val x.1) → Wait-in ((2 ^ k) // 1) w y
+in-units k w x y (_, low, up, down) high-is low-is =
+    let r = nat (2 ^ k) in
+    let r0 : 𝟘 ≤ r = lin (one-more k) (reify atom) unfold follows in tt in
+    let is : exact y ≡ r * exact x = lin (high-is & low-is & pair-is x & pair-is y) (reify atom) unfold follows in tt in
+    (lin (is & r0 ✕ (above _ _ up)) (reify atom) unfold follows in tt, lin (is & r0 ✕ (above _ _ down)) (reify atom) unfold follows in tt)
+  where
+    above : (a b : ℚ) → a ≤ b → 𝟘 ≤ b - a
+    above a b h = lin h (reify atom) unfold follows in tt
+
+pub quick-when-loop-i-preserved {𝓁} : quick-when-loop-i-preserved-goal {𝓁}
+quick-when-loop-i-preserved k =
+    let (few, many, waited, stays, moving) = k.loop-i.invariant in
+    let js = k.args.joints.now in
+    let here = k.element-joints.is in
+    let own = k.element-joints.value in
+    let W = k.in-Some.field-0 in
+    let pushed = k.push.ensures.value in
+    let longer = k.waiting.ensures.value W k.in-Some.is in
+    let W-is = k.fields_of-wait.is in
+    let H : IsFinite k.fields_of-wait.high = subst (λ w. IsFinite w.0) W-is longer.0.0 in
+    let L : IsFinite k.fields_of-wait.low = subst (λ w. IsFinite w.1) W-is longer.0.1 in
+    let h-small : abs (val k.fields_of-wait.high) ≤ nat 8000 = small _ (subst (λ w. mag (val w.0) ≤ 8000 // 1) W-is longer.0.2) in
+    let l-small : abs (val k.fields_of-wait.low) ≤ nat 8000 = small _ (subst (λ w. mag (val w.1) ≤ 8000 // 1) W-is longer.0.3) in
+    let next = make k.over.result k.over-2.result in
+    let late-now : k.after-if-late.value ≡ false → (k.loop-i.late ≡ false) × (val k.fields_of-wait.high ≡ 𝟘) × (val k.fields_of-wait.low ≡ 𝟘) =
+          λ no-late. elim k.after-if-late.branch [
+            | inl w ↦ absurd (true≢false (sym w.value-is ∙ no-late))
+            | inr w ↦ (w.if-late.is, same-val _ _ w.if-high-ne0.is ∙ zero-float, same-val _ _ w.if-low-ne0.is ∙ zero-float)
+          ] in
+    (omega only (k.i.is, k.loop-i-test.is, k.len-2.ensures.value), ap length pushed ∙ length-end k.loop-i.waits next ∙ ap suc many ∙ omega only (k.i.is),
+     (λ n m a x at-a at-x halved. elim (at-end k.loop-i.waits next x n (subst (λ ws. get_elem? ws n ≡ Some x) pushed at-x)) [
+       | inl old ↦ (let (wait, none) = waited n m a x at-a old halved in (wait, λ no-late. none (late-now no-late).0))
+       | inr (n-is, x-is) ↦
+         let a-is : own ≡ a = some-injective _ _ (sym here ∙ ap (λ i. get_elem? js i) (sym (n-is ∙ many)) ∙ at-a) in
+         let high = exactly k.fields_of-wait.high k.args.unit k.over.result m (k.over.ensures.value, k.over.ensures.one, k.over.ensures.full) halved H (inr h-small) in
+         let low = exactly k.fields_of-wait.low k.args.unit k.over-2.result m (k.over-2.ensures.value, k.over-2.ensures.one, k.over-2.ensures.full) halved L (inr l-small) in
+         let wait = in-units m own.wait (make k.fields_of-wait.high k.fields_of-wait.low) next (subst (λ w. Waits-longer own.wait w) W-is longer) high.1 low.1 in
+         subst₂ (λ a x. Wait-in ((2 ^ m) // 1) a.wait x × (k.after-if-late.value ≡ false → (exact x ≡ 𝟘) × (exact a.wait ≡ 𝟘))) a-is x-is
+           (wait, λ no-late. nothing-waits m own.wait (make k.fields_of-wait.high k.fields_of-wait.low) next (subst (λ w. Waits-longer own.wait w) W-is longer) (late-now no-late).1 (late-now no-late).2 high.1 low.1)
+     ]),
+     (λ none n a few at-a. elim k.after-if-moves.branch [
+       | inl w ↦ absurd (true≢false (sym w.value-is ∙ none))
+       | inr w ↦ elim (last-or n k.loop-i.i (omega only (few, k.i.is))) [
+         | inl before ↦ stays w.if-moves.is n a before at-a
+         | inr n-is ↦
+           let a-is : own ≡ a = some-injective _ _ (sym here ∙ ap (λ i. get_elem? js i) (sym n-is) ∙ at-a) in
+           subst Still a-is (same-val _ _ w.if-p-p.is, same-val _ _ w.if-v-v.is, λ jerk. elim w.after-if-loose.branch [
+             | inl v ↦ absurd (false≢true (sym jerk ∙ sym w.loose.ensures.value ∙ v.if-loose.is))
+             | inr v ↦ same-val _ _ v.if-a-a.is
+           ])
+       ]
+     ]),
+     (λ some. elim k.after-if-moves.branch [
+       | inl w ↦ elim w.after-if-moves-3.branch [
+         | inl v ↦ moving v.if-moves.is
+         | inr v ↦
+           let (_, P, Q, _, _, _, V, Z, Rates) = k.requires.1 k.loop-i.i own here in
+           (k.loop-i.i, own, here, λ (p, z, a). elim v.not-then-p-p.branch [
+             | inl u ↦ other-val _ _ P Q u.if-p-p.is p
+             | inr (inl u) ↦ other-val _ _ V Z u.if-v-v.is z
+             | inr (inr u) ↦
+               let jerk : unlimited own.input ≡ false = sym u.loose.ensures.value ∙ u.if-loose.is in
+               let (A, B) = Rates jerk in
+               other-val _ _ A B u.if-a-a.is (a jerk)
+           ])
+       ]
+       | inr w ↦ absurd (false≢true (sym w.value-is ∙ some))
+     ]))
+  where
+    make : Float → Float → Pair
+    make h l = (h, l)
+    small : (x : ℚ) → mag x ≤ 8000 // 1 → abs x ≤ nat 8000
+    small x h = subst (λ z. z ≤ 8000 // 1) (sym (size_is x)) h
+    last-or : (n m : ℕ) → n <ₙ suc m → (n <ₙ m) ⊎ (n ≡ m)
+    last-or n zero h = inr omega
+    last-or zero (suc m) h = inl omega
+    last-or (suc n) (suc m) h = elim (last-or n m omega) [ | inl b ↦ inl omega | inr e ↦ inr (ap suc e) ]
+    nothing-waits : (m : ℕ) (w x y : Pair) → Waits-longer w x → val x.0 ≡ 𝟘 → val x.1 ≡ 𝟘 → (val y.0 ≡ nat (2 ^ m) * val x.0) → (val y.1 ≡ nat (2 ^ m) * val x.1)
+        → (exact y ≡ 𝟘) × (exact w ≡ 𝟘)
+    nothing-waits m w x y (_, low, up, _) h l yh yl =
+        let x-is : exact x ≡ 𝟘 = lin (h & l & pair-is x) (reify atom) unfold follows in tt in
+        (lin (yh & yl & pair-is y & multiple (nat (2 ^ m)) h & multiple (nat (2 ^ m)) l) (reify atom) unfold follows in tt,
+         (let down : exact w ≤ 𝟘 = lin (up & x-is) (reify atom) unfold follows in tt in ≤_antisymm _ _ down low))
+
+-- The later of two times.
+later : (x y z : Float) → IsFinite x → IsFinite y → z ≡ cond (F.lt x y) y x → IsFinite z × (val x ≤ val z) × (val y ≤ val z) × ((z ≡ x) ⊎ (z ≡ y))
+later x y z X Y is = pick (F.lt x y) refl
+  where
+    pick : (b : Bool) → F.lt x y ≡ b → IsFinite z × (val x ≤ val z) × (val y ≤ val z) × ((z ≡ x) ⊎ (z ≡ y))
+    pick true b =
+        let e : z ≡ y = is ∙ ap (λ b. cond b y x) b in
+        let after = (lt_iff x y X Y).0 (subst T (sym b) tt) in
+        (subst IsFinite (sym e) Y, lin (ap val e & after) (reify atom) unfold follows in tt, lin (ap val e) (reify atom) unfold follows in tt, inr e)
+    pick false b =
+        let e : z ≡ x = is ∙ ap (λ b. cond b y x) b in
+        (subst IsFinite (sym e) X, lin (ap val e) (reify atom) unfold follows in tt,
+         stable _ _ (λ back. subst T b ((lt_iff x y X Y).1 (λ up. back (lin (up & ap val e) (reify atom) unfold follows in tt)))), inl e)
+
+shortest-is : val (of_bits binary64 4197354852709302272) ≡ 1 // (2 ^ 91)
+shortest-is = unfold val computes in refl
+
+not-up : (x : Float) → IsFinite x → F.lt (of_bits binary64 0) x ≡ false → val x ≤ 𝟘
+not-up x X b = stable _ _ (λ far. subst T b ((lt_iff (of_bits binary64 0) x tt X).1 (λ up. far (lin (up & zero-float) (reify atom) unfold follows in tt))))
+
+-- The least time before the units: that of the pace, or the cycle after which the first joint that moves can arrive.
+abbrev Least-is : List quick-Asking → pace-Pace → ℕ → Float → Type 0
+Least-is js pace n x =
+    IsFinite x × (val pace.least ≤ val x) × ((n ≡ 0) ⊎ (val x ≤ nat 1))
+    × ((val x ≡ val pace.least) ⊎ ((val x ≡ val pace.cycle) × (𝟘 < val pace.cycle) × Moving js))
+
+-- No arrival that the pace allows is before it.
+no-later : (js : List quick-Asking) (pace : pace-Pace) (n : ℕ) (x : Float) → Least-is js pace n x → (s : ℚ) (c : ℕ) → val pace.least ≤ s → (c // 1) * val pace.cycle ≤ s
+    → (0 <ₙ c) ⊎ ((val pace.cycle ≡ 𝟘) ⊎ All-still js) → val x ≤ s
+no-later js pace n x (_, _, _, inl e) s c first after why = lin (e & first) (reify atom) unfold follows in tt
+no-later js pace n x (_, _, _, inr (e, some, moving)) s c first after why = elim why [
+    | inl one ↦
+      let more = nat_mono 1 c one in
+      let some' : 𝟘 ≤ val pace.cycle = total _ _ some in
+      lin (e & after & (up more) ✕ some') (reify atom) unfold follows in tt
+    | inr (inl none) ↦ absurd (some (lin none (reify atom) unfold follows in tt))
+    | inr (inr still) ↦ (let (m, a, at, not-still) = moving in absurd (not-still (still m a at)))
+  ]
+  where
+    up : {a b : ℚ} → a ≤ b → 𝟘 ≤ b - a
+    up h = lin h (reify atom) unfold follows in tt
+
+pub quick-when-returns {𝓁} : quick-when-returns-goal {𝓁}
+quick-when-returns k r n is halved near =
+    let js = k.args.joints.now in
+    let pace = k.args.pace.now in
+    let (few, many, waited, stays, moving) = k.loop-i.invariant in
+    let (M, m0, C, c0) = k.requires.0 in
+    let L = k.after-if-moves-4.least in
+    let B = k.if-least-gt0.value in
+    let R = nat (2 ^ n) in
+    let R0 : 𝟘 ≤ R = lin (one-more n) (reify atom) unfold follows in tt in
+    let cycle-small : (n ≡ 0) ⊎ (abs (val pace.cycle) ≤ nat 8000) = elim near [
+        | inl e ↦ inl e
+        | inr (c1, _) ↦ inr (both _ _ (lin c1 (reify atom) unfold follows in tt) (lin c0 (reify atom) unfold follows in tt))
+      ] in
+    let (cycle-fine, cycle-is) = exactly pace.cycle k.args.unit k.over-3.result n (k.over-3.ensures.value, k.over-3.ensures.one, k.over-3.ensures.full) halved C cycle-small in
+    let first : Least-is js pace n L = elim k.after-if-moves-4.branch [
+        | inl w ↦
+          let (X, a, b, e) = later pace.least pace.cycle w.most-least.result M C w.most-least.ensures.value in
+          let some : 𝟘 < val pace.cycle = λ h. under (of_bits binary64 0) pace.cycle tt C w.if-cycle-gt0.is (lin (h & zero-float) (reify atom) unfold follows in tt) in
+          subst (Least-is js pace n) (sym w.least-is)
+            (X, a, elim near [ | inl e ↦ inl e | inr (c1, m1) ↦ inr (elim e [ | inl i ↦ lin (ap val i & m1) (reify atom) unfold follows in tt | inr i ↦ lin (ap val i & c1) (reify atom) unfold follows in tt ]) ],
+             elim e [ | inl i ↦ inl (ap val i) | inr i ↦ inr (ap val i, some, moving w.if-moves-2.is) ])
+        | inr w ↦ subst (Least-is js pace n) (sym w.least-is) (M, lin tt (reify atom) unfold follows in tt, elim near [ | inl e ↦ inl e | inr (_, m1) ↦ inr m1 ], inl refl)
+      ] in
+    let (X, above, small, _) = first in
+    let later-is : IsFinite B × (R * val pace.least ≤ val B)
+          × ((val B ≤ 1 // (2 ^ 91)) ⊎ ((s : ℚ) (c : ℕ) → val pace.least ≤ s → (c // 1) * val pace.cycle ≤ s → (0 <ₙ c) ⊎ ((val pace.cycle ≡ 𝟘) ⊎ All-still js) → val B ≤ R * s)) =
+        elim k.if-least-gt0.branch [
+          | inl w ↦
+            let up = under (of_bits binary64 0) L tt X w.if-least-gt0.is in
+            let (Y, y-is) = exactly L k.args.unit w.over-then-least-gt0.result n (w.over-then-least-gt0.ensures.value, w.over-then-least-gt0.ensures.one, w.over-then-least-gt0.ensures.full) halved X
+                  (elim small [ | inl e ↦ inl e | inr h ↦ inr (both _ _ (lin h (reify atom) unfold follows in tt) (lin (above & m0) (reify atom) unfold follows in tt)) ]) in
+            let (Z, a, b, e) = later w.over-then-least-gt0.result (of_bits binary64 4197354852709302272) w.most.result Y tt w.most.ensures.value in
+            let v = ap val w.value-is in
+            (subst IsFinite (sym w.value-is) Z, lin (v & a & y-is & R0 ✕ (up-to above)) (reify atom) unfold follows in tt, elim e [
+              | inl i ↦ inr (λ s c at-least after why. let before = no-later js pace n L first s c at-least after why in
+                  lin (v & ap val i & y-is & R0 ✕ (up-to before)) (reify atom) unfold follows in tt)
+              | inr i ↦ inl (lin (v & ap val i & shortest-is) (reify atom) unfold follows in tt)
+            ])
+          | inr w ↦
+            let none = not-up L X w.if-least-gt0.is in
+            let v = ap val w.value-is in
+            (subst IsFinite (sym w.value-is) tt, lin (v & zero-float & R0 ✕ (nothing-left above none)) (reify atom) unfold follows in tt, inl (lin (v & zero-float) (reify atom) unfold follows in tt))
+        ] in
+    let done : k.loop-i.i ≡ length js = omega only (few, k.loop-i-test.is, k.len-2.ensures.value) in
+    subst (When-in js pace R) (some-injective _ _ is)
+      (many ∙ done, later-is.0, cycle-fine, (cycle-is, later-is.2), later-is.1, λ m a x at-a at-x. waited m n a x at-a at-x halved)
+  where
+    up-to : {a b : ℚ} → a ≤ b → 𝟘 ≤ b - a
+    up-to h = lin h (reify atom) unfold follows in tt
+    nothing-left : {a b : ℚ} → a ≤ b → b ≤ 𝟘 → 𝟘 ≤ 𝟘 - a
+    nothing-left h g = lin (h & g) (reify atom) unfold follows in tt

@@ -252,8 +252,8 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, Limit, table
 from Rattle.fast.specs.Group use Binary64
 from RattleTriples.Tests use T
-from Rattle.fast.specs.Paced use Kind, Mixed-Drives, Mixed-on, after-wait, Last-until, less-wait, Mixed-Wants,
-  On-pace, unwaited
+from Rattle.fast.specs.Paced use Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, after-wait, Last-until,
+  less-wait, Mixed-Wants, On-pace, unwaited
 from Rattle.fast.types use group_check-Move, Jerk, Plain, mixed-Either, one_check-Limits, one_check-State,
   pace-Pace, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.specs.Lines use placed
@@ -322,11 +322,14 @@ Asks-by whole js r t xs ws =
   × ((n : ℕ) (a : quick-Asking) (x : plain-Joint) (w : Pair) → get_elem? js n ≡ Some a → get_elem? xs n ≡ Some
   x → get_elem? ws n ≡ Some w → Sees-by (whole n) a.input r t x
   × Wait-in r a.wait w)
-abbrev pub All-still : List quick-Asking → Type 0
-All-still js =
-  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → (val a.input.current.p ≡ val a.input.target.p)
+abbrev pub Still : quick-Asking → Type 0
+Still a =
+  (val a.input.current.p ≡ val a.input.target.p)
   × (val a.input.current.v ≡ val a.input.target.v)
   × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
+abbrev pub All-still : List quick-Asking → Type 0
+All-still js =
+  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Still a
 abbrev pub Beat-in : List quick-Asking → pace-Pace → (r : ℚ) → pace-Pace → Type 0
 Beat-in js pace r beat =
   (val beat.cycle ≡ r ⊠ val pace.cycle)
@@ -344,6 +347,10 @@ Ready i =
   × (Limit i.limits.j_max
   ⊎ ((i.limits.j_max ≡ inf false)
   × Limit i.limits.a_max))
+  × IsFinite i.current.v
+  × IsFinite i.target.v
+  × (eqb (to_bits i.limits.j_max) infinity ≡ false → IsFinite i.current.a
+  × IsFinite i.target.a)
 abbrev pub All-ready : List quick-Asking → Type 0
 All-ready js =
   (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
@@ -359,6 +366,11 @@ Asked-by i l r q =
   from_bits 0; })
   × cond (plainly i) (IsFinite q.current.v → IsFinite q.target.p → IsFinite q.target.v → Sees-plain i r (1 // 1
   ) q.current q.target) (Finite q.current → Finite q.target → Sees-jerk i r q.current q.target)
+abbrev pub From-up : (x y : Float) → Type 0
+From-up x y =
+  (IsFinite y
+  × (val x ≼ val y))
+  ⊎ (y ≡ inf false)
 abbrev pub Fair : pace-Pace → Type 0
 Fair pace =
   IsFinite pace.least
@@ -374,9 +386,26 @@ Waits-longer w w' =
   × (Q0 ≼ exact w)
   × (exact w ≼ exact w' ⊠ (((2 ^ 99) + 1) // (2 ^ 99)))
   × (exact w' ≼ exact w ⊠ (((2 ^ 99) + 1) // (2 ^ 99)) ⊞ lag)
+abbrev pub Waited : List quick-Asking → Float → List Pair → (late : Bool) → Type 0
+Waited js unit ws late =
+  (n k : ℕ) (a : quick-Asking) (x : Pair) → get_elem? js n ≡ Some a → get_elem? ws n ≡ Some x → Halved unit k →
+  Wait-in ((2 ^ k) // 1) a.wait x
+  × (late ≡ false → (exact x ≡ Q0)
+  × (exact a.wait ≡ Q0))
+abbrev pub Stays : List quick-Asking → ℕ → Type 0
+Stays js m =
+  (n : ℕ) (a : quick-Asking) → n < m → get_elem? js n ≡ Some a → Still a
+abbrev pub Moving : List quick-Asking → Type 0
+Moving js =
+  (n : ℕ)
+  × (a : quick-Asking)
+  × (get_elem? js n ≡ Some a)
+  × (Still a → ⊥)
 abbrev pub When-in : List quick-Asking → pace-Pace → (r : ℚ) → quick-When → Type 0
 When-in js pace r w =
   (length w.waits ≡ length js)
+  × IsFinite w.beat.least
+  × IsFinite w.beat.cycle
   × Beat-in js pace r w.beat
   × (r ⊠ val pace.least ≼ val w.beat.least)
   × ((n : ℕ) (a : quick-Asking) (x : Pair) → get_elem? js n ≡ Some a → get_elem? w.waits n ≡ Some x → Wait-in r
@@ -389,6 +418,9 @@ Only-now kind late =
 abbrev pub Waits-fit : quick-When → quick-Kind → ℕ → Type 0
 Waits-fit w kind n =
   (length w.waits ≡ n)
+  × IsFinite w.beat.least
+  × (Q0 ≼ val w.beat.least)
+  × IsFinite w.beat.cycle
   × Only-now kind w.late
   × (w.late ≡ false → (k : ℕ) (x : Pair) → get_elem? w.waits k ≡ Some x → exact x ≡ Q0)
 abbrev pub Waits-for : quick-When → List Pair → Type 0
@@ -422,6 +454,13 @@ abbrev pub Fills : quick-Kind → quick-When → quick-Answers → ℕ → Float
 Fills kind w out n last =
   (i : ℕ) (m : mixed-Either) (x : Pair) → i < n → Answers-at kind out i m → get_elem? w.waits i ≡ Some x →
   Last-until (less-wait last x) (span m)
+abbrev pub Searched : quick-When → quick-Kind → List plain-Joint → quick-Answers → (tries : ℕ) → Type 1
+Searched w kind xs out tries =
+  (ws : List Pair)
+  × Waits-for w ws
+  × ((ms : List mixed-Either)
+  × ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m)
+  × Mixed-Answers-on table w.beat ws xs ms out.cycles tries)
 abbrev pub Answered : quick-When → quick-Kind → List plain-Joint → quick-Answers → (wide : Bool) → Float → Type
   1
 Answered w kind xs out wide t =
@@ -589,8 +628,9 @@ pub from Rattle.group_motion.specs.Seen use Asks, Beats, change, Enough, Evenly,
   Level-said, Middling, Motions, planned, plainly, ramps, Plain-said, Room, Row-said, Said-as, Slow,
   Smooth-said, speed-from, seconds, Sees, Solved, Soonest, Spoken, Unsolved, Used, asking
 pub from Rattle.group_motion.specs.Asked use All-held, All-ready, Answered, Answers-at, Asked-by, Ends-by,
-  Fills, Only-now, span, Fair, Ready, Waits-fit, Waits-longer, When-in, Answer-for, askings, Beat-from, Common
-  , cycles-of, First, firsts-of, pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon, Unplanned, Written
+  From-up, Searched, Moving, Still, Stays, Waited, Fills, Only-now, span, Fair, Ready, Waits-fit, Waits-longer
+  , When-in, Answer-for, askings, Beat-from, Common, cycles-of, First, firsts-of, pairs, Planned-by, Quick,
+  Said-in, seconds-of, seen, Soon, Unplanned, Written
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Arrives, Bound,
   Coasted, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar,
   steady

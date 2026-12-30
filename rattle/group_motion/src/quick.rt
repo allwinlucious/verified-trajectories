@@ -304,7 +304,7 @@ struct When {
 // None if a wait leaves nothing of 7000 s.
 #[total]
 fn when(joints: &[Asking], pace: &Beat, unit: f64) -> Option<When>
-    requires { specs.Fair pace.now }
+    requires { specs.Fair pace.now × specs.All-ready joints.now }
     ensures { (r : _) (k : ℕ) → result ≡ Some r → Halved unit k → (k ≡ 0) ⊎ (val pace.now.cycle ≼ nat 1 × val pace.now.least ≼ nat 1) → specs.When-in joints.now pace.now ((2 ^ k) // 1) r }
 {
     let mut waits = Vec::with_capacity(joints.len());
@@ -340,12 +340,12 @@ fn waiting(joint: &Asking, unit: f64) -> Option<Pair>
     Some(if more > 0.0 && more <= LAG { plus(two_sum(w.high, more), w.low) } else { w })
 }
 
-// One plan of the joints, whether it is under raised limits, and the time of the arrival.
+// The planner for this kind: why it has no answer, if any, and its tries.
 #[total]
-fn tried<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> Result<(bool, f64), u32>
+fn searched<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> (u32, u32)
     where l >= 1, logic l
     requires { specs.Room kind (length joints.now) × specs.Waits-fit when.now kind (length joints.now) }
-    ensures { (r : _) → result ≡ Ok r → specs.Answered when.now kind joints.now out.new r.0 r.1 }
+    ensures { result.0 ≡ 0 → specs.Searched when.now kind joints.now out.new result.1 }
 {
     let n = joints.len();
     let mut tries = 0;
@@ -370,6 +370,18 @@ fn tried<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) 
             code
         }
     };
+    (code, tries)
+}
+
+// One plan of the joints, whether it is under raised limits, and the time of the arrival.
+#[total]
+fn tried<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> Result<(bool, f64), u32>
+    where l >= 1, logic l
+    requires { specs.Room kind (length joints.now) × specs.Waits-fit when.now kind (length joints.now) }
+    ensures { (r : _) → result ≡ Ok r → specs.Answered when.now kind joints.now out.new r.0 r.1 }
+{
+    let n = joints.len();
+    let (code, tries) = searched(joints, kind, when, out);
     if code != why::DONE {
         return Err(code);
     }
