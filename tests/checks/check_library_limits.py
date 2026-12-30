@@ -666,12 +666,12 @@ def directed(c):
     return c["control"]
 
 
-def quickest(asks, got):
-    """Raises ValueError if a motion is possible that is shorter by more than the tolerance, or one where there is no answer."""
+def quickest(asks, got, share=Q(0)):
+    """Raises ValueError if a motion is possible that is shorter by more than the tolerance and the share, or one where there is no answer."""
     if isinstance(got, motion.TrajectoryDuration):
         require(durations.possible_from([asks], Q(0), Q(6999)) is None, "refused, but a motion takes at most 6999 s", asks)
     else:
-        require(durations.possible_from([asks], Q(0), sooner(got.duration)) is None, "a shorter motion is possible", asks, got.duration)
+        require(durations.possible_from([asks], Q(0), sooner(got.duration)/(1 + share)) is None, "a shorter motion is possible", asks, got.duration)
 
 
 def lands(c, got):
@@ -763,7 +763,8 @@ def directed_stops(count, seed):
         ranged = all(rules.is_limit(x) for x in (-v_lo, v_hi, -lo, hi, j))
         if inside or (ranged and lo != -hi and velocity.valid(move)):
             require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), case, got)
-            quickest(("band", (v0, 0.0, a0, 0.0, lo, hi, j)), got)
+            settled = Q(v0) + Q(a0)*abs(Q(a0))/(2*Q(j))
+            quickest(("band", (v0, 0.0, a0, 0.0, lo, hi, j)), got, abs(Q(a0))/abs(Q(lo if settled > 0 else hi))/2**50)
             if isinstance(got, motion.Trajectory):
                 c = dict(limits, current=(1.0, v0, a0), target=(NAN, 0.0, 0.0), control="velocity")
                 lands(c, got)

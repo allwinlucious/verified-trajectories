@@ -76,8 +76,9 @@ The samples and durations of `joint_modes` admit one result too, for a motion of
 
 ### Stops
 
-A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. It is a plan to rest: the program has no choice in it, so
-two calls on one processor give the same bits. No contract says so. From an acceleration past its limit the joint
+A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. From an acceleration within its limits, and with a finite
+jerk limit, its contract names every word of it (`Braked`), so there is one answer. Every other stop is a plan to rest: the program has no choice in it
+either, but no contract says so. From an acceleration past its limit the joint
 [gets back first](../spec/motion.md#4-starting-outside-the-limits).
 
 No theorem of the pinned version of Rattle says that a program without choices is a function, and a statement about two runs can be written only as a program that makes both calls, or as a
@@ -290,13 +291,12 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
 | motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
-| motion | `src/braking.rt` | `root` | recursion | 1 | `left`: 63 | at most 63 halvings, 4 next to a good guess | `decode`, one square, one `at_most` on exact numbers. For the peak of a stop |
+| motion | `src/braking.rt` | `root` | recursion | 1 | `left`: 63 | at most 63 halvings, 4 next to a good guess | `decode`, one square, one `at_most` on exact numbers. For the peak of a stop. The three lengths are searches of `src/plan.rt`, of at most 100 numbers each. A stop takes at most 1,100,000 steps, one without a jerk limit at most 185,000, in the contract of `stop_counted` |
 | motion | `src/axes.rt` | `plan_axes` | loop | 1 | `left` | at most 4 | the motions of all joints written, in `rows` |
 | motion | `src/axes.rt` | `each` | loop | 1 | `length axes - i` | `n` | the plan of one joint |
 | motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked |
 | motion | `src/axes.rt` | `common` | loop | 2 | the range | `n` each | a few operations on floats |
 | motion | `src/axes.rt` | `stretched` | loop | 1 | `left` | at most 8 | one sum of floats |
-| motion | `src/stop.rt` | `trimmed` | loop | 2 | `left` | at most 4 and 16 | one exact comparison. A stop under equal limits takes at most 700,000 steps, one without a jerk limit at most 185,000, in the contract of `stop_counted` where the acceleration limit is neither infinite nor 0 and the jerk limit is not 0 |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
@@ -439,7 +439,7 @@ library reaches from a start outside the limits, and 100 per search of `sample`,
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | one walk on pairs of floats, in one pass or two; where those cannot tell, seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
-| `stop` | none | as `plan`; then one loop of at most 4 and one of at most 16 on exact numbers, for the last bits of its phases |
+| `stop` | none | with a jerk limit one search for the peak and three for the lengths, on exact numbers; from an acceleration past its limit, and without a jerk limit, as `plan` |
 | `plan_axes`, `n` joints | none | `plan` for each joint, or for one on a line; loops over the joints, and one of at most 8 in floats for each |
 | `plan_joints`, `n` joints | none | the float loops of `fast` for the group; loops over the joints, and one over all pairs of joints with an exact comparison. If the group is refused, `plan` for each joint, to name the reason |
 | `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
@@ -498,7 +498,7 @@ Read from the code:
   nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). With a timing it is at most eight without a way back: six for the state and two that round the jerk, half of them on enclosures and the other half only where those cannot tell. A motion with a way back in whole cycles can also need its end rounded up, one search in each of `sample`, `ended` and `jerk`. That runs only where the enclosures do not tell the time, and then the main part is read on exact numbers alone: seven searches, or on the way back itself, whose state asks the enclosures and whose jerk has no search, nine. `control::follow_counted` returns
   the words of the state's searches and the length of its longest result; it does not count the words of the searches for the jerk and for the end, only their steps, in the number of steps of the whole cycle. When it plans, it runs `plan`
   first, which is not covered.
-- `stop` is a plan to rest, and then shortens a phase by some numbers where its rounding would pass a limit.
+- `stop` works out its peak and its three lengths from exact numbers and rounds each down. From an acceleration past its limit, and without a jerk limit, it is a plan to rest.
 - `plan_axes` is linear in the number of joints.
 - `plan_joints` gives the whole group to the planner. Its own loops are over the joints, and one is over all pairs of them.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then plans the main parts to one common time.
@@ -668,7 +668,7 @@ of `queries`, whose legs are handed out in vectors.
 - **The planner in floats.** Every loop of `fast` has a range or a counter, as the table shows, and no number is given for a whole call.
 - **Several joints.** `plan_axes` and the planner for several joints are linear in a length that only `ffi` bounds, and no one
   number is given for a cycle of the loop for several joints.
-- **Stops.** A stop is a plan, and no number is given for its steps.
+- **Some stops.** With an infinite or zero limit, or with a way back, a stop is a plan, and no number is given for its steps.
 - **Time.** No bound in seconds is given.
 
 Open work is in [the issue on the work of a call](https://github.com/allwinlucious/verified-trajectories/issues/161).

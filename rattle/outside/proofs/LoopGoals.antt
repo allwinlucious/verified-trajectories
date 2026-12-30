@@ -3,7 +3,7 @@ mod LoopGoals ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ⊤, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use value, exact, initial, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
 from Rattle.motion.specs use Sampled as Sampled-main
@@ -24,7 +24,7 @@ from Rattle.motion.types use input-Control, Position, Velocity, input-Error, inp
 from Rattle.outside.crate.needs use
     parts-later-prove-goal, jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
-    replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-clause-safe-goal
+    replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-goal, stop-stop-returns-in_default-goal, stop-stop-returns-then-not-outside-goal, stop-stop-returns-in-Ok-clause-safe-goal
 from Rattle.outside.crate.proofs.Words use weak, minus-is
 from Rattle.outside.specs use TOP,
     Eased, Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Rides, RidesAt, Safe, Sampled, Shorter, Slow-back, Still-kept, Stopped, a-word, begins,
@@ -214,6 +214,34 @@ stop-stop-returns k =
         → Speed-allowed l × Out (halt s l) → Planned (halt s l) r → Safe (halt s l) r → Stopped s l r
     stopped s l (Ok m) bad lim p safe = inr (bad, record { lower = lim }, p, record { lower = safe })
     stopped s l (Err e) bad lim p safe = inr (bad, record { lower = lim }, p)
+
+-- What motion answers itself.
+pub stop-stop-returns-in-Ok {𝓁} : stop-stop-returns-in-Ok-goal {𝓁}
+stop-stop-returns-in-Ok k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    inl (record { lower = k.none.ensures.value }, subst (Stops s l) k.in-Ok.is k.stop.ensures.stops, record { lower = subst (Halts s l) k.in-Ok.is k.stop.ensures.safe })
+
+pub stop-stop-returns-in_default {𝓁} : stop-stop-returns-in_default-goal {𝓁}
+stop-stop-returns-in_default k =
+    inl (subst (Stops k.args.state.now k.args.limits.now) k.in-Err.is k.stop.ensures.stops,
+         record { lower = inl (λ bad. elim k.in_default.is [
+           | inl w ↦ subst refuses (sym w.is ∙ bad) tt
+           | inr (inl w) ↦ subst refuses (sym w.is ∙ bad) tt
+           | inr (inr (inl w)) ↦ subst refuses (sym w.is ∙ bad) tt
+           | inr (inr (inr w)) ↦ subst refuses (sym w.is ∙ bad) tt
+         ]) })
+  where
+    refuses : input-Error → Type 0
+    refuses InvalidInput = ⊥
+    refuses _ = ⊤
+
+pub stop-stop-returns-then-not-outside {𝓁} : stop-stop-returns-then-not-outside-goal {𝓁}
+stop-stop-returns-then-not-outside k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    inl (subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops,
+         record { lower = inr (inr (λ out. k.outside.ensures.back k.if-not-outside.is (subst Out (sym k.halt-input.ensures.value) out))) })
 
 -- ---- A plan in every cycle
 
