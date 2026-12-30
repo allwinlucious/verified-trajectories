@@ -101,6 +101,7 @@ use ramps::nat::{ at_most_counted, constant_counted, decode_counted, plus_counte
 use crate::input::{ Control, Error, Input, Limits as Given };
 use crate::plan::INFINITY;
 use crate::sample::Trajectory;
+use crate::sides::enough;
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
@@ -112,8 +113,8 @@ ghost
   as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest,
   Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as
   In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as
-  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to
-  , Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as
+  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Lifted-to as Lifted_to,
+  Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as
   Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as
   Reached_plain }
   ;
@@ -1027,15 +1028,16 @@ ghost
   eased as eased_as }
   ;
 ghost
-  { from Rattle.motion.specs.Sides use upper as upper_as, lower as lower_as, left as left_as, Cleared, Speeds-under
-  as Speeds_under }
+  { from Rattle.motion.specs.Sides use upper as upper_as, lower as lower_as, left as left_as, Cleared, Enough,
+  Speeds-under as Speeds_under }
   ;
 ghost { from Rattle.motion.specs.Sides use rates as rates_as, Ranged, Ranging, Among };
 ghost
   { from Rattle.motion.specs.Sides use v-low as v_low, a-low as a_low, Nearly, Speed-allowed as Speed_allowed,
   Stoppable, blamed as blamed_as }
   ;
-ghost { from Rattle.motion.specs use Finite, Limit };
+ghost { from Rattle.motion.specs use Finite, Limit, value };
+ghost { from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 #[total] pub(crate) fn matches(hi: u64, lo: u64) -> bool
   ensures { result ≡ matches_as hi lo }
@@ -1053,6 +1055,10 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
   × (result.1 < 9223372036854775808) }
   ensures steps { work.new ≤ work.old + 28000 }
   ensures grows { work.old ≤ work.new }
+#[total] pub(crate) fn enough(own: u64, u: u64, a: u64, j: u64) -> u64
+  ensures
+    { own < 9223372036854775808 → specs.Positive (2 // (2 ^ 0) ⊠ value j) → Enough (left_as u a j) (2 // (2 ^ 0) ⊠
+  value j) own result }
 #[total] pub(crate) fn speeds(input: &Input) ->(u64, u64)
   requires { Ranged input.now }
   ensures { Speeds_under input.now result }
@@ -3752,10 +3758,6 @@ Modest x =
   IsFinite x
   × (𝟘 ≤ val x)
   × (val x ≤ nat (2 ^ 100))
-abbrev pub Fair : Float → Type 0
-Fair x =
-  IsFinite x
-  × (size (val x) ≤ nat (2 ^ 200))
 abbrev pub Ordinary : Float → Type 0
 Ordinary x =
   IsFinite x
@@ -3862,18 +3864,19 @@ Rate-raised l b m =
   (l ≤ m)
   × ((m ≡ l)
   ⊎ (m ≡ size b))
-abbrev pub A-bit : (R y x : ℚ) → Type 0
-A-bit R y x =
-  y ≤ x + (1 // (2 ^ 46)) * R
-abbrev pub Speed-raised-up : (l other u b : ℚ) → (j : Float) → ℚ → Type 0
-Speed-raised-up l other u b j m =
-  let R =
-  l + other + size u + m in
+abbrev pub settled-speed : (u b j : ℚ) → ℚ
+settled-speed u b j =
+  nat 2 * (j * u) + b * size b
+abbrev pub Speed-raised-up : (l u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised-up l u b j m =
+  let left =
+  settled-speed u b (val j) in
   (l ≤ m)
-  × (A-bit R m l
-  ⊎ (A-bit R m u
+  × ((m ≡ l)
+  ⊎ ((m ≡ u)
   ⊎ (IsFinite j
-  × A-bit (nat 2 * (val j * R)) (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
+  × (nat 2 * (val j * l) < left)
+  × (nat 2 * (val j * m) ≤ left + (1 // (2 ^ 46)) * left))))
 abbrev pub Rate-raised-up : (l b m : ℚ) → Type 0
 Rate-raised-up l b m =
   (l ≤ m)
@@ -3888,33 +3891,30 @@ Holds-start s m =
   let j =
   val m.j_max in
   let left =
-  nat 2 * (j * val s.v) + val s.a * size (val s.a) in
-  let R =
-  nat 2 * (j * (up + down)) in
+  settled-speed (val s.v) (val s.a) j in
   (val s.v ≤ up)
   × (𝟘 - val s.v ≤ down)
-  × (IsFinite m.j_max → A-bit R left (nat 2 * (j * up))
-  × A-bit R (𝟘 - left) (nat 2 * (j * down)))
+  × (IsFinite m.j_max → (left ≤ nat 2 * (j * up))
+  × (𝟘 - left ≤ nat 2 * (j * down)))
 abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Limits → Type 0
 Sided-raised s l m =
-  let up =
-  val l.v_max in
-  let down =
-  𝟘 - val l.v_min in
-  Speed-raised-up up down (val s.v) (val s.a) l.j_max (val m.v_max)
-  × Speed-raised-up down up (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
+  Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max)
+  × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
   × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max)
   × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
   × (m.j_max ≡ l.j_max)
   × Holds-start s m
-abbrev pub Lifted-to : (x y l lost r : ℚ) → Type 0
-Lifted-to x y l lost r =
-  let e =
-  (34 // (2 ^ 52)) * r in
-  (r ≤ l + e)
-  ⊎ ((r ≤ x + e)
-  ⊎ ((r ≤ y + lost + e)
-  × (y ≤ r + e)))
+abbrev pub Lifted-to : (share u b l j r : ℚ) → Type 0
+Lifted-to share u b l j r =
+  let left =
+  settled-speed u b j in
+  (l ≤ r)
+  × (u ≤ r)
+  × (left ≤ nat 2 * (j * r))
+  × ((r ≡ l)
+  ⊎ ((r ≡ u)
+  ⊎ ((nat 2 * (j * l) < left)
+  × (nat 2 * (j * r) ≤ left + share * left))))
 abbrev pub Serves-both : one_check-Limits → Type 0
 Serves-both l =
   Limit l.v_max
@@ -4364,6 +4364,15 @@ Cleared t y a m cur r =
   × (value (r - 1) ⊠ y ≺ t))
   ⊎ ((¬ (Past t y a m cur))
   × (r ≡ cur))
+abbrev pub Enough : (t y : ℚ) → (own r : ℕ) → Type 0
+Enough t y own r =
+  ((t ≼ value own ⊠ y)
+  × (r ≡ own))
+  ⊎ ((value own ⊠ y ≺ t)
+  × (0 < r)
+  × (r ≤ infinity)
+  × (value (r - 1) ⊠ y ≺ t)
+  × (r < infinity → t ≼ value r ⊠ y))
 abbrev pub Speeds-under : input-Input → ℕ
   × ℕ → Type 0
 Speeds-under i s =

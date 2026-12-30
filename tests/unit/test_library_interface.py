@@ -1083,6 +1083,19 @@ class Wrapper(unittest.TestCase):
             still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
             self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
 
+    def test_a_limit_takes_nothing_of_the_other_direction(self):
+        """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""
+        slow = motion.Joint((0., 0., 0.), (1e-4, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+        for v, a in ((1 + 1e-7, 0.), (0.875 + 1e-8, 0.5)):
+            past = motion.Joint((0., v, a), (50., 0., 0.), 1., 1., 1., v_min=-1e6, a_min=-1.)
+            with self.subTest(v=v):
+                kept = motion.plan_joints([slow, past])[0]
+                self.assertLessEqual(max(kept.sample(kept.duration * i / 1000).v for i in range(1001)), 1e-6 * (1 + 1e-12))
+        for v in (1.0005e-6, 1e-5, 8e-4):
+            with self.subTest(v=v):
+                past = motion.plan((0., v, 0.), (1e-3, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+                self.assertLessEqual(max(past.sample(past.duration * i / 1000).v for i in range(1001)), v * (1 + 1e-12))
+
     def test_errors_say_what_is_wrong(self):
         with self.assertRaisesRegex(motion.InvalidInput, r"^v_max is not in .*: -1\.0$"):
             self.plan(v_max=-1)
