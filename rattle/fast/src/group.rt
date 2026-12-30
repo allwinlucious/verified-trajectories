@@ -190,7 +190,7 @@ fn apart<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
         return None;
     }
     let q = moved(time, cap, &m, true);
-    if strays(s, &t, time, span, &q) == 0 { Some(q) } else { None }
+    if strays(s, &t, time, span, &q, 0.0) == 0 { Some(q) } else { None }
 }
 
 /// The joint's own fastest motion.
@@ -208,7 +208,7 @@ fn alone<level l>(k: &Known, time: f64, span: f64) -> Option<Move>
     let cap = max(max(r.p, r.z), max(k.s.a0.abs(), k.s.af.abs()));
     let r = turned(k.v.back, &if k.at.ends == 2 { r } else { settled(&k.v, span, &r) });
     let q = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
-    if strays_alone(&k.s, &k.v, time, span, &q) == 0 { Some(q) } else { None }
+    if strays_alone(&k.s, &k.v, time, span, &q, 0.0) == 0 { Some(q) } else { None }
 }
 
 /// The mix of the two furthest motions of the time.
@@ -223,7 +223,7 @@ fn mixed<level l>(s: &Sums, t: &Task, time: f64, span: f64, cap: f64, m: &Mix, c
     }
 {
     let q = moved(time, cap, m, false);
-    let broken = if closely { strays_closely(s, t, time, span, &q) } else { strays(s, t, time, span, &q) };
+    let broken = if closely { strays_closely(s, t, time, span, &q, 0.0) } else { strays(s, t, time, span, &q, 0.0) };
     if broken == 0 { Some(q) } else { None }
 }
 
@@ -398,10 +398,10 @@ fn first_guess(s: &Sums, v: &View, at: &Stretch) -> (Root, f64) {
 /// Whether this motion takes the joint to its target in the time, as one of the checks says. That of a joint at rest, or of one that goes
 /// on at its speed, is put in its place.
 #[total]
-pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move) -> bool
+pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move, own: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Paced-to s.now time }
-    ensures drives { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' s.now → specs.Drives time q' q.new }
+    requires { specs.Paced-to s.now time × specs.Own own }
+    ensures drives { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' s.now → specs.Drives-own own time q' q.new }
 {
     let span = spanned(s, time);
     if rests(s) || coasts(s) && glides(s, time, span) {
@@ -409,13 +409,13 @@ pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move) -> bool
         return true;
     }
     if q.kinds == 2 {
-        return strays_alone(s, &view(s, q.mix == 0.0), time, span, q) == 0;
+        return strays_alone(s, &view(s, q.mix == 0.0), time, span, q, own) == 0;
     }
     if q.apart != 0 {
-        return strays(s, &middle(s, span), time, span, q) == 0;
+        return strays(s, &middle(s, span), time, span, q, own) == 0;
     }
     let t = whole(s, span);
-    strays(s, &t, time, span, q) == 0 || strays_closely(s, &t, time, span, q) == 0
+    strays(s, &t, time, span, q, own) == 0 || strays_closely(s, &t, time, span, q, own) == 0
 }
 
 /// Which clauses a joint of a group breaks, for the tests.
@@ -437,10 +437,10 @@ pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32 {
     let t = if q.apart != 0 { middle(&s, span) } else { whole(&s, span) };
     lasts
         | if q.kinds == 2 {
-            strays_alone(&s, &view(&s, q.mix == 0.0), q.time, span, q)
+            strays_alone(&s, &view(&s, q.mix == 0.0), q.time, span, q, 0.0)
         } else if q.apart != 0 {
-            strays(&s, &t, q.time, span, q)
+            strays(&s, &t, q.time, span, q, 0.0)
         } else {
-            strays(&s, &t, q.time, span, q) & strays_closely(&s, &t, q.time, span, q)
+            strays(&s, &t, q.time, span, q, 0.0) & strays_closely(&s, &t, q.time, span, q, 0.0)
         }
 }

@@ -260,8 +260,8 @@ fn change_by(x: f64, cap: f64) -> (f64, f64) {
 const AIM: f64 = 0.86;
 const HIGH: f64 = 0.92;
 
-/// The errors that an answer may have, of which the search counts a share. Where more than that counts against one, it is more by as little as
-/// an answer can be proved with.
+/// The errors that an answer may have, of which the search counts a share: never below those that count against an answer (`counts`) and a little
+/// more, since such an answer is proved with the errors of the joint itself.
 #[inline(always)]
 #[total]
 fn allowed(q: &Seen, span: f64, left: f64) -> (f64, f64) {
@@ -269,7 +269,7 @@ fn allowed(q: &Seen, span: f64, left: f64) -> (f64, f64) {
     if q.counts < 0.0 {
         return (may, pace);
     }
-    let up = |x: f64| min(max(x, 1.306 * q.counts), 1.01 * x);
+    let up = |x: f64| max(x, 1.3 * q.counts);
     (up(may), up(pace))
 }
 
@@ -448,30 +448,30 @@ fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64
 
 /// The change of the acceleration alone.
 #[total]
-fn ramp<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
+fn ramp<level l>(s: &Sums, time: f64, span: f64, own: f64) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Paced-at s.now time span }
-    ensures drives { (m : _) → result ≡ Some m → specs.Rides-by s.now time span m }
+    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Paced-at s.now time span × specs.Own own }
+    ensures drives { (m : _) → result ≡ Some m → specs.Rides-own s.now time span own m }
 {
     let v = view(s, s.a0 < s.af);
     let row = turned(v.back, &Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 });
     let q = Move { time, cap: max(s.a0.abs(), s.af.abs()), mix: if v.down { 0.0 } else { 1.0 }, low: row, high: row, apart: 0, kinds: 2 };
-    if strays_alone(s, &v, time, span, &q) == 0 { Some(q) } else { None }
+    if strays_alone(s, &v, time, span, &q, own) == 0 { Some(q) } else { None }
 }
 
 /// The motion next to an opening: of the two furthest ones that end with the errors that the search counts, the mix that gets to the target.
 #[total]
-pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
+pub fn edge<level l>(s: &Sums, q: &Seen, time: f64, own: f64) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Ready q.now }
-    ensures drives { (m : _) → result ≡ Some m → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q m }
+    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Ready q.now × specs.Own own }
+    ensures drives { (m : _) → result ≡ Some m → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives-own own time q m }
 {
     let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
     let mix = if up.over <= 0.0 { 1.0 } else if down.over <= 0.0 { 0.0 } else { down.over / (up.over + down.over) };
     let span = spanned(s, time);
     let long = span + s.a0.abs() + s.af.abs();
     if span <= (s.a0 - s.af).abs() * 1.0000000000001 {
-        if let Some(q) = ramp(s, time, span) {
+        if let Some(q) = ramp(s, time, span, own) {
             return Some(q);
         }
     }
@@ -482,7 +482,7 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
     let (high, low) = (within(&up.row, 1.0), within(&down.row, -1.0));
     let cap = max(max(max(high.p, high.z), max(low.p, low.z)), max(s.a0.abs(), s.af.abs()));
     let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
-    if strays_closely(s, &whole(s, span), time, span, &q) == 0 {
+    if strays_closely(s, &whole(s, span), time, span, &q, own) == 0 {
         return Some(q);
     }
     if (mix != 1.0) & (mix != 0.0) {
@@ -490,7 +490,7 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
     }
     let one = if mix == 1.0 { high } else { low };
     let q = Move { low: one, high: one, kinds: 2, ..q };
-    if strays_alone(s, &view(s, mix == 0.0), time, span, &q) == 0 { Some(q) } else { None }
+    if strays_alone(s, &view(s, mix == 0.0), time, span, &q, own) == 0 { Some(q) } else { None }
 }
 
 
@@ -1250,10 +1250,10 @@ impl<level l> Checks<l> for Near where l >= 1 {
         if arrives_in(&self.s, time, &mut q) {
             return Some(q);
         }
-        if let Some(q) = edge(&self.s, &self.q, time) {
+        if let Some(q) = edge(&self.s, &self.q, time, 0.0) {
             return Some(q);
         }
         q = some(&self.s, time).unwrap_or(q);
-        if lands(&self.s, time, &mut q) { Some(q) } else { None }
+        if lands(&self.s, time, &mut q, 0.0) { Some(q) } else { None }
     }
 }
