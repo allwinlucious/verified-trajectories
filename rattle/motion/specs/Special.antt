@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, eqb,
 from RattleGenerated.Prelude use Bool
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    Limit, Speeding, Toward, Unless-infinite, Within, a-limit, a-start, a-target, change, displacement, frozen, infinity, mag, one, sign-bit, v-start, v-target, value, zero?
+    Limit, Relaxed, Speeding, Toward, Unless-infinite, Within, a-limit, a-start, a-target, change, displacement, frozen, infinity, mag, one, sign-bit, v-start, v-target, value, zero?
 from Rattle.motion.specs.Rules use HoldsEven, unlimited
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, sample-Trajectory
@@ -46,9 +46,14 @@ steady-on i v t = record {
 abbrev pub carried : input-Input → ℚ
 carried i = value (bent i)
 
+-- The state x and the target y are within the limit l, or, where x is past it by at most 10⁻¹² of it, within x: a joint that goes on as it is may be
+-- handed back a state that rounding took past a limit.
+abbrev pub Both-within : ℕ → ℕ → ℕ → Type 0
+Both-within x y l = Unless-infinite l ((r : ℕ) × Relaxed x l r × Within x r × Within y r)
+
 abbrev pub Placed-at : input-Control → input-Input → ℚ → Type 0
 Placed-at Position i T =
-    Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.current.v) (to_bits i.limits.v_max) × Within (to_bits i.target.v) (to_bits i.limits.v_max))
+    Both-within (to_bits i.current.v) (to_bits i.target.v) (to_bits i.limits.v_max)
     × (v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i)
 Placed-at Velocity i T = ⊤
 
@@ -57,7 +62,7 @@ Placed-at Velocity i T = ⊤
 abbrev pub Going : input-Input → ℚ → Type 0
 Going i T =
     (Q0 ≼ T) × (unlimited i ≡ false → a-start i ≡ a-target i)
-    × Unless-infinite (to_bits i.limits.a_max) (Within (bent i) (to_bits i.limits.a_max))
+    × Both-within (bent i) (bent i) (to_bits i.limits.a_max)
     × (v-start i ⊞ carried i ⊠ T ≡ v-target i) × Placed-at i.control i T
     × (i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true → T ≡ Q0)
 
@@ -65,10 +70,8 @@ Going i T =
 abbrev pub Stays : input-Input → Type 0
 Stays i =
     (unlimited i ≡ false → a-start i ≡ a-target i)
-    × Unless-infinite (to_bits i.limits.a_max) (Within (bent i) (to_bits i.limits.a_max))
-    × (i.control ≡ Position →
-        Unless-infinite (to_bits i.limits.v_max)
-          (Within (to_bits i.current.v) (to_bits i.limits.v_max) × Within (to_bits i.target.v) (to_bits i.limits.v_max)))
+    × Both-within (bent i) (bent i) (to_bits i.limits.a_max)
+    × (i.control ≡ Position → Both-within (to_bits i.current.v) (to_bits i.target.v) (to_bits i.limits.v_max))
 
 -- The way that has to be gone: by velocity none.
 abbrev pub to-go : input-Control → input-Input → ℚ
