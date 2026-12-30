@@ -23,6 +23,7 @@ Newest first:
 
 | Date | Step |
 |---|---|
+| 2026-12-30 | **No goal of the library is open any more, over the one planner.** Every crate is built with all its proofs, with the search of today. The last clause is that a stop has one answer: it is proved from an acceleration within its limits, also for limits per direction ([`Once.antt`](../rattle/outside/proofs/Once.antt)); without a jerk limit, and from an acceleration past its limit, it is tested only. |
 | 2026-12-30 | **A joint that has come back to its limits is seen to be within them without exact numbers.** An acceleration that leads away from a limit leaves less of the speed, so the quick check of a request asks only for the way that counts, proved ([`outward`](../rattle/motion/src/reason.rt)). Seven joints of which one starts outside its limits: 7.1 to 6.4 µs, two: 4.7 to 3.9 µs. The answers are the same to the last bit. |
 | 2026-12-30 | **A group from rest to rest takes 3.6 µs for seven joints and 1.0 µs for two.** Whether the difference of the two positions is near the exact one was worked out with exact numbers for each joint; a rounded difference always is, proved ([`near`](../rattle/motion/src/axes.rt)). It took a quarter of the plan. The answers are the same to the last bit. |
 | 2026-12-30 | **A stop from an acceleration within its limits has one answer, proved** ([`OneStop.antt`](../rattle/outside/lemmas/OneStop.antt)): the contract of `stop` admits no second one, also for limits per direction, so the same request gives the same bits. |
