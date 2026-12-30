@@ -1,0 +1,163 @@
+-- Every motion of a group keeps what `Keeps-shared` says for its joint.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Group use Widened
+from Rattle.fast.specs.Clause use Window
+from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Smooth, Uneven, Mixed-Drives, Mixed-Wants, Raised-joint
+from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.types use mixed-Either, plain-Joint
+from Rattle.group_motion.specs use Arrives, asking, Coasted, Evenly, Evens, inert, last, Left, level, Motions, On-time, planned, placed, ramps, Said-as, Sees, start, Taken
+from Rattle.group_motion.specs.Lemmas.Taken use coasts-of, level-some, not-true, ruled-of, sided-of, even-ramp
+from Rattle.group_motion.specs.Lines use is-placed
+from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Sides-shared, Speeds
+from Rattle.joint_modes.specs.Lemmas.AtOneRate use glide-rates, ramp-rates
+from Rattle.joint_modes.specs.Lemmas.Coast use coasted-rates, coasted-speeds, serves-jerk
+from Rattle.joint_modes.specs.Lemmas.Planned use Beside-of, Bounded-as, control-of, Ended, ended-of, even-planned, lows-some, Lasting, placed-by, sided-planned, target-of
+from Rattle.joint_modes.specs.Lemmas.Slower use within-room
+from Rattle.joint_modes.types use Shared
+from Rattle.motion.specs use a-limit, a-target, extended, frozen, infinity, j-limit, over, p-target, Size, v-limit, v-target, value, Zero
+from Rattle.motion.specs.Rules use HoldsEven, HoldsFor, Jumping, unlimited
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.specs.Lemmas.Calm use served-low, target-in, v-low as v-low-of
+from Rattle.motion.specs.Lemmas.Kinds use none-of
+from Rattle.motion.specs.Lemmas.Words use zero-of, zero-word
+from Rattle.shared_motion.specs.Lemmas.JerkLimit use constant-keeps
+from RattleFloats.Ieee use binary64
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.Raise use a-even, limit-range, Rooms, v-even
+from Rattle.motion.specs.Lemmas.Uneven use Lows
+from Rattle.motion.specs.Seen use Unit, Worded
+from Rattle.motion.specs.Sides use a-room, HoldsSided, sided, v-room
+from Rattle.motion.types use AccelerationLimit, input-Control, input-Input, JerkLimit, Position, TargetNotHeld, Velocity
+from Rattle.pairs.specs use exact, Pair, part
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use ◌≤◌ as ◌≤ₙ◌, Bool, cond, eqb, false, List, not, Some, [], true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌, ◌&&◌, ◌||◌
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev Glides : input-Input → ℕ → sample-Shared → Bool × ℕ → Type 0
+Glides i d m l = S.Levelled 4 d S.ONE l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0
+
+abbrev Pulls : input-Input → ℕ → sample-Shared → Bool × ℕ → Type 0
+Pulls i d m l = S.Levelled 3 d S.ONE l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0
+
+ramp-is : (j a : Bool) → cond j a false ≡ true → (j ≡ true) × (a ≡ true)
+ramp-is true a h = (refl, h)
+ramp-is false a h = absurd (false≢true h)
+
+second-true : (p a : Bool) → p ≡ true → (not p || a) ≡ true → a ≡ true
+second-true p a h k = grind_qf only (h, k)
+
+word-is-of : (m n : ℕ) → eqb m n ≡ true → m ≡ n
+word-is-of m n h = grind_qf only h
+
+-- ---- A joint that is planned
+
+-- The answer q for the joint a, and what the planner was asked for it.
+abbrev pub Known : (u r : ℚ) (t : ℕ) → input-Input × Pair → plain-Joint × mixed-Either → Type 1
+Known u r t a (y, e) =
+    (full : Bool) × (x : plain-Joint) × (k k' : Kind) × (W : Window) × (T : _) × (s : ℚ) × Sees full a.0 r s x × Worded x.limits × ((y ≡ x) ⊎ Raised-joint x y)
+    × Mixed-Wants x k × Mixed-Wants y k' × Mixed-Drives W T k' e × ((d : ℕ) → Left a.1 t d → Lasting u d T)
+
+kept-by : (i : input-Input) (m : sample-Shared) → S.Formed m → Bounded-as i m → Ended i m → (i.control ≡ Position → Rooms i × Size (v-target i) (v-room i)) → Keeps-shared i m
+kept-by i m formed (pulled, sped, sides, jerks) (at, af, vf, four) room =
+    (formed, pulled, (λ p. let is = control-of i.control true (placed-by i.control p) in (sped p, (room is).0.0, (room is).1, (at p).0, (at p).1)), af, vf, (λ k. absurd (four k)), sides, jerks)
+
+-- Without a jerk limit the target has no acceleration.
+at-rest : (i : input-Input) → Fit i → Taken i → inert i ≡ false → unlimited i ≡ true → value 0 ≡ a-target i
+at-rest i fit taken moves free = elim (which (sided i)) [
+    | inl uneven ↦
+      let range = limit-range _ ((sided-of i taken uneven).2 JerkLimit) in
+      absurd (false≢true (sym (differ _ _ (λ e. omega only (e, range))) ∙ free))
+    | inr even ↦
+      let rules : Keeps-rules i = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken moves).0 s) in
+      zero-word ∙ sym (zero-of _ (to_bits-lt binary64 _ fit.5) (none (extended i) (rules TargetNotHeld)))
+  ]
+  where
+    none : (b : Bool) → HoldsFor b i TargetNotHeld → Zero (to_bits i.target.a)
+    none true h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) free h
+    none false h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) free h
+
+planned-kept : (i : input-Input) (w : Pair) (u r : ℚ) (t d : ℕ) (q : plain-Joint × mixed-Either) (m : sample-Shared) → Fit i → Lows i → Taken i → planned i ≡ true → Unit u r → u ≤ nat 1
+    → Known u r t (i, w) q → Left w t d → Said-as u r i d q m → S.Formed m → Keeps-shared i m
+planned-kept i w u r t d (y, e) m fit lows taken plans unit u1 (full, x, k, k', W, T, s, sees, worded, beside, wants, wants', drives, lasts) left said formed =
+    kept-by i m formed (elim (which (sided i)) [
+        | inl uneven ↦ sided-planned full i d x k' W T e m u r s fit lows taken uneven unit u1 sees worded (subst (λ y. Mixed-Wants y k') (same uneven) wants') drives (lasts d left)
+              (subst (λ y. Said-as u r i d (y, e) m) (same uneven) said) formed
+        | inr even ↦ even-planned full i d x y k k' W T e m u r s fit taken plans even unit u1 sees worded near wants wants' drives (lasts d left) said formed
+      ]) (ended-of i u r d y e m (λ there plain. at-rest i fit taken moves (ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) (sym there) ∙ plain)) said)
+      (λ is. within-room i is (target-of i fit taken moves is))
+  where
+    moves : inert i ≡ false
+    moves = (none-of _ _ (not-true _ plans)).0
+    near : Beside-of x y
+    near = elim beside [ | inl is ↦ inl is | inr (inl (wide, _)) ↦ inr wide | inr (inr (_, is)) ↦ inl is ]
+    -- Limits per direction are not raised with those of the others.
+    same : sided i ≡ true → y ≡ x
+    same uneven = elim beside [
+        | inl is ↦ is
+        | inr (inr (_, is)) ↦ is
+        | inr (inl (_, inr (none, _))) ↦ absurd (lows-some full i r s x uneven sees (lin none (reify atom) unfold follows in tt))
+        | inr (inl (_, inl equal)) ↦ absurd (unequal k wants equal)
+      ]
+      where
+        unequal : (k : Kind) → Mixed-Wants x k → Equal-limits x.limits → ⊥
+        unequal (Jerky q) (_, wants) _ = lows-some full i r s x uneven sees (lin wants.2.5 (reify atom) unfold follows in tt)
+        unequal (Smooth q) (_, wants) _ = lows-some full i r s x uneven sees (lin wants.2.2.0.1 (reify atom) unfold follows in tt)
+        unequal (Uneven q l) wants equal = wants.4 equal
+        unequal (Leaning q) wants equal = wants.5 equal
+
+-- ---- A joint that goes on as it is
+
+coasting-kept : (i : input-Input) (d : ℕ) (m : sample-Shared) → Taken i → inert i ≡ true → d ≤ₙ last → Arrives d i → Coasted i d m → Keeps-shared i m
+coasting-kept i d m taken still short arrives h =
+    let even : sided i ≡ false = elim (which (sided i)) [ | inl uneven ↦ absurd (false≢true (sym (sided-of i taken uneven).0 ∙ still)) | inr even ↦ even ] in
+    let formed = h.6 in
+    (formed, subst (Accelerates (Shared m)) (a-even i even) (coasted-rates i d m h),
+     (λ p.
+       let there = placed-by i.control p in
+       let (speeds, V0, goal) = coasted-speeds i d m short there arrives h in
+       (subst (Speeds (Shared m)) (v-even i even) speeds, subst (λ r. 𝟘 ≤ r) (v-even i even) (lin V0 (reify atom) unfold follows in tt), subst (Size (v-target i)) (v-even i even) goal,
+        h.4 ∙ there, ap value (h.1.3 ∙ ap (λ b. cond b (to_bits i.target.p) 0) there))),
+     ap value h.1.5, ap value h.1.4, (λ four. absurd (omega only (four, h.3.1))), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
+     λ _.
+       let J0 = served-low _ h.0.0.0.4 (serves-jerk i h.0.0) in
+       constant-keeps d (to_bits i.current.p) (to_bits i.current.v) (start i) m _ h.5 h.2 (total _ _ formed.9) (lin J0 (reify atom) unfold follows in tt))
+
+-- ---- A joint at one rate
+
+even-kept : (i : input-Input) (d : ℕ) (m : sample-Shared) → Fit i → Taken i → inert i ≡ false → ramps i ≡ true → 𝟘 ≤ value d → S.Formed m → Evenly i d m → Keeps-shared i m
+even-kept i d m fit taken moves ramp d0 formed h =
+    let even = even-ramp i taken ramp in
+    let rules : Keeps-rules i = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken moves).0 s) in
+    let A0 : 𝟘 ≤ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (rules AccelerationLimit) in
+    let (free, wide) = ramp-is (eqb (to_bits i.limits.j_max) infinity) _ ramp in
+    let rest = at-rest i fit taken moves free in
+    let jerks : eqb (to_bits i.limits.j_max) infinity ≡ false → S.Jerks-shared m (over 1 (10 ^ 12) (j-limit i)) = λ some. absurd (false≢true (sym some ∙ free)) in
+    elim (which (placed i)) [
+      | inl there ↦
+        let is = control-of i.control true there in
+        let V0 = v-low-of i fit rules is in
+        let thawed : frozen i ≡ false = (none-of _ _ moves).0 in
+        let goal = target-in i fit rules thawed is in
+        let (pulled, sped) = glide-rates i d m there d0 A0 V0 (lin (goal.0 & V0) (reify atom) unfold follows in tt, lin (goal.1 & V0) (reify atom) unfold follows in tt) formed h in
+        let (levelled, ends) = subst (λ b. cond b (Glides i d m (h.1.0, h.1.1)) (Pulls i d m (h.1.0, h.1.1))) there h.1.6 in
+        let (room, size) = within-room i is (target-of i fit taken moves is) in
+        (formed, subst (Accelerates (Shared m)) (a-even i even) pulled,
+         (λ _. (subst (Speeds (Shared m)) (v-even i even) sped, room.0, size, ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) levelled.0, ap value ends.3)),
+         ap value ends.5 ∙ rest, ap value ends.4,
+         (λ _. (word-is-of _ _ (second-true (placed i) _ there wide), word-is-of _ _ free)), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
+      | inr moving ↦
+        let (levelled, ends) = subst (λ b. cond b (Glides i d m (h.1.0, h.1.1)) (Pulls i d m (h.1.0, h.1.1))) moving h.1.6 in
+        (formed, subst (Accelerates (Shared m)) (a-even i even) (ramp-rates i d m moving d0 A0 formed h), (λ p. absurd (false≢true (sym moving ∙ placed-by i.control p))),
+         ap value ends.5 ∙ rest, ap value ends.4, (λ four. absurd (omega only (levelled.0, four))), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
+    ]
