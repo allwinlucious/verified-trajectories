@@ -1,0 +1,367 @@
+-- The least stop with each of its lengths rounded down, in exact numbers. All of it is in the direction in which the joint is pushed first, and
+-- times the jerk limit: a is the acceleration at the start, p the peak that is asked for, q the one that is reached, z0, z1 and z2 are the lengths,
+-- and x is a² less twice the speed. σ is what a length may lose beside its 2⁻⁵²: the least number of binary64.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.motion.specs use Size
+from Rattle.motion.specs.Lemmas.Floats use from-abs
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use abs, ℚ, nat, 𝟘, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+
+abbrev pub E : ℚ
+E = 1 // (2 ^ 52)
+
+-- l is m, rounded down.
+abbrev pub Down : (l m σ : ℚ) → Type 0
+Down l m σ = (𝟘 ≤ l) × (l ≤ m) × (m ≤ l + E * l + σ)
+
+pub square : (x : ℚ) → 𝟘 ≤ x * x
+square x = elim (≤_dec 𝟘 x) [
+    | inl up ↦ lin (up ✕ up) (reify atom) unfold follows in tt
+    | inr low ↦ let g : 𝟘 ≤ neg x = lin (total _ _ low) (reify atom) unfold follows in tt in lin (g ✕ g) (reify atom) unfold follows in tt
+  ]
+
+-- A trace s next to y costs next to nothing beside E y².
+pub beside : (y s : ℚ) → 𝟘 ≤ s → s ≤ 1 // (2 ^ 200) → nat 2 * y * s ≤ E * (y * y) + (1 // (2 ^ 100)) * s
+beside y s s0 small =
+    let gap : 𝟘 ≤ (1 // (2 ^ 200)) - s = lin small (reify atom) unfold follows in tt in
+    lin (square ((1 // (2 ^ 26)) * y - nat (2 ^ 26) * s) & s0 ✕ gap & s0) (reify atom) unfold follows in tt
+
+-- What is as small as the rounding of b has a square next to nothing.
+minor : (y b σ : ℚ) → 𝟘 ≤ σ → σ ≤ 1 // (2 ^ 200) → 𝟘 ≤ y → 𝟘 ≤ b → y ≤ nat 2 * E * b + nat 2 * σ → y * y ≤ E * (b * b) + σ
+minor y b σ σ0 faint y0 b0 h =
+    let room : 𝟘 ≤ nat 2 * E * b + nat 2 * σ - y = lin h (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ (1 // (2 ^ 200)) - σ = lin faint (reify atom) unfold follows in tt in
+    lin (room ✕ y0 & room ✕ b0 & room ✕ σ0 & beside b σ σ0 faint & σ0 ✕ gap & σ0 & square b) (reify atom) unfold follows in tt
+
+mod _ (a p q z0 z2 A σ : ℚ) (σ0 : 𝟘 ≤ σ) (faint : σ ≤ 1 // (2 ^ 200)) (big : 1 // (2 ^ 20) ≤ A)
+      (p0 : 𝟘 ≤ p) (pA : p ≤ A) (first : Down z0 (p - a) σ) (q-is : q ≡ a + z0) where
+
+  pub reached : (a ≤ q) × (q ≤ p) × (p - q ≤ E * (p - a) + σ)
+  reached = (lin (q-is & first.0) (reify atom) unfold follows in tt, lin (q-is & first.1) (reify atom) unfold follows in tt,
+             lin (q-is & first.2 & first.1) (reify atom) unfold follows in tt)
+
+  -- Where the rounding of the first ramp is as large as the peak, it ends just below 0.
+  pub sunk : q ≤ 𝟘 → neg q ≤ E * neg a + σ
+  sunk low = lin (reached.2 & p0 & q-is & first.2 & low) (reify atom) unfold follows in tt
+
+  -- The square of the peak is that of p, but for this.
+  pub less : p * p - q * q ≤ nat 3 * E * (p * p) + E * (a * a) + nat 2 * p * σ
+  less =
+      let room : 𝟘 ≤ E * (p - a) + σ - (p - q) = lin reached.2 (reify atom) unfold follows in tt in
+      lin (square (p - q) & p0 ✕ room & square (p + a)) (reify atom) unfold follows in tt
+
+  pub under : 𝟘 ≤ q → q * q ≤ p * p
+  under q0 = let g : 𝟘 ≤ p - q = lin reached.1 (reify atom) unfold follows in tt in lin (g ✕ q0 & g ✕ p0) (reify atom) unfold follows in tt
+
+  -- ---- The last ramp
+
+  -- What the last ramp leaves of the peak.
+  abbrev pub Ramped : Type 0
+  Ramped = (𝟘 ≤ q → Down z2 q σ) × (q ≤ 𝟘 → z2 ≡ 𝟘)
+
+  pub left : Ramped → 𝟘 ≤ q → (𝟘 ≤ q - z2) × (q - z2 ≤ E * q + σ)
+  left r q0 = let d = r.0 q0 in (lin d.1 (reify atom) unfold follows in tt, lin (d.1 & d.2) (reify atom) unfold follows in tt)
+
+  pub left-square : Ramped → 𝟘 ≤ q → (q - z2) * (q - z2) ≤ E * (p * p) + σ
+  left-square r q0 =
+      let (l, h) = left r q0 in
+      let top : 𝟘 ≤ E * q + σ = lin (q0 & σ0) (reify atom) unfold follows in tt in
+      let room : 𝟘 ≤ E * q + σ - (q - z2) = lin h (reify atom) unfold follows in tt in
+      let gap : 𝟘 ≤ (1 // (2 ^ 200)) - σ = lin faint (reify atom) unfold follows in tt in
+      lin (room ✕ l & room ✕ top & beside q σ σ0 faint & σ0 ✕ gap & σ0 & under q0 & square q & square p) (reify atom) unfold follows in tt
+
+  mod _ (x z1 o : ℚ) (known : x ≤ o) (known' : a * a ≤ o) (ramped : Ramped) (pp : nat 2 * (p * p) ≤ x) where
+
+    abbrev pub last : ℚ
+    last = neg x + nat 2 * (q * q) + nat 2 * q * z1 - (q - z2) * (q - z2)
+
+    -- Without a hold p is the last number whose square is not too large: that of the next one, N, is.
+    abbrev pub Rooted : Type 0
+    Rooted = (z1 ≡ 𝟘) × ((N T : ℚ) × (x ≤ nat 2 * (N * N)) × (𝟘 ≤ N) × (N ≤ p + E * p + T) × (𝟘 ≤ T) × (T ≤ nat (2 ^ 20) * σ) × (T ≤ 1 // (2 ^ 200)))
+
+    pub rooted-most : Rooted → x ≤ nat 2 * (p * p) + nat 8 * E * (p * p) + (1 // (2 ^ 40)) * σ
+    rooted-most (_, (N, T, past, N0, near, T0, Tσ, Ts)) =
+        let room : 𝟘 ≤ p + E * p + T - N = lin near (reify atom) unfold follows in tt in
+        let gap : 𝟘 ≤ (1 // (2 ^ 200)) - T = lin Ts (reify atom) unfold follows in tt in
+        lin (past & room ✕ N0 & room ✕ p0 & room ✕ T0 & beside p T T0 Ts & T0 ✕ gap & T0 & Tσ & square p) (reify atom) unfold follows in tt
+
+    pub rooted-up : Rooted → 𝟘 ≤ q → (neg last ≤ nat 12 * E * o + nat 3 * σ) × (last ≤ 𝟘)
+    rooted-up r q0 =
+        (lin (rooted-most r & multiple q r.0 & less & left-square ramped q0 & beside p σ σ0 faint & pp & known & known' & σ0 & square p) (reify atom) unfold follows in tt,
+         lin (multiple q r.0 & under q0 & pp & square (q - z2)) (reify atom) unfold follows in tt)
+
+    -- The peak is then next to 0, and so is the speed that is left without the acceleration.
+    pub sunk-square : q ≤ 𝟘 → q * q ≤ E * (a * a) + σ
+    sunk-square low =
+        let up : 𝟘 ≤ neg q = lin low (reify atom) unfold follows in tt in
+        let a-low : 𝟘 ≤ neg a = lin (reached.0 & low) (reify atom) unfold follows in tt in
+        lin (minor (neg q) (neg a) σ σ0 faint up a-low (lin (sunk low & a-low & σ0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+    pub rooted-down : Rooted → q ≤ 𝟘 → (neg last ≤ nat 12 * E * o + nat 3 * σ) × (last ≤ nat 12 * E * o + nat 3 * σ)
+    rooted-down r low =
+        let none = ramped.1 low in
+        let a-low : 𝟘 ≤ neg a = lin (reached.0 & low) (reify atom) unfold follows in tt in
+        let pp-most : p * p ≤ E * (neg a * neg a) + σ = minor p (neg a) σ σ0 faint p0 a-low (lin (reached.2 & low & p0 & a-low & σ0) (reify atom) unfold follows in tt) in
+        (lin (rooted-most r & multiple q r.0 & multiple (q - z2) none & multiple q none & pp-most & square q & known' & σ0 & square a & square p) (reify atom) unfold follows in tt,
+         lin (multiple q r.0 & multiple (q - z2) none & multiple q none & sunk-square low & pp & square p & known' & σ0 & square a) (reify atom) unfold follows in tt)
+
+    -- ---- With a hold at the limit A, which is the peak: r is what the hold is computed with
+
+    abbrev pub Held : ℚ → Type 0
+    Held r = (p ≡ A) × (𝟘 ≤ z1) × (nat 2 * r * z1 ≤ x - nat 2 * (r * r)) × (x - nat 2 * (r * r) ≤ nat 2 * r * z1 + E * (nat 2 * r * z1) + nat 2 * r * σ)
+
+    -- A trace next to a peak that is not small.
+    pub trace : (r : ℚ) → 𝟘 ≤ r → A ≤ nat 2 * r → r * σ ≤ E * (r * r)
+    trace r r0 half =
+        let top : 𝟘 ≤ E * r - σ = lin (half & big & faint) (reify atom) unfold follows in tt in
+        lin (r0 ✕ top) (reify atom) unfold follows in tt
+
+    pub held-near : Held A → neg A ≤ a → (𝟘 ≤ q) × (A ≤ nat 2 * q) × (neg last ≤ nat 12 * E * o + nat 3 * σ) × (last ≤ 𝟘)
+    held-near (top, z0', most, least) near =
+        let back : p - q ≤ nat 2 * E * A + σ = lin (reached.2 & near & pA) (reify atom) unfold follows in tt in
+        let half : A ≤ nat 2 * q = lin (back & top & big & faint) (reify atom) unfold follows in tt in
+        let q0 : 𝟘 ≤ q = lin (half & big) (reify atom) unfold follows in tt in
+        let A0 : 𝟘 ≤ A = lin big (reify atom) unfold follows in tt in
+        let tr = trace A A0 (lin A0 (reify atom) unfold follows in tt) in
+        let back' : A - q ≤ nat 3 * E * A = lin (back & top & big & faint) (reify atom) unfold follows in tt in
+        let room : 𝟘 ≤ nat 3 * E * A - (A - q) = lin back' (reify atom) unfold follows in tt in
+        let lag : 𝟘 ≤ A - q = lin (reached.1 & top) (reify atom) unfold follows in tt in
+        let p-is : p * p ≡ A * A = lin (multiple p top & multiple A top) (reify atom) unfold follows in tt in
+        (q0, half,
+         lin (least & most & room ✕ z0' & room ✕ A0 & square (A - q) & tr & left-square ramped q0 & p-is & pp & known & σ0 & square A) (reify atom) unfold follows in tt,
+         lin (most & lag ✕ z0' & lag ✕ q0 & lag ✕ A0 & square (q - z2)) (reify atom) unfold follows in tt)
+
+    -- Where the first ramp is long next to the limit the hold is computed with the peak that is reached.
+    pub held-far : Held q → 𝟘 ≤ q → A ≤ nat 2 * q → (neg last ≤ nat 12 * E * o + nat 3 * σ) × (last ≤ 𝟘)
+    held-far (top, z0', most, least) q0 half =
+        (lin (least & most & trace q q0 half & left-square ramped q0 & under q0 & pp & known & σ0 & square q & square p) (reify atom) unfold follows in tt,
+         lin (most & square (q - z2)) (reify atom) unfold follows in tt)
+
+-- ---- Under equal limits, from a state within them: all that the stop promises
+
+in-abs : (x : ℚ) → Size x (abs x)
+in-abs x = from-abs x (abs x) (lin tt (reify atom) unfold follows in tt)
+
+abs-most : (x b : ℚ) → Size x b → abs x ≤ b
+abs-most x b h = elim (≤_dec 𝟘 x) [
+    | inl up ↦ lin (O.abs_of_nonneg ℚ_algebra x up & h.1) (reify atom) unfold follows in tt
+    | inr low ↦ lin (O.abs_of_nonpos ℚ_algebra x (total _ _ low) & h.0) (reify atom) unfold follows in tt
+  ]
+
+-- y is 2j times the speed at the start, and τ the least number of binary64.
+mod _ (a y j A V p q z0 z1 z2 τ : ℚ) (τ0 : 𝟘 ≤ τ) (τ-small : τ ≤ 1 // (2 ^ 300)) (j-low : 1 // (2 ^ 20) ≤ j) (j-high : j ≤ nat 1000000000)
+      (A-low : 1 // (2 ^ 20) ≤ A) (V-low : 1 // (2 ^ 20) ≤ V) (a-in : Size a A) (y-in : Size y (nat 2 * j * V))
+      (turn-up : 𝟘 ≤ a → y + a * a ≤ nat 2 * j * V) (turn-low : a ≤ 𝟘 → neg (nat 2 * j * V) ≤ y - a * a) (x0 : 𝟘 ≤ a * a - y)
+      (p0 : 𝟘 ≤ p) (pA : p ≤ A) (pp : nat 2 * (p * p) ≤ a * a - y) (first : Down z0 (p - a) (τ * j)) (q-is : q ≡ a + z0) where
+
+  abbrev pub σ : ℚ
+  σ = τ * j
+
+  pub σ0 : 𝟘 ≤ τ * j
+  σ0 = let g : 𝟘 ≤ j = lin j-low (reify atom) unfold follows in tt in lin (τ0 ✕ g) (reify atom) unfold follows in tt
+
+  pub σ-small : τ * j ≤ 1 // (2 ^ 200)
+  σ-small = let g : 𝟘 ≤ nat 1000000000 - j = lin j-high (reify atom) unfold follows in tt in lin (τ0 ✕ g & τ-small) (reify atom) unfold follows in tt
+
+  -- What the end may miss is stated by the size of the stop itself.
+  abbrev pub own : ℚ
+  own = abs y + a * a
+
+  pub own-most : own ≤ nat 6 * j * V
+  own-most =
+      let y-most : abs y ≤ nat 2 * j * V = abs-most y _ y-in in
+      elim (≤_dec 𝟘 a) [
+        | inl up ↦ lin (y-most & turn-up up & y-in.0) (reify atom) unfold follows in tt
+        | inr low ↦ lin (y-most & turn-low (total _ _ low) & y-in.1) (reify atom) unfold follows in tt
+      ]
+
+  abbrev pub Ends : ℚ → Type 0
+  Ends last = (neg last ≤ nat 12 * E * own + nat 3 * σ) × (last ≤ nat 12 * E * own + nat 3 * σ)
+
+  abbrev pub x : ℚ
+  x = a * a - y
+
+  pub x-own : x ≤ own
+  x-own = lin (in-abs y).0 (reify atom) unfold follows in tt
+
+  pub a-own : a * a ≤ own
+  a-own = lin ((in-abs y).0 & (in-abs y).1) (reify atom) unfold follows in tt
+
+  abbrev pub Last-ramp : Type 0
+  Last-ramp = Ramped a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is
+
+  abbrev pub Without : Type 0
+  Without = (z1 ≡ 𝟘) × ((N : ℚ) × (x ≤ nat 2 * (N * N)) × (𝟘 ≤ N) × (N ≤ p + E * p + τ))
+
+  abbrev pub With : Type 0
+  With = (p ≡ A) × (𝟘 ≤ z1) × (nat 2 * A * z1 ≤ x - nat 2 * (A * A)) × (x - nat 2 * (A * A) ≤ nat 2 * A * z1 + E * (nat 2 * A * z1) + nat 2 * A * σ)
+
+  mod _ (ramped : Last-ramp) (held : Without ⊎ With) where
+
+    abbrev pub rest : ℚ
+    rest = neg x + nat 2 * (q * q) + nat 2 * q * z1 - (q - z2) * (q - z2)
+
+    near-A : neg A ≤ a
+    near-A = a-in.0
+
+    without-root : Without → Rooted a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is x z1 own x-own a-own ramped pp
+    without-root (none, (N, past, N0, near)) =
+        let g : 𝟘 ≤ j - (1 // (2 ^ 20)) = lin j-low (reify atom) unfold follows in tt in
+        (none, (N, τ, past, N0, near, τ0, lin (τ0 ✕ g) (reify atom) unfold follows in tt, lin τ-small (reify atom) unfold follows in tt))
+
+    -- Where the peak is below 0 there is no hold.
+    pub sides : (𝟘 ≤ q) ⊎ ((q ≤ 𝟘) × (z1 ≡ 𝟘))
+    sides = elim held [
+        | inl w ↦ elim (≤_dec 𝟘 q) [ | inl up ↦ inl up | inr low ↦ inr (total _ _ low, w.0) ]
+        | inr w ↦ inl (held-near a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is x z1 own x-own a-own ramped pp w near-A).0
+      ]
+
+    pub ending : Ends rest
+    ending = elim held [
+        | inl w ↦
+          let r = without-root w in
+          elim (≤_dec 𝟘 q) [
+            | inl up ↦ let h = rooted-up a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is x z1 own x-own a-own ramped pp r up in
+                (h.0, lin (h.1 & own0 & σ0) (reify atom) unfold follows in tt)
+            | inr low ↦ rooted-down a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is x z1 own x-own a-own ramped pp r (total _ _ low)
+          ]
+        | inr w ↦ let h = held-near a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is x z1 own x-own a-own ramped pp w near-A in
+            (h.2, lin (h.3 & own0 & σ0) (reify atom) unfold follows in tt)
+      ]
+      where
+        own0 : 𝟘 ≤ own
+        own0 = lin (a-own & square a) (reify atom) unfold follows in tt
+
+    abbrev pub end : ℚ
+    end = q - z2
+
+    -- By its own size, by the limit, and never past it.
+    pub end-own : Size end (E * (abs a + abs q) + σ)
+    end-own = elim (≤_dec 𝟘 q) [
+        | inl up ↦ let h = left a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is ramped up in
+            (lin (h.0 & σ0 & (in-abs a).0 & (in-abs a).1 & (in-abs q).0 & (in-abs q).1) (reify atom) unfold follows in tt, lin (h.1 & (in-abs a).0 & (in-abs a).1 & (in-abs q).1) (reify atom) unfold follows in tt)
+        | inr low' ↦
+          let low = total _ _ low' in
+          let none = ramped.1 low in
+          (lin (sunk a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is low & none & (in-abs a).0 & (in-abs q).0 & (in-abs q).1) (reify atom) unfold follows in tt,
+           lin (low & none & σ0 & (in-abs a).0 & (in-abs a).1 & (in-abs q).0 & (in-abs q).1) (reify atom) unfold follows in tt)
+      ]
+
+    pub peak-in : Size q A
+    peak-in = let (up, down, _) = reached a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is in (lin (up & a-in.0) (reify atom) unfold follows in tt, lin (down & pA) (reify atom) unfold follows in tt)
+
+    pub end-most : Size end (nat 3 * E * A)
+    end-most =
+        let h = end-own in
+        let qa = abs-most q A peak-in in
+        let aa = abs-most a A a-in in
+        (lin (h.0 & qa & aa & σ-small & A-low) (reify atom) unfold follows in tt, lin (h.1 & qa & aa & σ-small & A-low) (reify atom) unfold follows in tt)
+
+    room : 𝟘 ≤ j * V - (1 // (2 ^ 20)) * j
+    room =
+        let g : 𝟘 ≤ V - (1 // (2 ^ 20)) = lin V-low (reify atom) unfold follows in tt in
+        let j0 : 𝟘 ≤ j = lin j-low (reify atom) unfold follows in tt in
+        lin (j0 ✕ g) (reify atom) unfold follows in tt
+
+    σ-less : σ ≤ (1 // (2 ^ 100)) * (j * V)
+    σ-less =
+        let j0 : 𝟘 ≤ j = lin j-low (reify atom) unfold follows in tt in
+        let g : 𝟘 ≤ (1 // (2 ^ 300)) - τ = lin τ-small (reify atom) unfold follows in tt in
+        lin (j0 ✕ g & room & j0) (reify atom) unfold follows in tt
+
+    pub rest-in : Size rest (j * V)
+    rest-in = (lin (ending.0 & own-most & σ-less & σ0) (reify atom) unfold follows in tt, lin (ending.1 & own-most & σ-less & σ0) (reify atom) unfold follows in tt)
+
+    pub rest-speed : Size rest (nat 72 * E * (j * V) + nat 3 * σ)
+    rest-speed = (lin (ending.0 & own-most) (reify atom) unfold follows in tt, lin (ending.1 & own-most) (reify atom) unfold follows in tt)
+
+    end-square : end * end ≤ (1 // 2) * (j * V)
+    end-square = elim (≤_dec 𝟘 q) [
+        | inl up ↦ lin (left-square a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is ramped up & pp & x-own & own-most & σ-less & σ0) (reify atom) unfold follows in tt
+        | inr low' ↦
+          let low = total _ _ low' in
+          let none = ramped.1 low in
+          lin (sunk-square a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is x z1 own x-own a-own ramped pp low & multiple (end + q) none & a-own & own-most & σ-less & σ0) (reify atom) unfold follows in tt
+      ]
+
+    -- The speed after the first ramp, after the hold and at the end, times 2j.
+    abbrev pub speed-1 : ℚ
+    speed-1 = y + z0 * (a + q)
+
+    abbrev pub speed-2 : ℚ
+    speed-2 = speed-1 + nat 2 * (q * z1)
+
+    abbrev pub speed-3 : ℚ
+    speed-3 = speed-2 + z2 * (q + end)
+
+    one-is : speed-1 ≡ neg x + q * q
+    one-is = lin (multiple (a + q) q-is) (reify atom) unfold follows in tt
+
+    pub speed-1-in : Size speed-1 (nat 2 * j * V)
+    speed-1-in =
+        let (up, down, _) = reached a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is in
+        (elim (≤_dec 𝟘 a) [
+           | inl a0 ↦
+             let g : 𝟘 ≤ q - a = lin up (reify atom) unfold follows in tt in
+             lin (one-is & y-in.0 & g ✕ g & g ✕ a0) (reify atom) unfold follows in tt
+           | inr low ↦ lin (one-is & turn-low (total _ _ low) & square q) (reify atom) unfold follows in tt
+         ],
+         elim (≤_dec 𝟘 q) [
+           | inl q0 ↦ lin (one-is & under a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is q0 & pp & x0 & y-in.0 & y-in.1) (reify atom) unfold follows in tt
+           | inr low ↦
+             let g : 𝟘 ≤ neg q = lin (total _ _ low) (reify atom) unfold follows in tt in
+             let h : 𝟘 ≤ q - a = lin up (reify atom) unfold follows in tt in
+             lin (one-is & y-in.1 & g ✕ h & h ✕ h & g ✕ g) (reify atom) unfold follows in tt
+         ])
+
+    three-is : speed-3 ≡ rest
+    three-is = lin (one-is) (reify atom) unfold follows in tt
+
+    pub speed-2-in : Size speed-2 (nat 2 * j * V)
+    speed-2-in = elim sides [
+        | inl q0 ↦
+          (elim held [
+             | inl w ↦ lin (speed-1-in.0 & multiple q w.0) (reify atom) unfold follows in tt
+             | inr w ↦ lin (speed-1-in.0 & q0 ✕ w.1) (reify atom) unfold follows in tt
+           ],
+           lin (three-is & rest-in.1 & end-square & square q & room & j-low) (reify atom) unfold follows in tt)
+        | inr (_, none) ↦ (lin (speed-1-in.0 & multiple q none) (reify atom) unfold follows in tt, lin (speed-1-in.1 & multiple q none) (reify atom) unfold follows in tt)
+      ]
+
+    pub speed-3-in : Size (speed-3 + end * end) (nat 2 * j * V) × Size (speed-3 - end * end) (nat 2 * j * V)
+    speed-3-in =
+        ((lin (three-is & rest-in.0 & square end & room & j-low) (reify atom) unfold follows in tt, lin (three-is & rest-in.1 & end-square & room & j-low) (reify atom) unfold follows in tt),
+         (lin (three-is & rest-in.0 & end-square & room & j-low) (reify atom) unfold follows in tt, lin (three-is & rest-in.1 & square end & room & j-low) (reify atom) unfold follows in tt))
+
+    pub brief : (z0 + z1 + z2) * A ≤ j * V + nat 2 * (A * A)
+    brief =
+        let A0 : 𝟘 ≤ A = lin A-low (reify atom) unfold follows in tt in
+        let last-ramp : z2 ≤ p = elim (≤_dec 𝟘 q) [
+              | inl up ↦ lin ((ramped.0 up).1 & (reached a p q z0 z2 A σ σ0 σ-small A-low p0 pA first q-is).1) (reify atom) unfold follows in tt
+              | inr low ↦ lin (ramped.1 (total _ _ low) & p0) (reify atom) unfold follows in tt
+            ] in
+        let g : 𝟘 ≤ nat 2 * p - a - z0 - z2 = lin (first.1 & last-ramp) (reify atom) unfold follows in tt in
+        let x-most : x - nat 2 * A * a ≤ nat 2 * j * V + nat 2 * (A * A) = elim (≤_dec 𝟘 a) [
+              | inl up ↦ let h : 𝟘 ≤ A - a = lin a-in.1 (reify atom) unfold follows in tt in lin (y-in.0 & h ✕ up & A0 ✕ up & square A) (reify atom) unfold follows in tt
+              | inr low ↦ let h : 𝟘 ≤ A + a = lin a-in.0 (reify atom) unfold follows in tt in lin (turn-low (total _ _ low) & h ✕ A0) (reify atom) unfold follows in tt
+            ] in
+        elim held [
+          | inl w ↦ lin (g ✕ A0 & multiple A w.0 & square (A - p) & pp & x-most) (reify atom) unfold follows in tt
+          | inr w ↦ lin (g ✕ A0 & w.2 & x-most & multiple A w.0) (reify atom) unfold follows in tt
+        ]
+
+    pub all :
+        Size q A × Size end A × Size end (E * (abs a + abs q) + σ) × Size end (nat 3 * E * A)
+        × Size speed-1 (nat 2 * j * V) × Size speed-2 (nat 2 * j * V) × (Size (speed-3 + end * end) (nat 2 * j * V) × Size (speed-3 - end * end) (nat 2 * j * V))
+        × Size speed-3 (nat 12 * E * own + nat 3 * σ) × Size speed-3 (nat 72 * E * (j * V) + nat 3 * σ)
+        × ((z0 + z1 + z2) * A ≤ j * V + nat 2 * (A * A))
+    all =
+        let e = end-most in
+        (peak-in, (lin (e.0 & A-low) (reify atom) unfold follows in tt, lin (e.1 & A-low) (reify atom) unfold follows in tt), end-own, e, speed-1-in, speed-2-in, speed-3-in,
+         (lin (three-is & ending.0) (reify atom) unfold follows in tt, lin (three-is & ending.1) (reify atom) unfold follows in tt),
+         (lin (three-is & rest-speed.0) (reify atom) unfold follows in tt, lin (three-is & rest-speed.1) (reify atom) unfold follows in tt), brief)
