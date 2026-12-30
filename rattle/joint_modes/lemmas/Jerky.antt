@@ -14,6 +14,8 @@ from Rattle.joint_modes.specs.Lemmas.Riding use Both
 from Rattle.joint_modes.specs.Lemmas.Rode use M
 from Rattle.joint_modes.specs.Lemmas.RowKept use loss
 from Rattle.joint_modes.specs.Lemmas.Throughout use Kept-in, throughout
+from Rattle.joint_modes.specs.Lemmas.Capped use counts-low, counts-top, end-of-range, shrinks, shrinks-size, squares
+from Rattle.motion.specs.Lemmas.Uneven use speed-close
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs use a-limit, frozen, j-limit, over, Size, v-limit, value, infinity, Limit as Limit-word
 from Rattle.motion.specs.Lemmas.Beside use In, Limits
@@ -101,7 +103,8 @@ pub jerky-keeps : (whole : Bool) (i : input-Input) (d : ℕ) (x y : plain-Joint)
     → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → unlimited i ≡ false → Limit-word (to_bits i.limits.j_max) → plainly i ≡ false → sided i ≡ false
     → Unit u r → u ≤ nat 1 → Sees whole i r t x → Limit x.limits.v_max × Limit x.limits.a_max × Limit x.limits.j_max → Higher x.limits y.limits → (y.current ≡ x.current) × (y.target ≡ x.target)
     → T' (fits binary64 y.limits.j_max) → Wants y ask → 𝟘 ≤ val T → Drives-with End T ask q → Smooth-said u i d y q m → S.Formed m → S.whole m ≤ M → In (astray ask.j (u * (ask.j * val T))) (S.whole m - u * (ask.j * val T))
-    → Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i)) × Speeds (Shared m) (over 2 (10 ^ 12) (v-limit i))
+    → (Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i)) × Speeds (Shared m) (over 2 (10 ^ 12) (v-limit i)))
+      × (Accelerates (Shared m) (over 2 (10 ^ 12) end-of-range) × Speeds (Shared m) (over 2 (10 ^ 12) end-of-range))
 jerky-keeps whole i d x y ask q m u r t P T End fit all thawed is jerked limJ jerky even unit u1 sees limits higher (s-is, e-is) j-fits wants T0 drives said formed sM off =
     let M1 = over 1 (10 ^ 12) (a-limit i) in
     let M2 = over 12 (10 ^ 13) (v-limit i) in
@@ -117,7 +120,7 @@ jerky-keeps whole i d x y ask q m u r t P T End fit all thawed is jerked limJ je
     let free = Rate-free (val x.current.a) (val x.target.a) j t i.limits.v_max (r * r) in
     let close = Rate-close (val x.current.a) (val x.target.a) j t i.limits.v_max (r * r) in
     let LV = limits.0 in
-    let (Rb, Rf, Ru, _, A-cap, V-cap, Jp, J-low, J-top, _, _) = counted i M1 M2 u r x.current x.target l x.limits y.limits _ ask
+    let (Rb, Rf, Ru, Rw, A-first, V-first, Jp, J-low, J-top, _, _) = counted i M1 M2 u r x.current x.target l x.limits y.limits _ ask
           {Fa = If whole free} {Ca = close} {Fv = If whole (Speed-free (val x.current.v) (val x.target.v) t (λ g. Limited i.limits.a_max r g ⊎ free g))}
           {Cv = Speed-close (val x.current.v) (val x.target.v) (val x.current.a) (val x.target.a) j t (λ g. Limited i.limits.a_max r g ⊎ close g)} fit start
           unit u1 seen j-is standsA standsV (raised-rate l x.limits x.current holding) (raised-speed l x.limits x.current (lin LV.1 (reify atom) unfold follows in tt) holding) (same-jerk l x.limits x.current holding)
@@ -126,9 +129,16 @@ jerky-keeps whole i d x y ask q m u r t P T End fit all thawed is jerked limJ je
     let J0 : 𝟘 ≤ J = total _ _ Jp in
     let up = (unit-pos u r unit).0 in
     let u0 : 𝟘 ≤ u = total _ _ up in
-    let (a-in, v-in, a-top, v-top, Ma-low, Mv-low, _, af-in, vf-in) = start in
+    let (_, _, _, _, Ma-first, Mv-first, _, af-first, vf-first) = start in
+    let top-v : val y.limits.v_max ≤ nat 1000000000 = total _ _ asks.2.2 in
+    let v-low' : 𝟘 ≤ val y.limits.v_max = lin asks.2.1 (reify atom) unfold follows in tt in
+    let a-low' : 𝟘 ≤ val y.limits.a_max = lin asks.3.1 (reify atom) unfold follows in tt in
+    let (uu0, uu1) = squares u u0 u1 in
+    let (c, counts, settles) = asks.16 in
+    let counts' = subst (λ z. Counts z (val y.limits.v_max) c) (agrees ask.u) counts in
+    let bb0 = start-square ask.u ask.b J (val y.limits.v_max) c ask.v Jp v-low' counts' settles in
+    let v-close : ask.v ≤ end-of-range + (1 // (10 ^ 12) + part 45) * end-of-range = lin (speed-close J ask.u ask.b (val y.limits.v_max) c ask.v Jp asks.2.1 counts settles & top-v) (reify atom) unfold follows in tt in
     let V' = ask.v + part 43 * ask.v in
-    let K = J * M2 in
     let I = inv J in
     let one : J * I ≡ 1 // 1 = mul-inv_of_pos J Jp in
     let on-I : R.◌*◌ (real J) (real I) ≡ R.𝟙 = rmul refl refl ∙ ap real one in
@@ -155,29 +165,46 @@ jerky-keeps whole i d x y ask q m u r t P T End fit all thawed is jerked limJ je
     let f-size : Size ask.f (nat (2 ^ 31)) = from-abs _ _ (lin (asks.8 & top-a & ap size' asks.13 & agrees ask.f) (reify atom) unfold follows in tt) in
     let MB : In M (val i.current.a) = small u _ ask.b up u1 Rb b-size in
     let MΦ : In M (val i.target.a) = small u _ ask.f up u1 Rf f-size in
-    let (c, counts, settles) = asks.16 in
-    let bb0 = start-square ask.u ask.b J (val y.limits.v_max) c ask.v Jp (lin asks.2.1 (reify atom) unfold follows in tt) (subst (λ z. Counts z (val y.limits.v_max) c) (agrees ask.u) counts) settles in
-    let inside : (σ : ℚ) → 𝟘 ≤ σ → σ ≤ S.whole m → Both (Limits J u (neg ask.a) ask.a (neg V') V' ((100 // 1) * D) (loss K)) (S.blended m σ) =
-          smooth-in i d y q m ask u I (val T) (neg ask.a) ask.a (neg V') V' K ask.u Jp (lin J-top (reify atom) unfold follows in tt) (lin (J0 ✕ gap Mv-low & J0) (reify atom) unfold follows in tt) up u1 one T0
-            (lin (J0 ✕ gap V-cap & J0 ✕ gap Mv-low & J0) (reify atom) unfold follows in tt) Rb Rf (subst (λ x. Beside (u * u) x ask.u) (sym rv-is) Ru) MB MΦ (lin (bb0 & square ask.b) (reify atom) unfold follows in tt)
-            j-word ra-is raf-is w0 w1 said formed sM off
-            (λ less. one-row true q.low (elim low [ | inl e ↦ absurd (less-one (val q.mix) less e) | inr h ↦ h ]) (elim rides-low [ | inl e ↦ absurd (less-one (val q.mix) less e) | inr h ↦ h ]))
-            (λ some. one-row false q.high (elim high [ | inl e ↦ absurd (some-weight (val q.mix) some e) | inr h ↦ h ]) (elim rides-high [ | inl e ↦ absurd (some-weight (val q.mix) some e) | inr h ↦ h ])) in
-    let gap-v = gap V-cap in
-    let A0 : 𝟘 ≤ M1 = lin Ma-low (reify atom) unfold follows in tt in
-    let KJ : 𝟘 ≤ K = lin (J0 ✕ gap Mv-low & J0) (reify atom) unfold follows in tt in
-    let A-room : u * ask.a + (100 // 1) * D ≤ over 2 (10 ^ 12) (a-limit i) = lin (A-cap & Ma-low) (reify atom) unfold follows in tt in
-    let F-low : part 109 ≤ part 60 * K = lin (gap J-low ✕ gap Mv-low & J-low & Mv-low) (reify atom) unfold follows in tt in
-    let V-room : J * u * u * V' + loss K ≤ value m.j * over 2 (10 ^ 12) (v-limit i) =
-          lin (J0 ✕ gap-v & F-low & KJ & J0 ✕ gap Mv-low & multiple (over 2 (10 ^ 12) (v-limit i)) j-word) (reify atom) unfold follows in tt in
-    let wide-a : (z : ℚ) → Size z M1 → Size z (over 2 (10 ^ 12) (a-limit i)) = λ z h. (lin (h.0 & A0) (reify atom) unfold follows in tt, lin (h.1 & A0) (reify atom) unfold follows in tt) in
-    let wide-v : (z : ℚ) → Size z M2 → Size z (over 2 (10 ^ 12) (v-limit i)) = λ z h. (lin (h.0 & Mv-low) (reify atom) unfold follows in tt, lin (h.1 & Mv-low) (reify atom) unfold follows in tt) in
-    throughout m (over 2 (10 ^ 12) (a-limit i)) (over 2 (10 ^ 12) (v-limit i)) formed said.4
-      (subst (λ z. Size z (over 2 (10 ^ 12) (a-limit i))) (sym (ap value ends.5 ∙ af-is)) (wide-a _ af-in)) (subst (λ z. Size z (over 2 (10 ^ 12) (v-limit i))) (sym (ap value ends.4 ∙ vf-is)) (wide-v _ vf-in))
-      (λ σ s0 s1. subst (Kept-in (value m.j) (over 2 (10 ^ 12) (a-limit i)) (over 2 (10 ^ 12) (v-limit i))) (sym (ap (λ k. of-kind k m σ) said.0))
-        (let h = inside σ (total _ _ s0) s1 in
-         ((lin (h.0.0 & A-room) (reify atom) unfold follows in tt, lin (h.0.1 & A-room) (reify atom) unfold follows in tt),
-          (lin (h.1.0 & V-room) (reify atom) unfold follows in tt, lin (h.1.1 & V-room) (reify atom) unfold follows in tt))))
+    let v0 : 𝟘 ≤ ask.v = O.mul_cancel ℚ_algebra 𝟘 ask.v J Jp (lin (bb0 & square ask.b) (reify atom) unfold follows in tt) in
+    let run : (AL VL : ℚ) → let M1 = over 1 (10 ^ 12) AL in let M2 = over 12 (10 ^ 13) VL in
+              (u * ask.a ≤ M1 + part 42 * M1) → (u * u * ask.v ≤ M2 + (part 42 + part 45) * M2) → part 20 ≤ M1 → part 20 ≤ M2 → Size (val i.target.a) M1 → Size (val i.target.v) M2
+              → Accelerates (Shared m) (over 2 (10 ^ 12) AL) × Speeds (Shared m) (over 2 (10 ^ 12) VL) =
+          λ AL VL A-cap V-cap Ma-low Mv-low af-in vf-in.
+          let M1 = over 1 (10 ^ 12) AL in
+          let M2 = over 12 (10 ^ 13) VL in
+          let K = J * M2 in
+          let inside : (σ : ℚ) → 𝟘 ≤ σ → σ ≤ S.whole m → Both (Limits J u (neg ask.a) ask.a (neg V') V' ((100 // 1) * D) (loss K)) (S.blended m σ) =
+                smooth-in i d y q m ask u I (val T) (neg ask.a) ask.a (neg V') V' K ask.u Jp (lin J-top (reify atom) unfold follows in tt) (lin (J0 ✕ gap Mv-low & J0) (reify atom) unfold follows in tt) up u1 one T0
+                  (lin (J0 ✕ gap V-cap & J0 ✕ gap Mv-low & J0) (reify atom) unfold follows in tt) Rb Rf (subst (λ x. Beside (u * u) x ask.u) (sym rv-is) Ru) MB MΦ (lin (bb0 & square ask.b) (reify atom) unfold follows in tt)
+                  j-word ra-is raf-is w0 w1 said formed sM off
+                  (λ less. one-row true q.low (elim low [ | inl e ↦ absurd (less-one (val q.mix) less e) | inr h ↦ h ]) (elim rides-low [ | inl e ↦ absurd (less-one (val q.mix) less e) | inr h ↦ h ]))
+                  (λ some. one-row false q.high (elim high [ | inl e ↦ absurd (some-weight (val q.mix) some e) | inr h ↦ h ]) (elim rides-high [ | inl e ↦ absurd (some-weight (val q.mix) some e) | inr h ↦ h ])) in
+          let gap-v = gap V-cap in
+          let A0 : 𝟘 ≤ M1 = lin Ma-low (reify atom) unfold follows in tt in
+          let KJ : 𝟘 ≤ K = lin (J0 ✕ gap Mv-low & J0) (reify atom) unfold follows in tt in
+          let A-room : u * ask.a + (100 // 1) * D ≤ over 2 (10 ^ 12) AL = lin (A-cap & Ma-low) (reify atom) unfold follows in tt in
+          let F-low : part 109 ≤ part 60 * K = lin (gap J-low ✕ gap Mv-low & J-low & Mv-low) (reify atom) unfold follows in tt in
+          let V-room : J * u * u * V' + loss K ≤ value m.j * over 2 (10 ^ 12) VL =
+                lin (J0 ✕ gap-v & F-low & KJ & J0 ✕ gap Mv-low & multiple (over 2 (10 ^ 12) VL) j-word) (reify atom) unfold follows in tt in
+          let wide-a : (z : ℚ) → Size z M1 → Size z (over 2 (10 ^ 12) AL) = λ z h. (lin (h.0 & A0) (reify atom) unfold follows in tt, lin (h.1 & A0) (reify atom) unfold follows in tt) in
+          let wide-v : (z : ℚ) → Size z M2 → Size z (over 2 (10 ^ 12) VL) = λ z h. (lin (h.0 & Mv-low) (reify atom) unfold follows in tt, lin (h.1 & Mv-low) (reify atom) unfold follows in tt) in
+          throughout m (over 2 (10 ^ 12) AL) (over 2 (10 ^ 12) VL) formed said.4
+            (subst (λ z. Size z (over 2 (10 ^ 12) AL)) (sym (ap value ends.5 ∙ af-is)) (wide-a _ af-in)) (subst (λ z. Size z (over 2 (10 ^ 12) VL)) (sym (ap value ends.4 ∙ vf-is)) (wide-v _ vf-in))
+            (λ σ s0 s1. subst (Kept-in (value m.j) (over 2 (10 ^ 12) AL) (over 2 (10 ^ 12) VL)) (sym (ap (λ k. of-kind k m σ) said.0))
+              (let h = inside σ (total _ _ s0) s1 in
+               ((lin (h.0.0 & A-room) (reify atom) unfold follows in tt, lin (h.0.1 & A-room) (reify atom) unfold follows in tt),
+                (lin (h.1.0 & V-room) (reify atom) unfold follows in tt, lin (h.1.1 & V-room) (reify atom) unfold follows in tt)))) in
+    let given = run (a-limit i) (v-limit i) A-first V-first Ma-first Mv-first af-first vf-first in
+    (given, run end-of-range end-of-range
+       (lin (shrinks u ask.a _ (counts-low _ _ _ a-low' asks.15) u1 (counts-top _ _ _ a-low' top-a asks.15)) (reify atom) unfold follows in tt)
+       (lin (shrinks (u * u) ask.v _ v0 uu1 v-close) (reify atom) unfold follows in tt)
+       (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+       (roomy _ (shrinks-size u _ ask.f end-of-range u0 u1 (lin tt (reify atom) unfold follows in tt) (from-abs _ _ (lin (asks.8 & top-a & ap size' asks.13 & agrees ask.f) (reify atom) unfold follows in tt)) Rf))
+       (roomy' _ (shrinks-size (u * u) _ ask.w end-of-range uu0 uu1 (lin tt (reify atom) unfold follows in tt) (from-abs _ _ (lin (asks.7 & top-v & ap size' asks.12 & agrees ask.w) (reify atom) unfold follows in tt)) Rw)))
   where
     of-kind : ℕ → sample-Shared → ℚ → S.State3
     of-kind k m s = cond (eqb k 0) (S.blended m s) (cond (eqb k 1) (S.levelled m s) (cond (eqb k 2) (S.sped m s) (cond (eqb k 3) (S.pulled m s) (S.gliding m s))))
+    roomy : (x : ℚ) → Size x end-of-range → Size x (over 1 (10 ^ 12) end-of-range)
+    roomy x h = (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
+    roomy' : (x : ℚ) → Size x end-of-range → Size x (over 12 (10 ^ 13) end-of-range)
+    roomy' x h = (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt)
