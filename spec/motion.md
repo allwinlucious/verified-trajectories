@@ -1187,7 +1187,7 @@ joint that still speeds up reaches at least `|v| + a²/(2·j_max)` on any stop.
 
 ### Promise: the shortest stop
 
-With a jerk limit, and from an acceleration within its limits, **no stop is shorter**, to the last bit: not one that ends exactly at rest.
+If `a_max` and `j_max` are finite and above 0 and the acceleration is within its limit, **no stop is shorter**, to the last bit.
 From a state within the limits the duration is at most
 
     v_max/a_max + 2·a_max/j_max.
@@ -1196,8 +1196,7 @@ Both bounds are exact. The stop has a formula: a ramp of the acceleration to a p
 three lengths from exact numbers and rounds each of them down, so the stop can neither take longer nor pass a limit by its rounding.
 What it misses instead is the end, by the rows of the next promise.
 
-From an acceleration past its limit, and without a jerk limit, the stop has the least time of velocity control, as in chapter 3, after a
-way back if there is one.
+Every other stop has the least time of velocity control, as in chapter 3, after a way back if there is one.
 
 - **Lean:** `Brake.optimal_stop`; for limits per direction the bound on the duration in `Recovery.exists_stop`.
 - **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Exactly`); `motion braked: least` (`Soonest`).
@@ -1226,7 +1225,7 @@ names the first that cannot.
 | Error | When |
 |---|---|
 | `InvalidInput` | nothing has been commanded yet; a limit that is not accepted, `v_max` included; with a jerk limit, an acceleration that is about `2³²` times `a_max` or more, or a way back that ends at a number too large for binary64 (chapter 4); another number of limits than joints; for `stop`, a state that is not finite (without a jerk limit `a0` is not read) |
-| `TrajectoryDuration` | every stop takes more than 7000 s. From an acceleration past its limit, and without a jerk limit, it says only that no stop of at most 7000 s was found |
+| `TrajectoryDuration` | every stop takes more than 7000 s. From an acceleration past its limit, and with a jerk limit but `a_max = ∞`, it says only that no stop of at most 7000 s was found |
 | `FloatSettings` | the settings of the thread are changed (chapter 2) |
 | `NoMotion` | the joint is not at rest, and `a_max = 0` or `j_max = 0` |
 | `Unbounded` | the joint is not at rest, and neither acceleration nor jerk is limited, so no stop is the shortest |
@@ -1538,7 +1537,7 @@ This is proved where the contract of a function admits one answer only:
 | `jerk` | proved for the number, also with a way back: theorem; the sign of a jerk of 0 is open for one joint |
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
 | `controller`, `release`, `set_cycle`, an `update` that follows a motion (one joint) | proved: contract |
-| `stop`, and `protective_stop` | with a jerk limit and from an acceleration within its limits proved: contract; else tested; a stop depends on the state commanded last and these limits, on nothing else |
+| `stop`, and `protective_stop` | proved from an acceleration within its limits, if `a_max` and `j_max` are finite and above 0: contract; else tested; a stop depends on the state commanded last and these limits, on nothing else |
 | `plan`, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
