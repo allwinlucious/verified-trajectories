@@ -21,10 +21,8 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Open today:** only `fast`. The new search is in the program, and three functions of [`gaps.rt`](../rattle/fast/src/gaps.rt), on how far a motion gets between two times,
-are not proved: `rowed`, `can` and `short`. Until then `bazel build //fast` fails, `bazel run //fast:fast.dev` names the open goals, and
-[`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but those over it
-call it. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
+**No crate has an open goal.** `bazel build` would fail with one, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it.
+Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
