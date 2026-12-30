@@ -45,7 +45,7 @@ from Rattle.motion.specs.Lemmas.Levels use times-size, unit-pos
 from Rattle.motion.specs.Lemmas.Limits use limit-finite
 from Rattle.motion.specs.Lemmas.Raise use limit-range
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
-from Rattle.motion.specs.Lemmas.Uneven use above, below-is, Counted, counted-top, neg-finite, positive-low, rated-each, read-top, reads-rates, room, speeds-held, stood-for, turned-read, asked-each, asked-tops, counted-sides, each-top, low-limit, Lows, reads-sides
+from Rattle.motion.specs.Lemmas.Uneven use above, below-is, Counted, counted-close, counted-top, neg-finite, positive-low, positive-of, rated-each, read-top, reads-rates, room, speeds-held, stood-for, turned-read, asked-each, asked-tops, counted-sides, each-top, low-limit, Lows, reads-sides
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from Rattle.motion.specs.Lemmas.Settling use size_is
 from Rattle.pairs.specs use size
@@ -107,8 +107,8 @@ speeds-both i m uneven d0 j0 speeds t t0 un =
 -- The start slows down within the limits of the request, so its acceleration is no larger than the speeds allow.
 start-bent : (s e : one_check-State) (l : one_check-Limits) (ask : Ask) (lim : Bounds) → 𝟘 < ask.j → Sided-Asks-jerk s e l ask lim → ask.b * ask.b ≤ nat 2 * (ask.j * (lim.up + lim.down))
 start-bent s e l ask lim jp asks =
-    let (c, counts-u, c-top, _, falls, _) = asks.17 in
-    let (c', counts-d, c-top', _, falls', _) = asks.18 in
+    let (c, counts-u, c-top, _, falls, _, _) = asks.17 in
+    let (c', counts-d, c-top', _, falls', _, _) = asks.18 in
     let j0 = total _ _ jp in
     let u-in : ask.u ≤ lim.up = lin (near _ _ _ counts-u & c-top) (reify atom) unfold follows in tt in
     let u-in' : neg ask.u ≤ lim.down = lin (near _ _ _ counts-d & c-top') (reify atom) unfold follows in tt in
@@ -123,12 +123,23 @@ start-bent s e l ask lim jp asks =
     near x r c (inl (h, e)) = lin (h & e) (reify atom) unfold follows in tt
     near x r c (inr (_, e)) = lin e (reify atom) unfold follows in tt
 
+-- The speed keeps the limit of each direction with the room of equal limits, as those of a joint that follows it on a line have to.
+abbrev pub Speeds-close : input-Input → sample-Shared → Type 0
+Speeds-close i m =
+    Speeds-shared m (value (v-low i.limits) + more 2 (10 ^ 12) (v-most i.limits)) (value (to_bits i.limits.v_max) + more 2 (10 ^ 12) (v-most i.limits))
+
+speeds-wide : (i : input-Input) (m : sample-Shared) → 𝟘 ≤ value m.den → 𝟘 ≤ value m.j → 𝟘 ≤ v-most i.limits → Speeds-close i m → Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1
+speeds-wide i m d0 j0 M0 close t t0 un =
+    let k = close t t0 un in
+    let dj : 𝟘 ≤ value m.den * value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
+    (lin (k.0 & dj ✕ M0) (reify atom) unfold follows in tt, lin (k.1 & dj ✕ M0) (reify atom) unfold follows in tt)
+
 -- With a jerk limit.
 pub uneven-keeps : (whole : Bool) (i : input-Input) (d : ℕ) (x : plain-Joint) (ask : Ask) (lim : Bounds) (q : group_check-Move) (m : sample-Shared) (u r t P : ℚ) (T : Float) (End : Ask → (T P : ℚ) → (x u : ℝ) → Type 0)
     → Fit i → Lows i → Keeps-sided i → i.control ≡ Position → sided i ≡ true → plainly i ≡ false → Unit u r → u ≤ nat 1 → Sees whole i r t x → Sided-Asks-jerk x.current x.target x.limits ask lim
     → T' (fits binary64 x.limits.j_max) → 𝟘 ≤ val T → Drives-with End T ask q → Sided-Keeps-mix T ask lim q → Smooth-said u i d x q m → S.Formed m → S.whole m ≤ M
     → In (astray ask.j (u * (ask.j * val T))) (S.whole m - u * (ask.j * val T))
-    → (Positive (a-sides i.limits) × Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1) × (Positive (v-sides i.limits) × Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1)
+    → (Positive (a-sides i.limits) × Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1) × (Positive (v-sides i.limits) × Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1) × Speeds-close i m
 uneven-keeps whole i d x ask lim q m u r t P T End fit lows rules is uneven jerky unit u1 sees asks j-fits T0 drives keeps said formed sM off =
     let ((LV, LVd, LA, LAd, LJ), _, (Ca, Ta)) = reads-sides i rules is (fit.0, fit.3, fit.2, fit.5) (fit.6, lows.0, fit.7, lows.1, fit.8) in
     let g = i.limits in
@@ -161,7 +172,7 @@ uneven-keeps whole i d x ask lim q m u r t P T End fit lows rules is uneven jerk
     let more-v = part 43 * ask.v in
     let H = lim.up + more-v in
     let L = neg (lim.down + more-v) in
-    let (U-all, D-all, R-all, F-all) = counted-sides i u r x.current l x.limits ls lr H (lim.down + more-v) lim.rise lim.fall
+    let (U-wide, D-wide, R-all, F-all, near-up, near-down) = counted-sides i u r x.current l x.limits ls lr H (lim.down + more-v) lim.rise lim.fall
           {FA = If whole free} {CA = close} {FV = If whole (Speed-free (val x.current.v) (val x.target.v) t (λ g'. Limited (larger-of g.a_max lr) r g' ⊎ free g'))}
           {CV = Speed-close (val x.current.v) (val x.target.v) (val x.current.a) (val x.target.a) (val g.j_max) t (λ g'. Limited (larger-of g.a_max lr) r g' ⊎ close g')}
           fit lows rules is ur u0 u1 Sv Sa (read-low (v-low g) VS.1 (low-speed g) ls-is) (read-low (a-low g) AS.1 (low-rate g) lr-is) stands held' serves Jm sh-rise sh-fall up-top down-top in
@@ -181,6 +192,19 @@ uneven-keeps whole i d x ask lim q m u r t P T End fit lows rules is uneven jerk
     let Mv-low : part 20 ≤ Mv = lin (LV.1 & vM) (reify atom) unfold follows in tt in
     let Mv0 : 𝟘 ≤ Mv = lin Mv-low (reify atom) unfold follows in tt in
     let Ma0 : 𝟘 ≤ Ma = lin Ma-low (reify atom) unfold follows in tt in
+    let Jm0 = positive-of (val x.limits.j_max) Jm.1 in
+    let held-low = room x.current l x.limits held' in
+    let below' = below-is _ _ _ asks.3 (above (positive-low l.v_min serves.1) held-low.0.1) in
+    let up-close = counted-close (u * u) (val x.limits.j_max) Mv (val g.v_max) (val x.current.v) (val x.current.a) (val x.limits.v_max) lim.up uu0 Jm0 Mv-low vM near-up
+          (subst (λ j. Raised-top (val x.current.v) (val x.current.a) j (val x.limits.v_max) lim.up) j-is
+            (subst₂ (λ v b. Raised-top v b ask.j (val x.limits.v_max) lim.up) u-is b-is asks.17)) in
+    let down-close = counted-close (u * u) (val x.limits.j_max) Mv (val (low-speed g)) (𝟘 - val x.current.v) (𝟘 - val x.current.a) (𝟘 - val x.limits.v_min) lim.down uu0 Jm0 Mv-low vM' near-down
+          (subst (λ g'. Raised-top (𝟘 - val x.current.v) (𝟘 - val x.current.a) (val x.limits.j_max) g' lim.down) below'
+            (subst (λ j. Raised-top (𝟘 - val x.current.v) (𝟘 - val x.current.a) j asks.0 lim.down) j-is
+              (subst₂ (λ v b. Raised-top v b ask.j asks.0 lim.down) (turn-round _ _ u-is) (turn-round _ _ b-is) asks.18))) in
+    let v-top : u * u * ask.v ≤ nat 2 * Mv = elim asks.11.2 [ | inl e ↦ lin (multiple (u * u) e & up-close & vM & Mv0) (reify atom) unfold follows in tt | inr e ↦ lin (multiple (u * u) e & down-close & vM' & Mv0) (reify atom) unfold follows in tt ] in
+    let U-all : u * u * H ≤ val g.v_max + (1 // (10 ^ 12) + part 41) * Mv = lin (up-close & v-top & Mv0) (reify atom) unfold follows in tt in
+    let D-all : u * u * (lim.down + more-v) ≤ val (low-speed g) + (1 // (10 ^ 12) + part 41) * Mv = lin (down-close & v-top & Mv0) (reify atom) unfold follows in tt in
     let K = J * Mv in
     let KJ : 𝟘 ≤ K = lin (J0 ✕ Mv0) (reify atom) unfold follows in tt in
     let I = inv J in
@@ -216,7 +240,8 @@ uneven-keeps whole i d x ask lim q m u r t P T End fit lows rules is uneven jerk
     let around : 𝟘 ≤ lim.up + lim.down = O.mul_cancel ℚ_algebra 𝟘 (lim.up + lim.down) J Jp (lin (bent & square ask.b) (reify atom) unfold follows in tt) in
     let (h-is, V-is) : (value (to_bits g.a_max) ≡ val g.a_max) × (value (to_bits g.v_max) ≡ val g.v_max) = (word _ (LA.0, fit.7), word _ (LV.0, fit.6)) in
     let (al, ah) = a-sides g in
-    let (sl, sh) = v-sides g in
+    let sl = value (v-low g) + more 2 (10 ^ 12) Mv in
+    let sh = value (to_bits g.v_max) + more 2 (10 ^ 12) Mv in
     let sum : u * u * (J * (H - L)) ≤ (3 // 1) * K =
           lin (J0 ✕ gap U-all & J0 ✕ gap D-all & J0 ✕ gap vM & J0 ✕ gap vM' & KJ) (reify atom) unfold follows in tt in
     let inside : (σ : ℚ) → 𝟘 ≤ σ → σ ≤ S.whole m → Both (Limits J u (neg lim.fall) lim.rise L H ((100 // 1) * D) (loss K)) (S.blended m σ) =
@@ -234,21 +259,26 @@ uneven-keeps whole i d x ask lim q m u r t P T End fit lows rules is uneven jerk
     let ah0 : 𝟘 ≤ ah = lin (h-is & LA.1 & Ma0) (reify atom) unfold follows in tt in
     let sl0 : 𝟘 ≤ sl = lin (ls-is & LVd.1 & Mv0) (reify atom) unfold follows in tt in
     let sh0 : 𝟘 ≤ sh = lin (V-is & LV.1 & Mv0) (reify atom) unfold follows in tt in
+    let slow : Speeds-close i m =
+          speeds-within m sl sh formed said.4
+        (lin (ap value ends.4 & vf-is & tv' & ls-is & Mv0) (reify atom) unfold follows in tt, lin (ap value ends.4 & vf-is & tv & V-is & Mv0) (reify atom) unfold follows in tt)
+        (λ σ s0 s1. subst (λ s. Inside s.1 (value m.j * sl) (value m.j * sh)) (sym (ap (λ k. of-kind k m σ) said.0))
+          (let h = inside σ (total _ _ s0) s1 in
+           (lin (h.1.0 & D-room) (reify atom) unfold follows in tt, lin (h.1.1 & U-room) (reify atom) unfold follows in tt))) in
     (((al0, ah0), rates-within m al ah formed said.4
         (lin (ap value ends.5 & af-is & ta' & lr-is & Ma0) (reify atom) unfold follows in tt, lin (ap value ends.5 & af-is & ta & h-is & Ma0) (reify atom) unfold follows in tt)
         (λ σ s0 s1. subst (λ s. Inside s.0 al ah) (sym (ap (λ k. of-kind k m σ) said.0))
           (let h = inside σ (total _ _ s0) s1 in
            (lin (h.0.0 & F-all & lr-is & Ma-low) (reify atom) unfold follows in tt, lin (h.0.1 & R-all & h-is & Ma-low) (reify atom) unfold follows in tt)))),
-     ((sl0, sh0), speeds-within m sl sh formed said.4
-        (lin (ap value ends.4 & vf-is & tv' & ls-is & Mv0) (reify atom) unfold follows in tt, lin (ap value ends.4 & vf-is & tv & V-is & Mv0) (reify atom) unfold follows in tt)
-        (λ σ s0 s1. subst (λ s. Inside s.1 (value m.j * sl) (value m.j * sh)) (sym (ap (λ k. of-kind k m σ) said.0))
-          (let h = inside σ (total _ _ s0) s1 in
-           (lin (h.1.0 & D-room) (reify atom) unfold follows in tt, lin (h.1.1 & U-room) (reify atom) unfold follows in tt)))))
+     ((lin (sl0 & Mv0) (reify atom) unfold follows in tt, lin (sh0 & Mv0) (reify atom) unfold follows in tt), speeds-wide i m (total _ _ formed.9) (total _ _ formed.8) Mv0 slow),
+     slow)
   where
+    turn-round : (x y : ℚ) → x ≡ y → neg x ≡ 𝟘 - y
+    turn-round x y e = lin e (reify atom) unfold follows in tt
     no-room : part 20 ≤ 𝟘 → ⊥
     no-room h = lin h (reify atom) unfold follows in tt
     raised-low : (u b j given top : ℚ) → Raised-top u b j given top → 𝟘 ≤ given → 𝟘 ≤ top
-    raised-low u b j given top (c, counts, c-top, _, _, _) g0 = elim counts [
+    raised-low u b j given top (c, counts, c-top, _, _, _, _) g0 = elim counts [
         | inl (_, e) ↦ lin (e & c-top & g0) (reify atom) unfold follows in tt
         | inr ((past, _), e) ↦ lin (e & c-top & g0 & total _ _ past) (reify atom) unfold follows in tt
       ]

@@ -26,6 +26,7 @@ from RattleFloats.Proofs.Fractions use //_same
 from RattleFloats.Support.Numbers use pow_pos
 from std.Option use none-ne-some, some-injective
 from Rattle.joint_modes.specs.Lemmas.Slower use within-room
+from Rattle.joint_modes.specs.Lemmas.UnevenKept use Speeds-close
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs use a-limit, a-target, extended, frozen, infinity, j-limit, over, p-target, Size, v-limit, v-target, value, Zero
 from Rattle.motion.specs.Rules use HoldsEven, HoldsFor, Jumping, unlimited
@@ -75,6 +76,13 @@ word-is-of m n h = grind_qf only h
 ramps-then : (a b : Bool) → a ≡ false → not (a || b) ≡ false → b ≡ true
 ramps-then a b h k = grind_qf only (h, k)
 
+-- What a joint of a group keeps, and the closer bound of its speed for the joints that follow it on a line.
+abbrev pub Closely : input-Input → sample-Shared → Type 0
+Closely i m = Keeps-shared i m × (sided i ≡ true → i.control ≡ Position → Speeds-close i m)
+
+even-closely : (i : input-Input) (m : sample-Shared) → sided i ≡ false → Keeps-shared i m → Closely i m
+even-closely i m even keeps = (keeps, λ uneven _. absurd (false≢true (sym even ∙ uneven)))
+
 -- ---- A joint that is planned
 
 -- The answer q for the joint a, and what the planner was asked for it.
@@ -83,9 +91,9 @@ Known u r t a (y, e) =
     (full : Bool) × (x : plain-Joint) × (k k' : Kind) × (W : Window) × (T : _) × (s : ℚ) × Sees full a.0 r s x × Worded x.limits × ((y ≡ x) ⊎ Raised-joint x y)
     × Mixed-Wants x k × Mixed-Wants y k' × Mixed-Drives W T k' e × ((d : ℕ) → Left a.1 t d → Lasting u d T)
 
-kept-by : (i : input-Input) (m : sample-Shared) → S.Formed m → Bounded-as i m → Ended i m → (i.control ≡ Position → Rooms i × Size (v-target i) (v-room i)) → Keeps-shared i m
+kept-by : (i : input-Input) (m : sample-Shared) → S.Formed m → Bounded-as i m → Ended i m → (i.control ≡ Position → Rooms i × Size (v-target i) (v-room i)) → Closely i m
 kept-by i m formed (pulled, sped, sides, jerks) (at, af, vf, four) room =
-    (formed, pulled, (λ p. let is = control-of i.control true (placed-by i.control p) in (sped p, (room is).0.0, (room is).1, (at p).0, (at p).1)), af, vf, (λ k. absurd (four k)), sides, jerks)
+    ((formed, pulled, (λ p. let is = control-of i.control true (placed-by i.control p) in (sped p, (room is).0.0, (room is).1, (at p).0, (at p).1)), af, vf, (λ k. absurd (four k)), (λ uneven. (sides uneven).0), jerks), λ uneven. (sides uneven).1)
 
 -- Without a jerk limit the target has no acceleration.
 at-rest : (i : input-Input) → Fit i → Taken i → inert i ≡ false → unlimited i ≡ true → value 0 ≡ a-target i
@@ -103,7 +111,7 @@ at-rest i fit taken moves free = elim (which (sided i)) [
     none false h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) free h
 
 planned-kept : (i : input-Input) (w : Pair) (u r : ℚ) (t d : ℕ) (q : plain-Joint × mixed-Either) (m : sample-Shared) → Fit i → Lows i → Taken i → planned i ≡ true → Unit u r → u ≤ nat 1
-    → Known u r t (i, w) q → Left w t d → Said-as u r i d q m → S.Formed m → Keeps-shared i m
+    → Known u r t (i, w) q → Left w t d → Said-as u r i d q m → S.Formed m → Closely i m
 planned-kept i w u r t d (y, e) m fit lows taken plans unit u1 (full, x, k, k', W, T, s, sees, worded, beside, wants, wants', drives, lasts) left said formed =
     kept-by i m formed (elim (which (sided i)) [
         | inl uneven ↦ sided-planned full i d x k' W T e m u r s fit lows taken uneven unit u1 sees worded (subst (λ y. Mixed-Wants y k') (same uneven) wants') drives (lasts d left)
@@ -133,9 +141,12 @@ planned-kept i w u r t d (y, e) m fit lows taken plans unit u1 (full, x, k, k', 
 
 -- ---- A joint that goes on as it is
 
+coasting-even : (i : input-Input) → Taken i → inert i ≡ true → sided i ≡ false
+coasting-even i taken still = elim (which (sided i)) [ | inl uneven ↦ absurd (false≢true (sym (sided-of i taken uneven).0 ∙ still)) | inr even ↦ even ]
+
 coasting-kept : (i : input-Input) (d t : ℕ) (m : sample-Shared) → Taken i → inert i ≡ true → t ≤ₙ last → value d ≤ value t → Arrives t i → Coasted i d m → Keeps-shared i m
 coasting-kept i d t m taken still short early arrives h =
-    let even : sided i ≡ false = elim (which (sided i)) [ | inl uneven ↦ absurd (false≢true (sym (sided-of i taken uneven).0 ∙ still)) | inr even ↦ even ] in
+    let even = coasting-even i taken still in
     let formed = h.6 in
     (formed, subst (Accelerates (Shared m)) (a-even i even) (coasted-rates i d m h),
      (λ p.
@@ -184,7 +195,7 @@ abbrev pub All-kept : List input-Input → List sample-Shared → Type 0
 All-kept [] [] = ⊤
 All-kept [] (m ∷ ms) = ⊥
 All-kept (i ∷ is) [] = ⊥
-All-kept (i ∷ is) (m ∷ ms) = Keeps-shared i m × All-kept is ms
+All-kept (i ∷ is) (m ∷ ms) = Closely i m × All-kept is ms
 
 -- The words of the inputs are those of floats.
 abbrev pub All-words : List input-Input → Type 0
@@ -214,16 +225,16 @@ walk u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) unit u1 short words early each
     taken = (each 0 i refl).0
     len : (𝟘 ≤ value d) × (value d ≤ value t) × (value d ≡ val (from_bits d))
     len = left-in w t d early.0 left
-    other : (b : Bool) → inert i ≡ b → planned i ≡ false → cond b (Coasted i d m) (Evenly i d m) → Keeps-shared i m
-    other true still _ h = coasting-kept i d t m taken still short len.1 ((each 0 i refl).1 still) h
-    other false moves plans h = even-kept i d m words.0.0 taken moves (ramps-then _ _ moves plans) len.0 formed h
+    other : (b : Bool) → inert i ≡ b → planned i ≡ false → cond b (Coasted i d m) (Evenly i d m) → Closely i m
+    other true still _ h = even-closely i m (coasting-even i taken still) (coasting-kept i d t m taken still short len.1 ((each 0 i refl).1 still) h)
+    other false moves plans h = let ramp = ramps-then _ _ moves plans in even-closely i m (even-ramp i taken ramp) (even-kept i d m words.0.0 taken moves ramp len.0 formed h)
     step : (b : Bool) → planned i ≡ b
         → ((found : List (plain-Joint × mixed-Either)) → ((n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (asking is ws) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q)
             → Motions u r t is ws found ms → All-kept is ms)
         → ((n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (cond b ((i, w) ∷ asking is ws) (asking is ws)) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q)
         → cond b ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r i d q m × Motions u r t is ws rest ms)
             (cond (inert i) (Coasted i d m) (Evenly i d m) × Motions u r t is ws found ms)
-        → Keeps-shared i m × All-kept is ms
+        → Closely i m × All-kept is ms
     step true plans go facts (q, rest, is-q, said, h) =
         (planned-kept i w u r t d q m words.0.0 words.0.1 taken plans unit u1 (facts 0 (i, w) q refl (ap (λ xs. get_elem? xs 0) is-q)) left said formed,
          go rest (λ n a p at-a at-p. facts (suc n) a p at-a (ap (λ xs. get_elem? xs (suc n)) is-q ∙ at-p)) h)
