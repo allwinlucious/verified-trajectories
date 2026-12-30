@@ -43,6 +43,8 @@ MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .
             (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0001, (False, True, 7): .0001}
 # The same share where no joint's short motion ends within twice the table's row.
 ALONE = {(True, 2): .0008, (True, 7): .0018, (False, 2): .0001, (False, 7): .0001}
+# The share that has an answer only under limits raised by a hair.
+RESCUED = .0001
 
 
 def most_refused(measured, count):
@@ -91,13 +93,14 @@ class Planner:
         return getattr(self.library, name)(joints, ctypes.c_size_t(len(joints)), answers, ctypes.c_size_t(len(answers)), *more)
 
     def plan(self, joints, jerk, raised=True):
-        """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these."""
+        """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these, and `self.only_raised`
+        whether none was found under the limits as given."""
         answers = ((Move if jerk else Ramps) * len(joints))()
         if not raised:
             return self.call("fast_group" if jerk else "fast_plain_group", joints, answers), answers
         tries = ctypes.c_uint32()
         code = self.call("fast_raised_group" if jerk else "fast_raised_plain_group", joints, answers, ctypes.byref(tries))
-        self.raised = tries.value == 2
+        self.raised, self.only_raised = tries.value in (2, 3), tries.value == 3
         return code, answers
 
     def judge(self, joints, answers, jerk):
@@ -273,7 +276,7 @@ def mixed(planner, joints):
     moves, ramps, waits, cycles, tries = (Move * n)(), (Ramps * n)(), (ctypes.c_double * (2 * n))(), ctypes.c_double(), ctypes.c_uint32()
     code = planner.call("fast_mixed_group", joints, moves, ramps, ctypes.c_size_t(n), waits, ctypes.c_size_t(2 * n), ctypes.c_double(0), ctypes.c_double(0),
                         ctypes.byref(cycles), ctypes.byref(tries))
-    return code, moves, ramps, tries.value == 2
+    return code, moves, ramps, tries.value in (2, 3)
 
 
 def written_twice(planner, rng, count):
@@ -347,7 +350,7 @@ def main():
             if kind == "target accelerates" and not jerk:
                 continue
             for n in (2, 7):
-                asked = refused = alone = wrong = unstarted = 0
+                asked = refused = alone = wrong = unstarted = rescued = 0
                 while asked < count:
                     joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
@@ -363,13 +366,15 @@ def main():
                     asked += 1
                     code, answers = planner.plan(joints, jerk)
                     refused += code != 0
+                    rescued += code == 0 and planner.only_raised
                     alone += code != 0 and min(map(nearest, joints)) > 2
                     wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
                 few = most_refused(ALONE[jerk, n], count)
-                bad = refused > most or alone > few or wrong > 0 or asked < count
+                # Limits are raised to save a detour. That they are the only ones with an answer has to stay an exception.
+                bad = refused > most or alone > few or wrong > 0 or asked < count or rescued > most_refused(RESCUED, count)
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {rescued} only under raised limits, at most {int(most_refused(RESCUED, count))}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
     return failed
 
 

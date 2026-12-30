@@ -16,7 +16,7 @@ from Rattle.attack_fast_group.specs use usual, less-one, at-once, both-down, bot
 from Rattle.attack_fast.specs.Lemmas.Requests use one_is, two_is, zero_is
 from Rattle.fast.specs.Clause use later
 from Rattle.fast.specs.Group use Binary64, Is-time, Moves, Saves, Under-way
-from Rattle.fast.specs.Paced use Answered-on, First-from, Jerky, Kind, Leaning, Last-until, Left-for, Mixed-Drives, Mixed-Reaches, Mixed-on, Mixed-Wants, On-pace, Plain-Group-on, Raised-joint, Smooth, Uneven
+from Rattle.fast.specs.Paced use Answered-on, First-from, Jerky, Kind, Leaning, Last-until, Left-for, Mixed-Drives, Mixed-Reaches, Mixed-on, Mixed-Wants, On-pace, Plain-Group-on, Raised-joint, Raised-on, Smooth, Uneven
 from Rattle.fast.types use mixed-Either, Plain, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainSided use Equal-limits
@@ -46,24 +46,30 @@ from std.Logic use inl, inr, Lift
 from std.Option use none-ne-some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- Joints at rest have no second solve.
-only-on : {M : Type 0} → (Good : List plain-Joint → List M → (t c : Float) → Type 1) (waits : List Pair) (j j' p p' : Float) (out : List M) (c : Float)
-    → (tries : ℕ) × Answered-on Good waits (to j p ∷ to j' p' ∷ []) out c tries → (t : Float) × Good (to j p ∷ to j' p' ∷ []) out t c
-only-on {M = M} Good waits j j' p p' out c (tries, it) = go (eqb tries 2) it
+-- Without a joint in motion at both ends the answer is under the limits as given.
+plainly : {M : Type 0} → (Good : List plain-Joint → List M → (t c : Float) → Type 1) (waits : List Pair) (joints : List plain-Joint) (out : List M) (c : Float) (tries : ℕ)
+    → (Under-way joints → ⊥) → Answered-on Good waits joints out c tries → (t : Float) × Good joints out t c
+plainly {M = M} Good waits joints out c tries still it = go (eqb tries 2) (eqb tries 3) it
   where
-    joints : List plain-Joint
-    joints = to j p ∷ to j' p' ∷ []
-    go : (b : Bool)
-        → cond b
-            (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘)
+    None-waits : Type 0
+    None-waits = (i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘
+    go : (a b : Bool)
+        → cond a
+            (None-waits
              × ((first : List M) × (t t' c' : Float) × (raised : List plain-Joint) × Good joints first t c' × Under-way joints
                 × (length raised ≡ length joints)
                 × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y)
                 × Good raised out t' c × Saves t t'))
-            ((t : Float) × Good joints out t c)
+            (cond b (None-waits × ((t : Float) × Raised-on Good joints out t c)) ((t : Float) × Good joints out t c))
         → (t : Float) × Good joints out t c
-    go true (_, (_, _, _, _, _, _, under, _, _, _, _)) = absurd (rests j j' p p' under)
-    go false good = good
+    go true b (_, (_, _, _, _, _, _, under, _, _, _, _)) = absurd (still under)
+    go false true (_, (_, (_, under, _, _, _))) = absurd (still under)
+    go false false good = good
+
+-- Joints at rest have no second solve.
+only-on : {M : Type 0} → (Good : List plain-Joint → List M → (t c : Float) → Type 1) (waits : List Pair) (j j' p p' : Float) (out : List M) (c : Float)
+    → (tries : ℕ) × Answered-on Good waits (to j p ∷ to j' p' ∷ []) out c tries → (t : Float) × Good (to j p ∷ to j' p' ∷ []) out t c
+only-on Good waits j j' p p' out c (tries, it) = plainly Good waits _ out c tries (rests j j' p p') it
 
 two-fits : Binary64 two
 unfolding RattleFloats.Ieee.fits
@@ -264,7 +270,7 @@ pub paced-past_low-returns-clause-refused {𝓁} : paced-past_low-returns-clause
 paced-past_low-returns-clause-refused k is it =
     let m = Plain (turn four (of_bits binary64 13835058055282163712)) in
     let (tries, answered) = subst (λ j. Paced-mixed at-once (unwaited 2) j (m ∷ m ∷ []) zero) is it in
-    go m (eqb tries 2) answered refl
+    go m (plainly (Mixed-on table at-once (unwaited 2)) (unwaited 2) both-down (m ∷ m ∷ []) zero tries down-rests answered) refl
   where
     slow : plain_joint-Turn
     slow = turn four (of_bits binary64 13835058055282163712)
@@ -282,17 +288,8 @@ paced-past_low-returns-clause-refused k is it =
           | inl (_, is) ↦ lin (is & down-is & low & minus-two) (reify atom) unfold follows in tt
           | inr ((past, _), _) ↦ lin (past & down-is & u & zero_is) (reify atom) unfold follows in tt ]
 
-    go : (m : mixed-Either) → (b : Bool)
-        → cond b
-            (((i : ℕ) (w : Pair) → get_elem? (unwaited 2) i ≡ Some w → exact w ≡ 𝟘)
-             × ((first : List mixed-Either) × (t t' c' : Float) × (raised : List plain-Joint) × Mixed-on table at-once (unwaited 2) both-down first t c' × Under-way both-down
-                × (length raised ≡ length both-down)
-                × ((i : ℕ) (x y : plain-Joint) → get_elem? both-down i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y)
-                × Mixed-on table at-once (unwaited 2) raised (m ∷ m ∷ []) t' zero × Saves t t'))
-            ((t : Float) × Mixed-on table at-once (unwaited 2) both-down (m ∷ m ∷ []) t zero)
-        → m ≡ Plain slow → ⊥
-    go m true (_, (_, _, _, _, _, _, under, _, _, _, _)) same = down-rests under
-    go m false (t, (_, _, _, _, _, (q, read, driven, _))) same =
+    go : (m : mixed-Either) → (t : Float) × Mixed-on table at-once (unwaited 2) both-down (m ∷ m ∷ []) t zero → m ≡ Plain slow → ⊥
+    go m (t, (_, _, _, _, _, (q, read, driven, _))) same =
         let (d, _, drives) = driven 0 m refl in
         wrong (q 0) (read 0 _ refl) d (subst (Mixed-Drives table d (q 0)) same drives)
 

@@ -8,7 +8,7 @@ from Rattle.fast.specs.Clause use Ask, table
 from Rattle.fast.specs.Group use even, Saves, Under-way, Wants
 from Rattle.fast.specs.PlainGroup use Plain-Wants
 from Rattle.fast.specs.PlainClause use Plain-Ask
-from Rattle.fast.specs.Paced use Raised-joint
+from Rattle.fast.specs.Paced use Answered-on, Raised-joint, Raised-on
 from Rattle.fast.specs.Paced use
     Answered-on, Group-Answers-on, Group-on, Jerky, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, Plain-Group-Answers-on, Plain-Group-on, Smooth, unwaited
 from Rattle.fast.types use group_check-Move, Jerk, mixed-Either, pace-Pace, Plain, plain-Joint, plain_joint-Turn
@@ -21,7 +21,7 @@ from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, qu
 from Rattle.pairs.specs use exact, Pair
 from RattleFloats.Ieee use Float, inf
 from RattleFloats.Value use IsFinite
-from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, drop, eqb, false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌++◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, drop, eqb, false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌++◌, ◌∷◌, ◌||◌, ◌⊎◌
 from native.List use get_elem?
 from reals.Rational.Rat use 𝟘
 from std.Bool use false≢true, true≢false
@@ -82,18 +82,47 @@ abbrev pub Branch : {M : Type 0} → (List plain-Joint → List M → (t c : Flo
 Branch {M = M} Good ws js ms c raise =
     cond raise
       (((i : ℕ) (w : Pair) → get_elem? ws i ≡ Some w → exact w ≡ 𝟘)
-       × ((first : List M) × (t t' c' : Float) × (raised : List plain-Joint) × Good js first t c' × Under-way js
-          × (length raised ≡ length js)
-          × ((i : ℕ) (x y : plain-Joint) → get_elem? js i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y)
-          × Good raised ms t' c × Saves t t'))
+       × ((t : Float) × Raised-on Good js ms t c))
       ((t : Float) × Good js ms t c)
+
+-- Whether so many tries end under raised limits.
+abbrev pub wide-after : ℕ → Bool
+wide-after tries = eqb tries 2 || eqb tries 3
+
+pub branch-of : {M : Type 0} (Good : List plain-Joint → List M → (t c : Float) → Type 1) (ws : List Pair) (js : List plain-Joint) (ms : List M) (c : Float) (tries : ℕ)
+    → Answered-on Good ws js ms c tries → Branch Good ws js ms c (wide-after tries)
+branch-of {M = M} Good ws js ms c tries good = pick (eqb tries 2) (eqb tries 3) good
+  where
+    None-waits : Type 0
+    None-waits = (i : ℕ) (w : Pair) → get_elem? ws i ≡ Some w → exact w ≡ 𝟘
+    pick : (a b : Bool)
+        → cond a
+            (None-waits × ((first : List M) × (t t' c' : Float) × (raised : List plain-Joint) × Good js first t c' × Under-way js × (length raised ≡ length js)
+               × ((i : ℕ) (x y : plain-Joint) → get_elem? js i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y) × Good raised ms t' c × Saves t t'))
+            (cond b (None-waits × ((t : Float) × Raised-on Good js ms t c)) ((t : Float) × Good js ms t c))
+        → Branch Good ws js ms c (a || b)
+    pick true b (none, (_, _, t', _, raised, _, under, many, each, better, _)) = (none, (t', (raised, under, many, each, better)))
+    pick false true late = late
+    pick false false plainly = plainly
 
 as-either : {M : Type 0} (f : M → mixed-Either) (Good : List plain-Joint → List M → (t c : Float) → Type 1) (pace : pace-Pace) (ws : List Pair)
     → ((js : List plain-Joint) (ms : List M) (t c : Float) → Good js ms t c → Mixed-on table pace ws js (each f ms) t c)
-    → (js : List plain-Joint) (ms : List M) (c : Float) (raise : Bool) → Branch Good ws js ms c raise → Branch (Mixed-on table pace ws) ws js (each f ms) c raise
-as-either f Good pace ws turn js ms c true (none, (first, t, t', c', raised, good, under, many, wide, better, saves)) =
-    (none, (each f first, t, t', c', raised, turn js first t c' good, under, many, wide, turn raised ms t' c better, saves))
-as-either f Good pace ws turn js ms c false (t, good) = (t, turn js ms t c good)
+    → (js : List plain-Joint) (ms : List M) (c : Float) (tries : ℕ) → Answered-on Good ws js ms c tries → Mixed-Answers-on table pace ws js (each f ms) c tries
+as-either {M = M} f Good pace ws turn js ms c tries good = pick (eqb tries 2) (eqb tries 3) good
+  where
+    None-waits : Type 0
+    None-waits = (i : ℕ) (w : Pair) → get_elem? ws i ≡ Some w → exact w ≡ 𝟘
+    Cases : {N : Type 0} → (List plain-Joint → List N → (t c : Float) → Type 1) → List N → Bool → Bool → Type 1
+    Cases {N = N} Good ms a b =
+        cond a
+          (None-waits × ((first : List N) × (t t' c' : Float) × (raised : List plain-Joint) × Good js first t c' × Under-way js × (length raised ≡ length js)
+             × ((i : ℕ) (x y : plain-Joint) → get_elem? js i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y) × Good raised ms t' c × Saves t t'))
+          (cond b (None-waits × ((t : Float) × Raised-on Good js ms t c)) ((t : Float) × Good js ms t c))
+    pick : (a b : Bool) → Cases Good ms a b → Cases (Mixed-on table pace ws) (each f ms) a b
+    pick true b (none, (first, t, t', c', raised, good, under, many, wide, better, saves)) =
+        (none, (each f first, t, t', c', raised, turn js first t c' good, under, many, wide, turn raised ms t' c better, saves))
+    pick false true (none, (t, (raised, under, many, wide, better))) = (none, (t, (raised, under, many, wide, turn raised ms t c better)))
+    pick false false (t, good) = (t, turn js ms t c good)
 
 waits-none : (w : quick-When) (kind : quick-Kind) (n : ℕ) → Waits-fit w kind n → w.late ≡ false → Waits-for w (unwaited n)
 waits-none w kind n fit no-late = inr (no-late, ap unwaited (sym fit.0))
@@ -121,7 +150,7 @@ quick-searched-returns k done =
             subst (λ kind. Answers-at kind (record { cycles = c; turns = k.match-kind.out-turns; moves = k.match-kind.out-moves; any = k.match-kind.out-any; }) i m) (sym v.in-Plain.is)
               (x, ap (λ xs. get_elem? xs i) put ∙ in-front ms (drop k.len-n.result k.args.out.old.turns) i x at-x, is)),
           subst₂ (λ c tries. Mixed-Answers-on table w.beat (unwaited n) js (each Plain ms) c tries) (sym v.out-cycles-is) (sym v.tries-is)
-            (as-either Plain (Plain-Group-on table w.beat (unwaited n)) w.beat (unwaited n) (plain-is w.beat (unwaited n)) js ms v.borrow-plan_paced.new (eqb v.borrow-plan_paced-in-Plain.new 2) ok)))
+            (as-either Plain (Plain-Group-on table w.beat (unwaited n)) w.beat (unwaited n) (plain-is w.beat (unwaited n)) js ms v.borrow-plan_paced.new v.borrow-plan_paced-in-Plain.new ok)))
       | inr (inl v) ↦ elim v.if-late.branch [
         | inl u ↦
           let ms = u.borrow.new in
@@ -132,7 +161,7 @@ quick-searched-returns k done =
           (ws, inl u.deref.ensures.value,
            (each Jerk ms, in-moves k.match-kind.out-turns k.match-kind.out-any k.args.kind c ms (drop k.len-n.result k.args.out.old.moves) k.match-kind.out-moves put v.in-Jerk.is,
             subst₂ (λ c tries. Mixed-Answers-on table w.beat ws js (each Jerk ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
-              (as-either Jerk (Group-on table w.beat ws) w.beat ws (jerk-is w.beat ws) js ms u.borrow-plan_waiting.new false ok)))
+              (as-either Jerk (Group-on table w.beat ws) w.beat ws (jerk-is w.beat ws) js ms u.borrow-plan_waiting.new 0 ok)))
         | inr u ↦
           let ms = u.borrow.new in
           let ok = u.plan_paced-code-else-late.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
@@ -141,7 +170,7 @@ quick-searched-returns k done =
           (unwaited n, waits-none w k.args.kind n fit u.if-late.is,
            (each Jerk ms, in-moves k.match-kind.out-turns k.match-kind.out-any k.args.kind c ms (drop k.len-n.result k.args.out.old.moves) k.match-kind.out-moves put v.in-Jerk.is,
             subst₂ (λ c tries. Mixed-Answers-on table w.beat (unwaited n) js (each Jerk ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
-              (as-either Jerk (Group-on table w.beat (unwaited n)) w.beat (unwaited n) (jerk-is w.beat (unwaited n)) js ms u.borrow-plan_paced-else-late.new (eqb u.borrow-plan_paced-else-late-2.new 2) ok)))
+              (as-either Jerk (Group-on table w.beat (unwaited n)) w.beat (unwaited n) (jerk-is w.beat (unwaited n)) js ms u.borrow-plan_paced-else-late.new u.borrow-plan_paced-else-late-2.new ok)))
       ]
       | inr (inr v) ↦
         let ms = v.deref_mut-in-Any-2.result.new in

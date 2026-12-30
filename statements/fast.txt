@@ -968,7 +968,7 @@ use crate::why;
 #[total] pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result
   <Plan, u32>
   where l >= 1, logic l
-  ensures planned { (p : _) → result ≡ Ok p → specs.Planned-raised start.now target.now limits.now p }
+  ensures planned { (p : _) → result ≡ Ok p → specs.Planned-after start.now target.now limits.now tries.new p }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32
 
@@ -1227,7 +1227,8 @@ pub const EMPTY: Plain =
 #[total] pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result
   <Plan, u32>
   where l >= 1, logic l
-  ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned-raised start.now target.now limits.now r }
+  ensures answers
+    { (r : _) → result ≡ Ok r → specs.Plain-Planned-after start.now target.now limits.now tries.new r }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 #[total] pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32
 #[inline(always)] #[total] pub fn next_to(own: f64, time: f64) -> bool
@@ -1611,6 +1612,7 @@ use crate::plain::Joint;
 #[inline(always)] #[total] pub fn raised<level l>(q: &Joint) -> Option<Joint>
   where l >= 1, logic l
   ensures widened { (r : _) → result ≡ Some r → specs.Widened q.now r }
+  ensures limits { (r : _) → result ≡ Some r → specs.Liftable q.now.limits }
 #[inline(always)] #[total] pub fn moves(q: &Joint, s: &State) -> bool
   ensures moves
     { result ≡ true → specs.Told q.now.limits s.now.v s.now.a → specs.Moves q.now.limits s.now.v s.now.a }
@@ -1624,8 +1626,7 @@ use crate::plain::Joint;
 use crate::plain::{ Joint, MOST };
 use crate::raise::{ moves, raised };
 #[total] pub fn under_way(joints: &[Joint]) -> bool
-  requires { specs.All-finite joints.now }
-  ensures way { result ≡ true → specs.Under-way joints.now }
+  ensures way { result ≡ true → specs.All-finite joints.now → specs.Under-way joints.now }
 #[total] pub fn widen<level l>(joints: &[Joint], wide: &mut [Joint; MOST]) -> bool
   where l >= 1, logic l
   requires { length joints.now ≤ 16 }
@@ -21565,6 +21566,143 @@ mod _ (r a M : ℝ) (aw : 𝟘 ≤ a) (Mp : Below 𝟘 M) (q R δ : ℝ) (Rp : B
   known.sq_up & known.sq_down & MwH) (reify atom) unfold follows in
   tt
 
+== rattle/fast/lemmas/Raised.antt
+from Prim.Native.Nat use ◌+◌, ◌≤◌ as ◌≤ₙ◌, ℕ
+from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Value use IsFinite, val
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Group use lift, lift-jerk, Liftable, Told, TOP, wide, Widened
+from Rattle.fast.specs.Near use Planned, Planned-after, Planned-found, Planned-late, Planned-raised
+from Rattle.fast.specs.Paced use Raised-joint
+from Rattle.fast.specs.Plain use Plain-Planned, Plain-Planned-after, Plain-Planned-found, Plain-Planned-late,
+  Plain-Planned-raised
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan
+from RattleGenerated.Prelude use Bool, cond, eqb, false, leb, true, ◌≡◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from reals.Rational.Rat use 𝟘
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+which : (b : Bool) → (b ≡ true)
+  ⊎ (b ≡ false)
+which true =
+  inl refl
+which false =
+  inr refl
+no-more : (m : ℕ) → cond (leb m TOP) m TOP ≤ₙ TOP
+no-more m =
+  elim (which (leb m TOP)) [
+  | inl b ↦ rw b (leb-low m TOP b)
+  | inr b ↦ rw b omega] where leb-low : (m n : ℕ) → leb m n ≡ true → m ≤ₙ n leb-low m n b =
+  grind_qf
+lift-number : (x : Float) → lift x ≡ inf false → ⊥
+lift-number x e =
+  let n =
+  cond (leb (to_bits x + 1024) TOP) (to_bits x + 1024) TOP in
+  let small : n ≤ₙ 4741671816366391295 =
+  no-more (to_bits x + 1024) in
+  let is : n ≡ 9218868437227405312 =
+  sym (to_bits-of_bits binary64 n (omega (small))) ∙ ap to_bits e in
+  absurd (omega (small, is))
+pub wide-jerk : (x : plain-Joint) → (x.limits.j_max ≡ inf false → (wide x) .limits.j_max ≡ inf false)
+  × ((wide x) .limits.j_max ≡ inf false → x.limits.j_max ≡ inf false)
+wide-jerk x =
+  (λ e. ap lift-jerk e, λ e. pick (which (eqb (to_bits x.limits.j_max) (to_bits (inf false)))) e) where pick :
+  (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ true)
+  ⊎ (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ false) → lift-jerk x.limits.j_max ≡ inf false →
+  x.limits.j_max ≡ inf false pick (inl b) e =
+  ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e pick (inr b) e =
+  absurd (lift-number x.limits.j_max (ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e))
+abbrev pub Both-told : plain-Joint → Type 0
+Both-told x =
+  Told x.limits x.current.v x.current.a
+  × Told x.limits x.target.v x.target.a
+pub widened-told : (x y : plain-Joint) → Widened x y → Both-told y → Both-told x
+widened-told x y (inr (_, is)) told =
+  subst Both-told is told
+widened-told x y (inl (_, _, is)) told =
+  let ((v, a), (w, f)) =
+  subst Both-told is told in
+  let jerk : (x.limits.j_max ≡ inf false → ⊥) → (wide x) .limits.j_max ≡ inf false → ⊥ =
+  λ some none. some ((wide-jerk x) .1 none) in
+  ((v, λ some. a (jerk some)), (w, λ some. f (jerk some)))
+pub raised-told : (x y : plain-Joint) → Raised-joint x y → Both-told y → Both-told x
+raised-told x y (inl (inl (wider, _))) told =
+  widened-told _ y wider told
+raised-told x y (inl (inr (wider, _, _))) told =
+  widened-told x y wider told
+raised-told x y (inr (_, is)) told =
+  subst Both-told is told
+pub widened-even : (x y : plain-Joint) → Widened x y → (val y.limits.v_min ≡ 𝟘)
+  × (val y.limits.a_min ≡ 𝟘) → (val x.limits.v_min ≡ 𝟘)
+  × (val x.limits.a_min ≡ 𝟘)
+widened-even x y (inr (_, is)) low =
+  subst (λ y. (val y.limits.v_min ≡ 𝟘)
+  × (val y.limits.a_min ≡ 𝟘)) is low
+widened-even x y (inl (_, _, is)) low =
+  subst (λ y. (val y.limits.v_min ≡ 𝟘)
+  × (val y.limits.a_min ≡ 𝟘)) is low
+pub same-ends : { x y : plain-Joint } → Widened x y → Told y.limits x.current.v x.current.a
+  × Told y.limits x.target.v x.target.a → Both-told y
+same-ends { x } { y } (inl (_, _, is)) told =
+  subst (λ (z : plain-Joint) . Told z.limits z.current.v z.current.a
+  × Told z.limits z.target.v z.target.a) (sym is) (subst (λ (z : plain-Joint) . Told z.limits x.current.v
+  x.current.a
+  × Told z.limits x.target.v x.target.a) is told)
+same-ends { x } { y } (inr (_, is)) told =
+  subst (λ (z : plain-Joint) . Told z.limits z.current.v z.current.a
+  × Told z.limits z.target.v z.target.a) (sym is) (subst (λ (z : plain-Joint) . Told z.limits x.current.v
+  x.current.a
+  × Told z.limits x.target.v x.target.a) is told)
+pub any-tries : (s t : one_check-State) (l : one_check-Limits) (n : ℕ) (p : one-Plan) → Planned-after s t l n p
+  → Planned-found s t l p
+any-tries s t l n p done =
+  at (eqb n 3) done where at : (b : Bool) → cond b (Planned-late s t l p) (Planned-raised s t l p) →
+  Planned-found s t l p at true late =
+  inr late at false raised =
+  inl raised
+pub any-plain-tries : (s t : one_check-State) (l : one_check-Limits) (n : ℕ) (p : plain-Plan) →
+  Plain-Planned-after s t l n p → Plain-Planned-found s t l p
+any-plain-tries s t l n p done =
+  at (eqb n 3) done where at : (b : Bool) → cond b (Plain-Planned-late s t l p) (Plain-Planned-raised s t l p)
+  → Plain-Planned-found s t l p at true late =
+  inr late at false raised =
+  inl raised
+pub planned-under : (s t : one_check-State) (l : one_check-Limits) (p : one-Plan) → Planned-found s t l p → (m
+  : one_check-Limits)
+  × Planned s t m p
+planned-under s t l p (inl (inl planned)) =
+  (l, planned)
+planned-under s t l p (inl (inr (_, wide, _, _, _, _, planned, _))) =
+  (wide.limits, planned)
+planned-under s t l p (inr (wide, _, _, _, _, planned)) =
+  (wide.limits, planned)
+pub plain-under : (s t : one_check-State) (l : one_check-Limits) (p : plain-Plan) → Plain-Planned-found s t l p
+  → (m : one_check-Limits)
+  × Plain-Planned s t m p
+plain-under s t l p (inl (inl planned)) =
+  (l, planned)
+plain-under s t l p (inl (inr (_, wide, _, _, _, _, planned, _))) =
+  (wide.limits, planned)
+plain-under s t l p (inr (wide, _, _, _, _, planned)) =
+  (wide.limits, planned)
+never-finite : (x : Float) → x ≡ inf false → IsFinite x → ⊥
+never-finite x is X =
+  subst IsFinite is X
+pub still-jerky : (x y : plain-Joint) → Widened x y → Liftable x.limits → Limit y.limits.j_max → Limit
+  x.limits.j_max
+still-jerky x y widened (_, _, inr some) L =
+  some
+still-jerky x y (inl (_, _, is)) (_, _, inl none) L =
+  absurd (never-finite _ (ap (λ x. x.limits.j_max) is ∙ (wide-jerk x) .0 none) L.0)
+still-jerky x y (inr (_, is)) (_, _, inl none) L =
+  absurd (never-finite _ (ap (λ x. x.limits.j_max) is ∙ none) L.0)
+pub never-jerky : (x y : plain-Joint) → Widened x y → Limit x.limits.j_max → y.limits.j_max ≡ inf false → ⊥
+never-jerky x y (inl (_, _, is)) L none =
+  never-finite _ ((wide-jerk x) .1 (sym (ap (λ x. x.limits.j_max) is) ∙ none)) L.0
+never-jerky x y (inr (_, is)) L none =
+  never-finite _ (sym (ap (λ x. x.limits.j_max) is) ∙ none) L.0
+
 == rattle/fast/lemmas/Rising.antt
 from RattleGenerated.Prelude use Bool, false, inl, inr, true
 from Rattle.fast.specs.Clause use Ask
@@ -25222,9 +25360,16 @@ Contained x =
   × Unless-jumps l (IsFinite x.current.a
   × (size b ≼ val l.a_max)
   × (settled u b (val l.j_max) ≼ nat 2 ⊠ val l.j_max ⊠ val l.v_max))
+abbrev pub Liftable : one_check-Limits → Type 0
+Liftable l =
+  Limit l.v_max
+  × Limit l.a_max
+  × ((l.j_max ≡ inf false)
+  ⊎ Limit l.j_max)
 abbrev pub Roomy : plain-Joint → Type 0
 Roomy x =
-  val x.limits.v_max ≼ nat 999999999
+  Liftable x.limits
+  × (val x.limits.v_max ≼ nat 999999999)
 abbrev pub Widened : plain-Joint → plain-Joint → Type 0
 Widened x y =
   (Contained (wide x)
@@ -25425,12 +25570,6 @@ Drives-with End t q m =
 abbrev pub Drives : Float → Ask → group_check-Move → Type 1
 Drives =
   Drives-with Lands
-abbrev pub Liftable : one_check-Limits → Type 0
-Liftable l =
-  Limit l.v_max
-  × Limit l.a_max
-  × ((l.j_max ≡ inf false)
-  ⊎ Limit l.j_max)
 abbrev pub Told : one_check-Limits → (v a : Float) → Type 0
 Told l v a =
   IsFinite v
@@ -27377,6 +27516,7 @@ pub mod Margins
 pub mod LeastTime
 pub mod FixedTime
 pub mod SpeedOnly
+pub mod Raised
 
 == rattle/fast/specs/Lib.antt
 pub mod Clause
@@ -27414,8 +27554,9 @@ pub from Rattle.fast.specs.PlainSided use Equal-limits, other-limit, Sided-Answe
 pub from Rattle.fast.specs.Plain use Changed, CountsFor, Guarded, Lags, Lasts, Late, Misses as Plain-Misses,
   Past, Plain-Accepted, Plain-Beyond, Plain-Clear, Plain-Course, Plain-Extra, Plain-Follows, Plain-Gain,
   Plain-Good, Plain-Hair, Plain-Limit, Plain-Moderate, Plain-Modest, Plain-Planned, Plain-Planned-raised,
-  Plain-Ramped, Plain-Reach, Plain-Rooms, Plain-Sides, Plain-Small, Plain-Speeds, Plain-Time, Plain-Timed,
-  Plain-Turns, Plain-Under, Plain-Way, Plain-Whole, request, Sane, Plain-Away, Sizes, Terms
+  Plain-Planned-late, Plain-Planned-found, Plain-Planned-after, Plain-Ramped, Plain-Reach, Plain-Rooms,
+  Plain-Sides, Plain-Small, Plain-Speeds, Plain-Time, Plain-Timed, Plain-Turns, Plain-Under, Plain-Way,
+  Plain-Whole, request, Sane, Plain-Away, Sizes, Terms
 pub mod Group
 pub mod GroupSteps
 pub mod GroupRow
@@ -27442,11 +27583,12 @@ pub from Rattle.fast.specs.Paced use after-wait, soon, Arrive-on, Barred-on, Gon
   Stepped, Step-timed, Timed-step, Guessed, Chosen, Sure-chosen, Sure-last, Sure-step, Asks-either, Asks-jerk,
   Asks-sided, Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on,
   Mixed-under, Driven-on, Held-each, Known-either, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from
-  , Raised-joint, Sided-Driven, Sided-Keeps-mix, Sided-Reaches, Sided-Shuts, Smooth, Uneven, turned, Passed,
-  Shut-from, Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on,
-  Last-until, less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on
-  , Too-soon, unwaited, up-to, Waited, no-wait, Driven-beside, Knows-either, Knows-jerk, Knows-uneven,
-  Knows-smooth, Never-until, Asks-leaning, Leaning, leaning, Leaning-Accepted, Leaning-Drives, Takes-from
+  , Raised-joint, Raised-on, Sided-Driven, Sided-Keeps-mix, Sided-Reaches, Sided-Shuts, Smooth, Uneven, turned
+  , Passed, Shut-from, Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following,
+  Group-Answers-on, Last-until, less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary,
+  Plain-Group-Answers-on, Plain-Group-on, Too-soon, unwaited, up-to, Waited, no-wait, Driven-beside,
+  Knows-either, Knows-jerk, Knows-uneven, Knows-smooth, Never-until, Asks-leaning, Leaning, leaning,
+  Leaning-Accepted, Leaning-Drives, Takes-from
 pub mod Way
 pub from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Stored,
   Worded, Worded-ask, Worded-plan, Worded-short
@@ -27459,9 +27601,10 @@ pub from Rattle.fast.specs.Near use Alike, all-of, Arc-near, Arc-sized, bend-of,
   Cornered, Done, Early, Falls-short, fast-at, first-by, forwards, Follows-any, From-ramp, gain-of, Good,
   last-by, Lasted, Later, Leads-by, less-by, Lasts-as, less-of, Limit-near, Limits-hold, Look-sized, Looks,
   Misses-by, Modest, Moment, Narrow, needs, Outlasts, Held-with, Over-corner, Raise, pace-at, past-at, peak-of
-  , Planned, Planned-raised, Ramped, Ramped-with, Reach, Reached, Rises, Roomy, row-lasts, seen-from, Share-of
-  , Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked, Unpeaked-in
-  , way-by, Wide-by, wider, Bowed-under, Held-under, Bent-near, Legs, Units
+  , Planned, Planned-raised, Planned-late, Planned-found, Planned-after, Ramped, Ramped-with, Reach, Reached,
+  Rises, Roomy, row-lasts, seen-from, Share-of, Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by,
+  Unbeaten-by, Unmatched, Unpeaked, Unpeaked-in, way-by, Wide-by, wider, Bowed-under, Held-under, Bent-near,
+  Legs, Units
 pub mod Rest
 pub from Rattle.fast.specs.Rest use alike-row, Cubed, Like, Over-by, Rest-asked, Rest-cruises, Rest-held,
   rest-lasts, Rest-lasts, Rest-late, Rest-limits, Rest-long, Rest-row, Rest-time, Rest-way, Rest-words,
@@ -27488,13 +27631,13 @@ pub from Rattle.fast.specs.GroupGaps use both-ways, Arrives, Ends-near, over-cou
   , One-way, Ready, Rooms-over, Timely, Viewed
 
 == rattle/fast/specs/Near.antt
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, cond, false, true, ⊤, ◌≡◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ⊤, ◌≡◌
 from Rattle.fast.specs.Clause use Answers, Ask, later, NoLater, Right, smaller, table, Within as Ends-within,
   words
-from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
+from Rattle.fast.specs.Group use Is-time, Liftable, Moves, Saves, Widened
 from Rattle.fast.specs.One use Held, back-row, doubled, Follows, Holds, Level-of, Near, part, Side, Side-of,
   Sound, turned
 from Rattle.fast.types use level-Row, level-Sums, level-View, near-Arc, near-Bow, near-Look, one-Plan,
@@ -28012,6 +28155,22 @@ Planned-raised start target limits p =
   × Widened (alone start target limits) wide
   × Planned start target wide.limits p
   × Saves first.time p.time)
+abbrev pub Planned-late : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Planned-late start target limits p =
+  (wide : plain-Joint)
+  × Liftable limits
+  × Moves limits start.v start.a
+  × Moves limits target.v target.a
+  × Widened (alone start target limits) wide
+  × Planned start target wide.limits p
+abbrev pub Planned-found : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Planned-found start target limits p =
+  Planned-raised start target limits p
+  ⊎ Planned-late start target limits p
+abbrev pub Planned-after : one_check-State → one_check-State → one_check-Limits → (tries : ℕ) → one-Plan → Type
+  1
+Planned-after start target limits tries p =
+  cond (eqb tries 3) (Planned-late start target limits p) (Planned-raised start target limits p)
 
 == rattle/fast/specs/One.antt
 from Prim.Native.Nat use ◌^◌, ℕ
@@ -28603,6 +28762,15 @@ Raised-joint x y =
   × (val x.limits.a_min ≡ Q.𝟘)))
   ⊎ ((¬ (Equal-limits x.limits))
   × (y ≡ x))
+abbrev pub Raised-on : { M : Type 0 } → (List plain-Joint → List M → (t c : Float) → Type 1) → List plain-Joint
+  → List M → (t c : Float) → Type 1
+Raised-on Good joints moves t c =
+  (raised : List plain-Joint)
+  × Under-way joints
+  × (length raised ≡ length joints)
+  × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y
+  )
+  × Good raised moves t c
 abbrev pub Answered-on : { M : Type 0 } → (List plain-Joint → List M → (t c : Float) → Type 1) → List Pair →
   List plain-Joint → List M → Float → (tries : ℕ) → Type 1
 Answered-on { M =
@@ -28617,8 +28785,10 @@ Answered-on { M =
   × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y
   )
   × Good raised moves t' c
-  × Saves t t')) ((t : Float)
-  × Good joints moves t c)
+  × Saves t t')) (cond (eqb tries 3) (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘)
+  × ((t : Float)
+  × Raised-on Good joints moves t c)) ((t : Float)
+  × Good joints moves t c))
 abbrev pub Group-on : Window → pace-Pace → List Pair → List plain-Joint → List group_check-Move → (t c : Float
   ) → Type 1
 Group-on W =
@@ -29088,9 +29258,9 @@ Arrive-on S pace waits n q out t c =
 from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, false, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ◌≡◌
 from Rattle.fast.specs.Clause use Counts, table
-from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
+from Rattle.fast.specs.Group use Is-time, Liftable, Moves, Saves, Widened
 from Rattle.fast.specs.PlainClause use About, covered, ended, Keeps, larger, lasted, Plain-Answers, Plain-Ask,
   Plain-Asks, Plain-Fastest, Plain-Right, Plain-Soonest, reached, toward, Words
 from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Peak, plain_check-Plain,
@@ -29439,6 +29609,22 @@ Plain-Planned-raised start target limits q =
   × Widened (alone start target limits) wide
   × Plain-Planned start target wide.limits q
   × Saves first.ramps.time q.ramps.time)
+abbrev pub Plain-Planned-late : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
+Plain-Planned-late start target limits p =
+  (wide : plain-Joint)
+  × Liftable limits
+  × Moves limits start.v start.a
+  × Moves limits target.v target.a
+  × Widened (alone start target limits) wide
+  × Plain-Planned start target wide.limits p
+abbrev pub Plain-Planned-found : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
+Plain-Planned-found start target limits p =
+  Plain-Planned-raised start target limits p
+  ⊎ Plain-Planned-late start target limits p
+abbrev pub Plain-Planned-after : one_check-State → one_check-State → one_check-Limits → (tries : ℕ) →
+  plain-Plan → Type 1
+Plain-Planned-after start target limits tries p =
+  cond (eqb tries 3) (Plain-Planned-late start target limits p) (Plain-Planned-raised start target limits p)
 
 == rattle/fast/specs/PlainClause.antt
 from Prim.Native.Nat use ◌^◌
