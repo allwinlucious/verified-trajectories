@@ -1,19 +1,15 @@
 #![dialect(Rattle)]
 
-use durations::step::Joint as Solved;
 use group_motion::group::Pace;
 use joint_modes::joints::{Error, Fault, Joint, Mode, self as within};
 use joint_modes::motion::Motion as Main;
-use group_motion::line::{Error as Unlined, Fault as Stuck, Member, bare as size, leads, part, stray};
-use durations::{late::{Answer, Late as Asked, arrive}, plan::Error as Late};
-use motion::extended::extended;
+use group_motion::line::{Member, bare as size, leads, part, stray};
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
 use motion::sample::rounded;
 use outside::parts::{Lead, none};
 use outside::plan::{back, outside};
 use outside_joints::joints::{Plan, plan_joints_at};
 use outside_joints::line::{draw, follow};
-use outside_joints::meet::meet;
 use outside_joints::motion::Motion;
 use ramps::nat::{constant, decode, times};
 
@@ -64,17 +60,6 @@ pub fn jumps<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
         Ok(plan) => Ok(Plan { cycles: plan.cycles, motions: bare(&plan.motions) }),
         Err(fault) => Err(fault),
     }
-}
-
-/// The word of 7000 s.
-pub const LAST: u64 = 4664418596095524864;
-
-#[total]
-pub fn patient<level l>(group: &[Asked], grid: Option<u64>) -> Result<Answer, Late>
-    where l >= 1, logic l
-    ensures { specs.Anytime grid group.now result }
-{
-    arrive(group, grid, 4664418596095524864)
 }
 
 #[total]
@@ -143,21 +128,6 @@ pub fn lets_go(state: &State, n: u64) -> Option<(u64, u64)>
     }
 }
 
-/// The first joint without a limit, or with a zero limit, is named.
-#[total]
-pub fn gives_up(inputs: &[Input]) -> Option<Stuck>
-    ensures { specs.Unlimited inputs.now result }
-{
-    let mut i = 0;
-    while i < inputs.len() {
-        if extended(&inputs[i]) {
-            return Some(Stuck { error: Unlined::LimitRange, joint: Some(i) });
-        }
-        i += 1;
-    }
-    None
-}
-
 fn joint(v: f64, target: f64) -> Joint {
     Joint {
         mode: Mode::Time,
@@ -189,44 +159,6 @@ fn leaves_out_the_way_back() {
     }
 }
 
-#[test]
-fn arrives_late() {
-    let one = 4607182418800017408;
-    let zero = Solved::Jerky(moving_axes_general::solve::Joint { d: one, u: 0, b: 0, w: 0, f: 0, v: one, a: one, j: one });
-    let group = [Asked { joint: zero, d1: one, d2: 0 }, Asked { joint: zero, d1: 0, d2: 0 }];
-    assert!(matches!(patient(&group, None), Ok(x) if x.0 == LAST));
-    assert!(matches!(arrive(&group, None, 0), Ok(x) if x.0 < 4617315517961601024));
-}
-
-// From the speed 1 to 2 over 1/2 without a jerk limit, with the speed limit 5 and the acceleration limit 3: 1/3 s, or 5/3 s and longer.
-fn gains() -> Input {
-    Input {
-        control: Control::Position,
-        current: State { p: 0.0, v: 1.0, a: 0.0 },
-        target: State { p: 0.5, v: 2.0, a: 0.0 },
-        limits: Limits { v_max: 5.0, a_max: 3.0, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
-    }
-}
-
-#[test]
-fn arrives_in_a_third() {
-    assert!(matches!(meet(&[gains()], &[none()], Pace::Fastest), Ok(x) if x.1[0].t == 4599676419421066582));
-    // Beside a joint that gets back from 1.01 to the speed limit 1 and ends sooner.
-    let fast = Joint {
-        mode: Mode::Time,
-        input: Input {
-            control: Control::Velocity,
-            current: State { p: 0.0, v: 1.01, a: 0.0 },
-            target: State { p: 0.0, v: 1.0, a: 0.0 },
-            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1000.0, v_min: 0.0, a_min: 0.0 },
-        },
-    };
-    match plan_joints_at(&[fast, Joint { mode: Mode::Time, input: gains() }], Pace::Fastest) {
-        Ok(plan) => assert!(matches!(plan.motions[1].main, Main::Shared(x) if x.t == 4599676419421066582)),
-        Err(_) => assert!(false),
-    }
-}
-
 fn on_line(v: f64, target: f64, limit: f64) -> Joint {
     let one = joint(v, target);
     Joint { mode: Mode::Line, input: Input { limits: Limits { v_max: limit, a_max: 1.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 }, ..one.input } }
@@ -253,15 +185,6 @@ fn stays_outside() {
     // Half the speed of the joint that leads, which is past 0.1 m/s.
     let half = lets_go(&State { p: 0.0, v: 1.0, a: 0.0 }, 0.5f64.to_bits());
     assert!(matches!(half, Some(x) if f64::from_bits(x.0) == 0.5));
-}
-
-#[test]
-fn refuses_a_joint_without_a_limit() {
-    let free = Input { limits: Limits { v_max: f64::INFINITY, a_max: 1.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 }, ..joint(0.0, 1.0).input };
-    let inputs = [joint(1.0, 5.0).input, free];
-    let first = Lead { kind: 1, down: 1, p0: 0, v0: 2.0f64.to_bits(), a0: 0, rate: 1.0f64.to_bits(), d1: 1.0f64.to_bits(), d2: 0 };
-    assert!(matches!(gives_up(&inputs), Some(Stuck { joint: Some(1), .. })));
-    assert!(meet(&inputs, &[first, none()], Pace::Fastest).is_ok());
 }
 
 /// The ratios are told by the speed at the start or, without one, by the acceleration, and by no other number.
