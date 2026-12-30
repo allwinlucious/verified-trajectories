@@ -145,6 +145,9 @@ in a cycle ([how](math.md#decide-exactly-round-once)). Seven joints that arrive 
 | random digits | no | 0.59 | 0.27 | 0.74–0.75 | 0.38 |
 | few digits | no | 0.67–0.68 | 0.43–0.46 | 0.78–0.82 | 0.43–0.45 |
 
+`motion_moves_sample` reads the seven in one call, in 0.20–0.30 µs with a jerk limit and 0.13 µs without one, and with limits of few digits in 0.30–0.41 and
+0.28–0.30 µs. Seven joints that each have their own motion take 1.3–1.6 µs with limits of few digits and a jerk limit, hardly less than a call for each.
+
 **Hard cases.** [`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times the cases of
 [the allocator test](determinism-and-running-time.md#the-allocator-counted), some of which need the exact numbers. µs a call, each at
 its fastest of five passes, the range of three runs:

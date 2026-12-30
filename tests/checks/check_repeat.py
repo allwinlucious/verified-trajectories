@@ -118,6 +118,8 @@ def joints_job(library, joints, *settings):
             state, seconds = room(motion._State), room(ctypes.c_double)
             record.call(library.motion_move_duration(ctypes.byref(move), ctypes.byref(seconds)), seconds)
             record.call(library.motion_move_sample(ctypes.byref(move), 0.3, ctypes.byref(state)), state)
+        states = room(motion._State * count)
+        record.call(library.motion_moves_sample(raw, count, 0.3, states, count), states)
         return record.done()
     return run
 

@@ -417,6 +417,12 @@ uint32_t motion_move_sample(const motion_move *MOTION_RESTRICT move, double t, m
 uint32_t motion_move_duration(const motion_move *MOTION_RESTRICT move, double *MOTION_RESTRICT seconds);
 uint32_t motion_move_recovery(const motion_move *MOTION_RESTRICT move, double *MOTION_RESTRICT seconds);
 
+/* The states of all joints of a plan at the time t, in order: for each joint the state and the errors of motion_move_sample, in less time than
+ * one call for each. Without joints, or with an out_count that is not count, the answer is MOTION_INVALID_INPUT and nothing is written. If a
+ * joint has an error, the call returns that of the first such joint: the joints before it have their states, and the other places are as
+ * they were. */
+uint32_t motion_moves_sample(const motion_move *MOTION_RESTRICT moves, size_t count, double t, motion_state *MOTION_RESTRICT out, size_t out_count);
+
 /* The jerk from the time t >= 0 on, as motion_jerk, for one of several joints. In a moving group it is rounded toward zero:
  * there it is a mix of two motions, scaled on a line, and changes where either of them switches. On the way back into the limits it is that
  * of motion_jerk. */

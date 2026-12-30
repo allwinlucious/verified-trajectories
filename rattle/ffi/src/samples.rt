@@ -1,0 +1,83 @@
+#![dialect(Rust)]
+
+//! The states of all joints of a plan at one time: see include/motion.h.
+
+use std::mem::MaybeUninit;
+
+use motion::input::State;
+use switches::{moment, own};
+
+use crate::joints::{Move, read_into, soon};
+use crate::settings::default_settings;
+use crate::words::tidy;
+use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK};
+
+ghost { from Rattle.motion_ffi.specs.Samples use Four, SamplesCall };
+ghost { from Rattle.motion_ffi.specs.Words use tidy as is_tidy };
+
+// Whether these are the words of a motion without a way back.
+#[inline(always)]
+#[total]
+fn plain(one: &Move) -> bool
+    ensures { result ≡ true → (is_tidy one.now.lead ≡ true) × (one.now.lead.kind ≡ 0) }
+{
+    one.lead.kind == 0 && tidy(&one.lead)
+}
+
+// The states of four joints side by side, where they are told.
+#[total]
+fn four(m1: &Move, m2: &Move, m3: &Move, m4: &Move, t: f64) -> [Option<State>; 4]
+    ensures { Four m1.now m2.now m3.now m4.now t result }
+{
+    if plain(m1) && plain(m2) && plain(m3) && plain(m4) {
+        if m1.shared == 1 && m2.shared == 1 && m3.shared == 1 && m4.shared == 1 {
+            let x = moment::quicks(&m1.group, &m2.group, &m3.group, &m4.group, t);
+            return [x.0, x.1, x.2, x.3];
+        }
+        if m1.shared == 0 && m2.shared == 0 && m3.shared == 0 && m4.shared == 0 {
+            let x = own::quicks(&m1.own, &m2.own, &m3.own, &m4.own, t);
+            return [x.0, x.1, x.2, x.3];
+        }
+    }
+    [soon(m1, t), soon(m2, t), soon(m3, t), soon(m4, t)]
+}
+
+#[total]
+#[unsafe(no_mangle)]
+pub extern "C" fn motion_moves_sample(moves: &[Move], t: f64, out: &mut [MaybeUninit<State>]) -> u32
+    ensures { SamplesCall moves.now t out.old out.new result }
+{
+    if !default_settings() {
+        return FLOAT_SETTINGS;
+    }
+    let n = moves.len();
+    if n == 0 || out.len() != n {
+        return INVALID_INPUT;
+    }
+    let mut told = [None; 4];
+    let mut k = 4;
+    let mut i = 0;
+    while i < n {
+        if k == 4 {
+            // Fewer than four at the end: the last one takes the places that are left.
+            let last = n - 1;
+            let next = if last - i >= 1 { i + 1 } else { last };
+            let third = if last - i >= 2 { i + 2 } else { last };
+            let fourth = if last - i >= 3 { i + 3 } else { last };
+            told = four(&moves[i], &moves[next], &moves[third], &moves[fourth], t);
+            k = 0;
+        }
+        match told[k] {
+            Some(state) => out[i] = MaybeUninit::new(state),
+            None => {
+                let status = read_into(&moves[i], t, &mut out[i]);
+                if status != OK {
+                    return status;
+                }
+            }
+        }
+        k += 1;
+        i += 1;
+    }
+    OK
+}

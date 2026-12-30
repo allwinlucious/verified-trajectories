@@ -15,10 +15,10 @@ at most 260, or 336 with a timing, and asks for no memory, which is [tested](#th
 ([`tests/checks/search_probes.py`](../tests/checks/search_probes.py)).
 
 The functions meant are the public ones of the library:
-`plan`, `replan`, `sample`, `duration`, `recovery`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_recovery`, `move_jerk`, `moves_duration`, the
+`plan`, `replan`, `sample`, `duration`, `recovery`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_recovery`, `move_jerk`, `moves_sample`, `moves_duration`, the
 controller's `controller`, `update`, `update_timed`, `set_cycle`, `protective_stop` and `release`, the loop for several joints'
 `several.controller`, `several.update`, `several.set_cycle`, `several.protective_stop` and `several.release`, the questions about a motion `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, and `move_extrema`, `move_first_time_at`,
-`move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-six C functions `motion_…` that wrap them.
+`move_first_time_at_speed`, `move_phases` for a joint among several, and the thirty-seven C functions `motion_…` that wrap them.
 
 ## When two calls give the same bits
 
@@ -241,6 +241,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ffi | `src/joints_online.rt` | `motion_joints_controller_init` | loop | 1 | `length places - i` | the places of the caller | one copy of an empty place |
 | ffi | `src/joints_online.rt` | `heard` | loop | 1 | `length entries - i` | `n`, or up to the first entry that is no joint | one entry |
 | ffi | `src/joints_online.rt` | `hand_over` | loop | 1 | `length out - i` | `n` | one copy of an answer |
+| ffi | `src/samples.rt` | `motion_moves_sample` | loop | 1 | `n - i` | `n`, or up to the first joint with an error | one `move_sample` |
 | ffi | `src/spans.rt` | `read` | loop | 1 | the moves left | `n` | one copy, one `push` |
 | joint_loop | `src/several.rt` | `protective_stop` | loop | 1 | `size - i` | `n`, or up to the first joint that is refused | one `stop` |
 | joint_loop | `src/several.rt` | `controller` | loop | 1 | `length places - i` | the places of the caller | one copy of an empty place |
@@ -434,6 +435,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
 | `move_recovery` | as `recovery` | none |
 | `move_jerk` | none for a joint outside a group that moves, or where pairs of floats tell the jerk; else, in one, 1 on enclosures to round the jerk, and only when those cannot tell 1 more on exact numbers (88). **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on pairs of floats, where those cannot tell on enclosures, and only when those cannot tell on exact numbers in buffers; nothing allocates |
+| `moves_sample`, `n` joints | as `move_sample` for each joint | one loop over the joints, up to the first one with an error; four at a time first sum over the switches; nothing allocates |
 | `moves_duration`, `n` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | one walk on pairs of floats, in one pass or two; where those cannot tell, seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
@@ -456,7 +458,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `protective_stop` | as `stop` | |
 | `several.controller`, `several.set_cycle`, `several.release` | none | `several.controller`: a loop over the places given; `several.set_cycle`: three over the joints; `several.release`: none |
 | `several.update`, `several.protective_stop`, `n` joints | `update` and `protective_stop` as above for each joint; when it plans, `plan_joints` for those that changed | loops over the joints, and when it plans one over all pairs with an exact comparison |
-| the C functions | as the function each wraps | `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times`: one loop over the joints more, or none, `motion_plan_joints`: five, two of them in `settle`, `motion_moves_duration`: one, `motion_joints_controller_…`: at most two; a reason: one over the 96 bytes of its text |
+| the C functions | as the function each wraps | `motion_plan_axes`, `motion_check_axes` and `motion_shortest_times`: one loop over the joints more, or none, `motion_plan_joints`: five, two of them in `settle`, `motion_moves_duration`: one, `motion_moves_sample`: one, `motion_joints_controller_…`: at most two; a reason: one over the 96 bytes of its text |
 
 **A solve** is one run of the solver for one displacement or change of speed. `plan` needs one, but next to a jump of the least
 time up to three: for the move, for the number at which the direct motion ends, and for the word below it.

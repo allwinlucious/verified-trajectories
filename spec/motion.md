@@ -1278,12 +1278,15 @@ Rounding toward zero never makes a number larger, so a sample keeps every bound 
 the acceleration jumps, without a jerk limit, a sample has that of the phase that begins.
 
 A joint of a group is sampled in the same way (`move_sample` in C), and so is a motion at the exact product of a count and a cycle
-time.
+time. In C `motion_moves_sample` reads all joints of a plan at one time, because four joints side by side take less time than four
+calls. Each joint gets what `move_sample` gives; the call stops at the first joint with an error and returns it, and the places
+from that joint on stay as they were. An empty list, or an output of another length, is refused, and nothing is written.
 
 For a motion with a way back `t` counts from the start of the way back, and `sample` reads the part that `t` is in.
 
 - **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `motion sample_cycle: exact, bounds,
-  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample_cycle: exact, bounds, arrives`.
+  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample_cycle: exact, bounds, arrives`;
+  `ffi motion_moves_sample` (`SamplesCall`).
 
 ### Promise: the duration
 

@@ -184,6 +184,7 @@ def _load():
         "motion_plan_joints": [ctypes.POINTER(_Joint), ctypes.c_size_t, ctypes.POINTER(_Settings), ctypes.POINTER(_Move), ctypes.c_size_t,
                                ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint32)],
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
+        "motion_moves_sample": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.c_double, ctypes.POINTER(_State), ctypes.c_size_t],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
         "motion_move_recovery": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
         "motion_moves_duration": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.POINTER(_Span)],

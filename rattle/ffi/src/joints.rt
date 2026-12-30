@@ -376,7 +376,7 @@ pub extern "C" fn motion_plan_joints<level l>(
 // The state from the switches side by side, asked before the motion is copied out of the caller's words.
 #[inline(always)]
 #[total]
-fn soon(one: &Move, t: f64) -> Option<State>
+pub(crate) fn soon(one: &Move, t: f64) -> Option<State>
     ensures { elim result [ Some state ↦ Soon (unpack one.now) t state | None ↦ ⊤ ] }
 {
     if one.lead.kind != 0 || !tidy(&one.lead) {
@@ -389,6 +389,27 @@ fn soon(one: &Move, t: f64) -> Option<State>
         return None;
     }
     Some(moment::quick(&one.group, t)?.0)
+}
+
+// The state of the motion that the words hold, written to `out`, or the number of the error.
+#[total]
+pub(crate) fn read_into(one: &Move, t: f64, out: &mut MaybeUninit<State>) -> u32
+    ensures { Samples (unpack one.now) t out.old out.new result }
+{
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    let read = if let Main::Shared(_) = motion.main { motion.lead.kind == 0 } else { false };
+    if !read && !good_main(&motion.main) {
+        return INVALID_INPUT;
+    }
+    match sample(&motion, t) {
+        Ok(state) => {
+            *out = MaybeUninit::new(state);
+            OK
+        }
+        Err(error) => if !read || good_main(&motion.main) { code_of(error) } else { INVALID_INPUT },
+    }
 }
 
 #[total]
@@ -414,20 +435,7 @@ pub extern "C" fn motion_move_sample(one: Option<&Move>, t: f64, out: Option<&mu
         *out = MaybeUninit::new(state);
         return OK;
     }
-    let Some(motion) = unpacked(one) else {
-        return INVALID_INPUT;
-    };
-    let read = if let Main::Shared(_) = motion.main { motion.lead.kind == 0 } else { false };
-    if !read && !good_main(&motion.main) {
-        return INVALID_INPUT;
-    }
-    match sample(&motion, t) {
-        Ok(state) => {
-            *out = MaybeUninit::new(state);
-            OK
-        }
-        Err(error) => if !read || good_main(&motion.main) { code_of(error) } else { INVALID_INPUT },
-    }
+    read_into(one, t, out)
 }
 
 #[total]

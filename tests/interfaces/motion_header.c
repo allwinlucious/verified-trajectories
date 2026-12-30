@@ -233,6 +233,31 @@ int main(void) {
     for (int i = 0; i < 2; i++) CHECK(motion_move_duration(&joint_moves[i], &seconds) == MOTION_OK && seconds == 3);
     CHECK(motion_move_sample(&joint_moves[1], 3, &state) == MOTION_OK && state.v == 2);
     CHECK(motion_move_duration(&empty, &seconds) == MOTION_INVALID_INPUT && motion_move_sample(&empty, 0, &state) == MOTION_INVALID_INPUT);
+    /* All joints in one call: the states of the single calls, then an error in the middle, another length, and no joints. */
+    {
+        motion_move many[7];
+        motion_state all[7], one;
+        for (int i = 0; i < 7; i++) many[i] = joint_moves[i % 3];
+        for (int k = 0; k <= 10; k++) {
+            CHECK(motion_moves_sample(many, 7, 0.35 * k, all, 7) == MOTION_OK);
+            for (int i = 0; i < 7; i++) CHECK(motion_move_sample(&many[i], 0.35 * k, &one) == MOTION_OK && memcmp(&one, &all[i], sizeof one) == 0);
+        }
+        for (int bad = 0; bad < 7; bad++) {
+            many[bad] = empty;
+            memset(all, 1, sizeof all);
+            CHECK(motion_moves_sample(many, 7, 0.5, all, 7) == MOTION_INVALID_INPUT);
+            for (int i = 0; i < 7; i++) {
+                memset(&one, 1, sizeof one);
+                CHECK(i >= bad || motion_move_sample(&many[i], 0.5, &one) == MOTION_OK);
+                CHECK(memcmp(&one, &all[i], sizeof one) == 0);
+            }
+            many[bad] = joint_moves[bad % 3];
+        }
+        memset(all, 1, sizeof all);
+        memset(&one, 1, sizeof one);
+        CHECK(motion_moves_sample(many, 7, 0.5, all, 6) == MOTION_INVALID_INPUT && motion_moves_sample(many, 7, -1, all, 7) == MOTION_INVALID_INPUT);
+        CHECK(memcmp(&one, &all[0], sizeof one) == 0 && motion_moves_sample(many, 0, 0.5, all, 0) == MOTION_INVALID_INPUT);
+    }
     CHECK(motion_move_duration(NULL, &seconds) == MOTION_INVALID_INPUT && motion_move_sample(NULL, 0, &state) == MOTION_INVALID_INPUT);
     CHECK(motion_move_duration(&joint_moves[0], NULL) == MOTION_INVALID_INPUT && motion_move_sample(&joint_moves[0], 0, NULL) == MOTION_INVALID_INPUT);
     empty.shared = 2;
