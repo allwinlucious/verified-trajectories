@@ -9,6 +9,7 @@ its formula in fractions. The end error is measured by the joint's own distance,
 """
 import math
 import random
+import struct
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -65,6 +66,27 @@ def missed(trajectory, p0, pf, j):
     return abs(Fraction(trajectory.sample(t).p) - pf) > reach + rest + grain
 
 
+def row(trajectory):
+    """The numbers of the phases r h r c r h r, whose jerks are k 0 -k 0 -k 0 k: (r, h, c, k), and whether both halves are the same."""
+    k, _, r, h, c, *half = (Fraction(struct.unpack("d", struct.pack("Q", word))[0]) for word in trajectory._raw.words[6:13])
+    return (r, h, c, k), half == [r, h]
+
+
+def past_a_limit(trajectory, v, a, j):
+    """What the phases themselves pass, in fractions, or None: the jerk limit may not be passed at all, the other two by 5 roundings (chapter 11)."""
+    (r, h, c, k), even = row(trajectory)
+    room = 1 + Fraction(5, 2**53)
+    if min(r, h, c, k) < 0 or not even:
+        return "has phases that are none"
+    if k > Fraction(j):
+        return "passes its jerk limit"
+    if k * r > room * Fraction(a):
+        return "passes its acceleration limit"
+    if k * r * (r + h) > room * Fraction(v):
+        return "passes its speed limit"
+    return None
+
+
 def off_the_least(m, whole):
     """What is wrong with the time `whole` that all joints take, or None. The least one is that of the slowest joint alone, or of the
     longest way under the limits of the line (chapter 5 of spec/motion.md). It may be longer by the `duration` of the table in chapter 11 and by
@@ -98,6 +120,9 @@ def problems(m, planned):
         v, a, j = m["v_max"][i], m["a_max"][i], m["j_max"][i]
         if trajectory.duration and abs(trajectory.duration - whole) > 1e-12 * whole:
             wrong.append(f"joint {i} takes {trajectory.duration}, not {whole}")
+        passed = past_a_limit(trajectory, v, a, j)
+        if passed:
+            wrong.append(f"joint {i} {passed}")
         first = trajectory.sample(0.0)
         # A joint without phases is at its target from the start; `missed` says whether it may be.
         if trajectory.duration and (first.p, first.v, first.a) != (p0, 0.0, 0.0):
