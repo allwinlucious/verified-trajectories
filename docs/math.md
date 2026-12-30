@@ -765,22 +765,38 @@ only makes it say no. The durations are sums of two floats, since next to a tie 
 **Proved:** in AnTT, one step in [`PlainShut`](../rattle/fast/proofs/PlainShut.antt) and the chain of steps in
 [`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
 
-**With a jerk limit** one such question costs more, and a no costs most. So the program goes the other way, back from the longest duration in
-question: a joint that is blocked there is so from some duration on, and from there another joint takes over, until the start is reached.
-Two or three joints are enough as a rule, since only a few of them hold the others up. The joint asked first is one whose own fastest
-motion ends just there. Only where that chain breaks, every possible first arrival is gone through from 0 on.
+**With a jerk limit** the search goes from opening to opening. Fix a joint, a time `T` and a direction. Among the motions of that time, take the one
+that gets furthest. Its way grows with the end speed, so only the fastest end that is allowed counts or, if the time does not reach that one, the
+fastest end there is. The joint is open at `T` if and only if this motion reaches the target in both directions. So there are two reasons to be shut in
+each direction: the speed is not gained, or the way is too short. If a joint is shut, the search goes to the time at which its reason ends, and it is done
+when all joints are open.
 
-The durations that are tested are guesses again: where several joints arrive at about once, or where the speeds of the late ones fit just
-when the others arrive. And before a group is planned once more under limits raised by a hair, it is asked by the same chain whether that
-can be shorter at all.
+When a reason ends is the root of a function of the time whose bend is known, so Newton's rule goes to it from one side. `b` and `f` are the
+accelerations at the ends, `p` and `z` the two peaks, `E = p² − z²`, and times are multiplied by the jerk limit:
+
+| Function | Shape | Where it changes |
+|---|---|---|
+| speed gained by the fastest end | falls, then rises | one peak, `E = p²` |
+| way of the furthest motion, end fixed | concave, then convex | `p² + 4pz + z² = 0`; with one peak held at its limit, the other one at a quarter of that below 0 |
+| the same, while the fastest end is out of reach | concave, then convex | `3p = f` |
+
+**With limits per direction** the first peak has one limit and the last peak the other, and the table stays the same with the limit of the peak that is held.
+In both cases there is one exception: if the larger peak reaches its limit while the other one is between 0.268 and 0.25 of it below 0, the way is
+convex for a moment, then concave again. So a piece of time that is tested ends there.
+
+A piece of time is shut if the function stays below the target on it: a convex part does if both of its ends do, a concave part if a tangent does. A motion that
+counts may miss by more the longer it takes, so the errors are those of the later end of the piece. A piece need not start where the last opening was found exactly. It
+starts a little before, and the reason before it is tested up to there.
+
+**Tested on numbers, not proved:** the three shapes, on millions of random pairs of end states. No joint had more than 2 gaps. The search needs neither for its answers,
+since the test of a piece decides, and it refuses where it does not get through.
 
 **Where one joint sets the time.** Far from every jump the group arrives when its slowest joint does, and that joint alone shows that nothing
 shorter would do: if it has no motion in all that its wait leaves of the times before, the others need not be asked. So only the joint that
 seems to need longest is planned by itself, and each of the others is asked for one motion of the time that this leaves it. If one of them cannot,
 that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
 
-**Proved:** in AnTT that one joint is enough in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt), the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
-[`GroupShut`](../rattle/fast/proofs/GroupShut.antt).
+**Proved:** in AnTT that one joint is enough, in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt). The proof of the search by openings is in work.
 
 ### Next to a tie, with a jerk limit
 

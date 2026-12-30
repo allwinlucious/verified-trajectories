@@ -10,15 +10,21 @@ use motion::reason::check;
 use motion::sample::rounded;
 use motion::sides::{rate_low, sided, speed_low};
 use pairs::exact::Pair;
+use recovery::close::{self, Close, floored, word};
 use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
 
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.motion.specs use infinity };
+ghost { from Rattle.ramps.specs use Each };
 
 const INFINITY: u64 = 9218868437227405312;
 const HIGH: u64 = 9223372036854775808;
 const ONE: u64 = 4607182418800017408;
+// The words of 10^12, 100 and 10^12 / 2^50.
+const TRILLION: u64 = 4786511204640096256;
+const HUNDRED: u64 = 4636737291354636288;
+const HAIR: u64 = 4561331223271571456;
 
 /// A joint of the group, and whether it has to stay on the line with the others that do.
 #[derive(Copy, Clone, Drop)]
@@ -255,11 +261,34 @@ fn size(x: &D, b: &D) -> bool
     at_most(x, b) && at_most(&sub(&constant(0, 0), b), x)
 }
 
+// The same from floats, if they tell.
+#[total]
+fn size_seen(x: &Close, b: &Close) -> Option<bool>
+    ensures { result ≡ Some true → specs.Within x.now b.now }
+    ensures back { result ≡ Some false → ¬ (specs.Within x.now b.now) }
+{
+    if !close::at_most(x, b)? { return Some(false); }
+    close::at_most(&close::minus(b), x)
+}
+
+#[total]
+fn alike_seen(n: u64, d: u64, x: u64, y: u64, g: u64) -> Option<bool>
+    ensures { result ≡ Some true → specs.Alike n d x y g }
+    ensures back { result ≡ Some false → ¬ (specs.Alike n d x y g) }
+{
+    let e = word(d);
+    let off = close::sub(&close::times(&word(x), &e), &close::times(&word(n), &word(y)));
+    let room = close::plus(&close::times(&word(bare(x)), &e), &close::times(&word(bare(n)), &word(bare(g))));
+    size_seen(&close::times(&off, &word(TRILLION)), &room)
+}
+
 #[total]
 fn alike(n: u64, d: u64, x: u64, y: u64, g: u64) -> bool
     ensures { result ≡ true → specs.Alike n d x y g }
     ensures back { result ≡ false → ¬ (specs.Alike n d x y g) }
 {
+    if bare(x) == 0 && bare(y) == 0 { return true; }
+    if let Some(told) = alike_seen(n, d, x, y, g) { return told; }
     let e = decode(d);
     let off = sub(&times(&decode(x), &e), &times(&decode(n), &decode(y)));
     let room = plus(&times(&decode(bare(x)), &e), &times(&decode(bare(n)), &decode(bare(g))));
@@ -283,10 +312,39 @@ fn places(input: &Input) -> D
 }
 
 #[total]
+fn gone_seen(input: &Input) -> Close
+    ensures { result ≡ specs.gone input.now }
+{
+    close::sub(&word(input.target.p.to_bits()), &word(input.current.p.to_bits()))
+}
+
+#[total]
+fn places_seen(input: &Input) -> Close
+    ensures { result ≡ specs.places input.now }
+{
+    close::plus(&word(bare(input.target.p.to_bits())), &word(bare(input.current.p.to_bits())))
+}
+
+#[total]
+fn along_seen(n: u64, d: u64, input: &Input, r: &Input) -> Option<bool>
+    ensures { result ≡ Some true → specs.Along n d input.now r.now }
+    ensures back { result ≡ Some false → ¬ (specs.Along n d input.now r.now) }
+{
+    let e = word(d);
+    let m = word(bare(n));
+    let off = close::sub(&close::times(&gone_seen(input), &e), &close::times(&word(n), &gone_seen(r)));
+    let rounding = close::plus(&close::times(&e, &places_seen(input)), &close::times(&m, &places_seen(r)));
+    let own = close::plus(&close::times(&close::times(&word(bare(way(input))), &e), &word(HUNDRED)), &close::times(&rounding, &word(HAIR)));
+    let room = close::plus(&own, &close::times(&m, &word(bare(r.current.v.to_bits()))));
+    size_seen(&close::times(&off, &word(TRILLION)), &room)
+}
+
+#[total]
 fn along(n: u64, d: u64, input: &Input, r: &Input) -> bool
     ensures { result ≡ true → specs.Along n d input.now r.now }
     ensures back { result ≡ false → ¬ (specs.Along n d input.now r.now) }
 {
+    if let Some(told) = along_seen(n, d, input, r) { return told; }
     let e = decode(d);
     let off = sub(&times(&gone(input), &e), &times(&decode(n), &gone(r)));
     let rounding = plus(&times(&e, &places(input)), &times(&decode(bare(n)), &places(r)));
@@ -399,6 +457,9 @@ fn share(l: u64, n: u64, d: u64) -> u64
 {
     let m = bare(n);
     if l == INFINITY || m == 0 { return INFINITY; }
+    if l < HIGH && d < HIGH {
+        if let Some(w) = floored(&close::times(&word(l), &word(d)), &word(m)) { return w; }
+    }
     match rounded(&times(&decode(l), &decode(d)), &decode(m)).0 {
         Some(w) => w,
         None => INFINITY,

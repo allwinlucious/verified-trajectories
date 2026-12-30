@@ -24,9 +24,12 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 
 | Status | What |
 |---|---|
-| Proved | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. |
+| Proved, with open goals | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. The proof of its new search is not complete: [what is open](docs/trust.md#what-is-proved-crate-by-crate). |
 | Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
-| Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. **One goal is open,** in `rattle/outside`: that a stop from outside its limits has only one answer. |
+| Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. |
+| Proved | A stop from an acceleration within limits that are finite and above 0 is always given, unless it takes more than 7000 s, and for limits that are equal in both directions no stop is shorter. |
+| Proved | The same input gives the same bits in `sample`, `duration`, such a stop and a one-joint control cycle that follows its motion, among others. |
+| Proved | For one joint, such a stop and such a control cycle report a number of steps with a proved upper limit. No running time is proved. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
 | Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
 | Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
@@ -60,7 +63,7 @@ The planner went through these steps:
 | [`statements/`](statements/) | what is proved about each crate, for reading |
 | [`include/`](include/), [`python/`](python/) | the C and C++ headers, and the Python package |
 | [`examples/`](examples/) | short programs that use the library, and the robot demos |
-| [`tests/`](tests/) | `checks`: exact checkers of the library and of Ruckig; `unit`: the tests of those checkers and of the tools; `random`: random tests; `interfaces`: tests from C, C++ and Rust; `attacks` and `refused`: programs, most of them wrong, that show what the contracts admit and refuse; `programs`: a test program that counts memory requests; `ruckig`: the same inputs given to Ruckig |
+| [`tests/`](tests/) | `checks`: exact checkers of the library and of Ruckig; `unit`: the tests of those checkers and of the tools; `random`: random tests; `interfaces`: tests from C, C++ and Rust; `attacks` and `refused`: programs, most of them wrong, that show what the contracts admit and refuse; `programs`: two test programs without proofs, one that counts memory requests and one with the planner alone; `ruckig`: the same inputs given to Ruckig |
 | [`docs/`](docs/) | the pages, with their pictures in `media` and the raw measurements in `data` |
 | [`packaging/`](packaging/) | what builds and checks a release |
 | [`tools/`](tools/) | measurements, figures and helpers |
@@ -121,8 +124,8 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
-Python wrappers, which are tested but not proved. **One goal of the library is open.** One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
-once, and nothing plans behind it. It is proved, and so are the crates over it but one: `rattle/outside` has an open goal, and `.github/rattle_proofs.sh` refuses it until that is closed. One test, `tests/programs/cycle_cost`, which counts memory requests, is built without proofs and is no part of the library. See [docs/trust.md](docs/trust.md).
+Python wrappers, which are tested but not proved. One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
+once, and nothing plans behind it. **Its new search has open goals,** so `bazel build //fast` fails, and nothing that calls it has a verdict. The crates over it have no open goal of their own. Two test programs, in `tests/programs`, are built without proofs and are no part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

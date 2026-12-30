@@ -5,7 +5,7 @@ mod Planning ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, table
-from Rattle.fast.specs.Group use Binary64, Is-time, Read, Widened
+from Rattle.fast.specs.Group use Binary64, even, Is-time, Read, Widened
 from Rattle.fast.specs.Paced use Leaning, Raised-joint, Uneven, Arrives-on, First-from, Jerky, Kind, Mixed-on, Mixed-Wants, On-pace, Smooth
 from Rattle.fast.types use mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint
 from Rattle.group_motion.crate.proofs.Arriving use one-answer, same-wait
@@ -131,10 +131,10 @@ firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (in
 
 -- The state at the ends is finite, as far as the planner reads it.
 read-ends : (x : plain-Joint) (q : Kind) → Mixed-Wants x q → IsFinite x.current.v × IsFinite x.target.p × IsFinite x.target.v × (¬ (x.limits.j_max ≡ inf false) → Finite x.current × Finite x.target)
-read-ends x (Jerky q) (_, wants) = let asks = wants.2 in (asks.0.1, asks.1.0, asks.1.1, λ _. (asks.0, asks.1))
+read-ends x (Jerky q) (_, wants, _) = let asks = wants.2 in (asks.0.1, asks.1.0, asks.1.1, λ _. (asks.0, asks.1))
 read-ends x (Uneven q l) (_, _, _, asks, _) = let (S, E, _, _, _) = asks.2 in (S.1, E.0, E.1, λ _. (S, E))
 read-ends x (Leaning q) (none, _, _, asks, _, _) = (asks.0.1, asks.0.2, asks.0.3, λ some. absurd (some none))
-read-ends x (Smooth q) (none, wants) = let asks = wants.2 in (asks.0.1, asks.0.2, asks.0.3, λ some. absurd (some none))
+read-ends x (Smooth q) (none, wants, _) = let asks = wants.2 in (asks.0.1, asks.0.2, asks.0.3, λ some. absurd (some none))
 
 -- What the limits l of the joint i in units and the numbers m for them have in common.
 two-as : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Stands-for l m → (two m.v_min ≡ sided i) × (two m.v_min ≡ true → All-limits m)
@@ -247,19 +247,22 @@ one-wide x y y' (inr (_, a)) (inr (_, b)) = a ∙ sym b
 one-wide x y y' (inl (a, b, _)) (inr (no-room, _)) = absurd (no-room (a, b))
 one-wide x y y' (inr (no-room, _)) (inl (a, b, _)) = absurd (no-room (a, b))
 
--- Its limits are the same in both directions, or the lower one of the speed is no zero.
+-- The limits down are not given, or the one of the speed is no zero.
 abbrev pub Told-apart : plain-Joint → Type 0
-Told-apart x = Equal-limits x.limits ⊎ ¬ (val x.limits.v_min ≡ 𝟘)
+Told-apart x = (Equal-limits x.limits × (even x ≡ x)) ⊎ ¬ (val x.limits.v_min ≡ 𝟘)
 
 one-raise : (x y y' : plain-Joint) → Told-apart x → Raised-joint x y → Raised-joint x y' → y ≡ y'
-one-raise x y y' told (inl (a, _)) (inl (b, _)) = one-wide x y y' a b
 one-raise x y y' told (inr (_, a)) (inr (_, b)) = a ∙ sym b
-one-raise x y y' told (inl (_, inl same)) (inr (differ, _)) = absurd (differ same)
-one-raise x y y' told (inr (differ, _)) (inl (_, inl same)) = absurd (differ same)
-one-raise x y y' (inl same) (inl (_, inr _)) (inr (differ, _)) = absurd (differ same)
-one-raise x y y' (inl same) (inr (differ, _)) (inl (_, inr _)) = absurd (differ same)
-one-raise x y y' (inr some) (inl (_, inr (none, _))) (inr (differ, _)) = absurd (some none)
-one-raise x y y' (inr some) (inr (differ, _)) (inl (_, inr (none, _))) = absurd (some none)
+one-raise x y y' told (inl (inl (a, _))) (inl (inl (b, _))) = one-wide (even x) y y' a b
+one-raise x y y' told (inl (inr (a, _, _))) (inl (inr (b, _, _))) = one-wide x y y' a b
+one-raise x y y' told (inl (inl (_, same))) (inr (differ, _)) = absurd (differ same)
+one-raise x y y' told (inr (differ, _)) (inl (inl (_, same))) = absurd (differ same)
+one-raise x y y' (inl (_, is)) (inl (inl (a, _))) (inl (inr (b, _, _))) = one-wide x y y' (subst (λ x. Widened x y) is a) b
+one-raise x y y' (inl (_, is)) (inl (inr (a, _, _))) (inl (inl (b, _))) = one-wide x y y' a (subst (λ x. Widened x y') is b)
+one-raise x y y' (inl (same, _)) (inl (inr _)) (inr (differ, _)) = absurd (differ same)
+one-raise x y y' (inl (same, _)) (inr (differ, _)) (inl (inr _)) = absurd (differ same)
+one-raise x y y' (inr some) (inl (inr (_, none, _))) _ = absurd (some none)
+one-raise x y y' (inr some) _ (inl (inr (_, none, _))) = absurd (some none)
 
 used-many : (wide : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List plain-Joint) (t : Float) → Used wide beat ws xs used t → length used ≡ length xs
 used-many true beat ws xs used t u = u.2
@@ -306,10 +309,11 @@ apart-all js k ls ys xs q many-l (many-y, first) (many-x, held) reads n x at-x =
             | inl e ↦ (ap (λ l. l.v_min) e, ap (λ l. l.a_min) e)
             | inr h ↦ (h.3, h.4)
           ] in
-        inl (inl (zero-both x.limits.v_min x.limits.v_max (same.0 ∙ v-is)), inl (zero-both x.limits.a_min x.limits.a_max (same.1 ∙ a-is)))
+        inl ((inl (zero-both x.limits.v_min x.limits.v_max (same.0 ∙ v-is)), inl (zero-both x.limits.a_min x.limits.a_max (same.1 ∙ a-is))),
+          λ i. record x { limits = record { v_max = x.limits.v_max; a_max = x.limits.a_max; j_max = x.limits.j_max; v_min = sym (same.0 ∙ v-is) i; a_min = sym (same.1 ∙ a-is) i } })
     told l y x (inl (_, two-m, _, (_, V, _, _))) h = inr (λ none. elim (subst (λ b. Held b y.current y.limits x.limits) two-m h).1 [
         | inl e ↦ nothing (lin (V.1 & opposite y.limits.v_min & ap (λ l. val l.v_min) e & none) (reify atom) unfold follows in tt)
-        | inr (_, (w0, _), _, _, _) ↦ nothing (lin (V.1 & opposite y.limits.v_min & w0 & none) (reify atom) unfold follows in tt)
+        | inr (_, (w0, _), _, _, _, _) ↦ nothing (lin (V.1 & opposite y.limits.v_min & w0 & none) (reify atom) unfold follows in tt)
       ])
 -- ---- The arrival in seconds
 

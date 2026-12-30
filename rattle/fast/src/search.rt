@@ -275,19 +275,35 @@ fn passed<level l, A: Checks>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, 
     if !(time > 1e-60) | (pace.cycle > 0.0) {
         return None;
     }
-    let mut less = 1;
-    while less <= 32768 {
+    // Back by more and more numbers until the step is proved, or begins later, and then between the last two, since the next step may not begin
+    // much earlier than it has to.
+    let (mut low, mut high, mut halves): (u64, u64, u64) = (0, 1, 0);
+    let mut best = None;
+    while (halves < 6) & (high <= 1125899906842624) {
+        let less = if halves == 0 { high } else { low + (high - low) / 2 };
+        if (halves > 0) & (less <= low) {
+            break;
+        }
         let at = f64::from_bits(time.to_bits().wrapping_sub(less));
-        if !((at >= 0.0) & (at <= time)) {
-            return None;
+        let to = if (at >= 0.0) & (at <= time) { min(x.to, lasts(at, waits[x.joint])?) } else { -1.0 };
+        let early = !(to >= from);
+        if !early && joint.shut(&x.reason, from, to) {
+            best = Some(at);
+            high = less;
+            halves += 1;
+        } else if early {
+            high = less;
+            halves += 1;
+        } else {
+            low = less;
+            if halves == 0 {
+                high = 8 * less;
+            } else {
+                halves += 1;
+            }
         }
-        let to = min(x.to, lasts(at, waits[x.joint])?);
-        if (to >= from) && joint.shut(&x.reason, from, to) {
-            return Some(at);
-        }
-        less *= 8;
     }
-    None
+    best
 }
 
 /// Whether an answer of the time `late` is not beaten: the last step that led to `time` is proved as far as it is before `late` by more than an

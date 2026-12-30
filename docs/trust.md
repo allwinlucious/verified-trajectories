@@ -20,10 +20,10 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Proved today:** all of them but `outside`, with all their goals. **Open in `outside`:** that a stop has only one answer (`only`), in four places. The contract of the
-planner allows more than one, so this holds for the stops that have [a formula](../spec/motion.md#promise-the-shortest-stop) and not yet for the others. Until it is settled
-`bazel build //outside` fails, `bazel run //outside:outside.dev` names the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it.
-The crates over it (`outside_joints`, `controller`, `joint_loop`, `ffi`) have no open goal of their own, but they call it.
+**Open today:** `fast`, and one test in `motion`. The new search is in the program, and its proof is not complete: `gaps.rt` (when a joint cannot arrive), `sided.rt` and
+`sided_group.rt` (limits per direction), `passed` in `search.rt`, `rides` in `group_check.rt`, and `surely_sided` in `reason.rt` of `motion`. Until then `bazel build //fast` fails,
+`bazel run //fast:fast.dev` names the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. **The others have no open goal of their own,** but they
+call these two. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
@@ -54,8 +54,8 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
-- **One stop from outside the limits.** For a stop from a start that is outside the limits given for it, or with limits that differ
-  by direction, that the contract of `outside` has only one result is not proved (`Straight` of
+- **One stop from outside the limits.** For a stop from an acceleration outside the limits given for it, or without a finite limit above 0 for the
+  acceleration or the jerk, that the contract of `outside` has only one result is not proved (`Straight` of
   [`joint_loop`](../statements/joint_loop.txt)).
 - **What the statements leave open.** A motion "ends on the target" only [within a stated allowance](../spec/motion.md#11-all-tolerances), which can
   exceed a very small move of a joint that is moving at the start or the end. The planner states the limits at every instant. The library's `plan`, from a start
@@ -138,7 +138,7 @@ formalization of the same mathematics.
   the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
   other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
   adapter from the two to a slice is trusted too.
-- **Two crates are built without their proofs** (`proved = False`), both outside the library and in no release: [the measurements of the planner](../rattle/fast/any/BUILD.bazel),
+- **Two crates are built without their proofs** (`proved = False`), both outside the library and in no release: [the planner by itself, from any start](../tests/programs/fast_any/BUILD.bazel), for its checks,
   and the test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. What it prints is a test result, not a theorem.

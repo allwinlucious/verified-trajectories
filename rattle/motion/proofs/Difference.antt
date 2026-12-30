@@ -1,0 +1,55 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Difference ⦃this_target : ThisTarget⦄ where
+
+-- The rounded difference of two numbers is near it.
+from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.crate.needs use axes-near-returns-then-to_bits-d-goal
+from Rattle.motion.crate.proofs.Seen use less_by, near_by
+from Rattle.motion.specs use Finite, value
+from Rattle.motion.specs.Axes use Near
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Settling use size_is
+from Rattle.motion.specs.Lemmas.Words use cleared, value-to_bits
+from Rattle.pairs.specs.Lemmas.Holding use both, sizes
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use fl, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, abs, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Path use ap, ap₂, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- A finite word as a float.
+read : (x : Float) (w : ℕ) → x ≡ from_bits w → w <ℕ 2 ^ 64 → Finite w → Good x × (val x ≡ value w)
+read x w is word finite =
+    let held : T (fits binary64 x) = subst (λ y. T (fits binary64 y)) (sym is) (of_bits-fits binary64 w) in
+    let same : to_bits x ≡ w = ap to_bits is ∙ word-bits w word in
+    let X = finite-is x held (subst Finite (sym same) finite) in
+    ((X, held), sym (value-to_bits x X held) ∙ ap value same)
+
+pub axes-near-returns-then-to_bits-d {𝓁} : axes-near-returns-then-to_bits-d-goal {𝓁}
+axes-near-returns-then-to_bits-d k = λ _.
+    let d = k.args.d in
+    let s = k.args.start in
+    let t = k.args.target in
+    let fd = k.finite.ensures.value k.if-not-finite.is in
+    let fs = k.finite-else-not-finite.ensures.value k.if-not-finite-else-not-finite.is in
+    let ft = k.finite-else-not-finite-2.ensures.value k.if-not-finite-else-not-finite-2.is in
+    let (T_, t-is) = read _ t k.from_bits.ensures.value k.ranges.target ft in
+    let (S_, s-is) = read _ s k.from_bits-2.ensures.value k.ranges.start fs in
+    let held : T (fits binary64 k.sub.result) = k.sub.range.0 in
+    let same : to_bits k.sub.result ≡ d = sym k.to_bits.ensures.value ∙ k.if-to_bits-d.is in
+    let D = finite-is k.sub.result held (subst Finite (sym same) fd) in
+    let d-is : value d ≡ val k.sub.result = sym (ap value same) ∙ value-to_bits k.sub.result D held in
+    let rounded_ = less_by _ _ k.sub.result T_ S_ k.sub.ensures.value D in
+    let near = near_by _ _ T_ S_ in
+    let mag-is = cleared d k.ranges.d ∙ sym (size_is (value d)) in
+    let E = value d - (value t - value s) in
+    let off : abs E ≤ (1 // (2 ^ 53)) * abs (value t - value s) =
+      subst₂ (λ a b. abs (a - b) ≤ (1 // (2 ^ 53)) * abs b) (sym rounded_ ∙ sym d-is) (ap₂ ◌-◌ t-is s-is) near in
+    let most = both (value t - value s) (abs (value d) + abs E)
+      (lin (sizes (value d) & sizes E) (reify atom) unfold follows in tt) (lin (sizes (value d) & sizes E) (reify atom) unfold follows in tt) in
+    (k.ranges.d, fd, fs, ft, (lin (off & most & sizes E & sizes (value d) & mag-is) (reify atom) unfold follows in tt, lin (off & most & sizes E & sizes (value d) & mag-is) (reify atom) unfold follows in tt))
