@@ -7,16 +7,15 @@ use pairs::once::by;
 
 use crate::group_answer::{Mix, gentle, moved, need, settled};
 use crate::group_check::{
-    Move, NO_ROW, Task, around, coasts, direction, fair, glides, middle, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
+    Move, Task, around, coasts, direction, fair, glides, middle, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone,
+    strays_closely, waits, waits_in_gap, waits_past, whole,
 };
-use crate::group_near::{along, some, soonest, never, steep};
-use crate::near::{beside, briefest};
+use crate::group_near::never;
 use crate::level::{Row, Sums, View, view};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
 use crate::one_check::{LANDS, LASTS, Root, Stretch, accept, ends, least, stretch, turned};
 use crate::plain::Joint;
 use crate::plain_group_near::reach;
-use crate::short::{gone, single_gone};
 use crate::twice::max;
 use crate::why;
 
@@ -289,63 +288,6 @@ pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Res
     }
 }
 
-/// The least time of the joint to what is allowed next to its target, along its own fastest motion, or 0.
-#[total]
-pub fn corner_time(k: &Known) -> f64
-    requires { specs.Held k.now.s }
-{
-    if (k.at.why != 0) | (k.at.ends != 0) {
-        return 0.0;
-    }
-    soonest(&k.s, k.v.down, &k.at, &row(k))
-}
-
-/// A motion of the joint in this time, also its own fastest one if that takes `own`, about as long.
-#[total]
-pub fn near_at(k: &Known, own: f64, time: f64) -> Option<Move>
-    requires { specs.Held k.now.s }
-{
-    if let Some(q) = some(&k.s, time) {
-        return Some(q);
-    }
-    if (k.at.why == 0) & (k.at.ends == 0) & ((own - time).abs() <= 1e-9 * time) { along(&k.s, k.v.down, &k.at, &row(k), time) } else { None }
-}
-
-/// `apart` and the mix of the two furthest motions, each as `join` tries them.
-#[total]
-pub fn apart_at<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
-    where l >= 1, logic l
-    requires { specs.Paced-at s.now time span }
-{
-    apart(s, time, span)
-}
-
-#[total]
-pub fn whole_at<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
-    where l >= 1, logic l
-    requires { specs.Paced-at s.now time span }
-{
-    let t = whole(s, span);
-    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-    if need < 1e-90 {
-        // The joint goes on at its speed.
-        let still = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
-        let q = Move { time, cap: 0.0, mix: 0.0, low: still, high: still, apart: 0, kinds: 0 };
-        return if strays_closely(s, &t, time, span, &q) == 0 { Some(q) } else { None };
-    }
-    for start in [need, s.cap] {
-        let (m, cap) = gentle(&t, around(s, span), start, s.cap, s.speed.high);
-        if m.fit != 0 {
-            for closely in [false, true] {
-                if let Some(q) = mixed(s, &t, time, span, cap, &m, closely) {
-                    return Some(q);
-                }
-            }
-        }
-    }
-    None
-}
-
 /// The joint's request, and a guess of its least time.
 #[inline(always)]
 #[total]
@@ -451,13 +393,6 @@ fn first_guess(s: &Sums, v: &View, at: &Stretch) -> (Root, f64) {
     }
     let root = guess(v, s.speed.high, at);
     (root, (length(v, s.speed.high, &root) + v.f - v.b) / s.jerk)
-}
-
-/// Whether a joint may be at its own fastest in this time.
-#[inline(always)]
-#[total]
-pub fn own_time(own: f64, time: f64) -> bool {
-    own >= time * 0.99999999999999
 }
 
 /// Whether this motion takes the joint to its target in the time, as one of the checks says. That of a joint at rest, or of one that goes

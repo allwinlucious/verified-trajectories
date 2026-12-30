@@ -5,147 +5,18 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, Known, certify, join, judge_joint, known, lands, own_time};
+use crate::group::judge_joint;
 use crate::group_check::{Move, NO_ROW, fair};
-use crate::group_near::{surely as sure, unbeaten};
-use crate::guesses::{GUESSES, NO_MOVE, guess, hidden};
 use crate::one_check::LASTS;
 use crate::pace::{Pace, SOON};
-use crate::search::{hardly, sooner, surely};
+use crate::search::{hardly, sooner};
 use crate::waiting;
-use crate::plain::{Joint, MOST, next_to};
+use crate::plain::{Joint, MOST};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
 use crate::why;
 
-/// What each joint is asked for, and a guess of its least time.
-#[total]
-fn read<level l>(joints: &[Joint], joint: &mut [Known; MOST], own: &mut [f64; MOST], near: &mut bool) -> Result<(), u32>
-    where l >= 1, logic l
-    requires { length joints.now ≤ 16 }
-    ensures reads { result ≡ Ok tt → specs.All-read joints.now joint.new (length joints.now) }
-{
-    let mut i = 0;
-    while i < joints.len() {
-        let (k, guess) = known(&joints[i])?;
-        *near = *near | k.at.near;
-        own[i] = guess;
-        joint[i] = k;
-        i += 1;
-    }
-    Ok(())
-}
-
-/// The largest of the least times, rounded up: a guess for each joint says which ones have to be known exactly.
-#[total]
-fn slowest<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize) -> Result<(f64, usize), u32>
-    where l >= 1, logic l
-    requires { (0 < n) × (n ≤ 16) × specs.Each-seen joint.old n }
-    ensures hard { (r : _) → result ≡ Ok r → r.1 < n }
-    ensures same { (t : _) (q : _) → result ≡ Ok t → specs.Each-known q joint.old n → specs.Each-known q joint.new n }
-    ensures still { (t : _) → result ≡ Ok t → specs.Each-seen joint.new n }
-{
-    let mut sure = [false; MOST];
-    let mut round = 0;
-    while round <= MOST {
-        let mut top = 0;
-        let mut j = 1;
-        while j < n {
-            if own[j] > own[top] {
-                top = j;
-            }
-            j += 1;
-        }
-        if sure[top] {
-            return Ok((own[top], top));
-        }
-        let time = own[top];
-        let mut k = 0;
-        while k < n {
-            if !sure[k] && next_to(own[k], time) {
-                own[k] = certify(&mut joint[k])?;
-                sure[k] = true;
-            }
-            k += 1;
-        }
-        round += 1;
-    }
-    Err(why::ROOT)
-}
-
-/// A motion of each joint for the time `time`, or a later time.
-#[total]
-fn moves<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, time: f64, out: &mut [Move]) -> Result<Option<f64>, u32>
-    where l >= 1, logic l
-    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Each-seen joint.old n × specs.Is-time time × specs.Fair time }
-    ensures same { (t : _) (q : _) → result ≡ Ok t → specs.Each-known q joint.old n → specs.Each-known q joint.new n }
-    ensures still { (t : _) → result ≡ Ok t → specs.Each-seen joint.new n }
-    ensures joined { (q : _) → result ≡ Ok None → specs.Each-known q joint.old n → specs.Driven-by q n time out.new }
-    ensures length { length out.new ≡ length out.old }
-{
-    let mut i = 0;
-    while i < n {
-        let mine = own_time(own[i], time);
-        match join(&mut joint[i], time, mine, &mut out[i])? {
-            None => (),
-            Some(later) => {
-                own[i] = later;
-                return Ok(Some(later));
-            }
-        }
-        i += 1;
-    }
-    Ok(None)
-}
-
-/// The motions to the targets themselves: a time at which all joints land, and the joint with the largest least time.
-#[total]
-fn quickly<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, out: &mut [Move], near: &mut bool) -> Result<(f64, usize), u32>
-    where l >= 1, logic l
-    requires { (length out.old ≡ n) × (0 < n) × (n ≤ 16) × specs.Each-seen joint.old n }
-    ensures driven { (r : _) (q : _) → result ≡ Ok r → specs.Each-known q joint.old n → specs.Is-time r.0 × (r.1 < n) × specs.Driven-by q n r.0 out.new }
-    ensures seen { (r : _) (q : _) → result ≡ Ok r → specs.Each-known q joint.old n → specs.Each-known q joint.new n }
-    ensures still { (r : _) → result ≡ Ok r → specs.Each-seen joint.new n }
-    ensures same { length out.new ≡ length out.old }
-{
-    let (mut time, hard) = slowest(joint, own, n)?;
-    let mut round = 0;
-    while round <= 3 * MOST {
-        if !fair(time) {
-            return Err(if time > 7000.000001 { why::LONG } else { why::CHECK });
-        }
-        match moves(joint, own, n, time, out)? {
-            None => return Ok((time, hard)),
-            Some(later) => {
-                *near = true;
-                time = later;
-            }
-        }
-        round += 1;
-    }
-    Err(why::BLOCKED)
-}
-
-/// The first of the guesses `from` to `to` that is an answer.
-#[total]
-fn guessed<level l>(
-    joints: &[Joint], joint: &[Known; MOST], first: &[f64; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64, from: usize, to: usize, out: &mut [Move],
-) -> Option<f64>
-    where l >= 1, logic l
-    requires { (length out.old ≡ n) × (0 < n) × (n ≤ 16) × specs.Each-seen joint.now n }
-    ensures driven { (t : _) (q : _) → result ≡ Some t → specs.Each-known q joint.now n → specs.Is-time t × specs.Driven-by q n t out.new × specs.Not-beaten q n t }
-    ensures same { length out.new ≡ length out.old }
-{
-    for which in from..to {
-        let time = guess(joints, joint, first, own, n, hard, time, which, out);
-        if (time > 0.0) && fair(time) && landed(joint, n, time, out) && sure(joint, own, n, 0, time) {
-            return Some(time);
-        }
-    }
-    None
-}
-
-/// The quick way, and where that cannot tell or goes past a shorter motion that ends near the targets, the search.
+/// The least time of one joint where that is the group's, else the first time that is in no gap.
 #[total]
 fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
     where l >= 1, logic l
@@ -162,84 +33,8 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
         *near = tie;
         return Ok(time);
     }
-    let mut joint = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    read(joints, &mut joint, &mut own, near)?;
-    let (first, fresh) = (own, joint);
-    match quickly(&mut joint, &mut own, n, out, near) {
-        Ok((time, hard)) => {
-            let mut other = [NO_MOVE; MOST];
-            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 0, 1, &mut other[..n]) {
-                copy(&other, out);
-                *near = true;
-                return Ok(early);
-            }
-            if sure(&joint, &own, n, hard, time) {
-                // Where it nearly was, limits raised by a hair may save a detour.
-                *near = *near | (hidden(&joint, &first, n, time) > 0.0);
-                return Ok(time);
-            }
-            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 1, 3, out) {
-                *near = true;
-                return Ok(early);
-            }
-        }
-        Err(code) => {
-            // The quick way may have gone on to a time that is too long past one at which all end near their targets.
-            // That test leaves out the last moments, so they are searched.
-            if (code == why::LONG) && sure(&fresh, &first, n, 0, 7000.0) {
-                *near = true;
-                return searched(joints, 6999.9999, 7000.0, false, out).or(Err(code));
-            }
-            *near = true;
-            if let Some(time) = guessed(joints, &fresh, &first, &own, n, 0, 0.0, 3, GUESSES, out) {
-                return Ok(time);
-            }
-        }
-    }
     *near = true;
-    searched(joints, 0.0, 7000.0, false, out)
-}
-
-/// The same by the search alone, from one time to another.
-#[total]
-fn searched<level l>(joints: &[Joint], from: f64, until: f64, every: bool, out: &mut [Move]) -> Result<f64, u32>
-    where l >= 1, logic l
-    ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together specs.table joints.now out.new t }
-    ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
-    ensures same { length out.new ≡ length out.old }
-{
-    let n = joints.len();
-    if (n == 0) | (n > MOST) | (out.len() != n) {
-        return Err(why::INPUT);
-    }
-    let mut joint = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    let mut near = false;
-    read(joints, &mut joint, &mut own, &mut near)?;
-    let time = waiting::sought(joints, &SOON, from, until, 0.0, every, out)?;
-    if landed(&joint, n, time, out) && (sure(&joint, &own, n, 0, time) || unbeaten(&joint, n, 0, time)) { Ok(time) } else { Err(why::CHECK) }
-}
-
-/// Whether these motions take the joints to their targets in the time.
-#[total]
-fn landed<level l>(joint: &[Known; MOST], n: usize, time: f64, out: &mut [Move]) -> bool
-    where l >= 1, logic l
-    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Each-seen joint.now n }
-    ensures driven { (q : _) → result ≡ true → specs.Each-known q joint.now n → specs.Is-time time × specs.Driven-by q n time out.new }
-    ensures same { length out.new ≡ length out.old }
-{
-    if !fair(time) {
-        return false;
-    }
-    let mut i = 0;
-    while i < n {
-        if !lands(&joint[i].s, time, &mut out[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    true
+    Ok(waiting::group(joints, &waits[..n], &SOON, 7000.0, out)?.0)
 }
 
 /// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on, and that arrive at
@@ -250,7 +45,7 @@ pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out:
     ensures answers { result ≡ 0 → specs.Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new 0 }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
-    match waiting::group(joints, waits, pace, 0.0, 7000.0, out) {
+    match waiting::group(joints, waits, pace, 7000.0, out) {
         Ok((_, k)) => {
             *cycles = k;
             why::DONE
@@ -275,7 +70,7 @@ fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], near: &mut 
         return Ok((first, 0.0, first));
     }
     let waits = [waiting::NONE; MOST];
-    let (time, k) = waiting::group(joints, &waits[..joints.len()], pace, surely(first), 7000.0, out)?;
+    let (time, k) = waiting::group(joints, &waits[..joints.len()], pace, 7000.0, out)?;
     Ok((time, k, first))
 }
 
@@ -306,12 +101,9 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
     if !widen(joints, &mut wide) {
         return why::DONE;
     }
-    if !sooner_at_all(&wide, n, until) {
-        return why::DONE;
-    }
     let mut other = [out[0]; MOST];
     let waits = [waiting::NONE; MOST];
-    if let Ok((quick, k)) = waiting::group(&wide[..n], &waits[..n], pace, start, until, &mut other[..n]) {
+    if let Ok((quick, k)) = waiting::group(&wide[..n], &waits[..n], pace, until, &mut other[..n]) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;
@@ -319,28 +111,6 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
         }
     }
     why::DONE
-}
-
-/// Whether the joints may arrive together before this time, asked before they are planned for it: mostly they surely do not. The limits are
-/// raised by one more hair for it, so that this also counts what ends near a target by more than `unbeaten` counts.
-#[total]
-fn sooner_at_all<level l>(joints: &[Joint; MOST], n: usize, time: f64) -> bool
-    where l >= 1, logic l
-{
-    if (n == 0) | (n > MOST) | !fair(time) {
-        return true;
-    }
-    let mut wide = *joints;
-    if !widen(&joints[..n], &mut wide) {
-        return true;
-    }
-    let mut joint = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    let mut near = false;
-    match read(&wide[..n], &mut joint, &mut own, &mut near) {
-        Ok(_) => !sure(&joint, &own, n, 0, time),
-        Err(_) => true,
-    }
 }
 
 /// The reason of a refusal, which is never the word for an answer, nor one of the library's words 2 and 6, which deny that there is a motion.
@@ -387,12 +157,10 @@ pub fn plan_group_raised<level l>(joints: &[Joint], out: &mut [Move], tries: &mu
     if !widen(joints, &mut wide) {
         return why::DONE;
     }
-    if !sooner_at_all(&wide, n, sooner(slow)) {
-        return why::DONE;
-    }
     let mut other = [out[0]; MOST];
-    let quick = match searched(&wide[..n], 0.0, sooner(slow), true, &mut other[..n]) {
-        Ok(time) => time,
+    let waits = [waiting::NONE; MOST];
+    let quick = match waiting::group(&wide[..n], &waits[..n], &SOON, sooner(slow), &mut other[..n]) {
+        Ok((time, _)) => time,
         Err(_) => return why::DONE,
     };
     if saves(slow, quick) {
