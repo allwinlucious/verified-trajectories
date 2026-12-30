@@ -832,6 +832,35 @@ def asked(one):
     return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
 
 
+def sooner(duration):
+    """The latest duration that is shorter by the tolerance on the time."""
+    return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
+
+
+def beside_missing(rng, count):
+    """Joints whose limits differ next to one without a limit: they keep theirs, and nothing shorter is possible. How many groups arrive."""
+    most, seen = lambda x: 1e5 if x == INF else x, 0  # noqa: E731
+    for _ in range(count):
+        joints, ratios = directed_group(rng)
+        if ratios:
+            continue
+        free = Joint((0, rng.uniform(-1, 1), 0), (rng.uniform(-30, 30), 0, 0), *rng.choice(((INF, 2, 10), (INF, INF, 10), (1, INF, 10))))
+        group = [*joints, free]
+        rng.shuffle(group)
+        plan = motion.plan_joints(group)
+        for one, got in zip(group, plan):
+            if one is not free and got.duration:
+                c = dict(zip(Joint._fields, one))
+                for t in moments(got):
+                    within(c, got.sample(t), one.control == "position")
+        finite = [one._replace(v_max=most(one.v_max), a_max=most(one.a_max), v_min=-most(one.v_max), a_min=-most(one.a_max)) if one is free else one for one in group]
+        T = max(one.duration for one in plan)
+        early = durations.possible_from([asked(one) for one in finite if not stands(one)], Q(0), sooner(T))
+        require(early is None, "a shorter duration is possible beside a missing limit", group, T, early and float(early))
+        seen += 1
+    return seen
+
+
 def moments(trajectory):
     """Times all over a motion: evenly, where its phases meet, and where the speed has a peak between them."""
     whole = trajectory.duration
@@ -900,7 +929,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         require(own.duration == T and all(own.sample(T*k/16) == moved[0].sample(T*k/16) for k in range(17)), "not the motion of `plan`", one)
     else:
         require(all(one.duration == T for one in moved), "not together", [one.duration for one in plan])
-        # Nothing shorter is possible, by the exact tables. Where a limit is the same in both directions it may have been raised by a hair.
+        # Nothing shorter is possible by more than the tolerance on the time, by the exact tables. Where a limit is the same in both directions it may have been raised by a hair.
         if ratios:
             (fast, hard), j = tightest(joints, ratios)
             first = joints[0]
@@ -912,10 +941,10 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         if unit:
             require(least is None or plan.cycles*Q(unit) >= start, "before the minimum", T)
             require(T == durations.round_up(plan.cycles*Q(unit)), "not a whole number of cycles", T, plan.cycles)
-            early = durations.possible_from(wants, math.ceil(start/Q(unit)), plan.cycles - 1, Q(unit))
+            early = durations.possible_from(wants, math.ceil(start/Q(unit)), min(plan.cycles - 1, sooner(T)//Q(unit)), Q(unit))
         else:
             require(T >= start, "before the minimum", T)
-            early = durations.possible_from(wants, start, Q(math.nextafter(T, 0)))
+            early = durations.possible_from(wants, start, sooner(T))
         require(early is None, "a shorter duration is possible", T, early and float(early))
         if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
@@ -1136,6 +1165,7 @@ def directions(pool):
     groups, wrong = Counter(good for good, _ in met if good), wrong + [why for _, why in met if why]
     wrong += [f"no group of the kind {kind}" for kind in ("time position", "time velocity", "time both controls", "line position", "line velocity") if groups[kind] < 10]
     followed_, braked = directed_groups_followed(rng, 60)
+    print(f"limits per direction beside a missing limit: {beside_missing(random.Random(10), 400)} groups")
     print(f"limits per direction in groups: {dict(sorted(groups.items()))}, {followed_} cycles followed, {braked} stops on the way")
     print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest, {same} cycles with the lower limits written out")
     return wrong

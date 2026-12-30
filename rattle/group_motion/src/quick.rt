@@ -18,7 +18,7 @@ use fast::plain_joint::Turn;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
-use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
+use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, shrunk_sides, sides, suffice, told, topped, unit_below, wider, wider_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
 use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
@@ -60,7 +60,7 @@ pub fn seen(input: &Input) -> Input
     let (s, e, l) = (&input.current, &input.target, &input.limits);
     Input {
         control: Control::Position, current: At { p: s.v, v: s.a, a: 0.0 }, target: At { p: e.v, v: e.a, a: 0.0 },
-        limits: Given { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
+        limits: Given { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: if sided(input) { l.a_min } else { 0.0 }, a_min: 0.0 },
     }
 }
 
@@ -227,6 +227,36 @@ const STILL: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_
 #[total]
 fn nothing() -> Answers {
     Answers { cycles: 0.0, turns: [Turn { time: 0.0, w: 0.0 }; MOST], moves: [STILL; MOST], any: Vec::new() }
+}
+
+// Whether a limit is missing in the units of the planner.
+#[total]
+fn without(l: &Given) -> bool {
+    !(l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && l.v_min > -f64::INFINITY && l.a_min > -f64::INFINITY)
+}
+
+// Whether the limits of the directions are two, as `seen` and `asked` give them.
+#[total]
+fn apart(l: &Given) -> bool {
+    l.v_min != 0.0 || l.a_min != 0.0
+}
+
+// The limits of the joint, with a finite one that no motion of the time t reaches for each that is missing.
+#[total]
+fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits {
+    if !apart(l) {
+        return given(&q.current, &q.target, l, t);
+    }
+    if without(l) { sides(&q.current, &q.target, l, t) } else { q.limits }
+}
+
+// Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
+#[total]
+fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool) {
+    if !apart(l) {
+        return serves(&q.current, &q.target, l, &q.limits, t);
+    }
+    (!without(l) || suffice(&q.current, &q.target, l, &q.limits, t), true)
 }
 
 // The time of the joint's own motion.
@@ -431,7 +461,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
         let own = &asked_by[i].input;
         let l = if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) };
         let q = asked(own, &l, unit);
-        open = open || l.v_max.to_bits() == INFINITY || l.a_max.to_bits() == INFINITY;
+        open = open || without(&l);
         t = most(t, about(&q.current, &q.target, &l));
         limits.push(l);
         plain.push(q);
@@ -446,7 +476,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
         let mut endless = None;
         let mut i = 0;
         while open && i < n {
-            joints[i].limits = given(&plain[i].current, &plain[i].target, &limits[i], t);
+            joints[i].limits = stand_ins(&plain[i], &limits[i], t);
             top = top || topped(&limits[i], &joints[i].limits);
             if endless.is_none() && topped(&asked_by[i].input.limits, &joints[i].limits) {
                 endless = Some(asked_by[i].place);
@@ -462,7 +492,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
                 let mut near = true;
                 let mut i = 0;
                 while open && i < n {
-                    let (a, b) = serves(&first[i].current, &first[i].target, &limits[i], &first[i].limits, time);
+                    let (a, b) = served(&first[i], &limits[i], time);
                     if a {
                         rest.push(first[i]);
                         waits.push(when.waits[i]);

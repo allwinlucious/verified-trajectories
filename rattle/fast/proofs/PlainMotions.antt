@@ -3,15 +3,15 @@
 mod PlainMotions where
 
 from Rattle.fast.crate.proofs.PlainBarred use Fair, Gets, Out, any, barred, long, over
-from Rattle.fast.crate.proofs.PlainBeaten use Term, agree, by, lift as raise, minus, num, plus
+from Rattle.fast.crate.proofs.PlainBeaten use agree, by, lift as raise, minus, num, plus
 from Rattle.fast.crate.proofs.PlainShorter use four, two
-from Rattle.fast.specs.Clause use In-place, table
+from Rattle.fast.specs.Clause use table
 from Rattle.fast.specs.PlainClause use Plain-Ask
-from Rattle.fast.specs.PlainGroup use Plain-Out, Plain-Reaches, beyond, group-row, mirrored, three
+from Rattle.fast.specs.PlainGroup use Plain-Out, Plain-Reaches-by, beyond, group-row, mirrored, three
 from Rattle.pairs.specs use part
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use reflectIn
-from Rattle.fast.specs.SpeedOnly.Motion use Changes
+from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from native.Rat use mul-inv
 from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, rat_pos, stable, total, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌
 use RattleFloats.Solve.Rat as R
@@ -41,7 +41,7 @@ real_abs q = elim (≤_dec Q.𝟘 q) [
       ap real (O.abs_of_nonpos ℚ_algebra q down) ∙ real_neg q ∙ sym (O.abs_of_nonpos ℝ_algebra (real q) (rat_mono q Q.𝟘 down))
 ]
 
-sizes : (x : ℝ) → (x ≤ abs x) × (neg x ≤ abs x)
+pub sizes : (x : ℝ) → (x ≤ abs x) × (neg x ≤ abs x)
 sizes x = let (low, high) = of_abs_le x (abs x) (≤_refl (abs x)) in (high, (lin (low) (reify atom) unfold follows in tt))
 
 nonneg : (x : ℝ) → 𝟘 ≤ abs x
@@ -123,7 +123,7 @@ fair q M m r r0 sides =
 -- ---- Between two times
 
 -- A request whose first ramp goes up: m and l are the higher and the lower speed at the ends.
-mod _ (q : Plain-Ask) (a0 : Q.𝟘 ≺ q.a) (u_v : Q.abs q.u ≼ q.v) (w_v : Q.abs q.w ≼ q.v) (m l : ℚ) (ends : ((m ≡ q.w) × (l ≡ q.u)) ⊎ ((m ≡ q.u) × (l ≡ q.w))) (order : l ≼ m) where
+mod _ (q : Plain-Ask) (up down : ℚ) (In : ℝ → Type 0) (below : (w : ℝ) → In w → w ≤ real up) (a0 : Q.𝟘 ≺ q.a) (up0 : Q.𝟘 ≼ up) (u_v : q.u ≼ up) (w_v : q.w ≼ up) (m l : ℚ) (ends : ((m ≡ q.w) × (l ≡ q.u)) ⊎ ((m ≡ q.u) × (l ≡ q.w))) (order : l ≼ m) where
   abbrev r : ℚ
   r = m ⊟ l
 
@@ -156,17 +156,14 @@ mod _ (q : Plain-Ask) (a0 : Q.𝟘 ≺ q.a) (u_v : Q.abs q.u ≼ q.v) (w_v : Q.a
   F : Fair row (real m) (real l) (real r) (real (group-row.known q)) (real (nat 8))
   F = fair q (real m) (real l) (real r) r0 sides
 
-  speed_in : (x : ℚ) → Q.abs x ≼ q.v → real x ≤ real q.v
-  speed_in x top = (lin (rat_mono _ _ top & of_≡ (real_abs x) & (sizes (real x)).0) (reify atom) unfold follows in tt)
+  UV : real q.u ≤ real up
+  UV = rat_mono _ _ u_v
 
-  UV : real q.u ≤ real q.v
-  UV = speed_in q.u u_v
+  MV : real m ≤ real up
+  MV = elim ends [ inl (is, _) ↦ (lin (of_≡ (ap real is) & rat_mono _ _ w_v) (reify atom) unfold follows in tt) | inr (is, _) ↦ (lin (of_≡ (ap real is) & UV) (reify atom) unfold follows in tt) ]
 
-  MV : real m ≤ real q.v
-  MV = elim ends [ inl (is, _) ↦ (lin (of_≡ (ap real is) & speed_in q.w w_v) (reify atom) unfold follows in tt) | inr (is, _) ↦ (lin (of_≡ (ap real is) & UV) (reify atom) unfold follows in tt) ]
-
-  V0 : 𝟘 ≤ real q.v
-  V0 = (lin (rat_mono _ _ u_v & of_≡ (real_abs q.u) & nonneg (real q.u)) (reify atom) unfold follows in tt)
+  V0 : 𝟘 ≤ real up
+  V0 = rat_nonneg up up0
 
   k0 : 𝟘 ≤ real three
   k0 = rat_nonneg three (R.lin tt (reify R.atom) unfold R.follows in tt)
@@ -178,14 +175,14 @@ mod _ (q : Plain-Ask) (a0 : Q.𝟘 ≺ q.a) (u_v : Q.abs q.u ≼ q.v) (w_v : Q.a
   way = agree (minus (by (num (nat 4)) (by (num q.a) (num q.d))) (by (num (nat 2)) (by (num r) (plus (num q.u) (num q.w))))) ∙ to_≡ (lin (tt) (reify atom) unfold follows in tt)
 
   -- The two inequalities are the same on real numbers.
-  out : (g : ℚ) → Plain-Out group-row q m l g
-      → Out (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real (group-row.known q)) (real (nat 8)) (real three) (real more) row (real X) (real (part 450)) (real g)
+  out : (g : ℚ) → Plain-Out group-row q up m l g
+      → Out (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real (group-row.known q)) (real (nat 8)) (real three) (real more) row (real X) (real (part 450)) (real g)
   out g (first, second) =
       let G = num g in
       let four' = num (nat 4) in
       let e = num (part 450) in
       let M = num m in
-      let V = num q.v in
+      let V = num up in
       let k = num three in
       let t = plus (num r) G in
       let T = real r + real g in
@@ -193,12 +190,12 @@ mod _ (q : Plain-Ask) (a0 : Q.𝟘 ≺ q.a) (u_v : Q.abs q.u ≼ q.v) (w_v : Q.a
       let half : real (m ⊞ (1 // 2) ⊠ g) ≡ real m + ½ * real g = agree (plus M (by (num (1 // 2)) G)) in
       let O_l = group-row.over q l in
       let O_p = group-row.over q (m ⊞ (1 // 2) ⊠ g) in
-      let O_v = group-row.over q q.v in
+      let O_v = group-row.over q up in
       ((lin (raise (plus (plus (by four' (by (num l) G)) (by (num more) (by (num O_l) t))) e) (num X) first & multiple (real more * T) (of_≡ (over_real q l))) (reify atom) unfold follows in tt),
        elim second [
          | inl it ↦ inl (lin (raise (plus (plus (by G (plus G (by four' M))) (by k (by (num O_p) t))) e) (num X) it & multiple (real three * T) (of_≡ (at _ _ half))) (reify atom) unfold follows in tt)
          | inr (wide, it) ↦ inr ((lin (raise (by (num (nat 2)) (minus V M)) G wide) (reify atom) unfold follows in tt),
-             (lin (raise (plus (plus (by four' (minus (by G V) (by (minus V M) (minus V M)))) (by k (by (num O_v) t))) e) (num X) it & multiple (real three * T) (of_≡ (over_real q q.v))) (reify atom) unfold follows in tt))
+             (lin (raise (plus (plus (by four' (minus (by G V) (by (minus V M) (minus V M)))) (by k (by (num O_v) t))) e) (num X) it & multiple (real three * T) (of_≡ (over_real q up))) (reify atom) unfold follows in tt))
        ])
 
   mod _ (s : ℝ) where
@@ -206,33 +203,33 @@ mod _ (q : Plain-Ask) (a0 : Q.𝟘 ≺ q.a) (u_v : Q.abs q.u ≼ q.v) (w_v : Q.a
     abbrev pub rest : ℝ
     rest = real q.a * s - real r
 
-    pub lasts : (x : ℝ) → Changes (real q.d + x) (real q.u) (real q.w) (real q.v) (real q.a) s → 𝟘 ≤ rest
+    pub lasts : (x : ℝ) → ChangesIn (real q.d + x) (real q.u) (real q.w) (real down) (real up) (real q.a) s → 𝟘 ≤ rest
     lasts x path =
-        long (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real (group-row.known q)) (real (nat 8)) (real three) (real more) row F k0 UV MV sides r0
+        long (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real (group-row.known q)) (real (nat 8)) (real three) (real more) row F k0 UV MV sides r0
           (real q.d) (real q.a) (real one) s x (rat_pos q.a a0) inverse path
 
     -- p0 is no more than what the time leaves, and p1 no less.
-    pub blocked : (p0 p1 : ℚ) → Q.𝟘 ≼ p0 → (𝟘 ≤ rest → real p0 ≤ rest) → rest ≤ real p1 → Plain-Out group-row q m l p0 → Plain-Out group-row q m l p1 → Plain-Reaches table s q → ⊥
+    pub blocked : (p0 p1 : ℚ) → Q.𝟘 ≼ p0 → (𝟘 ≤ rest → real p0 ≤ rest) → rest ≤ real p1 → Plain-Out group-row q up m l p0 → Plain-Out group-row q up m l p1 → Plain-Reaches-by In up down group-row table s q → ⊥
     blocked p0 p1 p0_low low high first last (x, path, within) =
         let ends = group-row.known q in
         let g0 = lasts x path in
         let share = real ((3 // 4) ⊠ part 53) in
         let share_is : four share ≡ real three = to_≡ (lin (tt) (reify atom) unfold follows in tt) in
-        let not : Gets (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row (four (real q.a * real q.d) - two (real r * (real q.u + real q.w))) rest → ⊥ = λ it.
-          barred (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row F k0 V0 MV r0 (real X) (real (part 450)) (real p0) (real p1) rest
+        let not : Gets (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row (four (real q.a * real q.d) - two (real r * (real q.u + real q.w))) rest → ⊥ = λ it.
+          barred (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row F k0 V0 MV r0 (real X) (real (part 450)) (real p0) (real p1) rest
             e0 (rat_nonneg p0 p0_low) (low g0) high (out p0 first) (out p1 last)
-            (subst (λ y. Gets (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row y rest) (sym way) it) in
+            (subst (λ y. Gets (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row y rest) (sym way) it) in
         let miss : (speeds : ℝ) → abs x ≤ share * speeds * s → four (neg (real q.a * x)) ≤ real three * (speeds * (real q.a * s)) = λ speeds near.
           let down : 𝟘 ≤ share * speeds * s + x = (lin ((sizes x).1 & near) (reify atom) unfold follows in tt) in
           (lin (total _ _ (rat_pos q.a a0) ✕ down & multiple (speeds * (real q.a * s)) (of_≡ share_is)) (reify atom) unfold follows in tt) in
         let small : abs x ≤ share * real ends * s → ⊥ = λ near.
-          not (any (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row F k0 UV MV sides r0
+          not (any (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row F k0 UV MV sides r0
             (real q.d) (real q.a) (real one) s x (rat_pos q.a a0) inverse path (miss (real ends) near)) in
         elim within [
           | inl near ↦ small near
-          | inr (inl (w, (t1, t2, t3, top, up, down, hold, sum, way), near)) ↦
-              over (real q.u) (real q.w) (real q.v) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row F k0 UV MV sides r0
-                (real q.d) (real q.a) (real one) s x (rat_pos q.a a0) inverse w t1 t2 t3 (lin ((sizes w).0 & top) (reify atom) unfold follows in tt) up down hold sum way
+          | inr (inl (w, (t1, t2, t3, top, first', last', hold, sum, way), near)) ↦
+              over (real q.u) (real q.w) (real up) (real m) (real l) (real r) (real ends) (real (nat 8)) (real three) (real more) row F k0 UV MV sides r0 {N = real down}
+                (real q.d) (real q.a) (real one) s x (rat_pos q.a a0) inverse w t1 t2 t3 (below w top) first' last' hold sum way
                 (let K = by (num three) (num (nat 8)) in (lin (raise (by K K) (minus (num more) (num three)) (R.lin tt (reify R.atom) unfold R.follows in tt)) (reify atom) unfold follows in tt))
                 (lin (raise (by (num three) (num (nat 8))) (num (nat 1)) (R.lin tt (reify R.atom) unfold R.follows in tt)) (reify atom) unfold follows in tt)
                 (miss (row w) near) not
@@ -247,15 +244,15 @@ mod _ (q : Plain-Ask) (a0 : Q.𝟘 ≺ q.a) (u_v : Q.abs q.u ≼ q.v) (w_v : Q.a
     left_at : (T : ℚ) → real (q.a ⊠ T ⊟ r) ≡ real q.a * real T - real r
     left_at T = agree (minus (by (num q.a) (num T)) (num r))
 
-    pub closed : (T T' p0 p1 : ℚ) → Q.𝟘 ≼ p0 → (p0 ≡ q.a ⊠ T ⊟ r) ⊎ (p0 ≡ Q.𝟘) → q.a ⊠ T' ⊟ r ≼ p1 → real T ≤ s → s ≤ real T' → Plain-Out group-row q m l p0 → Plain-Out group-row q m l p1
-        → Plain-Reaches table s q → ⊥
+    pub closed : (T T' p0 p1 : ℚ) → Q.𝟘 ≼ p0 → (p0 ≡ q.a ⊠ T ⊟ r) ⊎ (p0 ≡ Q.𝟘) → q.a ⊠ T' ⊟ r ≼ p1 → real T ≤ s → s ≤ real T' → Plain-Out group-row q up m l p0 → Plain-Out group-row q up m l p1
+        → Plain-Reaches-by In up down group-row table s q → ⊥
     closed T T' p0 p1 p0_low is top from to first last =
         let up = total _ _ (rat_pos q.a a0) in
         blocked p0 p1 p0_low (λ g0. elim is [ inl it ↦ (lin (of_≡ (ap real it) & of_≡ (left_at T) & up ✕ from) (reify atom) unfold follows in tt) | inr it ↦ (lin (of_≡ (ap real it) & g0) (reify atom) unfold follows in tt) ])
           (lin (rat_mono _ _ top & of_≡ (left_at T') & up ✕ to) (reify atom) unfold follows in tt) first last
 
     -- Before the ramp is over there is no motion.
-    pub early : (T' : ℚ) → q.a ⊠ T' ⊟ r ≺ Q.𝟘 → s ≤ real T' → Plain-Reaches table s q → ⊥
+    pub early : (T' : ℚ) → q.a ⊠ T' ⊟ r ≺ Q.𝟘 → s ≤ real T' → Plain-Reaches-by In up down group-row table s q → ⊥
     early T' under to (x, path, _) =
         rat_pos (Q.neg (q.a ⊠ T' ⊟ r)) (R.lin under (reify R.atom) unfold R.follows in tt)
           (lin (lasts x path & of_≡ (real_neg (q.a ⊠ T' ⊟ r)) & of_≡ (left_at T') & total _ _ (rat_pos q.a a0) ✕ to) (reify atom) unfold follows in tt)
@@ -269,8 +266,8 @@ minus_size : (x : ℚ) → Q.abs (Q.𝟘 ⊟ x) ≡ Q.abs x
 minus_size x = ap Q.abs (let is : Q.𝟘 ⊟ x ≡ Q.neg x = R.ring (reify R.atom) unfold R.alike in tt in is) ∙ O.abs-neg ℚ_algebra x
 
 -- A motion of the request is one of the mirrored request, seen from the other side.
-pub turned : (s : ℝ) (q : Plain-Ask) → Plain-Reaches table s q → Plain-Reaches table s (mirrored q)
-turned s q (x, path, within) =
+pub turned : (s : ℝ) (q : Plain-Ask) {v n : ℚ} {In In' : ℝ → Type 0} → ((w : ℝ) → In w → In' (neg w)) → Plain-Reaches-by In v n group-row table s q → Plain-Reaches-by In' n v group-row table s (mirrored q)
+turned s q {v = v} {n = n} inside (x, path, within) =
     let U = real q.u in
     let E = real q.w in
     let same_x : abs (neg x) ≡ abs x = O.abs-neg ℝ_algebra x in
@@ -283,12 +280,12 @@ turned s q (x, path, within) =
     let from_u : (w : ℝ) → abs (neg w - real (Q.𝟘 ⊟ q.u)) ≡ abs (w - U) = λ w. ap (λ y. abs (neg w - y)) (minus_real q.u) ∙ far w U in
     let from_w : (w : ℝ) → abs (neg w - real (Q.𝟘 ⊟ q.w)) ≡ abs (w - E) = λ w. ap (λ y. abs (neg w - y)) (minus_real q.w) ∙ far w E in
     (neg x,
-     reflectIn (real q.d + x) U E _ _ _ (real q.v) (real q.v) (real q.a) s (to_≡ (lin (of_≡ (minus_real q.d)) (reify atom) unfold follows in tt)) (minus_real q.u) (minus_real q.w) path,
+     reflectIn (real q.d + x) U E _ _ _ (real n) (real v) (real q.a) s (to_≡ (lin (of_≡ (minus_real q.d)) (reify atom) unfold follows in tt)) (minus_real q.u) (minus_real q.w) path,
      elim within [
        | inl near ↦ inl (lin (near & of_≡ same_x & multiple (real ((3 // 4) ⊠ part 53) * s) (of_≡ (ap real same_ends))) (reify atom) unfold follows in tt)
        | inr (inl (w, (t1, t2, t3, top, up, down, hold, sum, way), near)) ↦
            inr (inl (neg w,
-             (t1, t2, t3, (lin (top & of_≡ (O.abs-neg ℝ_algebra w)) (reify atom) unfold follows in tt), up ∙ sym (from_u w), down ∙ sym (from_w w), hold, sum,
+             (t1, t2, t3, inside w top, up ∙ sym (from_u w), down ∙ sym (from_w w), hold, sum,
               to_≡ (lin (of_≡ way & of_≡ (minus_real q.d) & multiple (½ * t1) (of_≡ (minus_real q.u)) & multiple (½ * t3) (of_≡ (minus_real q.w))) (reify atom) unfold follows in tt)),
              (lin (near & of_≡ same_x & multiple (real ((3 // 4) ⊠ part 53) * s) (of_≡ (same_row w))) (reify atom) unfold follows in tt)))
        | inr (inr (zero, other)) ↦ inr (inr ((lin (zero & of_≡ same_x) (reify atom) unfold follows in tt), (lin (other & of_≡ same_x & of_≡ (ap (λ y. real ((3 // 4) ⊠ (part 10 ⊠ y))) (minus_size q.d))) (reify atom) unfold follows in tt)))
