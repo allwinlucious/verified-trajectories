@@ -69,6 +69,10 @@ class Joint(ctypes.Structure):
     _fields_ = [("mode", ctypes.c_uint32), ("control", ctypes.c_uint32), ("current", State), ("target", State), ("limits", Limits)]
 
 
+class Request(ctypes.Structure):
+    _fields_ = [("control", ctypes.c_uint32), ("current", State), ("target", State), ("limits", Limits)]
+
+
 class Row(ctypes.Structure):
     _fields_ = [(n, ctypes.c_double) for n in ("p", "z", "h", "k", "c")]
 
@@ -110,9 +114,11 @@ class Planner:
 
     def judge(self, joints, answers, jerk):
         """The clauses that the answers break, 256 if the request is none, and 512 if the planner has no answer: then the times are not compared."""
-        said = self.call("fast_judge_group" if jerk else "fast_judge_plain_group", joints, answers)
-        self.compared = not said & 512
-        return said
+        return self.call("fast_judge_group" if jerk else "fast_judge_plain_group", joints, answers)
+
+    def unbeaten(self, q, time):
+        """Whether surely no motion of this joint with a jerk limit is shorter than the time by more than the contract allows."""
+        return self.library.fast_unbeaten(ctypes.byref(Request(q.control, q.current, q.target, q.limits)), ctypes.c_double(time)) == 0
 
 
 def read_cases():
@@ -253,11 +259,14 @@ def off(q, r):
 
 
 def bad_answer(planner, joints, answers, jerk):
-    """Whether an answer of `plan` is wrong, under the limits that it was found with. The check itself is asked too: it looks for the least time by
-    the search alone, which may have no answer where `plan` has one, and then `planner.compared` is false."""
+    """Whether an answer of `plan` is wrong, under the limits that it was found with. The check itself is asked too. It looks for the least time by the
+    search alone, which may have no answer where `plan` has one: then one of the joints has to need all of the time by itself."""
     if planner.raised:
         joints = (Joint * len(joints))(*map(lifted, joints))
-    return len({r.time for r in answers}) != 1 or any(map(off, joints, answers)) or planner.judge(joints, answers, jerk) & ~512 != 0
+    if len({r.time for r in answers}) != 1 or any(map(off, joints, answers)):
+        return True
+    said = planner.judge(joints, answers, jerk)
+    return said != 0 and not (said == 512 and any(planner.unbeaten(q, answers[0].time) for q in joints))
 
 
 def fresh(rng, kind, jerk, first):
@@ -356,7 +365,7 @@ def main():
             if kind == "target accelerates" and not jerk:
                 continue
             for n in (2, 7):
-                asked = refused = alone = wrong = unstarted = rescued = apart = 0
+                asked = refused = alone = wrong = unstarted = rescued = 0
                 while asked < count:
                     joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
@@ -374,16 +383,13 @@ def main():
                     refused += code != 0
                     rescued += code == 0 and planner.only_raised
                     alone += code != 0 and min(map(nearest, joints)) > 2
-                    if code == 0:
-                        planner.compared = True
-                        wrong += bad_answer(planner, joints, answers, jerk)
-                        apart += not planner.compared
+                    wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
                 few = most_refused(ALONE[jerk, n], count)
                 # Limits are raised to save a detour. That they are the only ones with an answer has to stay an exception.
-                bad = refused + apart > most or alone > few or wrong > 0 or asked < count or rescued > most_refused(RESCUED, count)
+                bad = refused > most or alone > few or wrong > 0 or asked < count or rescued > most_refused(RESCUED, count)
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {rescued} only under raised limits, at most {int(most_refused(RESCUED, count))}, {wrong} wrong, {apart} with no time to compare with{', no motion to restart from' if asked < count else ''}", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {rescued} only under raised limits, at most {int(most_refused(RESCUED, count))}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
     return failed
 
 
