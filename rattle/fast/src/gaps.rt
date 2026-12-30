@@ -1114,7 +1114,8 @@ fn bound(q: &Seen, sign: f64, time: f64, o: &Frame, r: &Ramps, end: f64, pace: f
     // The roundings, counted at their worst, are at most 0.8 of this. Where even the fastest end is too slow no motion is near, and it may be more.
     let size = 2.0 * (c.abs() + drawn.abs() + end) + u.abs() + w.abs() + ll + r.x * (r.x + o.b.abs()) + r.y * (r.y + o.f.abs());
     let grain = if free { 1.17e-15 } else { 3.9e-16 };
-    if l >= 0.0 {
+    // So there is time for the ramps, whatever the roundings of it are.
+    if l >= 6.7e-16 * span {
         (one + if free { 0.0 } else { two } + rest - way + (grain * (span * size) + 3.4e-16 * way.abs() + 2.0 * pace * span + TINY), rate, l)
     } else {
         (1e300, 0.0, l)
@@ -1127,6 +1128,8 @@ fn bound(q: &Seen, sign: f64, time: f64, o: &Frame, r: &Ramps, end: f64, pace: f
 #[total]
 fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> bool {
     let own = sign * q.both.high;
+    // Where the end is free the bound is convex but for this times the square of the time between.
+    let bent = 1.000001 * max(-(sign * q.f), 0.0);
     let mut last = to;
     for _ in 0..24 {
         let o = frame(q, sign, last);
@@ -1157,16 +1160,16 @@ fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> 
         if last < to {
             // Far from the opening shorter ramps are enough, that fit into all of the times.
             let start = from * q.jerk;
-            let fit = if all > start { start / all * 0.9999999999999991 } else { 1.0 };
+            let fit = if all > start { start / all * 0.9999999999999984 } else { 1.0 };
             let r = Ramps { x: x * fit, h: h * fit, y: y * fit, k: k * fit };
             let (one, _, _) = bound(q, sign, last, &o, &r, end, pace, free);
-            let (two, _, l) = bound(q, sign, from, &o, &r, end, pace, free);
+            let (two, _, _) = bound(q, sign, from, &o, &r, end, pace, free);
             let long = span - start;
-            if (one + if free { max(o.f - 2.0 * l, 0.0) * long * long } else { 0.0 } < 0.0) & (two < 0.0) {
+            if (one + if free { bent * (long * long) } else { 0.0 } < 0.0) & (two < 0.0) {
                 return true;
             }
         }
-        let fit = if all > span { span / all * 0.9999999999999991 } else { 1.0 };
+        let fit = if all > span { span / all * 0.9999999999999984 } else { 1.0 };
         let r = Ramps { x: x * fit, h: h * fit, y: y * fit, k: k * fit };
         let (over, rate, l) = bound(q, sign, last, &o, &r, end, pace, free);
         if !(over < 0.0) {
@@ -1178,10 +1181,12 @@ fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> 
         let rate = rate + own + pace + pace;
         let both = if free { r.h > 0.0 } else { (r.h > 0.0) & (r.k > 0.0) };
         let part = if free { 1.0 } else { o.down / (o.up + o.down) };
+        // Together the holds give a little less than the time, so that nothing gets longer towards the start.
+        let (part, other) = if free { (0.999, 0.0) } else { (0.999 * part, 0.999 * (1.0 - part)) };
         let (bend, most) = if !both {
             (if free { max(2.0 * l - o.f, 0.0) } else { 0.5 * l }, l)
         } else {
-            (if free { o.up } else { o.up * part }, if free { r.h } else { min(r.h / part, r.k / (1.0 - part)) })
+            (if free { o.up } else { o.up * part }, if free { r.h } else { min(r.h / part, r.k / other) })
         };
         let root = (rate * rate - 4.0 * bend * over).sqrt();
         let step = if rate > 0.0 { if bend > 0.0 { 0.45 * (rate + root) / bend } else { most } } else { -1.8 * over / (root - rate) };
@@ -1190,10 +1195,10 @@ fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> 
         for _ in 0..4 {
             let next = if (last - from) * q.jerk <= step { from } else { last - step / q.jerk };
             let less = (last - next) * q.jerk;
-            let s = if both { Ramps { h: max(r.h - part * less, 0.0), k: if free { 0.0 } else { max(r.k - (1.0 - part) * less, 0.0) }, ..r } } else { r };
-            let (first, _, l1) = bound(q, sign, next, &o, &s, end, pace, free);
-            let bent = if free & !both { max(o.f - 2.0 * l1, 0.0) * less * less } else { 0.0 };
-            if (first + bent < 0.0) & (next < last) {
+            let s = if both { Ramps { h: max(r.h - part * less, 0.0), k: max(r.k - other * less, 0.0), ..r } } else { r };
+            let shorter = (r.h - s.h) + (r.k - s.k) <= 0.9999999999 * less;
+            let (first, _, _) = bound(q, sign, next, &o, &s, end, pace, free);
+            if (first + if free { bent * (less * less) } else { 0.0 } < 0.0) & shorter & (next < last) {
                 last = next;
                 done = true;
                 break;
