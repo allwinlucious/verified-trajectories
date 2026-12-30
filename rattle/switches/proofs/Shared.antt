@@ -10,7 +10,7 @@ from Rattle.pairs.specs use IsFinite, Pair, Upto, exact, part, power, val
 from Rattle.pairs.specs.Lemmas.Sizes use both
 from Rattle.shared_motion.specs use value
 from Rattle.shared_motion.types use sample-Shared
-from Rattle.switches.crate.needs use shared-during-returns-goal, shared-few-returns-goal, shared-one-returns-goal, shared-small-returns-goal, shared-states-returns-goal
+from Rattle.switches.crate.needs use shared-during-returns-goal, shared-few-returns-goal, shared-one-returns-goal, shared-part-returns-goal, shared-small-returns-goal, shared-states-returns-goal
 from Rattle.switches.crate.proofs.Finds use Ranged, fifty, finds, read
 from Rattle.switches.crate.proofs.Rows use first-of, second-of
 from Rattle.switches.crate.proofs.Steps use inside
@@ -23,6 +23,7 @@ use RattleFloats.Ieee as F
 from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
 from RattleTriples.Tests use T
 from native.Bool use leb
+from Rattle.shared_motion.specs.Jerk use JerkAt
 from Rattle.motion.types use input-State
 from RattleGenerated.Prelude use None, Option, Some, inl, inr
 from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -119,30 +120,27 @@ pub shared-small-returns {𝓁} : shared-small-returns-goal {𝓁}
 unfolding zip_with replicate
 shared-small-returns k told = grind_qf (told, k.all.ensures.value, k.simd_le.ensures.value, k.bitand.ensures.value, k.from_array.ensures.value, k.splat.ensures.value, k.splat-2.ensures.value, sized k.args.a 5057542381537067008, sized k.args.b 5057542381537067008, sized k.args.c 5057542381537067008, sized k.args.d 5057542381537067008)
 
-pub lane-is : (x : List Float) (v : Float) → get_elem? x 0 ≡ Some v → at x 0 ≡ v
-lane-is (y ∷ x) v is = grind only (is)
-lane-is [] v is = grind only (is)
+pub lane-is : (x : List Float) (i : ℕ) (v : Float) → get_elem? x i ≡ Some v → at x i ≡ v
+lane-is (y ∷ x) zero v is = grind only (is)
+lane-is (y ∷ x) (suc i) v is = lane-is x i v is
+lane-is [] i v is = grind only (is)
 
-pub one_fits : (m : sample-Shared) (t : Pair) (x : Option (input-State × Float)) (p v a jk : Float) → Finds m t p v a jk → x ≡ Some (record { p = p; v = v; a = a }, jk) → Answers m t x
-one_fits m t x p v a jk (form, given, jerk) is = subst (Answers m t) (sym is) (form, given _ refl refl refl, jerk)
-
-pub none_fits : (m : sample-Shared) (t : Pair) (x : Option (input-State × Float)) → x ≡ None → Answers m t x
-none_fits m t x is = subst (Answers m t) (sym is) tt
+pub shared-part-returns {𝓁} : shared-part-returns-goal {𝓁}
+shared-part-returns k = λ m t finds. elim k.if-test.branch [
+      | inl way ↦
+        let x = k.args.x.now in
+        let i = k.args.i in
+        let (form, given, jerk) = finds (sym k.test.ensures.value ∙ way.if-test.is) in
+        subst (Answers m t) (sym way.value-is)
+          (form, given _ (sym (lane-is x.p i _ way.index-p.ensures.value)) (sym (lane-is x.v i _ way.index-v.ensures.value)) (sym (lane-is x.a i _ way.index-a.ensures.value)),
+            subst (JerkAt m (exact t)) (lane-is x.jerk i _ way.index-jerk.ensures.value) jerk)
+      | inr way ↦ subst (Answers m t) (sym way.value-is) tt
+    ]
 
 pub shared-one-returns {𝓁} : shared-one-returns-goal {𝓁}
 shared-one-returns k =
-    let zero-in : 0 ≪ 4 = omega in
     let (taken, kind, few, timely, before) = k.requires in
-    elim k.if-test.branch [
-      | inl way ↦ one_fits _ _ _ _ _ _ _
-          (subst (λ (p : Float). Finds k.args.m.now k.args.t p way.index-v.result.now way.index-a.result.now way.index-jerk.result.now) (lane-is _ _ way.index-p.ensures.value)
-            (subst (λ (v : Float). Finds k.args.m.now k.args.t (at k.states-x.result.p 0) v way.index-a.result.now way.index-jerk.result.now) (lane-is _ _ way.index-v.ensures.value)
-              (subst (λ (a : Float). Finds k.args.m.now k.args.t (at k.states-x.result.p 0) (at k.states-x.result.v 0) a way.index-jerk.result.now) (lane-is _ _ way.index-a.ensures.value)
-                (subst (λ (j : Float). Finds k.args.m.now k.args.t (at k.states-x.result.p 0) (at k.states-x.result.v 0) (at k.states-x.result.a 0) j) (lane-is _ _ way.index-jerk.ensures.value)
-                  (k.states-x.ensures.value timely 0 zero-in taken kind few before (sym k.test.ensures.value ∙ way.if-test.is))))))
-          way.value-is
-      | inr way ↦ none_fits _ _ _ way.value-is
-    ]
+    k.part.ensures.value k.args.m.now k.args.t (k.states.ensures.value timely 0 omega taken kind few before)
 
 pub shared-few-returns {𝓁} : shared-few-returns-goal {𝓁}
 shared-few-returns k is = sized k.args.a 5057542381537067008 is

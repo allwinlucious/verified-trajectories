@@ -7,14 +7,14 @@ use pairs::exact::Pair;
 use pairs::pair::exactly;
 use shared_motion::sample::{self as whole, Shared};
 
-use crate::shared::{self, during, few, taken};
+use crate::shared::{self, during, few, part, taken};
 use crate::speed;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Normal, exact };
 ghost { from Rattle.shared_motion.specs use Sampled, value };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
-ghost { from Rattle.switches.specs.Shared use Answers, Taken, Timely };
+ghost { from Rattle.switches.specs.Shared use Answers, Taken, Timely, Told };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 
@@ -33,6 +33,15 @@ fn told(m: &Shared, t: Pair) -> Option<(State, f64)>
     None
 }
 
+#[inline(always)]
+#[total]
+fn ready(m: &Shared, t: Pair) -> bool
+    requires { Normal t }
+    ensures { result ≡ true → Taken m.now × Timely t × (exact t ≺ value m.now.t) }
+{
+    taken(m) && during(m, t.high)
+}
+
 /// The state and the jerk at a time that is a pair of floats, before the end of the motion.
 #[inline(always)]
 #[total]
@@ -41,16 +50,16 @@ pub fn moment(m: &Shared, t: Pair) -> Option<(State, f64)>
     ensures { Answers m.now t result }
     ensures before { Each result λ out. exact t ≺ value m.now.t }
 {
-    if !taken(m) || !during(m, t.high) {
+    if !ready(m, t) {
         return None;
     }
     told(m, t)
 }
 
-// The same at a float.
+/// The same at a float.
 #[inline(always)]
 #[total]
-fn quick(m: &Shared, t: f64) -> Option<(State, f64)>
+pub fn quick(m: &Shared, t: f64) -> Option<(State, f64)>
     ensures { Each result λ out. Sampled m.now t (Ok out.0) × JerkAt m.now (value (to_bits t)) out.1 }
 {
     if !taken(m) || !during(m, t) {
@@ -68,4 +77,25 @@ pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
         return Ok(state);
     }
     whole::sample(m, t)
+}
+
+/// The same for four joints side by side. Joints of different kinds are left to `moment`.
+#[inline(never)]
+#[total]
+pub fn moments(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> (Option<(State, f64)>, Option<(State, f64)>, Option<(State, f64)>, Option<(State, f64)>)
+    requires { Normal t }
+    ensures { Told m1.now t result.0 × Told m2.now t result.1 × Told m3.now t result.2 × Told m4.now t result.3 }
+{
+    if !ready(m1, t) || !ready(m2, t) || !ready(m3, t) || !ready(m4, t) {
+        return (None, None, None, None);
+    }
+    if m1.kind == 0 && m2.kind == 0 && m3.kind == 0 && m4.kind == 0 && m1.l0 <= 5 && m2.l0 <= 5 && m3.l0 <= 5 && m4.l0 <= 5 {
+        let x = shared::states(m1, m2, m3, m4, t);
+        return (part(&x, 0), part(&x, 1), part(&x, 2), part(&x, 3));
+    }
+    if m1.kind == 2 && m2.kind == 2 && m3.kind == 2 && m4.kind == 2 && few(m1.l0) && few(m2.l0) && few(m3.l0) && few(m4.l0) {
+        let x = speed::states(m1, m2, m3, m4, t);
+        return (part(&x, 0), part(&x, 1), part(&x, 2), part(&x, 3));
+    }
+    (None, None, None, None)
 }

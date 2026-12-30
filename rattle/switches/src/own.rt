@@ -20,11 +20,10 @@ use crate::shared::{Four, four, small, words};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use Proper, Sampled as Sampled };
-ghost { from Rattle.motion.specs.Quick use Does };
 ghost { from Rattle.pairs.specs use Normal, exact };
 ghost { from Rattle.ramps.specs use Each as Some_of };
 ghost { from Rattle.switches.specs use Each, Wide, at, lane, on };
-ghost { from Rattle.switches.specs.Own use Arranges, Bends, Carries, During, Finds, Follows, Leans, Spans, Taken, Timely };
+ghost { from Rattle.switches.specs.Own use Arranges, Bends, Carries, During, Finds, Follows, Leans, Spans, Taken, Timely, Told };
 ghost { from Rattle.switches.specs.Shared use nth };
 
 const SIGNLESS: u64 = 9223372036854775807;
@@ -181,20 +180,52 @@ pub fn states(m1: &Trajectory, m2: &Trajectory, m3: &Trajectory, m4: &Trajectory
     Four { p, v, a, jerk: pick(down, turned(row.rate), row.rate), told: both(both(row.told, usual), both(both(v_told, p_told), a_told)) }
 }
 
+// What one of four lanes tells.
+#[inline(always)]
+#[total]
+fn part(x: &Four, i: usize) -> Option<Moment>
+    requires { i < 4 }
+    ensures { (m : _) (t : _) → (on x.now.told i ≡ true → Finds m t (at x.now.p i) (at x.now.v i) (at x.now.a i) (at x.now.jerk i)) → Told m t result }
+{
+    if !x.told.test(i) {
+        return None;
+    }
+    let turn = x.jerk[i];
+    let jerk = if turn > 0.0 { 1 } else if turn < 0.0 { 2 } else { 0 };
+    Some(Moment { state: State { p: x.p[i], v: x.v[i], a: x.a[i] }, jerk, ended: false })
+}
+
 /// What one joint does.
 #[inline(always)]
 #[total]
 pub fn one(m: &Trajectory, t: Pair) -> Option<Moment>
     requires { Taken m.now × Timely t }
-    ensures { Some_of result λ out. Does m.now (exact t) out × Proper m.now }
+    ensures { Told m.now (exact t) result }
 {
-    let x = states(m, m, m, m, t);
-    if !x.told.test(0) {
-        return None;
+    part(&states(m, m, m, m, t), 0)
+}
+
+#[inline(always)]
+#[total]
+fn ready(m: &Trajectory, t: Pair) -> bool
+    requires { Normal t }
+    ensures { result ≡ true → Taken m.now × Timely t }
+{
+    taken(m) && during(t.high)
+}
+
+/// The same for four joints side by side.
+#[inline(always)]
+#[total]
+pub fn moments(m1: &Trajectory, m2: &Trajectory, m3: &Trajectory, m4: &Trajectory, t: Pair) -> (Option<Moment>, Option<Moment>, Option<Moment>, Option<Moment>)
+    requires { Normal t }
+    ensures { Told m1.now (exact t) result.0 × Told m2.now (exact t) result.1 × Told m3.now (exact t) result.2 × Told m4.now (exact t) result.3 }
+{
+    if !ready(m1, t) || !ready(m2, t) || !ready(m3, t) || !ready(m4, t) {
+        return (None, None, None, None);
     }
-    let turn = x.jerk[0];
-    let jerk = if turn > 0.0 { 1 } else if turn < 0.0 { 2 } else { 0 };
-    Some(Moment { state: State { p: x.p[0], v: x.v[0], a: x.a[0] }, jerk, ended: false })
+    let x = states(m1, m2, m3, m4, t);
+    (part(&x, 0), part(&x, 1), part(&x, 2), part(&x, 3))
 }
 
 /// What a joint does at a time that is a pair of floats, before the end of its motion.
@@ -202,12 +233,24 @@ pub fn one(m: &Trajectory, t: Pair) -> Option<Moment>
 #[total]
 pub fn moment(m: &Trajectory, t: Pair) -> Option<Moment>
     requires { Normal t }
-    ensures { Some_of result λ out. Does m.now (exact t) out × Proper m.now }
+    ensures { Told m.now (exact t) result }
 {
-    if !taken(m) || !during(t.high) {
+    if !ready(m, t) {
         return None;
     }
     one(m, t)
+}
+
+/// The state at a float.
+#[inline(always)]
+#[total]
+pub fn quick(m: &Trajectory, t: f64) -> Option<State>
+    ensures { Some_of result λ out. Sampled m.now t (Ok out) × Proper m.now }
+{
+    if !taken(m) || !during(t) {
+        return None;
+    }
+    Some(one(m, alone(t))?.state)
 }
 
 /// The state at the time t ≥ 0: what `motion` gives, and sooner where the pairs tell.
@@ -215,10 +258,8 @@ pub fn moment(m: &Trajectory, t: Pair) -> Option<Moment>
 pub fn sample(m: &Trajectory, t: f64) -> Result<State, Error>
     ensures { Sampled m.now t result }
 {
-    if taken(m) && during(t) {
-        if let Some(found) = one(m, alone(t)) {
-            return Ok(found.state);
-        }
+    if let Some(state) = quick(m, t) {
+        return Ok(state);
     }
     whole::sample(m, t)
 }

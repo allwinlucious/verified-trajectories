@@ -23,6 +23,8 @@ use native.Rat
 from reals.Rational.Rat use computes
 from Rattle.pairs.specs use power
 from Prim.Native.Nat use suc, zero, ◌^◌
+from native.List use get_elem?, replicate
+from std.List use [], ◌∷◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 use Rattle.joint_modes.specs as J
 use Rattle.joint_modes.specs.Clock as C
@@ -88,7 +90,7 @@ from Rattle.outside_joints.crate.needs use
     clock-jerk-returns-then-kind-eq0-clause-only-goal, clock-jerk_exact-jerk-requires-goal,
     clock-jerk_exact-returns-then-not-place-clause-exact-goal, clock-jerk_exact-returns-then-not-place-clause-only-goal,
     clock-jerk_exact-jerk_at-requires-clause-unnamed-1-goal, clock-jerk_exact-jerk_at-in-Shared-requires-clause-unnamed-1-goal,
-    clock-jerk_exact-returns-clause-exact-goal, clock-jerk_exact-returns-clause-only-goal, clock-reading-returns-goal,
+    clock-jerk_exact-returns-clause-exact-goal, clock-jerk_exact-returns-clause-only-goal, clock-reading-returns-goal, clock-commands-returns-goal, clock-commands-returns-then-kind-ne0-goal,
     clock-command-returns-in-Some-clause-only-goal
 from Rattle.outside_joints.crate.needs use
     clock-landed-plus-end-requires-goal,
@@ -934,6 +936,37 @@ plain-reads whole m c δ out z (state, bounds, arrives, over, under, turn) =
 pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
 clock-reading-returns k = λ out is. plain-reads k.args.whole k.args.m.now k.args.clock.now k.args.cycle out k.if-kind-ne0.is (k.reading.ensures.value out is)
 
+-- Where nothing is told, everything told is right.
+untold : {A : Type 0} (n i : ℕ) (out : A) → get_elem? (replicate n None) i ≡ Some (Some out) → ⊥
+unfolding replicate
+untold zero i out is = grind only (is)
+untold (suc n) zero out is = grind only (is)
+untold (suc n) (suc i) out is = untold n i out is
+
+pub clock-commands-returns-then-kind-ne0 {𝓁} : clock-commands-returns-then-kind-ne0-goal {𝓁}
+clock-commands-returns-then-kind-ne0 k = λ i m out at is. absurd (untold 4 i out is)
+
+unsnapped : (x : Main) (t : ℚ) → C.snap false x t ≡ t
+unsnapped (Own tr) t = refl
+unsnapped (Shared x) t = refl
+
+pub clock-commands-returns {𝓁} : clock-commands-returns-goal {𝓁}
+clock-commands-returns k = λ i m out at is. at-each i m out at is
+  where
+    c : clock-Clock
+    c = k.args.clock.now
+    δ : Float
+    δ = k.args.cycle
+    one : (m : motion-Motion) (out : input-State × Bool × Float) → m.lead.kind ≡ 0 → K.Answers m.main (exact k.in-Some.field-0) out → Reads false m c δ out
+    one m out kind read = plain-reads false m c δ out kind (subst (λ t. K.Answers m.main t out) ((k.paired-at.ensures.value _ k.in-Some.is).1 ∙ sym (unsnapped m.main _)) read)
+    at-each : (i : ℕ) (m : motion-Motion) (out : input-State × Bool × Float) → get_elem? [ k.args.m1.now, k.args.m2.now, k.args.m3.now, k.args.m4.now ] i ≡ Some m
+        → get_elem? k.readings.result i ≡ Some (Some out) → Reads false m c δ out
+    at-each zero m out at is = subst (λ m. Reads false m c δ out) (some-injective _ _ at) (one _ out k.if-kind-ne0.is (k.readings.ensures.value 0 _ out refl is))
+    at-each (suc zero) m out at is = subst (λ m. Reads false m c δ out) (some-injective _ _ at) (one _ out k.if-kind-ne0-else-kind-ne0.is (k.readings.ensures.value 1 _ out refl is))
+    at-each (suc (suc zero)) m out at is = subst (λ m. Reads false m c δ out) (some-injective _ _ at) (one _ out k.if-kind-ne0-else-kind-ne0-2.is (k.readings.ensures.value 2 _ out refl is))
+    at-each (suc (suc (suc zero))) m out at is = subst (λ m. Reads false m c δ out) (some-injective _ _ at) (one _ out k.if-kind-ne0-else-kind-ne0-3.is (k.readings.ensures.value 3 _ out refl is))
+    at-each (suc (suc (suc (suc i)))) m out at is = grind only (at)
+
 hundred : value 5057542381537067008 ≼ power 100
 unfolding computes
 hundred = tt
@@ -1125,10 +1158,6 @@ before-start whole m c δ t s over x some placed before under (state, bounds, _,
          (instant-one whole m c δ t u placed is)
        (back-bounds m t (Ok s) some before bounds, back-arrives m t (Ok s) some before, (λ on. absurd (false≢true on)), (λ _. under),
         inr (some, inr (before, turn))))
-
-unsnapped : (x : Main) (t : ℚ) → C.snap false x t ≡ t
-unsnapped (Own tr) t = refl
-unsnapped (Shared x) t = refl
 
 -- Before the main part nothing is moved to its end.
 unmoved-before : (whole : Bool) (x : Main) (b t p : ℚ) → Moved whole x b t (p ⊞ b) → p ≺ 𝟘 → p ⊞ b ≡ t

@@ -3,7 +3,9 @@
 // The time on a motion in a control loop, also when the cycle time changes on the way: "the cycle time may change" in
 // spec/motion.md. A cycle that follows calls the allocator nowhere here.
 
-ghost { from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable };
+ghost { from Rattle.joint_modes.specs.Jerk use Answers, Beside, JerkAt, Readable };
+ghost { from Rattle.switches.specs.Own use Told as OwnTold };
+ghost { from Rattle.switches.specs.Shared use Told };
 ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use moment, tick };
@@ -17,6 +19,7 @@ use crate::motion::Motion;
 use ::motion::cycles::{answer, ended_counted as ended_cycle, reading as plan_reading, sample_cycle_counted};
 use ::motion::input::{Error, State};
 use ::motion::near::instant as near_instant;
+use ::motion::quick::Moment as OwnMoment;
 use ::motion::rate;
 use ::motion::sample::Trajectory;
 use ::motion::ticks::{ended_tick, instant as set_instant, sample_tick, ticks};
@@ -29,7 +32,7 @@ use shared_motion::jerk as shared;
 use shared_motion::near::state;
 use shared_motion::quick;
 use shared_motion::sample::{Shared, read};
-use switches::moment::moment;
+use switches::moment::{moment, moments};
 use switches::own;
 
 // 2^53 cycles: every count up to it is a binary64 number.
@@ -283,6 +286,43 @@ pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64
         Motion::Own(x) => reading_own(x, at),
         Motion::Shared(x) => reading_shared(x, at, whole),
     }
+}
+
+/// What `reading_at` finds for four joints side by side, without `whole`: motions of one sort, before their ends. The others are left
+/// to it.
+#[inline(always)]
+#[total]
+pub fn readings(m1: &Motion, m2: &Motion, m3: &Motion, m4: &Motion, at: Pair) -> [Option<(State, bool, f64)>; 4]
+    requires { Since (exact at) at }
+    ensures { Beside [ m1.now, m2.now, m3.now, m4.now ] (exact at) result }
+{
+    if let (Motion::Own(x1), Motion::Own(x2), Motion::Own(x3), Motion::Own(x4)) = (m1, m2, m3, m4) {
+        let x = own::moments(x1, x2, x3, x4, at);
+        return [own_told(x1, at, x.0), own_told(x2, at, x.1), own_told(x3, at, x.2), own_told(x4, at, x.3)];
+    }
+    if let (Motion::Shared(x1), Motion::Shared(x2), Motion::Shared(x3), Motion::Shared(x4)) = (m1, m2, m3, m4) {
+        let x = moments(x1, x2, x3, x4, at);
+        return [shared_told(x.0), shared_told(x.1), shared_told(x.2), shared_told(x.3)];
+    }
+    [None; 4]
+}
+
+#[inline(always)]
+#[total]
+fn own_told(x: &Trajectory, at: Pair, found: Option<OwnMoment>) -> Option<(State, bool, f64)>
+    requires { (qzero ≺ exact at) × OwnTold x.now (exact at) found }
+    ensures { Each result λ out. Answers (types.Own x.now) (exact at) out }
+{
+    Some(answer(x, found?))
+}
+
+#[inline(always)]
+#[total]
+fn shared_told(found: Option<(State, f64)>) -> Option<(State, bool, f64)>
+    ensures { (x : _) (at : _) → Told x at found → Each result λ out. Answers (types.Shared x) (exact at) out }
+{
+    let (state, jerk) = found?;
+    Some((state, false, jerk))
 }
 
 // The state at a time that is a pair of floats.

@@ -4,16 +4,17 @@ mod Own ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use zero, ℕ, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Given, Proper, exact as state, sign, value
+from Rattle.motion.specs use Given, Proper, Sampled, exact as state, sign, value
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
 from Rattle.motion.specs.Lemmas.Words use value-to_bits
 from Rattle.motion.types use quick-Moment, sample-Trajectory
 from Rattle.motion.specs.Quick use Does
-from RattleGenerated.Prelude use Some
+from RattleGenerated.Prelude use Ok, Some
+from std.Option use some-injective
 from Rattle.pairs.specs use IsFinite, Normal, Pair, exact, part, power, val
 from Rattle.pairs.specs.Lemmas.Sizes use both, off, sizes
 from Rattle.switches.crate.needs use
-    own-moment-one-requires-goal, own-one-returns-goal, own-sample-one-requires-goal, own-sample-returns-in-Some-goal, own-states-returns-goal
+    own-moment-one-requires-goal, own-one-returns-goal, own-part-returns-goal, own-ready-returns-goal, own-moments-returns-goal, own-quick-one-requires-goal, own-quick-returns-goal, own-states-returns-goal
 from Rattle.switches.crate.proofs.Moment use least, short
 from Rattle.switches.crate.proofs.Ones use Ranged, finds
 from Rattle.switches.crate.proofs.Rounding use no, yes, zero as nought
@@ -101,24 +102,26 @@ code-of x n X (inr (inr is)) (inr (up, _)) = let it = no (of_bits binary64 0) x 
 unwrapped : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
 unwrapped a b is = cc
 
-pub own-one-returns {𝓁} : own-one-returns-goal {𝓁}
-own-one-returns k = λ out is.
-    let m = k.args.m.now in
-    let x = k.states-x.result in
-    let (taken, on-time) = k.requires in
-    let (F, turn, proper, _, does) = k.states-x.ensures.value on-time 0 omega taken (sym k.test.ensures.value ∙ k.if-not-test.is) in
-    let j : at x.jerk 0 ≡ k.index-jerk.result.now = lane-is _ _ k.index-jerk.ensures.value in
+pub own-part-returns {𝓁} : own-part-returns-goal {𝓁}
+own-part-returns k = λ m t finds out is.
+    let x = k.args.x.now in
+    let i = k.args.i in
+    let (F, turn, proper, _, does) = finds (sym k.test.ensures.value ∙ k.if-not-test.is) in
+    let j : at x.jerk i ≡ k.index-jerk.result.now = lane-is x.jerk i _ k.index-jerk.ensures.value in
     let made : quick-Moment = record { state = record { p = k.index-p.result.now; v = k.index-v.result.now; a = k.index-a.result.now }; jerk = k.if-turn-gt0.jerk; ended = false } in
-    let code : val (at x.jerk 0) ≡ sign k.if-turn-gt0.jerk =
-      code-of (at x.jerk 0) _ F turn (elim k.if-turn-gt0.branch [
+    let code : val (at x.jerk i) ≡ sign k.if-turn-gt0.jerk =
+      code-of (at x.jerk i) _ F turn (elim k.if-turn-gt0.branch [
           | inl way ↦ inl (ap (lt (of_bits binary64 0)) j ∙ way.if-turn-gt0.is, way.jerk-is)
           | inr way ↦ inr (ap (lt (of_bits binary64 0)) j ∙ way.if-turn-gt0.is, elim way.if-turn-lt0.branch [
                 | inl low ↦ inl (ap (λ j. lt j (of_bits binary64 0)) j ∙ low.if-turn-lt0.is, way.jerk-is ∙ low.jerk-is)
                 | inr low ↦ inr (ap (λ j. lt j (of_bits binary64 0)) j ∙ low.if-turn-lt0.is, way.jerk-is ∙ low.jerk-is)
               ])
         ]) in
-    subst (λ (o : quick-Moment). Does m (exact k.args.t) o × Proper m) (unwrapped made out is)
-      (does made (sym (lane-is _ _ k.index-p.ensures.value)) (sym (lane-is _ _ k.index-v.ensures.value)) (sym (lane-is _ _ k.index-a.ensures.value)) refl code, proper)
+    subst (λ (o : quick-Moment). Does m t o × Proper m) (unwrapped made out is)
+      (does made (sym (lane-is x.p i _ k.index-p.ensures.value)) (sym (lane-is x.v i _ k.index-v.ensures.value)) (sym (lane-is x.a i _ k.index-a.ensures.value)) refl code, proper)
+
+pub own-one-returns {𝓁} : own-one-returns-goal {𝓁}
+own-one-returns k = let (taken, on-time) = k.requires in k.part.ensures.value k.args.m.now (exact k.args.t) (k.states.ensures.value on-time 0 omega taken)
 
 -- A time that is read here.
 timely : (t : Pair) → During t.0 → Normal t → Timely t
@@ -132,26 +135,46 @@ timely t (_, low, high) (H, L, normal) =
     let none : 𝟘 ≤ nat 0 * part 100 * X = (lin (above) (reify atom) unfold follows in tt) in
     ((H, L, size, short (val t.0) (val t.1) X refl near' some, (both _ _ (lin (none) (reify atom) unfold follows in tt) (lin (none) (reify atom) unfold follows in tt)), omega, omega), some, (lin (inside _ _ near' & high & above) (reify atom) unfold follows in tt))
 
-pub own-moment-one-requires {𝓁} : own-moment-one-requires-goal {𝓁}
-own-moment-one-requires k =
-    (k.taken.ensures.value k.if-not-taken.is,
-      timely k.args.t (subst (λ (p : Pair). During p.0) (sym k.fields_of-t.is) (k.during.ensures.value k.if-not-during.is)) k.requires)
+pub own-ready-returns {𝓁} : own-ready-returns-goal {𝓁}
+own-ready-returns k is = elim k.after-if-taken.branch [
+      | inl way ↦
+        (k.taken.ensures.value way.if-taken.is,
+          timely k.args.t (subst (λ (p : Pair). During p.0) (sym way.fields_of-t.is) (way.during.ensures.value way.if-during.is)) k.requires)
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ is))
+    ]
 
-pub own-sample-one-requires {𝓁} : own-sample-one-requires-goal {𝓁}
-own-sample-one-requires k =
+pub own-moment-one-requires {𝓁} : own-moment-one-requires-goal {𝓁}
+own-moment-one-requires k = k.ready.ensures.value k.if-not-ready.is
+
+pub own-quick-one-requires {𝓁} : own-quick-one-requires-goal {𝓁}
+own-quick-one-requires k =
     let t = k.args.t in
-    let (finite, low, high) = k.during.ensures.value k.if-during.is in
+    let (finite, low, high) = k.during.ensures.value k.if-not-during.is in
     let (normal, is) = k.exactly.ensures.number in
     let same : val k.exactly.result.0 ≡ val t = normal.2 ∙ ap (fl binary64) is ∙ fl-val binary64 t k.ranges.t.0 finite in
-    (k.taken.ensures.value k.if-taken.is,
+    (k.taken.ensures.value k.if-not-taken.is,
       timely k.exactly.result (normal.0, subst (λ h. part 59 ≤ h) (sym same) low, subst (λ h. h ≤ power 100) (sym same) high) normal)
 
-pub own-sample-returns-in-Some {𝓁} : own-sample-returns-in-Some-goal {𝓁}
-own-sample-returns-in-Some k =
+pub own-quick-returns {𝓁} : own-quick-returns-goal {𝓁}
+own-quick-returns k = λ out is.
     let m = k.args.m.now in
     let t = k.args.t in
-    let (finite, low, _) = k.during.ensures.value k.if-during.is in
+    let (finite, low, _) = k.during.ensures.value k.if-not-during.is in
     let word = value-to_bits t finite k.ranges.t.0 in
     let at' = k.exactly.ensures.number.1 ∙ sym word in
-    let ((scale, given, _, _), proper) = k.one.ensures.value _ k.in-Some.is in
-    ((finite-word t finite k.ranges.t.0, subst (λ x. 𝟘 ≤ x) (sym word) (lin (low) (reify atom) unfold follows in tt)), scale, subst (λ x. Given k.in-Some.field-0.state m (state m x)) at' given, proper)
+    let ((scale, given, _, _), proper) = k.one.ensures.value _ k.in_ok-one.is in
+    subst (λ z. Sampled m t (Ok z) × Proper m) (some-injective _ _ is)
+      (((finite-word t finite k.ranges.t.0, subst (λ x. 𝟘 ≤ x) (sym word) (lin (low) (reify atom) unfold follows in tt)), scale,
+        subst (λ x. Given k.in_ok-one.field-0.state m (state m x)) at' given, proper), proper)
+
+pub own-moments-returns {𝓁} : own-moments-returns-goal {𝓁}
+own-moments-returns k =
+    let (t0, time0) = k.ready.ensures.value k.if-not-ready.is in
+    let (t1, time1) = k.ready-else-not-ready.ensures.value k.if-not-ready-else-not-ready.is in
+    let (t2, time2) = k.ready-else-not-ready-2.ensures.value k.if-not-ready-else-not-ready-2.is in
+    let (t3, time3) = k.ready-else-not-ready-3.ensures.value k.if-not-ready-else-not-ready-3.is in
+    let found = k.states-x.ensures.value time0 in
+    (k.part.ensures.value k.args.m1.now (exact k.args.t) (found 0 omega t0),
+     k.part-2.ensures.value k.args.m2.now (exact k.args.t) (found 1 omega t1),
+     k.part-3.ensures.value k.args.m3.now (exact k.args.t) (found 2 omega t2),
+     k.part-4.ensures.value k.args.m4.now (exact k.args.t) (found 3 omega t3))

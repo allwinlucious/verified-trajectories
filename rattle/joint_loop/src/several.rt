@@ -14,7 +14,7 @@ use motion::sample::Trajectory;
 use motion::stop::halt;
 use outside::parts::none;
 use outside::stop::stop;
-use outside_joints::clock::command;
+use outside_joints::clock::{command, commands};
 use outside_joints::motion::Motion;
 
 use crate::places::{Ask, Keep, Place, Tell};
@@ -23,6 +23,9 @@ use crate::slices::calculate;
 ghost { from Rattle.controller.specs use Paced };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
 ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.joint_modes.specs.Clock use Regular };
+ghost { from Rattle.outside_joints.specs.Clock use Reads, Seen };
+ghost { from Rattle.joint_loop.specs.Cycle use Read-on as Read_on };
 ghost { from Rattle.controller.types use Stopping };
 ghost {
     from Rattle.joint_loop.specs.Places use
@@ -113,10 +116,28 @@ pub fn keeps(held: &Held, joint: &Joint, now: bool, group: bool) -> bool
     now && unchanged(&held.joint, joint) && (group || !grouped(joint))
 }
 
-// The next cycle of one motion, or nothing if it has none.
+// What the motion commands at that time on the clock, or nothing if it is refused. `told` is it, where it is known already.
+#[inline(always)]
 #[total]
-pub fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Held)>
+fn found(m: &Motion, told: Option<(State, bool, f64)>, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
+    requires { Regular cycle }
+    requires told { (out : _) → told ≡ Some out → Reads whole m.now clock.now cycle out }
+    ensures { elim result [ Some out ↦ Reads whole m.now clock.now cycle out | None ↦ (e : _) × Seen whole m.now clock.now cycle (Err e) ] }
+{
+    if told.is_some() {
+        return told;
+    }
+    match command(m, clock, cycle, whole).0 {
+        Ok(found) => Some(found),
+        Err(_) => None,
+    }
+}
+
+// The next cycle of one motion, or nothing if it has none. `told` is what is known of it already.
+#[total]
+pub fn advance(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Held)>
     requires { Paced cycle }
+    requires told { (out : _) → told ≡ Some out → specs.Ahead cycle whole h.now out }
     ensures { elim result [ Some step ↦ specs.Goes cycle whole fresh h.now step.0 step.1 | None ↦ specs.Halted cycle whole h.now ] }
     ensures within { elim result [ Some step ↦ specs.Within cycle whole step.1 step.0 | None ↦ ⊤ ] }
     ensures arrives { elim result [ Some step ↦ specs.Lands cycle whole h.now step.0 | None ↦ ⊤ ] }
@@ -125,9 +146,9 @@ pub fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(contro
         Some(clock) => clock,
         None => return None,
     };
-    let (state, finished, jerk) = match command(&h.motion, &clock, cycle, whole).0 {
-        Ok(found) => found,
-        Err(_) => return None,
+    let (state, finished, jerk) = match found(&h.motion, told, &clock, cycle, whole) {
+        Some(found) => found,
+        None => return None,
     };
     let new = fresh && h.clock.count == 0 && h.clock.passed == 0;
     let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk };
@@ -286,6 +307,58 @@ fn plan<level l, S: Keep, A: Tell, Q: Ask>(head: &Head, places: &mut [Place<S, A
     }
 }
 
+// The motions held from i on, at most to the last of n. Behind it that one stands again.
+#[inline(always)]
+#[total]
+fn four<S: Keep, A: Tell>(places: &[Place<S, A>], i: usize, n: usize, planned: bool) -> [Option<Held>; 4]
+    requires { (i < n) × (n ≤ length places.now) }
+    ensures { (k : ℕ) (x : _) → k < 4 → i + k < n → item_at (source planned places.now) (i + k) ≡ Some x → item_at result k ≡ Some (S-Keep.kept x) }
+{
+    let i2 = if i + 1 < n { i + 1 } else { i };
+    let i3 = if i2 + 1 < n { i2 + 1 } else { i2 };
+    let i4 = if i3 + 1 < n { i3 + 1 } else { i3 };
+    [held_at(places, i, planned), held_at(places, i2, planned), held_at(places, i3, planned), held_at(places, i4, planned)]
+}
+
+#[inline(always)]
+#[total]
+fn held_at<S: Keep, A: Tell>(places: &[Place<S, A>], i: usize, planned: bool) -> Option<Held>
+    requires { i < length places.now }
+    ensures { (x : _) → item_at (source planned places.now) i ≡ Some x → result ≡ S-Keep.kept x }
+{
+    if planned { places[i].next.held() } else { places[i].now.held() }
+}
+
+// What four motions do in the next cycle, read side by side where their clocks agree. Nothing where `command` has to find it.
+#[inline(always)]
+#[total]
+fn ahead(held: &[Option<Held>; 4], cycle: f64, whole: bool) -> [Option<(State, bool, f64)>; 4]
+    requires { Paced cycle }
+    ensures { (i : ℕ) (h : _) (out : _) → item_at held.now i ≡ Some (Some h) → item_at result i ≡ Some (Some out) → specs.Ahead cycle whole h out }
+{
+    if whole {
+        return [None; 4];
+    }
+    let (Some(h1), Some(h2), Some(h3), Some(h4)) = (&held[0], &held[1], &held[2], &held[3]) else {
+        return [None; 4];
+    };
+    if !same(&h1.clock, &h2.clock) || !same(&h1.clock, &h3.clock) || !same(&h1.clock, &h4.clock) {
+        return [None; 4];
+    }
+    let Some(clock) = later(&h1.clock, cycle) else {
+        return [None; 4];
+    };
+    commands(&h1.motion, &h2.motion, &h3.motion, &h4.motion, &clock, cycle)
+}
+
+#[inline(always)]
+#[total]
+fn same(a: &Clock, b: &Clock) -> bool
+    ensures { result ≡ true → a.now ≡ b.now }
+{
+    a.count == b.count && a.passed == b.passed
+}
+
 // One more cycle of the first n motions, from `now` or, after a calculation, from `next`: into `next` and `answer`.
 #[total]
 fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
@@ -301,13 +374,20 @@ fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool,
     }
     let mut finished = true;
     let mut i = 0;
+    let mut held: [Option<Held>; 4] = [None; 4];
+    let mut told = [None; 4];
+    let mut k = 4;
     while i < n {
-        let one = if planned { places[i].next.held() } else { places[i].now.held() };
-        let held = match one {
-            Some(held) => held,
-            None => return Err(UNNAMED),
+        if k == 4 {
+            held = four(places, i, n, planned);
+            told = ahead(&held, cycle, whole);
+            k = 0;
+        }
+        prove! { (k < 4) × Read_on S-Keep.kept cycle whole (source planned places.old) n i k held told };
+        let Some(one) = &held[k] else {
+            return Err(UNNAMED);
         };
-        let (answer, next) = match advance(&held, cycle, whole, planned) {
+        let (answer, next) = match advance(one, told[k], cycle, whole, planned) {
             Some(step) => step,
             None => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
         };
@@ -315,6 +395,7 @@ fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool,
         places[i].answer = A::tell(&answer);
         finished = finished && answer.finished;
         i += 1;
+        k += 1;
     }
     Ok(finished)
 }

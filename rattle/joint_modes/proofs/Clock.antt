@@ -18,7 +18,9 @@ from RattleFloats.Solve.Rat use multiple
 from RattleFloats.Value use fl
 from native.Rat use nat_mono
 from native.Rat use computes
-from Prim.Native.Nat use suc, ◌^◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from native.List use get_elem?, replicate
+from std.List use List, [], ◌∷◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_modes.crate.needs use
     clock-later-returns-then-passed-eq0-goal, clock-later-returns-goal, clock-turned-returns-goal, clock-snap-returns-then-at_most-goal,
@@ -31,7 +33,8 @@ from Rattle.joint_modes.crate.needs use
     clock-jerk_shared-jerk_at-requires-clause-unnamed-1-goal, clock-paired-two_prod-requires-goal, clock-paired-returns-goal, clock-reach-returns-goal,
     clock-snap_pair-returns-then-not-above-goal, clock-snap_pair-returns-then-t-eq0-goal, clock-snap_pair-returns-goal, clock-reading_shared-snap_pair-at-requires-goal,
     clock-reading_shared-reach-requires-goal, clock-reading_shared-moment-found-requires-goal, clock-reading_shared-jerk_of-requires-goal,
-    clock-reading_shared-returns-goal, clock-reading_own-moment-requires-goal, clock-reading_own-answer-requires-goal, clock-reading_own-returns-in-Some-goal,
+    clock-reading_shared-returns-goal, clock-reading_own-moment-requires-goal, clock-own_told-answer-requires-goal, clock-shared_told-returns-goal, clock-readings-returns-goal,
+    clock-readings-returns-in-Own-goal, clock-readings-returns-in-Shared-goal, clock-reading_own-answer-requires-goal, clock-reading_own-returns-in-Some-goal,
     clock-reading_own-reach-requires-goal, clock-reading_own-reading-requires-goal, clock-reading_at-reading_own-requires-goal, clock-reading_at-returns-goal,
     clock-reading_at-reading_shared-requires-goal, clock-reading-reading_at-requires-goal, clock-reading-returns-goal,
     clock-cycled-paired-requires-goal, clock-cycled-returns-goal, clock-cycled-returns-clause-bounds-goal, clock-cycled-state_at-requires-goal, clock-state_at-reach-requires-goal,
@@ -41,7 +44,7 @@ from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
     ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Room, Since, StateAt, Tried, Turned, UnderwayAt, held, instant, on, snap, snapped, stepped
-from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable
+from Rattle.joint_modes.specs.Jerk use Answers, Beside as Together, JerkAt, Readable
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Settling use loaded_in, wider_float
@@ -53,7 +56,7 @@ from Rattle.pairs.specs use HasProduct, Normal, Pair, Upto, exact as number, par
 from Rattle.shared_motion.types use quick-Moment
 from Rattle.shared_motion.specs.Quick use Does as Does-shared
 from Rattle.shared_motion.specs.Jerk use JerkAt as JerkAt-shared
-from Rattle.switches.specs.Shared use Answers as Beside
+from Rattle.switches.specs.Shared use Answers as Beside, Told
 from RattleFloats.Ieee use of_int
 from RattleFloats.Proofs.Whole use of_int_exact
 from RattleFloats.Value use IsFinite
@@ -88,7 +91,7 @@ from native.Nat use div-add-mod', mod-lt, mul-pos, mul-le-mul_right, suc-mul
 from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from std.Bool use cond, false≢true, not
 from std.Logic use inl, inr
-from std.Option use some-injective
+from std.Option use none-ne-some, some-injective
 from Rattle.ramps.specs use Known
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
@@ -630,19 +633,20 @@ clock-reading_shared-jerk_of-requires ghosts k =
 pub clock-reading_shared-moment-requires {𝓁} : clock-reading_shared-moment-requires-goal {𝓁}
 clock-reading_shared-moment-requires ghosts k = (k.snap_pair-at.ensures.value _ k.in_ok-at.is).0
 
+-- What is told of a joint of a group before its end is what a loop reads there.
+told-shared : (m : sample-Shared) (at : _) (found : input-State × Float) → Told m at (Some found) → Answers (Shared m) (number at) (found.0, false, found.1)
+told-shared m at (z, j) ((form, given, turn), before) =
+    let t = number at in
+    let read : StateAt (Shared m) t (Ok z) = (form, given) in
+    (read, shared-bounds-at m t (Ok z) read, shared-arrives-at m t (Ok z) read, λ over. absurd (false≢true over),
+      λ _. subst (λ z. z ≺ value m.t) (sym (unrated t)) (before _ refl), turn)
+
 pub clock-reading_shared-returns-in-Some {𝓁} : clock-reading_shared-returns-in-Some-goal {𝓁}
 clock-reading_shared-returns-in-Some ghosts k = λ out is.
     let m = k.args.x.now in
-    let t = snap k.args.whole (Shared m) ghosts.t in
-    let (_, at, some) = k.snap_pair-at.ensures.value _ k.in_ok-at.is in
-    let z = k.in-Some.field-0.0 in
-    let j = k.in-Some.field-0.1 in
-    let (form, given, turn) = subst (Beside m k.in_ok-at.field-0) k.in-Some.is k.moment.ensures.value in
-    let before = subst (λ x. x ≺ value m.t) at (k.moment.ensures.before _ k.in-Some.is) in
-    let read : StateAt (Shared m) t (Ok z) = subst (λ x. StateAt (Shared m) x (Ok z)) at (form, given) in
-    subst (Answers (Shared m) t) (some-injective _ _ is)
-      (read, shared-bounds-at m t (Ok z) read, shared-arrives-at m t (Ok z) read, λ over. absurd (false≢true over),
-        λ _. subst (λ z. z ≺ value m.t) (sym (unrated t)) before, subst (λ x. JerkAt-shared m x j) at turn)
+    let (_, at, _) = k.snap_pair-at.ensures.value _ k.in_ok-at.is in
+    let told = subst (Told m k.in_ok-at.field-0) k.in-Some.is (k.moment.ensures.value, k.moment.ensures.before) in
+    subst₂ (Answers (Shared m)) at (some-injective _ _ is) (told-shared m k.in_ok-at.field-0 k.in-Some.field-0 told)
 
 pub clock-reading_shared-returns {𝓁} : clock-reading_shared-returns-goal {𝓁}
 clock-reading_shared-returns ghosts k = λ out is.
@@ -670,6 +674,45 @@ clock-reading_own-reach-requires k = k.requires
 
 pub clock-reading_own-reading-requires {𝓁} : clock-reading_own-reading-requires-goal {𝓁}
 clock-reading_own-reading-requires k = k.reach.ensures.value _ k.in_ok-reach.is
+
+pub clock-own_told-answer-requires {𝓁} : clock-own_told-answer-requires-goal {𝓁}
+clock-own_told-answer-requires k =
+    let (does, proper) = k.requires.1 _ k.in_ok-found.is in
+    (native.Rat.total _ _ k.requires.0, proper, does)
+
+pub clock-shared_told-returns {𝓁} : clock-shared_told-returns-goal {𝓁}
+clock-shared_told-returns k = λ m at told out is.
+    subst (Answers (Shared m) (number at)) (some-injective _ _ is) (told-shared m at k.in_ok-found.field-0 (subst (Told m at) k.in_ok-found.is told))
+
+abbrev Read : motion-Motion → ℚ → Option (input-State × Bool × Float) → Type 0
+Read m t told = (out : input-State × Bool × Float) → told ≡ Some out → Answers m t out
+
+at-motion : {m n : motion-Motion} {t : ℚ} {told : Option (input-State × Bool × Float)} → m ≡ n → Read n t told → Read m t told
+at-motion {t} {told} is read = subst (λ m. Read m t told) (sym is) read
+
+beside : (a b c d : motion-Motion) (t : ℚ) (x y z w : Option (input-State × Bool × Float)) → Read a t x → Read b t y → Read c t z → Read d t w
+    → Together [ a, b, c, d ] t [ x, y, z, w ]
+beside a b c d t x y z w A B C D zero m out at is = subst (λ m. Answers m t out) (some-injective _ _ at) (A out (some-injective _ _ is))
+beside a b c d t x y z w A B C D (suc zero) m out at is = subst (λ m. Answers m t out) (some-injective _ _ at) (B out (some-injective _ _ is))
+beside a b c d t x y z w A B C D (suc (suc zero)) m out at is = subst (λ m. Answers m t out) (some-injective _ _ at) (C out (some-injective _ _ is))
+beside a b c d t x y z w A B C D (suc (suc (suc zero))) m out at is = subst (λ m. Answers m t out) (some-injective _ _ at) (D out (some-injective _ _ is))
+beside a b c d t x y z w A B C D (suc (suc (suc (suc i)))) m out at is = grind only (at)
+
+pub clock-readings-returns-in-Own {𝓁} : clock-readings-returns-in-Own-goal {𝓁}
+clock-readings-returns-in-Own k =
+    beside _ _ _ _ _ _ _ _ _ (at-motion k.in-Own.is k.own_told.ensures.value) (at-motion k.in-Own-2.is k.own_told-in-Own.ensures.value)
+      (at-motion k.in-Own-3.is k.own_told-in-Own-2.ensures.value) (at-motion k.in-Own-4.is k.own_told-in-Own-3.ensures.value)
+
+pub clock-readings-returns-in-Shared {𝓁} : clock-readings-returns-in-Shared-goal {𝓁}
+clock-readings-returns-in-Shared k =
+    let (a, b, c, d) = k.moments-x-in-Shared.ensures.value in
+    beside _ _ _ _ _ _ _ _ _ (at-motion k.in-Shared-5.is (k.shared_told.ensures.value _ k.args.at a)) (at-motion k.in-Shared-6.is (k.shared_told-in-Shared.ensures.value _ k.args.at b))
+      (at-motion k.in-Shared-7.is (k.shared_told-in-Shared-2.ensures.value _ k.args.at c)) (at-motion k.in-Shared-8.is (k.shared_told-in-Shared-3.ensures.value _ k.args.at d))
+
+pub clock-readings-returns {𝓁} : clock-readings-returns-goal {𝓁}
+unfolding replicate leb ◌⊠◌
+clock-readings-returns k =
+    beside _ _ _ _ _ None None None None (λ out is. absurd (none-ne-some out is)) (λ out is. absurd (none-ne-some out is)) (λ out is. absurd (none-ne-some out is)) (λ out is. absurd (none-ne-some out is))
 
 pub clock-reading_at-reading_own-requires {𝓁} : clock-reading_at-reading_own-requires-goal {𝓁}
 clock-reading_at-reading_own-requires k = k.requires
