@@ -290,9 +290,8 @@ pub enum Kind {
 }
 
 #[total]
-fn kind_of(joints: &[Asking], late: bool) -> Kind
-    ensures room { specs.Room result (length joints.now) }
-    ensures at_once { specs.Only-now result late }
+fn kind_of(joints: &[Asking]) -> Kind
+    ensures { specs.Room result (length joints.now) }
 {
     let (mut with, mut without, mut uneven) = (false, false, false);
     let mut i = 0;
@@ -301,7 +300,7 @@ fn kind_of(joints: &[Asking], late: bool) -> Kind
         uneven = uneven || sided(&joints[i].input);
         i += 1;
     }
-    if joints.len() > MOST || uneven || (with && without) || (late && !with) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
+    if joints.len() > MOST || uneven || (with && without) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
 }
 
 // Room for the motions of n joints.
@@ -456,7 +455,11 @@ fn searched<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answer
     let n = joints.len();
     let mut tries = 0;
     let code = match kind {
-        Kind::Plain => plain_group::plan_paced(joints, &when.beat, &mut out.turns[..n], &mut out.cycles, &mut tries),
+        Kind::Plain => if when.late {
+            plain_group::plan_waiting(joints, &when.waits, &when.beat, &mut out.turns[..n], &mut out.cycles)
+        } else {
+            plain_group::plan_paced(joints, &when.beat, &mut out.turns[..n], &mut out.cycles, &mut tries)
+        },
         Kind::Jerk => {
             let mut moves = blanks(n);
             let code = if when.late {
@@ -711,7 +714,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat, found: &mut Answers) -> R
         Some(w) => w,
         None => return Err(LATE),
     };
-    let kind = kind_of(asked_by, when.late);
+    let kind = kind_of(asked_by);
     let mut limits = Vec::with_capacity(n);
     let mut plain = Vec::with_capacity(n);
     let mut free = false;
