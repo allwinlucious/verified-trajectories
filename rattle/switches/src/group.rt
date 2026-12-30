@@ -13,13 +13,11 @@ use crate::row::{Added, Row, added};
 
 ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on };
 ghost { from Rattle.switches.specs.Start use Reaches };
-ghost { from Rattle.switches.specs.Group use Between, Grows, Joins, Leans, Moves, Opens, Rowed, Sorted, Turns, Weighted };
+ghost { from Rattle.switches.specs.Group use Grows, Joins, Leans, Moves, Opens, Rowed, Sorted, Turns, Weighted };
 
-/// Whether a row stands between a ramp that takes the first acceleration away and one that builds the last one up, and whether the hold that
-/// is left is the first or the last one.
+/// Whether the hold of a row that is left is the first or the last one.
 #[derive(Copy, Clone, Drop)]
 pub struct Sort {
-    pub far: mask64x4,
     pub early: mask64x4,
     pub late: mask64x4,
 }
@@ -36,21 +34,10 @@ pub fn same(n: u64x4, x: u64) -> mask64x4
 #[inline(always)]
 #[total]
 pub fn sorted(n: u64x4) -> Sort
-    ensures { Each λ i. Sorted (count n i) (on result.far i) (on result.early i) (on result.late i) }
-    ensures wide { Wide result.far × Wide result.early × Wide result.late }
+    ensures { Each λ i. Sorted (count n i) (on result.early i) (on result.late i) }
+    ensures wide { Wide result.early × Wide result.late }
 {
-    let (late, first) = (same(n, 5), same(n, 3));
-    Sort { far: either(either(first, same(n, 4)), late), early: either(same(n, 0), first), late: either(same(n, 2), late) }
-}
-
-/// Whether the time is between the two ramps.
-#[inline(always)]
-#[total]
-pub fn between(b: f64x4, f: f64x4, x: Start) -> mask64x4
-    ensures { Each λ i. on result i ≡ true → Between (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.edge i) }
-    ensures wide { Wide result }
-{
-    both(below(sum(size(b), x.edge), x.s.high), below(sum(size(f), x.edge), x.rest.high))
+    Sort { early: same(n, 0), late: same(n, 2) }
 }
 
 /// The four lengths of a row.
@@ -66,25 +53,24 @@ pub struct Lengths {
 #[inline(always)]
 #[total]
 pub fn one_row(down: bool, sort: Sort, r: Lengths, b: f64x4, f: f64x4, x: Start) -> Added
-    requires { Wide sort.far × Wide sort.early × Wide sort.late }
-    ensures { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.far i) (on sort.early i) (on sort.late i)) → Each λ i. on result.told i ≡ true → Rowed down (on sort.far i) (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (lane result.a i) (lane result.square i) (lane result.cube i) (at result.rate i) (on result.flat i) }
-    ensures opens { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.far i) (on sort.early i) (on sort.late i)) → Each λ i. on result.told i ≡ true → Opens down (on sort.far i) (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (on result.fresh i) }
+    requires { Wide sort.early × Wide sort.late }
+    ensures { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.early i) (on sort.late i)) → Each λ i. on result.told i ≡ true → Rowed down (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (lane result.a i) (lane result.square i) (lane result.cube i) (at result.rate i) (on result.flat i) }
+    ensures opens { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.early i) (on sort.late i)) → Each λ i. on result.told i ≡ true → Opens down (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (on result.fresh i) }
     ensures wide { Wide result.told × Wide result.flat × Wide result.fresh }
 {
     let (first, last) = if down { (b, turned(f)) } else { (turned(b), f) };
-    let row = Row { p: r.p, z: r.z, h: r.h, k: r.k, first: pick(sort.far, size(b), first), last: pick(sort.far, size(f), last), early: sort.early, late: sort.late };
+    let row = Row { p: r.p, z: r.z, h: r.h, k: r.k, first, last, early: sort.early, late: sort.late };
     added(row, x.s, x.rest, x.most, x.blur)
 }
 
 /// The squares and the cubes of the rows that turn down and up first, with the weights 1 - c and c, where `o` is c - 1.
 #[inline(always)]
 #[total]
-pub fn joined(far: mask64x4, down: Added, up: Added, c: f64x4, o: Pair4, b: f64x4, s: Pair4) -> (Pair4, Pair4)
-    ensures { Each λ i. Joins (on far i) (lane down.square i) (lane down.cube i) (lane up.square i) (lane up.cube i) (at c i) (lane o i) (at b i) (lane s i) (lane result.0 i) (lane result.1 i) }
+pub fn joined(down: Added, up: Added, c: f64x4, o: Pair4, b: f64x4, s: Pair4) -> (Pair4, Pair4)
+    ensures { Each λ i. Joins (lane down.square i) (lane down.cube i) (lane up.square i) (lane up.cube i) (at c i) (lane o i) (at b i) (lane s i) (lane result.0 i) (lane result.1 i) }
 {
-    let first = size(b);
-    let start = from_start(far, b, first, s);
-    let ramps = first_ramps(more(s, pick(far, turned(first), all(0.0))), c, o);
+    let start = from_start(b, s);
+    let ramps = first_ramps(s, c, o);
     (plus(weighed(up.square, down.square, c, o), plus(ramps.0, start.0)), plus(weighed(up.cube, down.cube, c, o), plus(ramps.1, start.1)))
 }
 

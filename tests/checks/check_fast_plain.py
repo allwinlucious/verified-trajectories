@@ -1,6 +1,6 @@
 """Checks one joint without a jerk limit of the fast planner, against its contract in exact numbers.
 
-    python3 tests/checks/check_fast_plain.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
+    python3 tests/checks/check_fast_plain.py build/fast_any_shared [REQUESTS] [SEED]
 
 The proof says that the check admits no wrong answer; `clauses` below reads the same contract
 (rattle/fast/specs/PlainClause.antt) in fractions: the phases add up to the duration that is named up to a 2⁻⁵²th of it, and no motion that ends
