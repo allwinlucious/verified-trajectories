@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_shut import check, furthest
+from check_fast_shut import check, check_brief, furthest
 
 
 class FastShutChecker(unittest.TestCase):
@@ -21,6 +21,10 @@ class FastShutChecker(unittest.TestCase):
         self.assertEqual(missed, 0)
         closed, missed, wrong = check(lambda q, start, stop: False, 300, 1)
         self.assertEqual((missed, wrong), (closed, []))
+
+    def test_finds_a_motion_that_is_called_shut(self):
+        self.assertEqual(check_brief(lambda *_: False, 50, 1), [])
+        self.assertTrue(check_brief(lambda *_: True, 50, 1))
 
 
 if __name__ == "__main__":
