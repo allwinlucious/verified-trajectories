@@ -450,6 +450,23 @@ class CInterface(unittest.TestCase):
                         slight = motion.plan_joints(joints, **pace)[2]
                         self.assertAlmostEqual(slight.sample(slight.duration)[0], size, delta=1e-3*size)
 
+    def test_a_joint_whose_speed_jumps_arrives_in_the_first_cycle_that_is_enough(self):
+        """The end of the cycles is rounded up, and that is when the joint has to be there: three cycles of 100.1 s are a
+        digit less than 300.3 s, and end at 300.3 s."""
+        rng = random.Random(7)
+        cases = [(300.3, 100.1), (7.0, 0.7)] + [(rng.randrange(1, 9000) * cycle, cycle) for cycle in [.001, .002, .7, rng.random()] * 50]
+        for way, cycle in cases:
+            count = 0
+            while model.upward(Fraction(cycle) * count) < way:
+                count = max(count + 1, int(way / cycle) - 2)
+            for joint in (motion.Joint((0, 0, 0), (way, 0, 0), 1, math.inf, math.inf),
+                          motion.Joint((0, 0, 0), (0, way, 0), math.inf, 1, math.inf, control="velocity")):
+                with self.subTest(way=way, cycle=cycle, control=joint.control):
+                    plan = motion.plan_joints([joint], cycle=cycle)
+                    self.assertEqual(count, plan.cycles)
+                    slow = motion.Joint((0, 0, 0), (1e-3, 0, 0), 1, 1000, 1e6)
+                    self.assertEqual(max(count, motion.plan_joints([slow], cycle=cycle).cycles), motion.plan_joints([slow, joint], cycle=cycle).cycles)
+
     def test_a_group_so_slight_that_its_two_limits_become_one(self):
         """In the units of so short a time the limits of both directions are the same number, and are written out twice: that is no wrong request."""
         speed = motion.Joint((0., 0., 0.), (0., 1e-21, 0.), 10., 100., 1., a_min=-50., control="velocity")
@@ -1082,6 +1099,19 @@ class Wrapper(unittest.TestCase):
         for zero in (0, 0.0, -0.0):
             still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
             self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
+
+    def test_a_limit_takes_nothing_of_the_other_direction(self):
+        """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""
+        slow = motion.Joint((0., 0., 0.), (1e-4, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+        for v, a in ((1 + 1e-7, 0.), (0.875 + 1e-8, 0.5)):
+            past = motion.Joint((0., v, a), (50., 0., 0.), 1., 1., 1., v_min=-1e6, a_min=-1.)
+            with self.subTest(v=v):
+                kept = motion.plan_joints([slow, past])[0]
+                self.assertLessEqual(max(kept.sample(kept.duration * i / 1000).v for i in range(1001)), 1e-6 * (1 + 1e-12))
+        for v in (1.0005e-6, 1e-5, 8e-4):
+            with self.subTest(v=v):
+                past = motion.plan((0., v, 0.), (1e-3, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+                self.assertLessEqual(max(past.sample(past.duration * i / 1000).v for i in range(1001)), v * (1 + 1e-12))
 
     def test_errors_say_what_is_wrong(self):
         with self.assertRaisesRegex(motion.InvalidInput, r"^v_max is not in .*: -1\.0$"):

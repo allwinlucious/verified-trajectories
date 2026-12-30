@@ -21,7 +21,8 @@ from Rattle.fast.crate.needs use
     mixed-plan_many-returns-in-Ok-clause-answers-goal,
     mixed-plan_many-returns-then-not-under_way-clause-answers-goal,
     mixed-plan_many-returns-clause-answers-goal,
-    waiting-at_once-loop-i-preserved-goal, waiting-at_once-returns-then-not-high-low-clause-some-goal
+    waiting-at_once-returns-then-not-high-low-clause-some-goal
+from Rattle.fast.crate.proofs.GroupBase use to_true
 from Rattle.fast.crate.proofs.PlainBase use and_true, no, none
 from Rattle.fast.crate.proofs.WaitingGroup use requested
 from Rattle.fast.crate.proofs.GroupAll use ok_pair, held_of, nothing
@@ -43,6 +44,7 @@ from RattleGenerated.Prelude use [], Bool, false, length, List, None, Ok, Option
 from Rattle.core.specs.Numbers.F64 use from_bits
 from RattleFloats.Ieee use eq, Float, inf, lt
 from RattleFloats.Value use IsFinite, val
+from RattleFloats.Proofs.FloatOps use eq_iff
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from RattleLanguage.Target use address_space
 from reals.Rational.Rat use ℚ, 𝟘
@@ -57,33 +59,21 @@ last_or zero (suc n) _ = inl (omega)
 last_or (suc i) zero less = absurd (omega only less)
 last_or (suc i) (suc n) less = elim (last_or i n (omega only less)) [ inl under ↦ inl (omega only under) | inr is ↦ inr (ap suc is) ]
 
-pub waiting-at_once-loop-i-preserved {𝓁} : waiting-at_once-loop-i-preserved-goal {𝓁}
-waiting-at_once-loop-i-preserved k =
-    let (below, old) = k.loop-i.invariant in
-    let (high, low) = and_true _ _ k.if-not-high-low.is in
-    let here : exact k.element-waits.value ≡ 𝟘 =
-        ap exact k.fields_of-waits.is ∙ (let h = (none k.fields_of-waits.high high).1 in
-          let l = (none k.fields_of-waits-2.low low).1 in
-          let same : k.fields_of-waits.low ≡ k.fields_of-waits-2.low = ap (λ (w : Pair). w.1) (sym k.fields_of-waits.is ∙ k.fields_of-waits-2.is) in
-          lin (h & l & ap val same) (reify atom) unfold follows in tt) in
-    (grind, λ i w less w-is. elim (last_or i k.loop-i.i (subst (λ n. i < n) k.i.is less)) [
-      | inl under ↦ old i w under w-is
-      | inr is ↦ subst (λ w. exact w ≡ 𝟘) (some-injective _ _ (sym k.element-waits.is ∙ ap (get_elem? k.args.waits.now) (sym is) ∙ w-is)) here
-    ])
+-- Two numbers that are 0 are a wait of 0.
+nowhere : (w : Pair) → (IsFinite w.0 × (val w.0 ≡ 𝟘)) × (IsFinite w.1 × (val w.1 ≡ 𝟘)) → exact w ≡ 𝟘
+nowhere w ((_, high), (_, low)) = lin (high & low) (reify atom) unfold follows in tt
 
--- Every joint that does not wait has the pair of two zeros.
-no_waits : (n i : ℕ) (w : Pair) → get_elem? (unwaited n) i ≡ Some w → w ≡ no-wait
-unfolding native.List.replicate
-no_waits zero i w at = absurd (grind (at))
-no_waits (suc n) zero w at = sym (some-injective _ _ at)
-no_waits (suc n) (suc i) w at = no_waits n i w at
+nil : (x : Float) → IsFinite x × (val x ≡ 𝟘) → eq x (from_bits 0) ≡ true
+unfolding val reals.Rational.Rat.◌//◌
+nil x (X, is) = to_true _ ((eq_iff x (from_bits 0) X tt).1 is)
 
 pub waiting-at_once-returns-then-not-high-low-clause-some {𝓁} : waiting-at_once-returns-then-not-high-low-clause-some-goal {𝓁}
 waiting-at_once-returns-then-not-high-low-clause-some k _ all =
-    let is = no_waits _ k.loop-i.i k.element-waits.value (ap (λ ws. get_elem? ws k.loop-i.i) (sym all) ∙ k.element-waits.is) in
-    let high : k.fields_of-waits.high ≡ from_bits 0 = ap (λ (w : Pair). w.0) (sym k.fields_of-waits.is ∙ is) in
-    let low : k.fields_of-waits-2.low ≡ from_bits 0 = ap (λ (w : Pair). w.1) (sym k.fields_of-waits-2.is ∙ is) in
-    false≢true (sym k.if-not-high-low.is ∙ ap₂ (λ a b. eq a (from_bits 0) && eq b (from_bits 0)) high low)
+    let w = k.element-waits.value in
+    let (high, low) = all k.loop-i.i w (at_bound k.args.waits.now k.loop-i.i k.element-waits.is) k.element-waits.is in
+    let high-is : k.fields_of-waits.high ≡ w.0 = ap (λ (w : Pair). w.0) (sym k.fields_of-waits.is) in
+    let low-is : k.fields_of-waits-2.low ≡ w.1 = ap (λ (w : Pair). w.1) (sym k.fields_of-waits-2.is) in
+    false≢true (sym k.if-not-high-low.is ∙ ap₂ (λ a b. eq a (from_bits 0) && eq b (from_bits 0)) high-is low-is ∙ ap₂ (λ a b. a && b) (nil w.0 high) (nil w.1 low))
 
 jerk_there : (j : Float) → lt j (inf false) ≡ true → ¬ (j ≡ inf false)
 jerk_there j less is = false≢true (subst (λ j. lt j (inf false) ≡ true) is less)
@@ -386,7 +376,7 @@ mixed-plan_many-returns-in-Ok-clause-answers k _ =
           let (y, y-is) = has_some raised i (let at = at_bound joints i x-is in omega only (at, size)) in
           raised-told x y (widened i x y x-is y-is) (told_all pace waits raised k.args.out.new quick.0 quick.1 (subst (λ out. Mixed-on table pace waits raised out quick.0 quick.1) (sym k.end-out) good) i y y-is) in
     three-ends (Mixed-Answers-on table pace waits joints) (sym k.end-out) (sym k.end-cycles) (sym k.end-tries)
-      ((λ i w is. k.at_once.ensures.none k.if-at_once.is i w (at_bound waits i is) is),
+      ((λ i w is. nowhere w (k.at_once.ensures.none k.if-at_once.is i w (at_bound waits i is) is)),
         (quick.0, (raised, k.under_way.ensures.way k.if-under_way.is told, size, widened, good)))
 
 pub mixed-plan_many-returns-clause-answers {𝓁} : mixed-plan_many-returns-clause-answers-goal {𝓁}
@@ -407,7 +397,7 @@ mixed-plan_many-returns-clause-answers k _ =
               let (raised, size, widened, good) = k.together-2.ensures.group quick way.in-Ok-together-2.is in
               let none_waits = k.at_once-else-not-near.ensures.none k.if-not-at_once.is in
               three-ends Answer (sym (k.end-out ∙ way.out-is ∙ it.out-is ∙ it.copy_from_slice.ensures.value)) (sym (k.end-cycles ∙ way.cycles-is ∙ it.cycles-is))
-                (sym (k.end-tries ∙ way.tries-is ∙ it.tries-is)) ((λ i w is. none_waits i w (at_bound waits i is) is),
+                (sym (k.end-tries ∙ way.tries-is ∙ it.tries-is)) ((λ i w is. nowhere w (none_waits i w (at_bound waits i is) is)),
                   (k.borrow-together-2.new, slow.0, quick.0, slow.1, raised, first, k.under_way-else-from-until.ensures.way k.if-not-under_way.is (told_all pace waits joints k.borrow-together-2.new slow.0 slow.1 first), size, widened, good, way.saves.ensures.saves it.if-saves.is))
         ]
     ]
