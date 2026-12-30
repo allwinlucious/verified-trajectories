@@ -1,0 +1,185 @@
+#![dialect(Rattle)]
+
+// The peak and the three lengths of `braking` from pairs of floats. Each word is compared on both sides, with a bound on what the pairs lose. Where that
+// is too near to tell there is no answer, and the exact numbers give one.
+
+use pairs::exact::two_prod;
+use pairs::once::plus as sum;
+use pairs::pair::{above, below};
+use pairs::watched::{Watched, add, allowance, difference_of, float, half_times, negated, negative, plus, size, times};
+
+use crate::guess;
+use crate::input::{Limits, State};
+use crate::sides::rate_low;
+
+ghost { from Rattle.motion.specs use value };
+ghost { from Rattle.motion.specs.Braking use Brakes, Clear, Floor, Settles, Slowable };
+ghost { from Rattle.motion.specs.Swift use Carries, Lengthy, Quotient, Root, Roomy, Signed, Weighs };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.pairs.specs use Holding, IsSize, Normal, Upto, Within, exact, part, power, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use ℚ, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+
+const SIGN: u64 = 9223372036854775808;
+// The words of 2^100 and 2^80.
+const TOP: u64 = 5057542381537067008;
+const FAST: u64 = 4967470389989679104;
+
+// The sign of the number that x stands for: 1 for 0 or more, 2 for 0, 3 for less, and 0 where that is not known. Its terms have that size together.
+#[inline(always)]
+#[total]
+fn sign(x: Watched, most: f64) -> u32
+    requires { Normal x.at × Upto 600 most × IsSize most }
+    ensures { (E X : ℚ) → Holding E x.at x.sure X → E ≼ part 89 ⊠ val most ⊞ part 171 → Signed result X }
+{
+    if x.sure && x.at.high == 0.0 && x.at.low == 0.0 {
+        return 2;
+    }
+    let off = allowance(x, most);
+    if above(x.at, off) {
+        1
+    } else if below(x.at, negated(off)) {
+        3
+    } else {
+        0
+    }
+}
+
+// That of m - w * d.
+#[inline(always)]
+#[total]
+fn left(m: Watched, d: Watched, w: f64, most: f64) -> u32
+    requires { Roomy m d most × Upto 101 w }
+    ensures { (M : ℚ) → Weighs m most M → Signed result (M ⊟ exact d.at ⊠ val w) }
+{
+    let product = times(d, w);
+    sign(add(m, negative(product)), sum(most, size(product)))
+}
+
+// The last word w with w * d at most m, looked for next to `guess`. d is above 0.
+#[inline(always)]
+#[total]
+fn quotient(m: Watched, d: Watched, guess: u64, most: f64) -> Option<u64>
+    requires { Roomy m d most }
+    ensures { Each result λ w. Quotient m d most w }
+{
+    if guess > TOP {
+        return None;
+    }
+    let here = left(m, d, f64::from_bits(guess), most);
+    if here == 2 || (here == 1 && left(m, d, f64::from_bits(guess + 1), most) == 3) {
+        return Some(guess);
+    }
+    if here != 3 || guess == 0 {
+        return None;
+    }
+    let before = left(m, d, f64::from_bits(guess - 1), most);
+    if before == 1 || before == 2 { Some(guess - 1) } else { None }
+}
+
+// The same for the square of w.
+#[inline(always)]
+#[total]
+fn square(x: Watched, w: f64, most: f64) -> u32
+    requires { Within 300 x.at × Upto 101 w × Upto 320 most × IsSize most }
+    ensures { (X : ℚ) → Weighs x most X → Signed result (X ⊟ val w ⊠ val w) }
+{
+    left(x, float(w, true), w, most)
+}
+
+// The last word whose square is at most x.
+#[inline(always)]
+#[total]
+fn root(x: Watched, most: f64) -> Option<u64>
+    requires { Within 300 x.at × Upto 320 most × IsSize most }
+    ensures { Each result λ w. Root x most w }
+{
+    let guess = guess::root(x.at.high);
+    if guess > TOP {
+        return None;
+    }
+    let here = square(x, f64::from_bits(guess), most);
+    if here == 2 || (here == 1 && square(x, f64::from_bits(guess + 1), most) == 3) {
+        return Some(guess);
+    }
+    if here != 3 || guess == 0 {
+        return None;
+    }
+    let before = square(x, f64::from_bits(guess - 1), most);
+    if before == 1 || before == 2 { Some(guess - 1) } else { None }
+}
+
+// The three lengths for the peak p, from half the square of what it would be without a limit, x. It is held if it is the limit.
+#[inline(always)]
+#[total]
+fn lengths(x: Watched, a: f64, j: f64, p: f64, held: bool, most: f64) -> Option<(u64, u64, u64)>
+    requires { Within 250 x.at × Upto 40 a × Upto 40 j × Upto 101 p × Upto 260 most × IsSize most }
+    requires sizes { (part 20 ≼ val j) × (𝟘 ≼ val p) × (held ≡ true → (part 20 ≼ val p) × (val p ≼ power 40)) }
+    ensures { Each result λ w. (X : ℚ) → Carries x most X → Lengthy X (val a) (val j) (val p) held w }
+{
+    let jerk = float(j, true);
+    let ramp = difference_of(p, a, true);
+    let w0 = quotient(ramp, jerk, guess::ratio(ramp.at.high, j), sum(p, a.abs()))?;
+    let w1 = if held { hold(x, j, p, most)? } else { 0 };
+    let gain = times(jerk, f64::from_bits(w0));
+    let peak = plus(gain, a);
+    let reach = sum(size(gain), a.abs());
+    let way = sign(peak, reach);
+    if way == 3 {
+        return Some((w0, w1, 0));
+    }
+    if way == 0 {
+        return None;
+    }
+    let w2 = quotient(peak, jerk, guess::ratio(peak.at.high, j), reach)?;
+    Some((w0, w1, w2))
+}
+
+// How long the peak p is held, if it is the limit.
+#[inline(always)]
+#[total]
+fn hold(x: Watched, j: f64, p: f64, most: f64) -> Option<u64>
+    requires { Within 250 x.at × Upto 40 j × Upto 40 p × Upto 260 most × IsSize most }
+    requires sizes { (part 20 ≼ val j) × (part 20 ≼ val p) }
+    ensures { Each result λ w. (X : ℚ) → Carries x most X → (w ≤ 5057542381537067008) × Floor (X ⊟ val p ⊠ val p) (val p ⊠ val j) w }
+{
+    let rate = Watched { at: two_prod(p, j), sure: true };
+    let square = times(float(p, true), p);
+    let over = add(x, negative(square));
+    // Below 0 it is what the pairs lost.
+    let guess = guess::ratio(over.at.high, rate.at.high);
+    quotient(over, rate, if over.at.high <= 0.0 { 0 } else { guess }, sum(most, size(square)))
+}
+
+/// Whether the acceleration goes down first, and the three lengths, which take at most 7000 s together. With `free` the limits only stand in for none.
+#[total]
+pub(crate) fn course(state: &State, end: &State, limits: &Limits, free: bool) -> Option<(bool, u64, u64, u64)>
+    requires { Slowable state.now limits.now }
+    requires end { Settles end.now }
+    ensures {
+        Each result λ r. (p : _) × Brakes state.now end.now limits.now r.0 p r.1 r.2 r.3 × Clear free limits.now r.0 p
+          × (value r.1 ⊞ value r.2 ⊞ value r.3 ≼ nat 7000)
+    }
+{
+    let (a, j) = (state.a, limits.j_max);
+    if state.v.to_bits() % SIGN > FAST || end.v.to_bits() % SIGN > FAST {
+        return None;
+    }
+    let push = times(difference_of(end.v, state.v, true), j);
+    let half = half_times(float(a, true), a);
+    let most = sum(size(half), size(push));
+    let way = sign(add(push, if a < 0.0 { half } else { negative(half) }), most);
+    if way == 0 {
+        return None;
+    }
+    let down = way == 3;
+    let (a, top, x) = if down { (negated(a), f64::from_bits(rate_low(limits)), add(half, negative(push))) } else { (a, limits.a_max, add(half, push)) };
+    let reach = square(x, top, most);
+    let held = reach != 3;
+    if reach == 0 || (held && free) {
+        return None;
+    }
+    let p = if held { top } else { f64::from_bits(root(x, most)?) };
+    let (w0, w1, w2) = lengths(x, a, j, p, held, most)?;
+    if sum(sum(f64::from_bits(w0), f64::from_bits(w1)), f64::from_bits(w2)) < 6999.0 { Some((down, w0, w1, w2)) } else { None }
+}

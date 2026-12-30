@@ -3,9 +3,10 @@ from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], length, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.motion.specs use frozen
-from Rattle.motion.specs.Answer use Planned as Plans, Planned-even, Searched, ramping, special
+from Rattle.motion.specs.Answer use Planned as Plans, Planned-even, Searched, Sought, ramping, special
 from Rattle.motion.specs.Special use Held, Keeps-rules, Leapt, Opened, Ramped
 from Rattle.motion.specs.Axes use Asked
+from Rattle.motion.specs.Lemmas.Aims use all-kept, formed-fine
 from Rattle.motion.specs.Lemmas.Ruled use found-breaks, long-not, ok-not
 from Rattle.motion.specs.Axes use Planned as Plans-axes
 from Rattle.motion.specs.Reason use
@@ -170,13 +171,9 @@ even-tells i r h = elim (which (special i)) [
     found (Err LimitRange) h = inl (h.lower.0, not LimitRange tt)
 
 pub agrees-of : (i : input-Input) (o : Option reason-Reason) → Checked i o → Agrees i o
-agrees-of i o h = λ a planned. elim (which (sided i)) [
-    | inl yes' ↦
-      side a o (subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) yes') (subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) (sym yes')) h (subst (λ b. cond b (Sided i a) (Planned-even i a)) yes' planned)
-    | inr no' ↦
-      let to = subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) no' in
-      let back = subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) (sym no') in
-      other a o to back h (even-tells i a (subst (λ b. cond b (Sided i a) (Planned-even i a)) no' planned))
+agrees-of i o h = λ a planned. elim planned [
+    | inl ((all, _), answer) ↦ given a o (all-kept i all) h (formed-fine i.current i.target i.limits a answer)
+    | inr (_, answer) ↦ sought a answer
   ]
   where
     other : (a : Result sample-Trajectory input-Error) (o : Option reason-Reason) → (((s : reason-Rule) → Holds i s) → (s : reason-Rule) → HoldsEven i s)
@@ -200,6 +197,19 @@ agrees-of i o h = λ a planned. elim (which (sided i)) [
     side (Err LimitRange) o to back h bad = absurd bad.lower
     side (Err NoMotion) o to back h bad = absurd bad.lower
     side (Err Unbounded) o to back h bad = absurd bad.lower
+    given : (a : Result sample-Trajectory input-Error) (o : Option reason-Reason) → ((s : reason-Rule) → Holds i s) → Checked i o → a ≢ Err InvalidInput
+        → (a ≡ Err InvalidInput → o ≢ None) × (o ≢ None → a ≡ Err InvalidInput)
+    given a None all h fine = ((λ e. absurd (fine e)), λ n. absurd (n refl))
+    given a (Some r) all h fine = absurd (broken-of i r h all)
+    sought : (a : Result sample-Trajectory input-Error) → Sought i a → (a ≡ Err InvalidInput → o ≢ None) × (o ≢ None → a ≡ Err InvalidInput)
+    sought a planned = elim (which (sided i)) [
+        | inl yes' ↦
+          side a o (subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) yes') (subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) (sym yes')) h (subst (λ b. cond b (Sided i a) (Planned-even i a)) yes' planned)
+        | inr no' ↦
+          let to = subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) no' in
+          let back = subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) (sym no') in
+          other a o to back h (even-tells i a (subst (λ b. cond b (Sided i a) (Planned-even i a)) no' planned))
+      ]
 
 -- ---- Several joints.
 
