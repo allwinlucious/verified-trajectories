@@ -283,19 +283,19 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/checked.rt` | `jerk` | loop | 1 | `left + (2 - finer)` | at most 5 | one plan of a joint, in floats |
 | motion | `src/checked.rt` | `briefly` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
 | motion | `src/checked.rt` | `uneven` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
-| motion | `src/checked.rt` | `slid_sides` | loop | 1 | `left` | at most 3, for each of at most 3 units | one plan of a joint without a jerk limit, in floats |
+| motion | `src/checked.rt` | `slid_sides` | loop | 1 | `left` | at most 3 | one plan of a joint without a jerk limit, in floats |
 | motion | `src/checked.rt` | `slid` | loop | 1 | `left` | at most 3, for each of at most 2 units | one plan of a joint without a jerk limit, in floats |
 | motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
 | motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
-| motion | `src/axes.rt` | `each` | loop | 1 | `length axes - i` | `n` | the plan of one joint, in floats |
-| motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked on exact numbers |
-| motion | `src/axes.rt` | `plan_axes` | loop | 1 | `left` | at most 4 | the loop of `rows` |
+| motion | `src/axes.rt` | `plan_axes` | loop | 1 | `left` | at most 4 | the motions of all joints written, in `rows` |
+| motion | `src/axes.rt` | `each` | loop | 1 | `length axes - i` | `n` | the plan of one joint |
+| motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked |
 | motion | `src/axes.rt` | `common` | loop | 2 | the range | `n` each | a few operations on floats |
 | motion | `src/axes.rt` | `stretched` | loop | 1 | `left` | at most 8 | one sum of floats |
-| motion | `src/stop.rt` | `trimmed` | loop | 2 | `left` | at most 4, then at most 16 | one comparison of exact numbers each, with products of whole numbers |
+| motion | `src/stop.rt` | `trimmed` | loop | 2 | `left` | at most 4 and 16 | one exact comparison. A stop under equal limits takes at most 700,000 steps, one without a jerk limit at most 185,000, in the contract of `stop_counted` where the acceleration limit is neither infinite nor 0 and the jerk limit is not 0 |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |

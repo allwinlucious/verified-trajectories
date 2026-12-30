@@ -6,14 +6,16 @@ use ramps::input::{finite, within_counted};
 use ramps::nat::{at_most_counted, constant_counted, copy_counted, decode_counted, minus_counted, plus_counted, sub_counted, D};
 
 use crate::checked::velocity_counted;
-use crate::extended::usual_counted;
+use crate::extended::{ramp, usual_counted};
 use crate::input::{Control, Error, Input, Limits, State};
-use crate::plan::{plan, product};
+use crate::plan::{INFINITY, plan, product};
 use crate::reason::{acceleration_within_counted, turns_counted};
 use crate::sample::Trajectory;
 use crate::sides::{even, speed_allowed};
 
 ghost { from Rattle.motion.specs use Size, value };
+ghost { from Rattle.motion.specs.Sides use even as even_as };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs.Answer use Planned, Safe };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from Rattle.motion.specs.Stop use At-rest as At_rest, Fine, Halts, Inside, Ordinary, Slack, Stops, Under-limits as Under_limits, halt as halted };
@@ -48,13 +50,14 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
 }
 
 /// The same stop, and `work` gets its steps (chapter 10 of spec/motion.md), all of them from checks and exact numbers: the planner has neither. With an
-/// acceleration or jerk limit that is infinite or 0, or with limits that differ by direction, no clause bounds them, and not all are added.
+/// acceleration limit that is infinite or 0, a jerk limit of 0, or limits that differ by direction, no clause bounds them, and not all are added.
 #[total]
 pub fn stop_counted<level l>(state: &State, limits: &Limits, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
     ensures work { Ordinary limits.now → work.new ≤ work.old + 700000 }
+    ensures free { even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) → to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + 185000 }
     ensures least { specs.counted work.old 1 ≤ work.new }
 {
     // The speed limit is looked at in both directions.
@@ -63,7 +66,7 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, work: &mut u64) -> 
         return Err(Error::InvalidInput);
     }
     let tr = slowed(state, limits, work)?;
-    if tr.row != 1 || !even(limits) || !inside(state, limits, work) || fine(&tr, tr.w0, tr.w1, tr.w2, limits, work) {
+    if limits.j_max.to_bits() == INFINITY || tr.row != 1 || !even(limits) || !inside(state, limits, work) || fine(&tr, tr.w0, tr.w1, tr.w2, limits, work) {
         return Ok(tr);
     }
     let (w0, w1, w2) = trimmed(&tr, limits, work);
@@ -82,14 +85,24 @@ fn slowed<level l>(state: &State, limits: &Limits, work: &mut u64) -> Result<Tra
     ensures planned { Planned (halted state.now limits.now) result }
     ensures safe { Safe (halted state.now limits.now) result }
     ensures steps { Ordinary limits.now → work.new ≤ work.old + 23000 }
+    ensures free { even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) → to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + 180500 }
     ensures grows { work.old ≤ work.new }
 {
     let input = halt(state, limits);
     let (a, j) = (limits.a_max.to_bits(), limits.j_max.to_bits());
-    if !even(limits) || !usual_counted(a, work) || !usual_counted(j, work) {
+    if !even(limits) || !usual_counted(a, work) {
         return plan(&input);
     }
-    // The rules that are left with these limits.
+    // The rules that are left with this limit, and first without one of the jerk.
+    if j == INFINITY {
+        if !finite(state.p.to_bits()) || !finite(state.v.to_bits()) {
+            return Err(Error::InvalidInput);
+        }
+        return ramp(&input, work);
+    }
+    if !usual_counted(j, work) {
+        return plan(&input);
+    }
     if !finite(state.p.to_bits()) || !finite(state.v.to_bits()) || !finite(state.a.to_bits()) || !acceleration_within_counted(state.a.to_bits(), a, work) {
         return Err(Error::InvalidInput);
     }

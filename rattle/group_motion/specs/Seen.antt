@@ -1,13 +1,13 @@
 -- What the planner in floating point sees of a group, and what its answer is in the words of the motions. `rattle/motion/specs/Seen.antt` says
 -- the same for one joint.
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float, inf, lt as less, neg
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌||◌
 from RattleGenerated.Prelude use Lift
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use later, table
-from Rattle.fast.specs.Group use Is-time, kind, Read, Saves, Under-way
+from Rattle.fast.specs.Group use Is-time, kind, Read, Saves, Under-way, Widened
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Paced use At-once, Kind, Left-for, Mixed-on, Mixed-Reaches, Mixed-Wants, On-pace, Raised-joint
 from Rattle.fast.types use level-Row, group_check-Move, mixed-Either, Jerk, Plain, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
@@ -17,7 +17,7 @@ from Rattle.group_motion.specs.Steady use Bound, Coasted, inert
 from Rattle.group_motion.types use group-Pace, quick-Kind, Any
 from Rattle.motion.specs use Toward, infinity, mag, value
 from Rattle.motion.specs.Seen use
-    Given-jerk, Given-plain, Holding, If, Limited, Peak-word, Rate-close, Rate-free, Said-whole, Sees-jerk, Sees-plain, Sided-raised, Speed-close, Speed-free, Stands, facing, rate as rate-of, top as top-of
+    Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, Holding, Peak-word, Said, Sees-jerk, Sees-plain, Sided-raised, facing, rate as rate-of, top as top-of
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
 from Rattle.pairs.specs use Pair, exact
@@ -56,56 +56,29 @@ Room _ n = n ≤ 16
 -- ---- What the planner is asked
 
 -- The limits l for motions of the time t. If `full`, no motion of that time comes to a number that stands in for a limit.
--- With limits that differ by direction, each stands for itself, and what a motion comes to is counted with the larger one of the two.
-abbrev pub larger-of : Float → Float → Float
-larger-of x y = cond (less x y) y x
+abbrev pub Limits-jerk : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-jerk full i r s e t l =
+    cond (sided i) (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r s e t l) (Given-jerk full i.limits r s e t l)
 
-abbrev pub Given-jerk-sided : Bool → input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
-Given-jerk-sided full given r s e t l =
-    let j = val given.j_max in
-    let low = from_bits (v-low given) in
-    let fall = from_bits (a-low given) in
-    let v = larger-of given.v_max low in
-    let a = larger-of given.a_max fall in
-    let free = Rate-free (val s.a) (val e.a) j t v (r ⊠ r) in
-    let close = Rate-close (val s.a) (val e.a) j t v (r ⊠ r) in
-    let free-speed = Speed-free (val s.v) (val e.v) t (λ g. Limited a r g ⊎ free g) in
-    let close-speed = Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited a r g ⊎ close g) in
-    (l.j_max ≡ given.j_max)
-    × Stands given.a_max r l.a_max (If full free) close × Stands fall r (neg l.a_min) (If full free) close
-    × Stands given.v_max (r ⊠ r) l.v_max (If full free-speed) close-speed × Stands low (r ⊠ r) (neg l.v_min) (If full free-speed) close-speed
-
--- The lower limits of what `top-of` and `rate-of` limit. The jerk has one limit.
+-- The lower limit of what `top-of` limits.
 abbrev pub lower-of : input-Control → input-Limits → Float
 lower-of Position l = from_bits (v-low l)
 lower-of Velocity l = from_bits (a-low l)
 
-abbrev pub fall-of : input-Control → input-Limits → Float
-fall-of Position l = from_bits (a-low l)
-fall-of Velocity l = from_bits (to_bits l.j_max)
-
-abbrev pub Given-plain-sided : Bool → (v low rise fall : Float) → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
-Given-plain-sided full v low rise fall r s e t l =
-    let a = val (larger-of rise fall) in
-    let free = If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) in
-    let close = Speed-close (val s.v) (val e.v) Q0 Q0 (nat 1) t (λ g. g ≡ a) in
-    (l.j_max ≡ inf false) × (val l.a_max ≡ val rise) × (val (neg l.a_min) ≡ val fall) × Stands v r l.v_max free close × Stands low r (neg l.v_min) free close
-
-abbrev pub Limits-as : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
-Limits-as full i r s e t l =
-    let c = i.control in
-    let g = i.limits in
-    cond (sided i)
-      (cond (plainly i) (Given-plain-sided full (top-of c g) (lower-of c g) (rate-of c g) (fall-of c g) r s e t l) (Given-jerk-sided full g r s e t l))
-      (cond (plainly i) (Given-plain full (top-of c g) (val (rate-of c g)) r s e t l) (Given-jerk full g r s e t l))
+abbrev pub Limits-plain : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-plain full i r s e t l =
+    let v = top-of i.control i.limits in
+    let a = val (rate-of i.control i.limits) in
+    cond (sided i) (Given-plain-sides full v (lower-of i.control i.limits) a r s e t l) (Given-plain full v a r s e t l)
 
 -- The request x for the joint i, in units of which 1 s has r, for motions of the time t.
 abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees full i r t x =
     (x.mode ≡ 0) × (x.control ≡ 0)
     × ((l : one_check-Limits) × (Holding i x.current l x.limits ⊎ ((sided i ≡ true) × Sided-raised x.current l x.limits))
-       × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target) (Sees-jerk i r x.current x.target)
-       × Limits-as full i r x.current x.target t l)
+       × cond (plainly i)
+           (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+           (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l))
 
 -- What the planner cannot tell from 0: accelerations below 10⁻⁶⁰ make up for no more time than this, in seconds.
 abbrev pub lag : ℚ
@@ -179,6 +152,10 @@ Beats is ws pace r beat =
             ⊎ ((s k : ℕ) → s ≤ last → Allows pace k s → Evens is ws s → (0 < k ⊎ ((cycle-of pace ≡ Q0) ⊎ All-there (asking is ws))) → val beat.least ≼ r ⊠ value s))))
 
 -- ---- The answer
+
+-- The number x in units of u, in a word, rounded once.
+abbrev pub Said-whole : (u : ℚ) → Float → ℕ → Type 0
+Said-whole u x w = (value w ≡ fl binary64 (val x ⊠ u)) × Said u x w
 
 -- The peaks and lengths of a row in seconds, and its number, which says what the others leave of the duration: the cruise 1, or the hold at the first
 -- peak 0, or at the second 2, whose own word is then 0. 3 more where both accelerations are taken away first and last.

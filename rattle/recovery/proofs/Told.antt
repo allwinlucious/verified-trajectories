@@ -12,6 +12,7 @@ from Rattle.motion.specs.Lemmas.Words use cleared, mag-neg, mag-pos, strict, val
 from Rattle.pairs.specs use IsSize, Pair, Upto, Within, exact, part, power
 from Rattle.motion.specs use value
 from Rattle.recovery.specs use Is-about
+from Rattle.recovery.specs.Lemmas.Doubles use gap-of, is-less, none_is, not-less, product-of, scaled-up, sides, sum-of, zero-good
 from Rattle.recovery.crate.needs use
     plain-moderate-returns-goal, plain-plainly_falls-returns-then-a-p-goal, plain-plainly_falls-returns-then-a-n-clause-back-goal,
     plain-plainly_falls-returns-then-a-lt0-goal, plain-plainly_falls-returns-then-a-lt0-clause-back-goal, plain-plainly_falls-returns-goal,
@@ -66,28 +67,6 @@ bit_is = let it = of_bits_power 1016 omega omega in (it.0, it.1 ∙ //_same _ _ 
 
 large_is : Good (of_bits binary64 4827858800541171712) × (val (of_bits binary64 4827858800541171712) ≡ power 49)
 large_is = let it = of_bits_power 1072 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 0) omega)
-
-none_is : val (of_bits binary64 0) ≡ 𝟘
-none_is = val-zero _ _
-
-zero-good : Good (of_bits binary64 0)
-zero-good = (tt, of_bits-fits binary64 0)
-
--- ---- Comparisons
-
-is-less : (x y : Float) → Good x → Good y → F.lt x y ≡ true → val x < val y
-is-less x y X Y is = (lt_iff _ _ X.0 Y.0).0 (of_path _ is)
-
-not-less : (x y : Float) → Good x → Good y → F.lt x y ≡ false → val y ≤ val x
-not-less x y X Y is = stable _ _ (λ less. false≢true (sym is ∙ to_path _ ((lt_iff _ _ X.0 Y.0).1 less)))
-
--- ---- One rounding
-
--- What is off by e is at most as far to either side.
-sides : (r q e : ℚ) → abs (r - q) ≤ e → (r ≤ q + e) × (q ≤ r + e)
-sides r q e h =
-    let (a, b, _) = sizes (r - q) in
-    (lin (a & h) (reify atom) unfold follows in tt, lin (b & h) (reify atom) unfold follows in tt)
 
 top_is : Good (of_bits binary64 5057542381537067008) × (val (of_bits binary64 5057542381537067008) ≡ power 100)
 top_is = let it = of_bits_power 1123 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 0) omega)
@@ -328,36 +307,6 @@ plain-plainly_falls-returns-clause-back k is =
         ]
     ]
 
--- ---- One operation, with the size of what it gives
-
-mod _ (x y r : Float) (X : Good x) (Y : Good y) (A B : ℚ) (a : abs (val x) ≤ A) (b : abs (val y) ≤ B) where
-  grown : (q e S : ℚ) → abs (val r - q) ≤ u * abs q + eta → abs q ≤ S → abs (val r) ≤ nat 2 * S + eta
-  grown q e S near most =
-      let (up, down) = sides (val r) q _ near in
-      both _ _ (lin (up & sizes q & most) (reify atom) unfold follows in tt) (lin (down & sizes q & most) (reify atom) unfold follows in tt)
-
-  product-of : canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y) → A * B ≤ power 1000
-      → Rounds r (val x * val y) × (abs (val r) ≤ nat 2 * (A * B) + eta)
-  product-of is room =
-      let small = times _ _ _ _ a b in
-      let it = multiplied x y X Y r is (lin (small & room) (reify atom) unfold follows in tt) in
-      (it, grown _ 𝟘 _ it.1 small)
-
-  sum-of : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → A + B ≤ power 1000
-      → Rounds r (val x + val y) × (abs (val r) ≤ nat 2 * (A + B) + eta)
-  sum-of is room =
-      let small : abs (val x + val y) ≤ A + B = lin (triangle (val x) (val y) & a & b) (reify atom) unfold follows in tt in
-      let it = added x y X Y r is (lin (small & room) (reify atom) unfold follows in tt) in
-      (it, grown _ 𝟘 _ it.1 small)
-
-  gap-of : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → A + B ≤ power 1000
-      → Rounds r (val x - val y) × (abs (val r) ≤ nat 2 * (A + B) + eta)
-  gap-of is room =
-      let small : abs (val x - val y) ≤ A + B =
-            both _ _ (lin (sizes (val x) & sizes (val y) & a & b) (reify atom) unfold follows in tt) (lin (sizes (val x) & sizes (val y) & a & b) (reify atom) unfold follows in tt) in
-      let it = subtracted x y X Y r is (lin (small & room) (reify atom) unfold follows in tt) in
-      (it, grown _ 𝟘 _ it.1 small)
-
 -- ---- `roomy`
 
 reachable : (v w a j d m q : ℚ) → abs (d - (w - v)) ≤ u * abs (w - v) + eta → abs (m - j * d) ≤ u * abs (j * d) + eta → abs j ≤ power 100
@@ -565,12 +514,6 @@ over h H near h0 =
     let (up, down) = sides h H _ near in
     let most = both H (h + u * abs H) (lin down (reify atom) unfold follows in tt) (lin (up & h0 & sizes H) (reify atom) unfold follows in tt) in
     lin (up & most & sizes H & h0) (reify atom) unfold follows in tt
-
--- A float times a power of two.
-scaled-up : (c x q : ℚ) → 𝟘 ≤ c → 𝟘 ≤ x → abs (q - c * x) ≤ u * abs (c * x) + eta → q ≤ (nat 1 + u) * (c * x) + eta
-scaled-up c x q c0 x0 near =
-    let up : 𝟘 ≤ c * x = lin (c0 ✕ x0) (reify atom) unfold follows in tt in
-    lin ((sides q (c * x) _ near).0 & plain (c * x) up) (reify atom) unfold follows in tt
 
 pub plain-well_below-returns {𝓁} : plain-well_below-returns-goal {𝓁}
 unfolding share

@@ -22,7 +22,7 @@ the rows:
   `group-back-…` for three that are to arrive together), and `joint_modes::motion::sample_cycle` on their main parts (`back-cycle`). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk and of the end) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 600 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop at most 700,000, or 185,000 without a jerk limit.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -77,11 +77,10 @@ MOST_LIMBS_SHARED = 336
 # The proved limits on the steps of a call: `sample_cycle_counted`, `follow_counted` and `stop_counted`.
 MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_671, "recycled": 2_675_671,
               "group": 2_433_354, "group-timed": 2_433_354, "share": 2_433_185, "led": 2_464_354, "led_ended": 31_530, "led_jerk": 272_787,
-              "stop": 3_186_081, "ended": 28_193}
+              "stop": 700_000, "ended": 28_193}
+# No case stops with an acceleration limit that is infinite or 0 or a jerk limit of 0: no limit is proved there.
 # What a way back adds to a cycle, for a start outside the limits.
 WAY_BACK = 93_000
-# No case stops with an infinite or a zero acceleration limit or a zero jerk limit: those may try 837 words.
-MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
     ("forged-195", "cycle"): 823,
@@ -443,8 +442,6 @@ def check(case_text, row_text, pinned=PINNED):
             most_steps = MOST_STEPS.get(part, 0) + (WAY_BACK if name.startswith("outside-") and part != "stop" else 0)
             if part in MOST_STEPS and n["steps"] > most_steps:
                 failures.append(f"{name} {part}: {n['steps']} steps in one call, over {most_steps}")
-            if part == "stop" and n["tried"] > MOST_TRIED_STOP:
-                failures.append(f"{name} {part}: {n['tried']} words tried in one stop, over {MOST_TRIED_STOP}")
             if part == "vector" and n["allocations"] < 1:
                 failures.append(f"{name} {part}: a request for memory was not counted")
             if n["worst"] < n["usual"]:
@@ -528,7 +525,7 @@ def summary(ran):
         counted = part in COUNTED
         lines.append(
             f"| `{part}` | {len(found)} | {sum(n['calls'] for n in found)} | {sum(n['allocations'] for n in found)} "
-            f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted or part == 'stop' else ''} "
+            f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted else ''} "
             f"| {max(n['limbs'] for n in found) if counted else ''} "
             f"| {sum(n['exact'] for n in found) if counted or part == 'way' else ''} "
             f"| {max(n['steps'] for n in found) if part in MOST_STEPS else ''} "

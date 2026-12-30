@@ -4,28 +4,30 @@ mod Solving ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Wants, Smooth, Uneven
-from Rattle.fast.specs.PlainSided use Equal-limits
-from Rattle.fast.types use one_check-Limits, plain-Joint
+from Rattle.fast.specs.Paced use Leaning, Uneven, Jerky, Kind, Mixed-Wants, Smooth
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
 from Rattle.fast.specs.Clause use Limit
 from Rattle.group_motion.crate.needs use quick-alone-returns-goal, quick-solved-loop-i-init-goal, quick-solved-loop-i-preserved-goal, quick-solved-returns-clause-held-goal
 from Rattle.group_motion.crate.proofs.Pace use below
 from Rattle.group_motion.crate.proofs.Straight use within
 from Rattle.group_motion.crate.proofs.Times use last-or
 from Rattle.group_motion.specs use Held-as
-from Rattle.group_motion.specs.Asked use Held
-from Rattle.motion.specs.Seen use Rate-raised, Speed-raised
+from Rattle.group_motion.specs.Asked use All-limits, Held, two
+from Rattle.group_motion.crate.proofs.Standing use no-inf, ordinary
+from Rattle.motion.specs.Seen use Ordinary, Serves-both, Taken-both, Rate-raised, Sided-raised, Speed-raised
 from RattleFloats.Ieee use binary64, Float, fin, inf, nan
 use RattleFloats.Ieee as F
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, List, None, Some, [], false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?, set
-from reals.Rational.Rat use computes, 𝟘, ◌≤◌
+from native.Rat use total
+from Rattle.fast.specs.PlainSided use Below
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌-◌, ◌≤◌
 from std.Bool use false≢true, true≢false
 from std.Logic use inl, inr
 from std.Option use none-ne-some, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 set-at : {A : Type 0} (xs : List A) (i n : ℕ) (v y : A) → get_elem? (set xs i v) n ≡ Some y → ((n ≡ i) × (y ≡ v)) ⊎ ((¬ (n ≡ i)) × (get_elem? xs n ≡ Some y))
 unfolding set
@@ -38,28 +40,72 @@ set-at (x ∷ xs) (suc i) (suc n) v y h = elim (set-at xs i n v y h) [
     | inr (e, is) ↦ inr (λ s. e (omega only (s)), is)
   ]
 
-even : (l m : one_check-Limits) → m.v_min ≡ l.v_min → m.a_min ≡ l.a_min → l.v_min ≡ from_bits 0 → l.a_min ≡ from_bits 0 → Equal-limits m
-even l m v a low fall = (inl (ap (λ x. F.eq x (F.of_bits binary64 0)) (v ∙ low)), inl (ap (λ x. F.eq x (F.of_bits binary64 0)) (a ∙ fall)))
+-- What starts and ends the motions, whatever kind the planner takes the joint for.
+start-in : (x : plain-Joint) (m : one_check-Limits) (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q
+    → (Ordinary x.current.v × (Limit m.j_max → Ordinary x.current.a)) × (Limit m.j_max ⊎ (m.j_max ≡ inf false))
+start-in x m q wants =
+    let ((V, _), more) = ordinary (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q wants in
+    ((V, λ J. (more (no-inf m.j_max J.0)).2), jerk q wants)
+  where
+    jerk : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.j_max ⊎ (m.j_max ≡ inf false)
+    jerk (Jerky q) (_, wants) = inl wants.2.4
+    jerk (Uneven q l) (_, _, _, asks, _) = inl asks.2.4
+    jerk (Smooth q) (none, _) = inr none
+    jerk (Leaning q) (none, _, _, _, _, _) = inr none
 
--- The limits of `wider` are those that the start needs.
+-- The limits of `wider` are those that the start needs, in one direction or in both.
 held : (x : plain-Joint) (m : one_check-Limits)
     → (IsFinite x.current.v → IsFinite x.current.a → Limit m.v_max → Limit m.a_max → Limit x.limits.j_max
        → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × Rate-raised (val x.limits.a_max) (val x.current.a) (val m.a_max))
     → (IsFinite x.current.v → Limit m.v_max → x.limits.j_max ≡ inf false
        → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × (m.a_max ≡ x.limits.a_max))
     → (m.j_max ≡ x.limits.j_max) × (m.v_min ≡ x.limits.v_min) × (m.a_min ≡ x.limits.a_min)
-    → (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q
-    → x.limits.v_min ≡ from_bits 0 → x.limits.a_min ≡ from_bits 0 → Held false x.current x.limits m
-held x m raised free (j, v, a) (Uneven q l) wants low fall = absurd (wants.4 (even x.limits m v a low fall))
-held x m raised free (j, v, a) (Leaning q) wants low fall = absurd (wants.5 (even x.limits m v a low fall))
-held x m raised free (j, v, a) (Jerky q) (_, wants) low fall =
-    let asks = wants.2 in
-    let (speed, rate) = raised asks.0.1 asks.0.2 asks.2 asks.3 (subst Limit j asks.4) in
-    inr (speed, rate, j, v, a)
-held x m raised free (j, v, a) (Smooth q) (none, wants) low fall =
-    let asks = wants.2 in
-    let (speed, same) = free asks.0.1 asks.1.0 (sym j ∙ none) in
-    inr (speed, (lin (ap val same) (reify atom) unfold follows in tt, inl (ap val same)), j, v, a)
+    → (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Held false x.current x.limits m
+held x m raised free (j, v, a) q wants =
+    let ((V, rate), jerk) = start-in x m q wants in
+    let (LV, LA) = both-limits q wants in
+    elim jerk [
+      | inl J ↦
+        let (speed, more) = raised V.0 (rate J).0 LV LA (subst Limit j J) in
+        inr (speed, more, j, v, a)
+      | inr none ↦
+        let (speed, same) = free V.0 LV (sym j ∙ none) in
+        inr (speed, (lin (ap val same) (reify atom) unfold follows in tt, inl (ap val same)), j, v, a)
+    ]
+  where
+    both-limits : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.v_max × Limit m.a_max
+    both-limits (Jerky q) (_, wants) = (wants.2.2, wants.2.3)
+    both-limits (Uneven q l) (_, _, _, asks, _) = (asks.2.2, asks.2.3)
+    both-limits (Smooth q) (_, wants) = (wants.2.1.0, wants.2.1.1)
+    both-limits (Leaning q) (_, _, _, asks, _, _) = (asks.1.0, asks.1.1)
+
+abbrev with-limits : plain-Joint → one_check-Limits → plain-Joint
+with-limits e m = record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; }
+
+held-sides : (x : plain-Joint) (m : one_check-Limits)
+    → (Serves-both x.limits → Ordinary x.current.v → (Limit x.limits.j_max → Ordinary x.current.a) → IsFinite m.v_max × IsFinite m.v_min × IsFinite m.a_max × IsFinite m.a_min)
+    → m.j_max ≡ x.limits.j_max
+    → (Serves-both x.limits → Taken-both m → IsFinite x.current.v → (Limit x.limits.j_max → IsFinite x.current.a) → Sided-raised x.current x.limits m)
+    → (q : Kind) → Mixed-Wants (with-limits x m) q → All-limits x.limits → Held true x.current x.limits m
+held-sides x m finite j raised q wants (V, V', A, A') =
+    let ((S, rate), jerk) = start-in x m q wants in
+    let serves : Serves-both x.limits = (V, V', A, A', subst (λ j. Limit j ⊎ (j ≡ inf false)) j jerk) in
+    let rate' : Limit x.limits.j_max → Ordinary x.current.a = λ J. rate (subst Limit (sym j) J) in
+    inr (raised serves (finite serves S rate', (tops q wants).0, (tops q wants).1, (tops q wants).2, (tops q wants).3) S.0 (λ J. (rate' J).0))
+  where
+    none : (x : ℚ) → x ≡ 𝟘 → 𝟘 - x ≤ nat 1000000000
+    none x e = lin e (reify atom) unfold follows in tt
+    less : {x : Float} → Limit x → val x ≤ nat 1000000000
+    less L = total _ _ L.2
+    low : {lo hi : Float} {x : ℚ} → Limit hi → Below lo hi x → 𝟘 - val lo ≤ nat 1000000000
+    low L (_, inl (e, _)) = lin e (reify atom) unfold follows in tt
+    low L (_, inr (is, _, top)) = lin (is & top) (reify atom) unfold follows in tt
+    tops : (q : Kind) → Mixed-Wants (with-limits x m) q
+        → (val m.v_max ≤ nat 1000000000) × (𝟘 - val m.v_min ≤ nat 1000000000) × (val m.a_max ≤ nat 1000000000) × (𝟘 - val m.a_min ≤ nat 1000000000)
+    tops (Jerky q) (_, (_, _, asks)) = (less asks.2, none _ asks.5, less asks.3, none _ asks.6)
+    tops (Uneven q l) (_, _, _, asks, _) = (less asks.2.2, low asks.2.2 asks.3, less asks.2.3, low asks.2.3 asks.4)
+    tops (Smooth q) (_, (_, _, asks)) = (less asks.1.0, none _ asks.2.0.1, less asks.1.1, none _ asks.2.1.1)
+    tops (Leaning q) (_, _, _, asks, _, _) = (less asks.1.0, low asks.1.0 asks.5.1, less asks.1.1, low asks.1.1 asks.2)
 
 pub quick-solved-loop-i-init {𝓁} : quick-solved-loop-i-init-goal {𝓁}
 quick-solved-loop-i-init k = (omega, λ n x y at-x at-y. (λ bad. absurd (omega only (bad)), λ _. some-injective _ _ (sym at-y ∙ at-x)))
@@ -73,13 +119,19 @@ quick-solved-loop-i-preserved k =
       elim (set-at k.loop-i.joints i n _ y at-y) [
         | inl (n-is, y-is) ↦
           let e-is : e ≡ x = (before n x e at-x (ap (λ i. get_elem? k.loop-i.joints i) n-is ∙ k.element-joints.is)).1 (omega only (n-is)) in
-          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.if-v_min-eq0.value; })) e-is
-             (refl, refl, refl, refl, λ low fall q. elim k.if-v_min-eq0.branch [
-               | inl w ↦ λ wants. subst (Held false e.current e.limits) (sym w.value-is)
-                   (held e w.wider-limits.result w.wider-limits.ensures.raised w.wider-limits.ensures.free w.wider-limits.ensures.others q
-                     (subst (λ m. Mixed-Wants (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; }) q) w.value-is wants) low fall)
-               | inr w ↦ absurd (true≢false (sym (ap (λ x. F.eq x (F.of_bits binary64 0)) low) ∙ w.if-v_min-eq0.is))
-             ])), λ late. absurd (omega only (late, n-is, k.i.is)))
+          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.if-apart.value; })) e-is
+             (refl, refl, refl, refl, λ q wants. elim k.if-apart.branch [
+                | inl w ↦ λ all.
+                  let apart : two e.limits.v_min ≡ true = sym k.apart.ensures.value ∙ w.if-apart.is in
+                  let asks = subst (λ m. Mixed-Wants (with-limits e m) q) w.value-is wants in
+                  subst₂ (λ b m. Held b e.current e.limits m) (sym apart) (sym w.value-is)
+                    (held-sides e w.wider_sides-limits.result w.wider_sides-limits.ensures.finite w.wider_sides-limits.ensures.others w.wider_sides-limits.ensures.raised q asks (all apart))
+                | inr w ↦ λ _.
+                  let apart : two e.limits.v_min ≡ false = sym k.apart.ensures.value ∙ w.if-apart.is in
+                  let asks = subst (λ m. Mixed-Wants (with-limits e m) q) w.value-is wants in
+                  subst₂ (λ b m. Held b e.current e.limits m) (sym apart) (sym w.value-is)
+                    (held e w.wider-limits.result w.wider-limits.ensures.raised w.wider-limits.ensures.free w.wider-limits.ensures.others q asks)
+              ])), λ late. absurd (omega only (late, n-is, k.i.is)))
         | inr (n-not, old) ↦
           let (done, same) = before n x y at-x old in
           (λ early. done (elim (last-or n i (omega only (early, k.i.is))) [ | inl b ↦ b | inr s ↦ absurd (n-not s) ]), λ late. same (omega only (late, k.i.is)))
@@ -99,8 +151,12 @@ quick-solved-returns-clause-held k = elim k.after-match-tried.branch [
       (ap length done,
        λ n x y at-x at-y.
          let same : x ≡ y = some-injective _ _ (sym at-x ∙ ap (λ xs. get_elem? xs n) (sym done) ∙ at-y) in
-         subst (Held-as x) same (refl, refl, refl, refl, λ _ _ _ _. inl refl))
+         subst (Held-as x) same (refl, refl, refl, refl, λ _ _ _. as-it-is (two x.limits.v_min) x.current x.limits))
   ]
+  where
+    as-it-is : (b : Bool) (s : one_check-State) (l : one_check-Limits) → Held b s l l
+    as-it-is true s l = inl refl
+    as-it-is false s l = inl refl
 
 up-to : (x y : Float) → IsFinite y → 𝟘 ≤ val y → F.le x y ≡ true → val x ≤ val y
 up-to (fin a b c) y Y low h = below (fin a b c) y tt Y h
