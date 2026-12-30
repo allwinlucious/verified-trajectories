@@ -611,7 +611,7 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   Proved is that a short motion within [three quarters of the allowed error](../spec/motion.md#promise-a-target-next-to-a-jump) is taken. How often a detour is left beyond that is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
 - **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and where one that is read differs the joint has to start within them, for a stop only within those of the acceleration where they differ.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
 - **A motion can be missed.** The planner checks each motion that it finds and returns none that does not pass, so it can say `TrajectoryDuration` or `LimitRange`
-  [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. It holds for a stop too: a refused stop does not stop.
+  [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. A stop from within its limits is never missed: it is refused only if every stop takes more than 7000 s.
 - **Some infinite and zero limits are refused.** Joints on a line of which none has an acceleration or a jerk limit are refused with `LimitRange`; in time they have a motion.
   A joint that a zero limit leaves only one duration makes the group take that one, and if another joint cannot, the error is `TrajectoryDuration` without a joint. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
   Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there
@@ -620,5 +620,5 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   ([which ones](../spec/motion.md#what-is-accepted)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](../spec/motion.md#11-all-tolerances)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
-- **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop under limits that differ by direction or with some infinite and zero limits, and none for the loop for several joints as a
+- **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop with some infinite and zero limits or from an acceleration past its limit, and none for the loop for several joints as a
   whole. How long calls take is [measured](performance.md).

@@ -26,7 +26,7 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 |---|---|
 | Proved | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. |
 | Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
-| Not proved now | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. The planner is new, and their proofs are being written again on its contract. |
+| Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. **One goal is open,** in `rattle/outside`: that a stop from outside its limits has only one answer. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
 | Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
 | Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
@@ -121,8 +121,8 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
-Python wrappers, which are tested but not proved. **The proofs of the library are not finished.** One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
-once, and nothing plans behind it. It is proved. `rattle/motion` and the crates over it are not: their proofs were written for solvers that are gone, and `.github/rattle_proofs.sh` refuses these crates until the last goal is closed. One test, `tests/programs/cycle_cost`, which counts memory requests, is built without proofs and is no part of the library. See [docs/trust.md](docs/trust.md).
+Python wrappers, which are tested but not proved. **One goal of the library is open.** One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
+once, and nothing plans behind it. It is proved, and so are the crates over it but one: `rattle/outside` has an open goal, and `.github/rattle_proofs.sh` refuses it until that is closed. One test, `tests/programs/cycle_cost`, which counts memory requests, is built without proofs and is no part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

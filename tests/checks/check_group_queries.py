@@ -380,8 +380,7 @@ def lifted(limit):
 
 
 def able(joint):
-    """Whether the joint takes part in a raise: its speeds stay clear of 1e9, and the largest raise has room for its start (`Able` in
-    rattle/group_motion/specs/Raise.antt)."""
+    """Whether the joint takes part in a raise: its speeds stay clear of 1e9, and the largest raise has room for its start."""
     (_, u, b), placed = map(Q, joint.current), joint.control == "position"
     v, a, j = map(lifted, (joint.v_max, joint.a_max, joint.j_max))
     if placed and 999999999 < joint.v_max < math.inf or j < math.inf and a < math.inf and abs(b) > a:

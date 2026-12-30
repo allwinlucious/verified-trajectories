@@ -20,10 +20,10 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Proved today:** `ramps`, `pairs`, `recovery` and the planner `fast`, with all their goals. **Not proved today:** `motion` and the crates over it.
-Their functions call the planner, their contracts were written for solvers that are gone, and their proofs are being written again. Until then
-`bazel build //motion` fails, and so do the crates over it; `bazel run //motion:motion.dev` names the open goals, and
-[`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses the crates. The library that is built meanwhile is joined without a proof of these crates.
+**Proved today:** all of them but `outside`, with all their goals. **Open in `outside`:** that a stop has only one answer (`only`), in four places. The contract of the
+planner allows more than one, so this holds for the stops that have [a formula](../spec/motion.md#promise-the-shortest-stop) and not yet for the others. Until it is settled
+`bazel build //outside` fails, `bazel run //outside:outside.dev` names the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it.
+The crates over it (`outside_joints`, `controller`, `joint_loop`, `ffi`) have no open goal of their own, but they call it.
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
@@ -165,7 +165,7 @@ formalization of the same mathematics.
   - **Still assumed:** the settings stay as they are during a call, which only a signal handler of the same thread could change. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
     The check itself raises "inexact" and "denormal operand".
     A Rattle program that uses the crates without the C interface is not checked.
-- **The same bits again.** `plan`, `plan_axes`, `plan_joints` and the stops use no table, clock or random number, so two calls on one processor give the same bits. That is
+- **The same bits again.** `plan`, `plan_axes`, `plan_joints` and the stops use no table, clock or random number, so two calls on one processor give the same bits. But for the stops that have [a formula](../spec/motion.md#promise-the-shortest-stop), whose contract names every word, that is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
   `sample`, `duration`, `sample_cycle` and of an `update` that follows its motion name one answer for each input.
 - **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract

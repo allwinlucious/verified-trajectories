@@ -659,9 +659,14 @@ stays between `v0`, `w` and 0, which are all within the limits. The explicit sto
     q = sign(w) j v0 + b²/2,    p = √q, or the acceleration limit in this direction if that is less,
     ramp to p for (p − b)/j,    hold for (q − p²)/(j p),    ramp to 0 for p/j.
 
-**Rounding keeps the limits exactly.** A stop from a state within the limits must not pass one by a rounding error, nor take longer than `T_stop`.
-The program tests both with exact numbers and shortens a phase by the few binary64 numbers that are too much. Then less speed is shed or built up than
-planned, by less than the end may miss.
+**Rounding keeps the limits exactly.** A stop from a state within the limits must not pass one by a rounding error, nor take longer than the
+least one. The program takes the formula in exact numbers and rounds `p` and each of the three lengths **down**. Then no ramp goes past its peak and
+no hold sheds more speed than there is, so nothing has to be checked afterwards, and the time is never longer than the least one. What is lost is
+a little of the change of speed, which is less than the end may miss.
+
+One case needs care. If the start is farther from 0 than the limit `P` of the push, on the other side, which takes limits per direction, the first
+ramp is so long that its rounding counts next to `P`. The ramp then ends at some `r` a little below `P`, and the hold is calculated at `r`, not at
+`P`. So the end is as good as before, and the hold is longer by at most the share `2⁻⁵⁰·|a0|/P`.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`.

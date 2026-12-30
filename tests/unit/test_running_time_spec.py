@@ -75,6 +75,7 @@ def expected_work():
         return bound("motion", "stop_counted", clause, form)
 
     ordinary = stop("work", "Ordinary limits.now → work.new ≤ work.old + N")
+    ready = stop("ready", "Stoppable state.now limits.now → work.new ≤ work.old + N")
     unjerked = stop("free", "even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) "
                             "→ to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + N")
     rows = [
@@ -83,8 +84,9 @@ def expected_work():
         ("the same two for a motion with a way back", f"{back:,} more", tried, "as above"),
         ("a sample at a cycle, one joint", *sample("motion")),
         ("a sample at a cycle, a joint in a group in motion", *sample("shared_motion")),
-        ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "none", ""),
-        ("the same without a jerk limit", unjerked, 100, ""),
+        ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "in the steps", ""),
+        ("a `stop` under limits per direction, from an acceleration within them", ready, "in the steps", ""),
+        ("a `stop` without a jerk limit, under equal limits where `a_max` is neither `∞` nor 0", unjerked, 100, ""),
         ("any other `stop` without a way back", "none", "none", ""),
         ("a `stop` with a way back, and every call that plans", "none", "none", ""),
     ]

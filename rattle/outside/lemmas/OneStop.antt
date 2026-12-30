@@ -1,0 +1,45 @@
+-- From an acceleration within its limits the contract admits one stop, with no way back.
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤, ◌≡◌
+from Rattle.motion.specs.Lemmas.OneStop use one-answer
+from Rattle.motion.specs.Sides use Speed-allowed
+from Rattle.motion.specs.Stop use Stoppable, Stops
+from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration
+from Rattle.outside.specs use Stopped
+from Rattle.outside.types use parts-Motion
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev ok-or : {A : Type 0} → A → Result A input-Error → A
+ok-or a (Ok b) = b
+ok-or a (Err _) = a
+
+abbrev err-or : {A : Type 0} → input-Error → Result A input-Error → input-Error
+err-or e (Ok _) = e
+err-or e (Err d) = d
+
+abbrev is-ok : {A : Type 0} → Result A input-Error → Type 0
+is-ok (Ok _) = ⊤
+is-ok (Err _) = ⊥
+
+abbrev is-long : input-Error → Type 0
+is-long TrajectoryDuration = ⊤
+is-long _ = ⊥
+
+-- Such a stop is refused as invalid only for its speed limits.
+never-invalid : (s : input-State) (l : input-Limits) → Stoppable s l → Speed-allowed l → Stops s l (Err InvalidInput) → ⊥
+never-invalid s l from_ fair (inl (not_, _)) = not_ fair
+never-invalid s l from_ fair (inr (_, inl (_, (long, _)))) = subst is-long (sym long) tt
+never-invalid s l from_ fair (inr (_, inr (not_, _))) = not_ from_
+
+pub one-stopped : (s : input-State) (l : input-Limits) (r r' : Result parts-Motion input-Error) → Stoppable s l → Stopped s l r → Stopped s l r' → r ≡ r'
+one-stopped s l (Ok m) (Ok m') from_ (inl (lead, h, _)) (inl (lead', h', _)) =
+    λ n. Ok (record { main = ap (ok-or m.main) (one-answer s l (Ok m.main) (Ok m'.main) from_ h h') n; lead = (lead.lower ∙ sym lead'.lower) n })
+one-stopped s l (Ok m) (Err e) from_ (inl (_, h, _)) (inl (h', _)) = absurd (subst is-ok (one-answer s l (Ok m.main) (Err e) from_ h h') tt)
+one-stopped s l (Err e) (Ok m) from_ (inl (h, _)) (inl (_, h', _)) = absurd (subst is-ok (one-answer s l (Ok m.main) (Err e) from_ h' h) tt)
+one-stopped s l (Err e) (Err e') from_ (inl (h, _)) (inl (h', _)) = ap Err (ap (err-or e) (one-answer s l (Err e) (Err e') from_ h h'))
+one-stopped s l (Ok m) r' from_ (inr (h, out, _, _)) h' = absurd (never-invalid s l from_ out.lower.0 h)
+one-stopped s l (Err e) r' from_ (inr (h, out, _)) h' = absurd (never-invalid s l from_ out.lower.0 h)
+one-stopped s l (Ok m) (Ok m') from_ (inl _) (inr (h, out, _, _)) = absurd (never-invalid s l from_ out.lower.0 h)
+one-stopped s l (Ok m) (Err e) from_ (inl _) (inr (h, out, _)) = absurd (never-invalid s l from_ out.lower.0 h)
+one-stopped s l (Err e) (Ok m) from_ (inl _) (inr (h, out, _, _)) = absurd (never-invalid s l from_ out.lower.0 h)
+one-stopped s l (Err e) (Err e') from_ (inl _) (inr (h, out, _)) = absurd (never-invalid s l from_ out.lower.0 h)
