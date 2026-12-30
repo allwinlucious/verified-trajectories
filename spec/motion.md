@@ -780,7 +780,7 @@ possible on that line, within the limits of the line (next promise).
 In `plan_axes`, `T` is the time of the slowest joint alone, or on a line that of the longest way under the limits of the line.
 
 The way that a joint has to go is `pf − p0` exactly, but for a joint with a jerk limit and no zero limit, and in `plan_axes`: there it
-is `pf − p0` rounded once to binary64. On a line this is about the reference and the limits of the line. The least times of the exact
+is `pf − p0` rounded once to binary64. By velocity the change is `vf − v0` exactly. On a line this is about the reference and the limits of the line. The least times of the exact
 and of the rounded way can differ by many binary64 numbers, where the least time is sensitive to the way or jumps.
 
 `T` can be later than the slowest joint needs alone, because that time may be blocked for another joint (chapter 1). `T` can also
@@ -886,6 +886,9 @@ that an answer may lose. The answer gives `k`.
 
 `T` is `k·cycle` rounded up to binary64. So count cycles, and do not compare `k·cycle`, computed in binary64, with `T`: for a
 cycle of 1 ms that comes out one cycle too long for about half of all counts.
+
+A hair can cost a whole cycle. From −2.567 to −2.045 m/s at 1 m/s² takes 523 cycles of 1 ms and not 522: the two binary64 numbers are
+`2.2·10⁻¹⁶ m/s` further apart than what 522 cycles are enough for, and a joint by velocity without a jerk limit may miss only half of that.
 
 - **Contract:** `fast mixed::plan_many` (`On-pace`, `Arrives-on`).
 - **Lean:** `DirectionalSync.discrete_search`.
