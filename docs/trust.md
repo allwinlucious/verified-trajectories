@@ -35,7 +35,9 @@ What the planner promises of an answer ([its contract](../rattle/fast/specs/Clau
 It may also find no answer, and what it says then is no more than that. How rarely that happens is tested
 ([`stress_library.py`](../tests/random/stress_library.py), [`check_late_replans.py`](../tests/checks/check_late_replans.py)).
 
-Limits that differ by direction have no planner today: a request with them is refused with `LimitRange`, or with `InvalidInput` if it breaks a rule.
+With limits that differ by direction the planner promises the same, each limit in its own direction, for one joint ([contract](../rattle/fast/specs/Sided.antt)) and for joints with a
+jerk limit in a group by position ([contract](../rattle/fast/specs/Paced.antt)). There an error of the speed counts by at most 16 times the smaller of the two speed limits. In a group
+velocity control and joints on a line are refused with `LimitRange` if a limit differs.
 
 **Joints of a group without a jerk limit.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the greatest speed on its way and
 `T` the common time ([contract](../rattle/fast/specs/PlainGroup.antt), [why this much](math.md#next-to-a-tie-without-a-jerk-limit)).

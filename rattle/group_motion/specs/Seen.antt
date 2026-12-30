@@ -1,15 +1,15 @@
 -- What the planner in floating point sees of a group, and what its answer is in the words of the motions. `rattle/motion/specs/Seen.antt` says
 -- the same for one joint.
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float, inf
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌||◌
 from RattleGenerated.Prelude use Lift
-from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use later, table
 from Rattle.fast.specs.Group use Is-time, kind, Read, Saves, Under-way, Widened
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.specs.Paced use At-once, Kind, Left-for, Mixed-on, Mixed-Reaches, Mixed-Wants, On-pace
+from Rattle.fast.specs.Paced use At-once, Kind, Left-for, Mixed-on, Mixed-Reaches, Mixed-Wants, On-pace, Raised-joint
 from Rattle.fast.types use level-Row, group_check-Move, mixed-Either, Jerk, Plain, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.specs.Lines use bare, placed
 from Rattle.group_motion.specs.Pace use Allows, cycle-of, last, least-of, Left, over
@@ -17,8 +17,9 @@ from Rattle.group_motion.specs.Steady use Bound, Coasted, inert
 from Rattle.group_motion.types use group-Pace, quick-Kind, Any
 from Rattle.motion.specs use Toward, infinity, mag, value
 from Rattle.motion.specs.Seen use
-    Given-jerk, Given-plain, Holding, Peak-word, Said-whole, Sees-jerk, Sees-plain, facing, rate as rate-of, top as top-of
-from Rattle.motion.types use input-Input
+    Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, Holding, Peak-word, Said, Sees-jerk, Sees-plain, Sided-raised, facing, rate as rate-of, top as top-of
+from Rattle.motion.specs.Sides use a-low, sided, v-low
+from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
 from Rattle.pairs.specs use Pair, exact
 from Rattle.shared_motion.specs use Ends, Formed, Itself, Levelled, ONE
 from Rattle.shared_motion.types use sample-Shared
@@ -55,19 +56,29 @@ Room _ n = n ≤ 16
 -- ---- What the planner is asked
 
 -- The limits l for motions of the time t. If `full`, no motion of that time comes to a number that stands in for a limit.
-abbrev pub Limits-as : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
-Limits-as full i r s e t l =
-    cond (plainly i)
-      (Given-plain full (top-of i.control i.limits) (val (rate-of i.control i.limits)) r s e t l)
-      (Given-jerk full i.limits r s e t l)
+abbrev pub Limits-jerk : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-jerk full i r s e t l =
+    cond (sided i) (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r s e t l) (Given-jerk full i.limits r s e t l)
+
+-- The lower limit of what `top-of` limits.
+abbrev pub lower-of : input-Control → input-Limits → Float
+lower-of Position l = from_bits (v-low l)
+lower-of Velocity l = from_bits (a-low l)
+
+abbrev pub Limits-plain : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-plain full i r s e t l =
+    let v = top-of i.control i.limits in
+    let a = val (rate-of i.control i.limits) in
+    cond (sided i) (Given-plain-sides full v (lower-of i.control i.limits) a r s e t l) (Given-plain full v a r s e t l)
 
 -- The request x for the joint i, in units of which 1 s has r, for motions of the time t.
 abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees full i r t x =
     (x.mode ≡ 0) × (x.control ≡ 0)
-    × ((l : one_check-Limits) × Holding i x.current l x.limits
-       × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target) (Sees-jerk i r x.current x.target)
-       × Limits-as full i r x.current x.target t l)
+    × ((l : one_check-Limits) × (Holding i x.current l x.limits ⊎ ((sided i ≡ true) × Sided-raised x.current l x.limits))
+       × cond (plainly i)
+           (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+           (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l))
 
 -- What the planner cannot tell from 0: accelerations below 10⁻⁶⁰ make up for no more time than this, in seconds.
 abbrev pub lag : ℚ
@@ -141,6 +152,10 @@ Beats is ws pace r beat =
             ⊎ ((s k : ℕ) → s ≤ last → Allows pace k s → Evens is ws s → (0 < k ⊎ ((cycle-of pace ≡ Q0) ⊎ All-there (asking is ws))) → val beat.least ≼ r ⊠ value s))))
 
 -- ---- The answer
+
+-- The number x in units of u, in a word, rounded once.
+abbrev pub Said-whole : (u : ℚ) → Float → ℕ → Type 0
+Said-whole u x w = (value w ≡ fl binary64 (val x ⊠ u)) × Said u x w
 
 -- The peaks and lengths of a row in seconds, and its number, which says what the others leave of the duration: the cruise 1, or the hold at the first
 -- peak 0, or at the second 2, whose own word is then 0. 3 more where both accelerations are taken away first and last.
@@ -220,7 +235,7 @@ abbrev pub Used : (raised : Bool) → pace-Pace → List Pair → (xs used : Lis
 Used false beat ws xs used T = Lift (used ≡ xs)
 Used true beat ws xs used T =
     At-once ws (length ws) × Under-way xs × (length used ≡ length xs)
-    × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Widened x y)
+    × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Raised-joint x y)
     × ((first : List mixed-Either) × (t c : Float) × Mixed-on table beat ws xs first t c × Saves t T)
 
 -- No arrival s that the pace allows and that leaves each joint in `whole` time for a motion that ends within three quarters of its errors is earlier, by more than

@@ -6,32 +6,96 @@ from Rattle.attack_joint_modes.specs.Lemmas.Ramp use no-less, ramp
 from Rattle.attack_outside_joints.crate.needs use exact-no_hair-returns-goal
 from Rattle.attack_outside_joints.specs use No-hair
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.group_motion.specs.Raise use some-starts
-from Rattle.group_motion.types use group-Pace
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Group use Moves, Under-way
+from Rattle.fast.specs.Paced use Mixed-on
+from Rattle.fast.types use one_check-Limits, one_check-State, pace-Pace, plain-Joint
+from Rattle.group_motion.specs use Arranged-as, Together-as
+from Rattle.group_motion.specs.Seen use Asks, Beats, Limits-jerk, Limits-plain, Sees, Soonest, Spoken, Unsolved, Used, firsts, plainly, planned, seconds
+from Rattle.group_motion.types use group-Pace, group-Plan
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.types use joints-Fault, joints-Joint, Shared
-from Rattle.motion.specs.Answer use starts
+from Rattle.joint_modes.specs.Lemmas.Lists use some-at, some-inside
+from Rattle.motion.specs.Seen use Holding, Reads, Sees-jerk, Sees-plain, speed
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity
+from Rattle.pairs.specs use Pair
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, ring
+from RattleFloats.Value use val
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, nat, 𝟘, ◌*◌ as ◌⊠◌
 from Rattle.outside_joints.specs use Exact, mains
 from Rattle.outside_joints.types use joints-Plan
-from RattleGenerated.Prelude use Err, List, Ok, Result, [], cond, false, true, ◌≡◌, ◌∷◌, ◌++◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Result, Some, [], cond, eqb, false, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌++◌
 from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-at-rest : (j : joints-Joint) → starts j.input ≡ false → some-starts (J.crowd [ j ]) ≡ false
-at-rest j h = pick (J.grouped j)
+few : (on : Bool) → 1 < cond on 1 0 + 0 → ⊥
+few true h = absurd (omega only (h))
+few false h = absurd (omega only (h))
+
+still-reads : (c y : _) (x : ℚ) → x ≡ 𝟘 → Reads (c ⊠ x) y → val y ≡ 𝟘
+still-reads c y x zero (_, inl is) = is ∙ ap (λ x. c ⊠ x) zero ∙ ring (reify atom) (unfold alike in tt)
+still-reads c y x zero (_, inr (_, none)) = none
+
+-- The planner sees no motion at the start of a joint at rest.
+unmoved : (full : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → val i.current.v ≡ 𝟘 → val i.current.a ≡ 𝟘 → Sees full i r t x
+    → ¬ (Moves x.limits x.current.v x.current.a)
+unmoved full i r t x v a (_, _, (l, held, sees)) = at (plainly i) sees
   where
-    pick : (b : _) → some-starts (cond b [ J.member j ] [] ++ []) ≡ false
-    pick true = λ n. h n || false
-    pick false = refl
+    jerk : (l m : one_check-Limits) (s : one_check-State) → Holding i s l m → m.j_max ≡ l.j_max
+    jerk l m s (inl same) = ap (λ l. l.j_max) same
+    jerk l m s (inr (_, _, _, same, _, _)) = same
+    speeds : (c : input-Control) → val (speed c i.current) ≡ 𝟘
+    speeds Position = v
+    speeds Velocity = a
+    at : (b : Bool)
+        → cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+            (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
+        → ¬ (Moves x.limits x.current.v x.current.a)
+    at true ((_, _, reads, _, _), _) (inl moves) = moves (still-reads _ _ _ (speeds i.control) reads)
+    at true (_, (none, _, _, _, _)) (inr (jerky, _)) = jerky (jerk l x.limits x.current held ∙ none)
+    at false ((_, _, reads, _, _, _), _) (inl moves) = moves (still-reads _ _ _ v reads)
+    at false ((_, _, _, _, reads, _), _) (inr (_, moves)) = moves (still-reads _ _ _ a reads)
+
+not-under-way : (whole : ℕ → Bool) (i : input-Input) (w : Pair) (r t : ℚ) (xs : List plain-Joint) (ws : List Pair) → val i.current.v ≡ 𝟘 → val i.current.a ≡ 𝟘
+    → Asks whole [ (i, w) ] r t xs ws → ¬ (Under-way xs)
+not-under-way whole i w r t xs ws v a (size, waits, each) ((n, x, at, moves), _) =
+    let first : n ≡ 0 = (let inside = some-inside xs n x at in omega only (inside, size)) in
+    let (y, there) = some-at ws 0 (omega only (waits)) in
+    unmoved (whole 0) i r t x v a (each 0 (i, w) x y refl (subst (λ n. get_elem? xs n ≡ Some x) first at) there).0 moves
+
+unraised : (i : input-Input) (ws : List Pair) (pace : group-Pace) (g : group-Plan) → val i.current.v ≡ 𝟘 → val i.current.a ≡ 𝟘 → ¬ (Together-as true [ i ] ws pace g)
+unraised i [] pace g v a (_, _, _, _, (_, _, _, _, none, _)) = none
+unraised i (w ∷ ws) pace g v a (_, _, _, _, (u, r, found, _, _, rest)) = at (planned i) rest
+  where
+    at : (b : Bool)
+        → cond {2} (eqb (length {A = input-Input × Pair} (cond b [ (i, w) ] [])) 0) (Lift {0, 1} (true ≡ false) × Unsolved [ i ] (w ∷ ws) pace g.duration)
+            ((whole : ℕ → Bool) × (beat : pace-Pace) × (xs : List plain-Joint) × (ws' : List Pair) × (T c : Float)
+             × Beats [ i ] (w ∷ ws) pace r beat × Asks whole (cond b [ (i, w) ] []) r (val T) xs ws' × Used true beat ws' xs (firsts found) T
+             × Mixed-on table beat ws' (firsts found) (seconds found) T c × Soonest whole beat ws' xs T × Spoken u T g.duration)
+        → ⊥
+    at true (whole, beat, xs, ws', T, _, _, asks, (_, moving, _, _, _), _, _, _) = not-under-way whole i w r (val T) xs ws' v a asks moving
+    at false (kept, _) = false≢true (sym kept.lower)
+
+at-rest : (j : joints-Joint) (ws : List Pair) (pace : group-Pace) (g : group-Plan) → val j.input.current.v ≡ 𝟘 → val j.input.current.a ≡ 𝟘
+    → ¬ (Arranged-as true (J.crowd [ j ]) ws pace g)
+at-rest j ws pace g v a = pick (J.grouped j)
+  where
+    pick : (b : Bool) → ¬ (Arranged-as true (cond b [ J.member j ] [] ++ []) ws pace g)
+    pick true (inl (_, h)) = unraised j.input ws pace g v a h
+    pick true (inr (_, _, _, _, _, (two, _, _, _, _), _, _, _)) = few (J.on-line j) two
+    pick false (inl (_, ((_, _, some), _, _, _, _))) = absurd (omega only (some))
+    pick false (inr (_, _, _, _, _, (two, _, _, _, _), _, _, _)) = absurd (omega only (two))
 
 none : (js : List joints-Joint) (pace : group-Pace) (r : Result joints-Plan joints-Fault) → Exact js pace r → No-hair js r
 none js pace (Err f) h = tt
-none js pace (Ok p) h = λ j one some below inside still is. elim h [
+none js pace (Ok p) h = λ j one some below inside v a is. elim h [
     | inl all ↦ below (no-less _ ((subst (λ ms. J.All-exact [ j ] ms) is (subst (λ xs. J.All-exact xs (mains p.motions)) one all)).0 some))
-    | inr (inl raised) ↦
-      let moves : some-starts (J.crowd js) ≡ true = raised.2.0.0 in
-      false≢true (sym (at-rest j still) ∙ sym (ap (λ xs. some-starts (J.crowd xs)) one) ∙ moves)
+    | inr (inl (_, g, raised, _)) ↦
+      at-rest j (J.waiting [ j ] (J.unwaited 1)) pace g v a
+        (subst (λ xs. Arranged-as true (J.crowd xs) (J.waiting xs (J.unwaited (length xs))) pace g) one raised)
     | inr (inr (out, _)) ↦ inside out.lower
   ]
 

@@ -617,7 +617,9 @@ conditions under which a motion to `e` is an answer are [in the specification](.
 before and after. If its end is no binary64 number, both neighbours need the detour, and there is no `e`. It takes
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
-one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors of the table, and not only for one that ends exactly at the target. For the first
+one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors of the table, and not only for one that ends exactly at the target. Where the limits differ by direction, an error counts there up to a
+share of the smaller speed limit only, also for a motion that never goes that way: at that speed a longer way would be worth more time than an answer may be late, and one
+bound for both directions is enough for the search. For the first
 two the library also [solves once more under limits raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are equal
 in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all: the solver
 alone took one at 833 of 841 single ramps, and at 246 of 10,428 targets at or near displacement 0.
@@ -760,7 +762,12 @@ The durations that are tested are guesses again: where several joints arrive at 
 when the others arrive. And before a group is planned once more under limits raised by a hair, it is asked by the same chain whether that
 can be shorter at all.
 
-**Proved:** in AnTT the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
+**Where one joint sets the time.** Far from every jump the group arrives when its slowest joint does, and that joint alone shows that nothing
+shorter would do: if it has no motion in all that its wait leaves of the times before, the others need not be asked. So only the joint that
+seems to need longest is planned by itself, and each of the others is asked for one motion of the time that this leaves it. If one of them cannot,
+that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
+
+**Proved:** in AnTT that one joint is enough in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt), the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
 [`GroupShut`](../rattle/fast/proofs/GroupShut.antt).
 
 ### Next to a tie, with a jerk limit

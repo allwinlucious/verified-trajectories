@@ -7,15 +7,16 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, Limit, table
 from Rattle.fast.specs.Group use Binary64, Is-time, Widened
 from RattleTriples.Tests use T
-from Rattle.fast.specs.Paced use ended, First-from, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, after-wait, Last-until, less-wait, Mixed-Wants, On-pace, unwaited
+from Rattle.fast.specs.Paced use ended, First-from, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, after-wait, Last-until, less-wait, Mixed-Wants, On-pace, Raised-joint, unwaited
 from Rattle.fast.types use group_check-Move, Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.specs.Lines use placed
 from Rattle.group_motion.specs.Pace use Allows, Counts, counted, cycle-of, last, least-of
-from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-as, planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
+from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-jerk, Limits-plain, planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
 from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found, quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
 from Rattle.motion.specs use infinity, mag, value
-from Rattle.motion.specs.Seen use Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs.Seen use Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs.Sides use sided
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity, TrajectoryDuration
 from Rattle.pairs.specs use exact, Pair
@@ -31,7 +32,7 @@ seen i =
       control = Position;
       current = record { p = i.current.v; v = i.current.a; a = from_bits 0; };
       target = record { p = i.target.v; v = i.target.a; a = from_bits 0; };
-      limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = from_bits 0; a_min = from_bits 0; };
+      limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = cond (sided i) i.limits.a_min (from_bits 0); a_min = from_bits 0; };
     })
 
 -- The planned joints of a group from place k on.
@@ -43,8 +44,9 @@ askings k (i ∷ is) (w ∷ ws) = cond (planned i) (record { input = seen i; pla
 -- ---- What the planner is asked
 
 -- The limits m are l, or those that the start needs.
-abbrev pub Held : one_check-State → one_check-Limits → one_check-Limits → Type 0
-Held s l m =
+abbrev pub Held : (differ : Bool) → one_check-State → one_check-Limits → one_check-Limits → Type 0
+Held true s l m = (m ≡ l) ⊎ Sided-raised s l m
+Held false s l m =
     (m ≡ l)
     ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
        × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
@@ -52,9 +54,10 @@ Held s l m =
 abbrev pub Sees-by : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees-by full i r t x =
     (x.mode ≡ 0) × (x.control ≡ 0)
-    × ((l : one_check-Limits) × Held x.current l x.limits
-       × cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
-       × Limits-as full i r x.current x.target t l)
+    × ((l : one_check-Limits) × Held (sided i) x.current l x.limits
+       × cond (plainly i)
+           (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+           (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l))
 
 abbrev pub Asks-by : (whole : ℕ → Bool) → List quick-Asking → (r t : ℚ) → List plain-Joint → List Pair → Type 0
 Asks-by whole js r t xs ws =
@@ -239,7 +242,7 @@ Standing first joints ls ws time rest left m =
 
 -- The joint as it is, or under raised limits.
 abbrev pub Wide-as : Bool → plain-Joint → plain-Joint → Type 0
-Wide-as true x y = Widened x y
+Wide-as true x y = Raised-joint x y
 Wide-as false x y = y ≡ x
 
 abbrev pub Finds : List plain-Joint → quick-Kind → quick-Answers → (wide : Bool) → (unit : Float) → List quick-Found → Type 0

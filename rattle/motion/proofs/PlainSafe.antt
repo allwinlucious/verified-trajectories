@@ -166,7 +166,7 @@ gather tr row flip p0 v0 a0 pf vf af j lim w0 w1 w2 (h0, h1, h2, h3, h4, h5, h6,
 apart : (i : input-Input) → i.control ≡ Velocity → i.control ≡ Position → ⊥
 apart i a b = subst (λ c. elim c [ Position ↦ ⊥ | Velocity ↦ ⊤ ]) (sym a ∙ b) tt
 
-abbrev raised : ℚ → ℚ
+abbrev pub raised : ℚ → ℚ
 raised x = x ⊞ (1 // (2 ^ 42)) ⊠ x
 
 rate-finite : (w : ℕ) → Q0 ≼ value w → value w ≼ 1000000000 // 1 → Finite w
@@ -273,7 +273,7 @@ near-any x l small fin l0 h = elim (which (eqb l infinity)) [
   ]
 
 -- A limit that is served and not zero is not small.
-not-small : (l : ℕ) → Rattle.motion.specs.served l ≡ true → zero? l ≡ false → 1 // (2 ^ 20) ≼ value l
+pub not-small : (l : ℕ) → Rattle.motion.specs.served l ≡ true → zero? l ≡ false → 1 // (2 ^ 20) ≼ value l
 not-small l s z = elim (kinds l s) [
     | inl e ↦ subst (λ n. 1 // (2 ^ 20) ≼ value n) (sym e) far-up
     | inr (inl none) ↦ absurd (false≢true (sym z ∙ grind_qf only (none)))
@@ -283,10 +283,44 @@ not-small l s z = elim (kinds l s) [
     far-up : 1 // (2 ^ 20) ≼ value infinity
     far-up = lin Rattle.motion.crate.proofs.Levels.vast (reify atom) unfold follows in tt
 
-in-size : (x : Float) (M : ℚ) → T (fits binary64 x) → Finite (to_bits x) → Size (value (to_bits x)) M → Rattle.pairs.specs.size (val x) ≼ M
+pub in-size : (x : Float) (M : ℚ) → T (fits binary64 x) → Finite (to_bits x) → Size (value (to_bits x)) M → Rattle.pairs.specs.size (val x) ≼ M
 in-size x M held fin h =
     let is = value-to_bits x (finite-is x held fin) held in
     O.abs-≤ ℚ_algebra (val x) M (lin (is & h.1) (reify atom) unfold follows in tt) (lin (is & h.0) (reify atom) unfold follows in tt)
+
+pub near-speed : (i : input-Input) → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → Size (v-start i) (over 1 (10 ^ 12) (v-limit i))
+near-speed i fit all thawed is = near-any _ _ (to_bits-lt binary64 _ fit.1) (finite-target i all).2 (v-low i fit all is) (of (Rattle.motion.specs.extended i) (all CurrentPastSpeed))
+  where
+    of : (b : Bool) → HoldsFor b i CurrentPastSpeed → Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits i.limits.v_max))
+    of true h = at-place i _ is (subst (λ b. cond b ⊤ (Placed i.control (Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits i.limits.v_max))))) thawed h)
+    of false h = asks _ _ (λ _. (at-place i _ is h).1)
+
+a-low : (i : input-Input) → Fit i → Keeps-rules i → Q0 ≼ a-limit i
+a-low i fit all = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit)
+
+pub number-a : (i : input-Input) → Keeps-rules i → unlimited i ≡ false → Finite (to_bits i.current.a)
+number-a i all u = subst (λ u. Finite (cond u 0 (to_bits i.current.a))) u (finite-bent i all)
+
+pub near-rate : (i : input-Input) → Fit i → Keeps-rules i → frozen i ≡ false → unlimited i ≡ false → Size (a-start i) (over 1 (10 ^ 12) (a-limit i))
+near-rate i fit all thawed u = of (Rattle.motion.specs.extended i) (all CurrentPastAcceleration)
+  where
+    Start-in : Type 0
+    Start-in = Unless-infinite (to_bits i.limits.a_max) (Near (to_bits i.current.a) (to_bits i.limits.a_max))
+    of : (b : Bool) → HoldsFor b i CurrentPastAcceleration → Size (a-start i) (over 1 (10 ^ 12) (a-limit i))
+    of true h = near-any _ _ (to_bits-lt binary64 _ fit.2) (number-a i all u) (a-low i fit all) (subst (λ b. Jerking b Start-in) u (subst (λ b. cond b ⊤ (Jerking (unlimited i) Start-in)) thawed h))
+    of false h =
+        let (r, relaxed, lim', within) = subst (λ b. Jerking b ((r : ℕ) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r × Limit r × Within (to_bits i.current.a) r)) u h in
+        let top = relaxed-bound (to_bits i.current.a) (to_bits i.limits.a_max) r (to_bits-lt binary64 _ fit.2) (total _ _ (limit-pos r lim')) relaxed in
+        (lin (within.0 & top) (reify atom) unfold follows in tt, lin (within.1 & top) (reify atom) unfold follows in tt)
+
+pub goal-rate : (i : input-Input) → Fit i → Keeps-rules i → frozen i ≡ false → unlimited i ≡ false → Size (a-target i) (a-limit i)
+goal-rate i fit all thawed u = within-any _ _ (to_bits-lt binary64 _ fit.5) (finite-acceleration i all) (of (Rattle.motion.specs.extended i) (all TargetPastAcceleration))
+  where
+    Goal-in : Type 0
+    Goal-in = Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.target.a) (to_bits i.limits.a_max))
+    of : (b : Bool) → HoldsFor b i TargetPastAcceleration → Goal-in
+    of true h = subst (λ b. Jerking b Goal-in) u (subst (λ b. cond b ⊤ (Jerking (unlimited i) Goal-in)) thawed h)
+    of false h = asks _ _ (λ _. subst (λ b. Jerking b (Within (to_bits i.target.a) (to_bits i.limits.a_max))) u h)
 
 pub position-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → unlimited i ≡ true
     → Limit (to_bits i.limits.a_max) → Plainly i tr → Safe i (Ok tr)
@@ -325,14 +359,8 @@ position-safe i tr even fit all thawed is u lim p =
         position-kept i tr M fit all is none (wider _ _ _ goal more) M0 A0
           (in-size i.current.v M fit.1 fine.2 start, more, lin (not-small _ (at-place i _ is (all SpeedLimit)) (some-speed i is thawed) & more) (reify atom) unfold follows in tt,
            A0, fit.6, fit.7, finite-is _ fit.7 (limit-finite _ lim)) p
-    near : Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits i.limits.v_max))
-    near = of (Rattle.motion.specs.extended i) (all CurrentPastSpeed)
-      where
-        of : (b : Bool) → HoldsFor b i CurrentPastSpeed → Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits i.limits.v_max))
-        of true h = at-place i _ is (subst (λ b. cond b ⊤ (Placed i.control (Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits i.limits.v_max))))) thawed h)
-        of false h = asks _ _ (λ _. (at-place i _ is h).1)
     all-kept : Position-kept i tr A M1
-    all-kept = at M1 (lin V0 (reify atom) unfold follows in tt) (near-any _ _ (to_bits-lt binary64 _ fit.1) fine.2 V0 near)
+    all-kept = at M1 (lin V0 (reify atom) unfold follows in tt) (near-speed i fit all thawed is)
     acc : Accelerates tr (raised A)
     acc = all-kept.0
     fast : Speeds tr (over-by M1)
@@ -378,32 +406,15 @@ velocity-safe i tr even fit all thawed is u lim p =
     number = subst (λ u. Finite (cond u 0 (to_bits i.current.a))) u (finite-bent i all)
     some : zero? (to_bits i.limits.a_max) ≡ false
     some = (Rattle.motion.crate.proofs.Served.none-of (zero? (to_bits i.limits.a_max)) _ (sym (Rattle.motion.crate.proofs.Ruled.frozen-is i Velocity is) ∙ thawed)).0
-    Goal-in : Type 0
-    Goal-in = Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.target.a) (to_bits i.limits.a_max))
-    Start-in : Type 0
-    Start-in = Unless-infinite (to_bits i.limits.a_max) (Near (to_bits i.current.a) (to_bits i.limits.a_max))
     goal : Size (a-target i) A
-    goal = within-any _ _ (to_bits-lt binary64 _ fit.5) (finite-acceleration i all) (of (Rattle.motion.specs.extended i) (all TargetPastAcceleration))
-      where
-        of : (b : Bool) → HoldsFor b i TargetPastAcceleration → Goal-in
-        of true h = subst (λ b. Jerking b Goal-in) u (subst (λ b. cond b ⊤ (Jerking (unlimited i) Goal-in)) thawed h)
-        of false h = asks _ _ (λ _. subst (λ b. Jerking b (Within (to_bits i.target.a) (to_bits i.limits.a_max))) u h)
-    start-in : Size (a-start i) M1
-    start-in = of (Rattle.motion.specs.extended i) (all CurrentPastAcceleration)
-      where
-        of : (b : Bool) → HoldsFor b i CurrentPastAcceleration → Size (a-start i) M1
-        of true h = near-any _ _ (to_bits-lt binary64 _ fit.2) number A0 (subst (λ b. Jerking b Start-in) u (subst (λ b. cond b ⊤ (Jerking (unlimited i) Start-in)) thawed h))
-        of false h =
-            let (r, relaxed, lim', within) = subst (λ b. Jerking b ((r : ℕ) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r × Limit r × Within (to_bits i.current.a) r)) u h in
-            let top = relaxed-bound (to_bits i.current.a) (to_bits i.limits.a_max) r (to_bits-lt binary64 _ fit.2) (total _ _ (limit-pos r lim')) relaxed in
-            (lin (within.0 & top) (reify atom) unfold follows in tt, lin (within.1 & top) (reify atom) unfold follows in tt)
+    goal = goal-rate i fit all thawed u
     at : (M : ℚ) → A ≼ M → Size (a-start i) M → Velocity-kept i tr J M
     at M more start =
         velocity-kept i tr M fit all is number (wider _ _ _ goal more) (lin (A0 & more) (reify atom) unfold follows in tt)
           (in-size i.current.a M fit.2 number start, more, lin (not-small _ served-a some & more) (reify atom) unfold follows in tt,
            J0, fit.7, fit.8, finite-is _ fit.8 (limit-finite _ lim)) p
     all-kept : Velocity-kept i tr J M1
-    all-kept = at M1 (lin A0 (reify atom) unfold follows in tt) start-in
+    all-kept = at M1 (lin A0 (reify atom) unfold follows in tt) (near-rate i fit all thawed u)
     acc : Accelerates tr (over-by M1)
     acc = all-kept.0
     jerk : Jerks tr (raised J)

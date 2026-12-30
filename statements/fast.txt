@@ -42,6 +42,7 @@ use crate::one::{ Plan, plan };
 use crate::one_check::{ LASTS, Limits, State };
 use crate::plain;
 use crate::plain_group;
+use crate::plain_group_sided;
 use crate::plain::Joint;
 use crate::plain_check::{ Ramps, accept, check };
 use crate::plain_joint::Turn;
@@ -289,10 +290,14 @@ const NONE: Row =
   Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
 #[derive(Copy, Clone, Drop)] pub struct Fixed { pub row: Row, pub way: f64, pub level: f64, pub wide: f64, pub
   fit: u32, }
+#[derive(Copy, Clone, Drop)] pub struct Tops { pub first: f64, pub last: f64, pub most: f64, pub speed: f64, }
+#[derive(Copy, Clone, Drop)] pub struct Sides { pub rise: f64, pub fall: f64, pub up: f64, pub down: f64, }
 #[derive(Copy, Clone, Drop)] pub struct Mix { pub high: Fixed, pub low: Fixed, pub mix: f64, pub side: u32, pub
   fit: u32, }
 #[inline(always)] #[total] pub fn mix(t: &Task, whole: f64, cap: f64, speed: f64, allow: f64) -> Mix
+#[inline(always)] #[total] pub fn between(t: &Task, whole: f64, up: &Tops, down: &Tops, allow: f64) -> Mix
 #[inline(always)] #[total] pub fn gentle(t: &Task, whole: f64, start: f64, most: f64, speed: f64) ->(Mix, f64)
+#[inline(always)] #[total] pub fn gently(t: &Task, whole: f64, start: f64, x: &Sides) ->(Mix, f64)
 #[inline(always)] #[total] pub fn need(l: f64, r: f64, x: f64, span: f64) -> f64
 #[inline(always)] #[total] pub fn settle(q: &Row, sum: f64, whole: f64, b: f64, f: f64) -> Row
 #[inline(always)] #[total] pub fn settled(v: &View, span: f64, q: &Row) -> Row
@@ -383,6 +388,17 @@ pub const NO_ROW: Row =
   requires { specs.Seen s.now v.now
   × specs.Paced-at s.now time span }
   ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
+#[total] pub fn rides<level l>(s: &Sums, down: bool, time: f64, span: f64, q: &Row, first: f64, last: f64, top
+  : f64) -> bool
+  where l >= 1, logic l
+  requires
+    { specs.Paced-at s.now time span
+  × specs.IsFinite first
+  × specs.IsFinite last
+  × specs.Upto 100 top }
+  ensures kept
+    { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' s.now → specs.Is-time time → specs.Fair
+  time → specs.Spans q' time span → specs.Kept-row q' (specs.val time) down first last top q.now }
 #[inline(always)] #[total] pub fn onwards(s: &Sums, down: bool) -> Exact
   requires { specs.Held s.now }
   ensures onwards { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Onwards q down result }
@@ -494,7 +510,7 @@ use pairs::pair::{ above, add, below, exactly, multiply, subtract };
 use crate::clear::clear;
 use crate::guesses::NO_MOVE;
 use crate::group::{ arrives_in, certify, join, known_of, roughly, Known, apart_at, lands, spanned, whole_at };
-use crate::group_answer::{ Fixed, gentle, mix, need, settle, settled };
+use crate::group_answer::{ Sides, gently, Fixed, gentle, mix, need, settle, settled };
 use crate::group_check::{ Move, around, coasts, direction, fair, fitting, glides, inverse, lasting, one_ramp,
   onwards, rests, room, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past,
   whole };
@@ -559,6 +575,10 @@ const NONE: First =
   First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false, near: false };
 pub const EMPTY: Firsts =
   Firsts { all: [NONE; EACH], n: 0, around: 0.0, every: false };
+#[total] pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need: f64) -> Option<Move>
+  requires { specs.Paced-at s.now time span }
+#[total] pub(crate) fn waved(s: &Sums, sides: &Sides, time: f64, span: f64) -> Option<Move>
+  requires { specs.Paced-at s.now time span }
 impl Firsts {
 }
 #[total] pub fn steep(s: &Sums, v: &View, q: &Row) -> bool
@@ -593,6 +613,9 @@ impl Comes for Near {
   #[total] fn leaps(&self, time: f64, list: &Firsts) -> f64
   #[total] fn next(&self, time: f64, list: &Firsts) ->(f64, bool)
 }
+#[inline(always)] #[total] pub(crate) fn alone(t: Pair) -> Option<f64>
+  ensures alone { (r : _) → result ≡ Some r → specs.Seconds r
+  × (specs.exact t ≡ specs.val r) }
 impl<level l> Checks<l> for Near
   where l >= 1 {
   type Best =
@@ -686,6 +709,7 @@ pub mod plain_answer;
 pub mod plain_check;
 pub mod plain_group;
 pub mod plain_group_near;
+pub mod plain_group_sided;
 pub mod plain_joint;
 pub mod plain_near;
 pub mod plain_sided;
@@ -694,6 +718,7 @@ pub mod raise_all;
 pub mod search;
 pub mod short;
 pub mod sided;
+pub mod sided_group;
 pub mod sided_level;
 pub mod sided_short;
 pub mod twice;
@@ -710,19 +735,25 @@ use crate::plain::{ self, Joint, MOST };
 use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
+use crate::plain_group_sided;
 use crate::plain_joint::Turn;
+use crate::plain_sided::equal;
 use crate::raise::{ raised, saves };
 use crate::raise_all::under_way;
 use crate::pace::Pace;
 use crate::search::{ Checks, Comes, arrivals, led, sooner };
+use crate::sided;
+use crate::sided_group;
 use crate::waiting::{ at_once, timed };
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub enum Either { Jerk(Move), Plain(Turn), }
 #[total] pub fn nobody() -> Near
 pub const NOTHING: Either =
   Either::Plain(Turn { time: 0.0, w: 0.0 });
-#[derive(Copy, Clone, Drop)] pub enum Near { With(group_near::Near), Without(plain_group_near::Near), }
-#[derive(Copy, Clone, Drop)] pub struct Lists { jerk: group_near::Firsts, plain: plain_group_near::Firsts, }
+#[derive(Copy, Clone, Drop)] pub enum Near { With(group_near::Near), Without(plain_group_near::Near), Sided(
+  sided_group::Near), Turning(plain_group_sided::Near), }
+#[derive(Copy, Clone, Drop)] pub struct Lists { jerk: group_near::Firsts, plain: plain_group_near::Firsts,
+  sided: sided_group::Firsts, }
 impl Comes for Near {
   type Answer =
     Either;
@@ -978,6 +1009,8 @@ pub const CORNERS: [(f64, f64); 4] =
   ensures unpeaked
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Modest q may → specs.Unpeaked q
   down specs.Anywhere (specs.real (specs.val time)) (specs.less-of may) }
+const SIZES: [f64; 3] =
+  [0.751, 0.775, 0.8];
 #[total] pub fn unbeaten<level l>(s: &Sums, time: f64) -> bool
   where l >= 1, logic l
   requires { specs.Held s.now }
@@ -1417,13 +1450,21 @@ use crate::plain_check::Plain;
 use crate::plain_joint::{ Turn, certify, lands, speed, up };
 use crate::plain_near::{ added, beyond, course, hair, joined, product, quotient, root, scaled };
 use crate::search::{ Checks, Comes };
-#[derive(Copy, Clone, Drop)] pub struct Course { pub past: Pair, pub top: f64, pub low: f64, }
+#[derive(Copy, Clone, Drop)] pub struct Course { pub past: Pair, pub top: f64, pub low: f64, pub limit: f64, }
 #[inline(always)] #[total] pub fn shut<level l>(p: &Plain, from: Pair, to: Pair) -> bool
   where l >= 1, logic l
   requires { specs.Sane p.now
   × specs.Plain-Span from
   × specs.Plain-Span to }
   ensures shut { result ≡ true → specs.Plain-Shut (specs.request p.now) from to }
+#[inline(always)] #[total] pub fn shut_within<level l>(p: &Plain, up: f64, down: f64, from: Pair, to: Pair) ->
+  bool
+  where l >= 1, logic l
+  requires { specs.Sane p.now
+  × specs.Plain-Span from
+  × specs.Plain-Span to }
+  requires fits { specs.Leaning-Fits p.now up down }
+  ensures shut { result ≡ true → specs.Leaning-Shut up down (specs.request p.now) from to }
 #[inline(always)] #[total] pub fn reach(time: f64) -> f64
   requires { specs.Plain-Time time }
   ensures reaches { specs.Plain-Asked time result }
@@ -1442,9 +1483,15 @@ const EACH: usize =
 pub const EMPTY: Firsts =
   Firsts { all: [0.0; EACH], n: 0 };
 impl Firsts {
+  #[inline(always)] #[total] pub fn after(&self, time: f64) -> f64
 }
 const NONE: Pair =
   Pair { high: f64::INFINITY, low: 0.0 };
+#[total] pub fn firsts(p: &Plain, up: f64, down: f64, f: &mut Firsts)
+#[total] pub fn opens(p: &Plain, up: f64, down: f64, from: Pair) -> Option<Pair>
+  ensures times { (r : _) → result ≡ Some r → specs.Plain-Span r }
+#[inline(always)] #[total] pub fn landing(p: &Plain, up: f64, down: f64, time: f64) -> Option<Turn>
+  requires { specs.Plain-Real p.now }
 impl Near {
   #[total] pub fn new(p: &Plain) -> Near
     requires { specs.Plain-Real p.now }
@@ -1479,6 +1526,60 @@ impl<level l> Checks<l> for Near
   #[inline(always)] #[total] fn joins(&self, _: &(), time: f64) -> Option<Turn>
   #[inline(always)] #[total] fn comes(&self, time: f64) -> Option<Turn>
   #[inline(always)] #[total] fn bars(&self, _: &(), to: f64) -> bool
+  #[total] fn again(&self, time: f64, turn: &Turn) -> Option<Turn>
+  #[total] fn shut(&self, from: Pair, to: Pair) -> bool
+  #[total] fn opens(&self, from: Pair) -> Option<Pair>
+}
+
+== rattle/fast/src/plain_group_sided.rt
+#![dialect(Rust)]
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
+use pairs::exact::Pair;
+use pairs::once::larger;
+use crate::one_check::{ Limits, State };
+use crate::plain_answer::guess;
+use crate::plain_check::{ self, Plain };
+use crate::plain_group_near::{ Firsts, firsts, landing, opens, shut_within };
+use crate::plain_joint::{ Turn, lands };
+use crate::plain_sided;
+use crate::search::{ Checks, Comes };
+use crate::why;
+#[derive(Copy, Clone, Drop)] pub struct Near { pub p: Plain, pub up: f64, pub down: f64, }
+#[total] pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Near, u32>
+  ensures asked { (x : _) → result ≡ Ok x → specs.Leaning-Accepted start.now target.now limits.now x }
+  ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+impl Near {
+}
+impl Comes for Near {
+  type Answer =
+    Turn;
+  type List =
+    Firsts;
+  ghost known =
+     { λ x. specs.Sane x.p };
+  #[total] fn list(&self, out: &mut Firsts)
+  #[total] fn lands(&self, time: f64) -> Option<Turn>
+  #[total] fn lands_first(&self, _: f64, _: &Firsts) -> Option<Turn>
+  #[total] fn never(&self, _: f64) -> bool
+  #[total] fn leaps(&self, time: f64, _list: &Firsts) -> f64
+  #[total] fn next(&self, time: f64, list: &Firsts) ->(f64, bool)
+}
+impl<level l> Checks<l> for Near
+  where l >= 1 {
+  type Best =
+    ();
+  ghost holds =
+     { specs.Asks-leaning };
+  ghost says =
+     { λ m. specs.turned m };
+  ghost knows =
+     { λ q _. specs.Knows-smooth q };
+  #[inline(always)] #[total] fn about(&self) -> f64
+  #[total] fn alone(&self) -> Option<(f64,(), bool)>
+  #[total] fn joins(&self, _: &(), _: f64) -> Option<Turn>
+  #[total] fn comes(&self, time: f64) -> Option<Turn>
+  #[total] fn bars(&self, _: &(), _: f64) -> bool
   #[total] fn again(&self, time: f64, turn: &Turn) -> Option<Turn>
   #[total] fn shut(&self, from: Pair, to: Pair) -> bool
   #[total] fn opens(&self, from: Pair) -> Option<Pair>
@@ -1535,11 +1636,12 @@ use crate::why;
   × specs.Plain-Speeds ramp
   × specs.Plain-Speeds ends }
   ensures beyond { specs.Plain-Beyond p.now ramp ends result }
-#[inline(always)] #[total] pub fn course(p: &Plain, top: f64, extra: Pair, far: f64) ->(Pair, f64)
+#[inline(always)] #[total] pub fn course(p: &Plain, limit: f64, top: f64, extra: Pair, far: f64) ->(Pair, f64)
   requires { specs.Sane p.now
   × specs.Plain-Under p.now top
   × specs.Plain-Extra extra far }
-  ensures course { specs.Plain-Course p.now top extra far result }
+  requires limit { specs.Plain-Limit p.now limit top }
+  ensures course { specs.Plain-Course p.now limit top extra far result }
 #[inline(always)] #[total] pub fn hair(p: &Plain, far: f64, scale: f64) -> f64
   requires { specs.Sane p.now
   × specs.Plain-Modest far
@@ -1575,7 +1677,7 @@ ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌
 use pairs::exact::Pair;
 use ramps::near::{ N, at_most, constant, copy, decode, minus, plus as sum, sub, times };
 use crate::one_check::{ Limits, State };
-use crate::plain;
+use crate::plain::{ self, Plan };
 use crate::plain_check::{ LATEST, Ramps, counts, lasting, range, sized };
 use crate::plain_near::{ added, counted, joined, product, quotient, root, scaled };
 use crate::why;
@@ -1611,8 +1713,9 @@ use crate::why;
   ensures right { result ≡ true → specs.Sided-Right (specs.sided p.now) down q.now }
 #[inline(always)] #[total] pub fn equal(limits: &Limits) -> bool
   ensures equal { result ≡ true → specs.Equal-limits limits.now }
-#[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<
-  Ramps, u32>
+  ensures differ { result ≡ false → ¬ (specs.Equal-limits limits.now) }
+#[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
+  , u32>
   where l >= 1, logic l
   ensures answers { (r : _) → result ≡ Ok r → specs.Sided-Planned start.now target.now limits.now r }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -1778,7 +1881,7 @@ ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 use pairs::exact::Pair;
 use pairs::once::{ by, larger, minus, plus, size, smaller };
-use ramps::nat::{ D, at_most, constant, decode, plus as added_to, times as multiplied };
+use ramps::near::{ N, at_most, constant, decode, plus as added_to, times as multiplied };
 use crate::level::{ Exact, Row, Sums, View, exact, view };
 use crate::near::{ self, CORNERS, Found, aimed, balanced, polish, pulse, reach, room, sharp, span, summed,
   taken, unpeaked };
@@ -1803,18 +1906,101 @@ use crate::why;
   ensures keeps
     { result ≡ true → (o : _) (ask : _) → specs.Sound ask → specs.Holds o ask x.now.wide → specs.Sees ask v.now →
   specs.Sided-Fits ask x.now → specs.Sided-Keeps ask x.now v.now q.now }
+#[inline(always)] #[total] pub(crate) fn shifted(x: &Sided, speed: f64, way: f64) -> Ends
+#[inline(always)] #[total] pub(crate) fn caps(x: &Sided) -> Caps
+#[inline(always)] #[total] pub(crate) fn toward<level l>(x: &Sided, down: bool, may: f64) -> Toward
+  where l >= 1, logic l
+  requires { specs.Sided-Held x.now
+  × specs.IsFinite may }
+  ensures ends { specs.Upto 100 result.b
+  × specs.Upto 100 result.f }
+  ensures aims
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Aims (
+  specs.Asked-in q (specs.bounds x.now) (specs.number may) down) result }
+#[inline(always)] #[total] pub(crate) fn may<level l>(x: &Sided, part: f64) -> f64
+  where l >= 1, logic l
+  requires { specs.Sided-Held x.now
+  × specs.Share-of part }
+  ensures may
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Slight-by q (
+  specs.bounds x.now) result }
+pub(crate) const SIZES: [f64; 3] =
+  [0.751, 0.775, 0.8];
 #[total] pub fn unbeaten<level l>(x: &Sided, time: f64, down: bool) -> bool
   where l >= 1, logic l
   requires { specs.Sided-Held x.now }
   ensures unbeaten
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now →
   specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
+#[total] pub fn about(x: &Sided) -> f64
 #[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
   , u32>
   where l >= 1, logic l
   ensures planned { (p : _) → result ≡ Ok p → specs.Sided-Planned-jerk start.now target.now limits.now p }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32
+
+== rattle/fast/src/sided_group.rt
+#![dialect(Rust)]
+use pairs::exact::Pair;
+use pairs::once::{ by, larger, minus, plus };
+use pairs::pair::exactly;
+use crate::group::{ lands, spanned };
+use crate::group_answer::{ Sides, Tops, between, gently, moved, need };
+use crate::group_check::{ Move, around, coasts, fair, glides, one_ramp, rests, rides, stays, strays,
+  strays_closely, whole };
+use crate::group_near::{ alone, mixed_closely, waved };
+use crate::level::{ Row, view };
+use crate::search::{ Checks, Comes };
+use crate::sided::{ self, SIZES, Sided, caps, may, shifted, toward };
+use crate::sided_level::{ EACH, all, starts };
+use crate::sided_short::{ falls_short, quickest };
+use crate::twice::max;
+#[derive(Copy, Clone, Drop)] pub struct Near { x: Sided, }
+const ALL: usize =
+  5 * EACH + 14;
+#[derive(Copy, Clone, Drop)] pub struct Firsts { times: [f64; ALL], }
+pub const EMPTY: Firsts =
+  Firsts { times: [f64::INFINITY; ALL] };
+impl Near {
+  #[total] pub fn new(x: &Sided) -> Near
+    ensures { result.x ≡ x.now }
+}
+const EDGE: f64 =
+  0.8125;
+impl Comes for Near {
+  type Answer =
+    Move;
+  type List =
+    Firsts;
+  ghost known =
+     { λ x. specs.Sided-Held x.x };
+  #[total] fn list(&self, out: &mut Firsts)
+  #[total] fn lands(&self, time: f64) -> Option<Move>
+  #[total] fn lands_first(&self, time: f64, list: &Firsts) -> Option<Move>
+  #[total] fn never(&self, time: f64) -> bool
+  #[total] fn leaps(&self, time: f64, list: &Firsts) -> f64
+  #[total] fn next(&self, time: f64, list: &Firsts) ->(f64, bool)
+}
+impl<level l> Checks<l> for Near
+  where l >= 1 {
+  type Best =
+    ();
+  ghost holds =
+     { specs.Asks-sided };
+  ghost says =
+     { λ m. specs.jerked m };
+  ghost knows =
+     { specs.Knows-uneven };
+  #[total] fn about(&self) -> f64
+  #[total] fn alone(&self) -> Option<(f64,(), bool)>
+  #[total] fn joins(&self, _best: &(), _time: f64) -> Option<Move>
+  #[total] fn comes(&self, time: f64) -> Option<Move>
+  #[total] fn bars(&self, _best: &(), _to: f64) -> bool
+  #[total] fn again(&self, time: f64, answer: &Move) -> Option<Move>
+  #[total] fn shut(&self, from: Pair, to: Pair) -> bool
+  #[total] fn opens(&self, from: Pair) -> Option<Pair>
+}
 
 == rattle/fast/src/sided_level.rt
 #![dialect(Rust)]
@@ -1831,6 +2017,13 @@ use crate::twice::{ max, min };
   f: f64, pub first: f64, pub last: f64, pub top: f64, pub back: bool, pub size: f64, }
 #[derive(Copy, Clone, Drop)] struct At { row: Row, m: f64, long: f64, way: f64, }
 #[total] pub fn read(q: &Ends, x: &Caps, down: bool) -> Way
+#[derive(Copy, Clone, Drop)] pub struct Reached { pub down: bool, pub row: Row, pub time: f64, }
+pub const EACH: usize =
+  12;
+const NOWHERE: Reached =
+  Reached { down: false, row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: f64::INFINITY };
+#[total] pub fn all(q: &Ends, x: &Caps) -> [Reached; EACH]
+#[total] pub fn starts(q: &Ends, x: &Caps) -> [f64; 4]
 #[total] pub fn least(q: &Ends, x: &Caps) -> Option<(bool, Row)>
 
 == rattle/fast/src/sided_short.rt
@@ -1854,6 +2047,13 @@ const ONE: Counted =
   Counted { high: 1.0, low: 0.0, off: 0.0 };
 const NONE: Counted =
   Counted { high: 0.0, low: 0.0, off: 0.0 };
+#[total] pub(crate) fn falls_short<level l>(v: &Toward, soon: f64, late: f64) -> bool
+  where l >= 1, logic l
+  ensures falls { result ≡ true → specs.All-falls v.now soon late }
+#[inline(always)] #[total] pub(crate) fn quickest(b: f64, f: f64) -> f64
+  requires { specs.Upto 100 b
+  × specs.Upto 100 f }
+  ensures least { specs.Quickest b f result }
 #[total] pub fn unmet<level l>(one: &Toward, other: &Toward, time: f64) -> bool
   where l >= 1, logic l
   requires { specs.Upto 100 one.now.b
@@ -21706,6 +21906,483 @@ root_up x r X x0 most is =
   root_any x r X x0 most is in
   up
 
+== rattle/fast/lemmas/Secant.antt
+from Rattle.fast.specs.Lemmas.LeastTime.Compete use times_nonneg
+from Rattle.fast.specs.Lemmas.LeastTime.Level use area, high, Level, opposed, rate, tangent, time
+from Rattle.fast.specs.Lemmas.LeastTime.Profile use area_of, gain_of, gain0, hold_case, higher, hold_of,
+  level_at, low_le, low_mono, low_of, low_positive, peak_of, ramp_case, rest_mono, rest_of, time_mono, time_of
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-≤
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+abbrev pub Climbs : (t x s t' x' s' : ℝ) → Type 0
+Climbs t x s t' x' s' =
+  (t ≤ t')
+  × (s ≤ s')
+  × (x + s * (t' - t) ≤ x')
+  × (x' ≤ x + s' * (t' - t))
+abbrev pub Or : Type 0 → Type 0 → Type 1
+Or A B =
+  (x y : ℝ) → (A → x ≤ y) → (B → x ≤ y) → x ≤ y
+abbrev pub Rises : Type 0 → (t x s t' x' s' : ℝ) → Type 1
+Rises U t x s t' x' s' =
+  (t ≤ t')
+  × (t' ≤ t → x ≤ x')
+  × Or ((s' ≤ s)
+  × (x' ≤ x + s * (t' - t))) (U
+  × (s ≤ s')
+  × (x' ≤ x + s' * (t' - t)))
+pub climbs_on : (t x s t' x' s' t'' x'' s'' : ℝ) → Climbs t x s t' x' s' → Climbs t' x' s' t'' x'' s'' → Climbs
+  t x s t'' x'' s''
+climbs_on t x s t' x' s' t'' x'' s'' (a, b, c, d) (a', b', c', d') =
+  let one : 𝟘 ≤ (s' - s) * (t'' - t') =
+  times_nonneg _ _ (lin b (reify atom) unfold follows in
+  tt) (lin a' (reify atom) unfold follows in
+  tt) in
+  let two : 𝟘 ≤ (s'' - s') * (t' - t) =
+  times_nonneg _ _ (lin b' (reify atom) unfold follows in
+  tt) (lin a (reify atom) unfold follows in
+  tt) in
+  (≤_trans _ _ _ a a', ≤_trans _ _ _ b b', lin (c & c' & one) (reify atom) unfold follows in
+  tt, lin (d & d' & two) (reify atom) unfold follows in
+  tt)
+pub rises_on : (U V : Type 0) (t x s t' x' s' t'' x'' s'' : ℝ) → Rises U t x s t' x' s' → Rises V t' x' s' t''
+  x'' s'' → (U → V
+  × Climbs t' x' s' t'' x'' s'') → Rises V t x s t'' x'' s''
+rises_on U V t x s t' x' s' t'' x'' s'' (a, still, first) (a', still', second) on =
+  let up : 𝟘 ≤ t' - t =
+  lin a (reify atom) unfold follows in
+  tt in
+  let up' : 𝟘 ≤ t'' - t' =
+  lin a' (reify atom) unfold follows in
+  tt in
+  (≤_trans _ _ _ a a', λ none. ≤_trans _ _ _ (still (≤_trans _ _ _ a' none)) (still' (≤_trans _ _ _ none a)), λ
+  X Y low high. first X Y (λ (b, c) . let later : 𝟘 ≤ (s - s') * (t'' - t') =
+  times_nonneg _ _ (lin b (reify atom) unfold follows in
+  tt) up' in
+  second X Y (λ (b', c') . low (≤_trans _ _ _ b' b, lin (c & c' & later) (reify atom) unfold follows in
+  tt)) (λ (v, b', c') . classical (s'' ≤ s) X Y (λ k. low (k, lin (c & c' & times_nonneg (s - s'') (t'' - t') (
+  lin k (reify atom) unfold follows in
+  tt) up') (reify atom) unfold follows in
+  tt)) (λ k. let k' =
+  ≤_of_not-≤ _ _ k in
+  high (v, k', lin (c & c' & times_nonneg (s'' - s) (t' - t) (lin k' (reify atom) unfold follows in
+  tt) up) (reify atom) unfold follows in
+  tt)))) (λ (u, b, c) . let (v, (_, b', _, d')) =
+  on u in
+  high (v, ≤_trans _ _ _ b b', lin (c & d' & times_nonneg (s'' - s') (t' - t) (lin b' (reify atom) unfold
+  follows in
+  tt) up) (reify atom) unfold follows in
+  tt)))
+abbrev pub Up-free : ℝ → ℝ → Type 0
+Up-free p z =
+  (p - z) * (p - z) ≤ rat (3 // 1) * ((p + z) * (p + z))
+abbrev pub Up-held : ℝ → ℝ → Type 0
+Up-held a z =
+  𝟘 ≤ a + rat (4 // 1) * z
+mod _ (l r a : ℝ) where mod _ (p z q y : ℝ) (e : l + p * p ≡ r + z * z) (e' : l + q * q ≡ r + y * y) (s0 : 𝟘 ≤
+  p + z) (st : p + z ≤ q + y) where abbrev s : ℝ s =
+  p + z abbrev t : ℝ t =
+  q + y abbrev G : ℝ G =
+  p * p - z * z - q * q + y * y gap : G ≡ 𝟘 gap =
+  to_≡ (lin (of_≡ e & of_≡ e') (reify atom) unfold follows in
+  tt) same : s * (p - z) ≡ t * (q - y) same =
+  to_≡ (lin (of_≡ gap) (reify atom) unfold follows in
+  tt) t0 : 𝟘 ≤ t t0 =
+  ≤_trans _ _ _ s0 st from_first : rat (4 // 1) * t * (area l r q 𝟘 y 𝟘 - area l r p 𝟘 z 𝟘 - rate r p z 𝟘 * (
+  time q 𝟘 y 𝟘 - time p 𝟘 z 𝟘)) ≡ (t - s) * (t - s) * ((t + s + s) * t - (p - z) * (p - z)) from_first =
+  to_≡ (lin (multiple ((p - q) * (q + y)) (of_≡ e) & multiple (p * p + q * q + rat (4 // 1) * q * y + rat (3 //
+  1) * y * y - z * z) (of_≡ gap)) (reify atom) unfold follows in
+  tt) from_second : rat (4 // 1) * t * t * (area l r p 𝟘 z 𝟘 - area l r q 𝟘 y 𝟘 - rate r q y 𝟘 * (time p 𝟘 z 𝟘
+  - time q 𝟘 y 𝟘)) ≡ (t - s) * (t - s) * ((s + t + t) * t * t - s * ((p - z) * (p - z))) from_second =
+  to_≡ (lin (multiple ((p - q) * (q + y) * (q + y)) (of_≡ e) & multiple (p * p * p - rat (2 // 1) * p * p * q -
+  rat (2 // 1) * p * p * y + p * p * z - rat (3 // 1) * p * q * q - rat (8 // 1) * p * q * y - rat (5 // 1) * p
+  * y * y - p * z * z + rat (2 // 1) * q * q * q + rat (6 // 1) * q * q * y - rat (3 // 1) * q * q * z + rat (
+  6 // 1) * q * y * y - rat (8 // 1) * q * y * z + rat (2 // 1) * q * z * z + rat (2 // 1) * y * y * y - rat (
+  5 // 1) * y * y * z + rat (2 // 1) * y * z * z - z * z * z) (of_≡ gap)) (reify atom) unfold follows in
+  tt) by_rate : rat (8 // 1) * t * t * (rate r q y 𝟘 - rate r p z 𝟘) ≡ (t * t - s * s) * (rat (3 // 1) * (t * t
+  ) - (p - z) * (p - z)) by_rate =
+  to_≡ (lin (multiple (rat (3 // 1) * q * q - p * p + rat (8 // 1) * q * y + rat (5 // 1) * y * y + z * z) (
+  of_≡ gap)) (reify atom) unfold follows in
+  tt) flat : (p z : ℝ) → l + p * p ≡ r + z * z → p + z ≡ 𝟘 → area l r p 𝟘 z 𝟘 ≡ 𝟘 flat p z e none =
+  to_≡ (lin (multiple (r + z * z + r + p * (z - p)) (of_≡ none) & multiple p (of_≡ e)) (reify atom) unfold
+  follows in
+  tt) mod _ (p z q y : ℝ) (e : l + p * p ≡ r + z * z) (e' : l + q * q ≡ r + y * y) (s0 : 𝟘 ≤ p + z) (st : p + z
+  ≤ q + y) where abbrev t1 : ℝ t1 =
+  time p 𝟘 z 𝟘 abbrev t2 : ℝ t2 =
+  time q 𝟘 y 𝟘 abbrev x1 : ℝ x1 =
+  area l r p 𝟘 z 𝟘 abbrev x2 : ℝ x2 =
+  area l r q 𝟘 y 𝟘 abbrev v1 : ℝ v1 =
+  rate r p z 𝟘 abbrev v2 : ℝ v2 =
+  rate r q y 𝟘 n0 : 𝟘 ≤ q + y n0 =
+  ≤_trans _ _ _ s0 st apart : 𝟘 ≤ q + y - (p + z) apart =
+  lin st (reify atom) unfold follows in
+  tt both0 : 𝟘 ≤ q + y + (p + z) both0 =
+  lin (n0 & s0) (reify atom) unfold follows in
+  tt longer_by : 𝟘 ≤ (q + y - (p + z)) * (q + y + (p + z)) longer_by =
+  times_nonneg _ _ apart both0 mod _ (none : q + y ≤ 𝟘) where n1 : p + z ≡ 𝟘 n1 =
+  ≤_antisymm _ _ (≤_trans _ _ _ st none) s0 n2 : q + y ≡ 𝟘 n2 =
+  ≤_antisymm _ _ none n0 still : x1 ≡ x2 still =
+  flat p z e n1 ∙ sym (flat q y e' n2) mod _ (some : q + y ≤ 𝟘 → ⊥) where square : (q + y) * (q + y) ≤ 𝟘 → ⊥
+  square bad =
+  some (mul_cancel ℝ_algebra _ _ (q + y) some (lin bad (reify atom) unfold follows in
+  tt)) mod _ (up : Up-free p z) where bent : (p - z) * (p - z) ≤ (q + y + (p + z) + (p + z)) * (q + y) bent =
+  lin (up & apart ✕ n0 & apart ✕ s0) (reify atom) unfold follows in
+  tt pub up_on : Up-free q y up_on =
+  mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square (lin (square_nonneg ℝ_algebra (p + z) ✕ up & multiple ((
+  p + z) * (p - z) + (q + y) * (q - y)) (of_≡ (same p z q y e e' s0 st)) & square_nonneg ℝ_algebra (q + y) ✕
+  longer_by & square_nonneg ℝ_algebra (p + z) ✕ longer_by) (reify atom) unfold follows in
+  tt) pub above_first : x1 + v1 * (t2 - t1) ≤ x2 above_first =
+  mul_cancel ℝ_algebra _ _ (q + y) some (lin (of_≡ (from_first p z q y e e' s0 st) & square_nonneg ℝ_algebra (
+  q + y - (p + z)) ✕ bent) (reify atom) unfold follows in
+  tt) pub below_second : ((q + y + (p + z) + (p + z)) * (q + y) ≤ (p - z) * (p - z) → ⊥) → x2 ≤ x1 + v2 * (t2 -
+  t1) below_second high =
+  let less : (p - z) * (p - z) ≤ (q + y + (p + z) + (p + z)) * (q + y) =
+  ≤_of_not-≤ _ _ high in
+  let room : 𝟘 ≤ (p + z + (q + y) + (q + y)) * (q + y) * (q + y) - (p + z) * ((p - z) * (p - z)) =
+  lin (s0 ✕ less & times_nonneg _ _ longer_by n0) (reify atom) unfold follows in
+  tt in
+  mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square (lin (of_≡ (from_second p z q y e e' s0 st) &
+  times_nonneg _ _ (square_nonneg ℝ_algebra (q + y - (p + z))) room) (reify atom) unfold follows in
+  tt) pub below_first : (q + y + (p + z) + (p + z)) * (q + y) ≤ (p - z) * (p - z) → x2 ≤ x1 + v1 * (t2 - t1)
+  below_first low =
+  mul_cancel ℝ_algebra _ _ (q + y) some (lin (of_≡ (from_first p z q y e e' s0 st) & square_nonneg ℝ_algebra (
+  q + y - (p + z)) ✕ low) (reify atom) unfold follows in
+  tt) pub faster : (p - z) * (p - z) ≤ rat (3 // 1) * ((q + y) * (q + y)) → v1 ≤ v2 faster low =
+  mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square (lin (of_≡ (by_rate p z q y e e' s0 st) & longer_by ✕ low
+  ) (reify atom) unfold follows in
+  tt) pub slower : rat (3 // 1) * ((q + y) * (q + y)) ≤ (p - z) * (p - z) → v2 ≤ v1 slower high =
+  mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square (lin (of_≡ (by_rate p z q y e e' s0 st) & longer_by ✕
+  high) (reify atom) unfold follows in
+  tt) pub up_if_faster : (v2 ≤ v1 → ⊥) → Up-free q y up_if_faster more =
+  let less : (p - z) * (p - z) ≤ rat (3 // 1) * ((q + y) * (q + y)) =
+  ≤_of_not-≤ _ _ (λ high. more (slower high)) in
+  mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square (lin (square_nonneg ℝ_algebra (p + z) ✕ less & multiple (
+  (p + z) * (p - z) + (q + y) * (q - y)) (of_≡ (same p z q y e e' s0 st)) & square_nonneg ℝ_algebra (q + y) ✕
+  longer_by) (reify atom) unfold follows in
+  tt) pub below : (q + y ≤ 𝟘 → ⊥) → { v : ℝ } → v1 ≤ v → v2 ≤ v → x2 ≤ x1 + v * (t2 - t1) below some { v } k1
+  k2 =
+  classical ((q + y + (p + z) + (p + z)) * (q + y) ≤ (p - z) * (p - z)) _ _ (λ low. lin (below_first some low &
+  apart ✕ k1) (reify atom) unfold follows in
+  tt) (λ high. lin (below_second some high & apart ✕ k2) (reify atom) unfold follows in
+  tt) mod _ (zy : z ≤ y) (y0 : y ≤ 𝟘) where fallen : 𝟘 ≤ (y - z) * (neg y - z) fallen =
+  times_nonneg _ _ (lin zy (reify atom) unfold follows in
+  tt) (lin (zy & y0) (reify atom) unfold follows in
+  tt) times_on : t1 ≤ t2 times_on =
+  lin st (reify atom) unfold follows in
+  tt pub free_rises : Rises (Up-free q y) t1 x1 v1 t2 x2 v2 free_rises =
+  (times_on, λ none. classical (q + y ≤ 𝟘) _ _ (λ z. lin (of_≡ (still z)) (reify atom) unfold follows in
+  tt) (λ some. let st' : p + z ≡ q + y =
+  ≤_antisymm _ _ st (lin none (reify atom) unfold follows in
+  tt) in
+  mul_cancel ℝ_algebra _ _ (q + y) some (lin (of_≡ (from_first p z q y e e' s0 st) & multiple ((q + y - (p + z
+  )) * ((q + y + (p + z) + (p + z)) * (q + y) - (p - z) * (p - z))) (of_≡ st') & multiple ((q + y) * v1) (of_≡
+  st')) (reify atom) unfold follows in
+  tt)), λ X Y low high. classical (q + y ≤ 𝟘) X Y (λ none. low (lin (multiple z (of_≡ (n1 none)) & multiple y (
+  of_≡ (n2 none)) & fallen) (reify atom) unfold follows in
+  tt, lin (of_≡ (still none) & multiple v1 (of_≡ (n1 none)) & multiple v1 (of_≡ (n2 none))) (reify atom) unfold
+  follows in
+  tt)) (λ some. classical (v2 ≤ v1) X Y (λ k. low (k, below some (≤_refl _) k)) (λ k. high (up_if_faster some k
+  , ≤_of_not-≤ _ _ k, below some (≤_of_not-≤ _ _ k) (≤_refl _))))) pub free_climbs : Up-free p z → Up-free q y
+  × Climbs t1 x1 v1 t2 x2 v2 free_climbs up =
+  let small : q + y ≤ 𝟘 → (p - z) * (p - z) ≤ 𝟘 =
+  λ none. lin (up & multiple (p + z) (of_≡ (n1 none))) (reify atom) unfold follows in
+  tt in
+  let grown =
+  classical (q + y ≤ 𝟘) v1 v2 (λ none. lin (small none & multiple z (of_≡ (n1 none)) & multiple (p - z) (of_≡ (
+  n1 none)) & multiple y (of_≡ (n2 none)) & square_nonneg ℝ_algebra y) (reify atom) unfold follows in
+  tt) (λ some. faster some (lin (up & longer_by) (reify atom) unfold follows in
+  tt)) in
+  (classical (q + y ≤ 𝟘) _ _ (λ none. let z0 : z * z ≤ 𝟘 =
+  lin (small none & multiple (p - rat (3 // 1) * z) (of_≡ (n1 none))) (reify atom) unfold follows in
+  tt in
+  lin (z0 & fallen & multiple (q + y) (of_≡ (n2 none)) & multiple y (of_≡ (n2 none))) (reify atom) unfold
+  follows in
+  tt) (λ some. up_on some up), (times_on, grown, classical (q + y ≤ 𝟘) _ _ (λ none. lin (of_≡ (still none) &
+  multiple v1 (of_≡ (n1 none)) & multiple v1 (of_≡ (n2 none))) (reify atom) unfold follows in
+  tt) (λ some. above_first some up), classical (q + y ≤ 𝟘) _ _ (λ none. lin (of_≡ (still none) & multiple v2 (
+  of_≡ (n1 none)) & multiple v2 (of_≡ (n2 none))) (reify atom) unfold follows in
+  tt) (λ some. below some grown (≤_refl _)))) mod _ (h z j y : ℝ) (e : l + a * a + a * h ≡ r + z * z) (e' : l +
+  a * a + a * j ≡ r + y * y) (some : a ≤ 𝟘 → ⊥) (az : neg a ≤ z) (zy : z ≤ y) where abbrev m1 : ℝ m1 =
+  time a h z 𝟘 abbrev m2 : ℝ m2 =
+  time a j y 𝟘 abbrev w1 : ℝ w1 =
+  area l r a h z 𝟘 abbrev w2 : ℝ w2 =
+  area l r a j y 𝟘 abbrev g1 : ℝ g1 =
+  rate r a z 𝟘 abbrev g2 : ℝ g2 =
+  rate r a y 𝟘 abbrev u : ℝ u =
+  z + a abbrev v : ℝ v =
+  y + a gap' : a * h - a * j - z * z + y * y ≡ 𝟘 gap' =
+  to_≡ (lin (of_≡ e & of_≡ e') (reify atom) unfold follows in
+  tt) u0 : 𝟘 ≤ u u0 =
+  lin az (reify atom) unfold follows in
+  tt uv : 𝟘 ≤ v - u uv =
+  lin zy (reify atom) unfold follows in
+  tt longer_held : m1 ≤ m2 longer_held =
+  mul_cancel ℝ_algebra _ _ a some (lin (of_≡ gap' & uv ✕ uv & uv ✕ u0) (reify atom) unfold follows in
+  tt) held_first : rat (2 // 1) * a * (w2 - w1 - g1 * (m2 - m1)) ≡ (v - u) * (v - u) * ((u + v) * (u + v) - a *
+  (v + v + u)) held_first =
+  to_≡ (lin (multiple (a * (h - j)) (of_≡ e) & multiple (a * a + a * h + a * z - y * y + z * z) (of_≡ gap')) (
+  reify atom) unfold follows in
+  tt) held_second : rat (2 // 1) * a * (w1 - w2 - g2 * (m1 - m2)) ≡ (v - u) * (v - u) * ((u + v) * (u + v) - a
+  * (u + u + v)) held_second =
+  to_≡ (lin (multiple (a * (h - j)) (of_≡ e) & multiple (a * a + a * h + a * y + y * y - z * z) (of_≡ gap')) (
+  reify atom) unfold follows in
+  tt) pub below_held : { k : ℝ } → g1 ≤ k → g2 ≤ k → w2 ≤ w1 + k * (m2 - m1) below_held { k } k1 k2 =
+  let on : 𝟘 ≤ m2 - m1 =
+  lin longer_held (reify atom) unfold follows in
+  tt in
+  let a0 : 𝟘 ≤ a =
+  ≤_of_not-≤ _ _ some in
+  classical ((u + v) * (u + v) ≤ a * (v + v + u)) _ _ (λ low. let less : w2 ≤ w1 + g1 * (m2 - m1) =
+  mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_first & square_nonneg ℝ_algebra (v - u) ✕ low) (reify atom)
+  unfold follows in
+  tt) in
+  lin (less & on ✕ k1) (reify atom) unfold follows in
+  tt) (λ high. let room : a * (u + u + v) ≤ (u + v) * (u + v) =
+  lin (≤_of_not-≤ _ _ high & a0 ✕ uv) (reify atom) unfold follows in
+  tt in
+  let less : w2 ≤ w1 + g2 * (m2 - m1) =
+  mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_second & square_nonneg ℝ_algebra (v - u) ✕ room) (reify atom
+  ) unfold follows in
+  tt) in
+  lin (less & on ✕ k2) (reify atom) unfold follows in
+  tt) pub held_rises : Rises (Up-held a y) m1 w1 g1 m2 w2 g2 held_rises =
+  (longer_held, λ none. let no_more : (v - u) * (v - u) ≤ 𝟘 =
+  lin ((≤_of_not-≤ _ _ some) ✕ none & of_≡ gap' & uv ✕ u0) (reify atom) unfold follows in
+  tt in
+  let vu : v - u ≡ 𝟘 =
+  ≤_antisymm _ _ (≤_of_squares ℝ_algebra (v - u) 𝟘 (≤_refl _) (lin no_more (reify atom) unfold follows in
+  tt)) uv in
+  mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_first & multiple ((v - u) * ((u + v) * (u + v) - a * (v + v +
+  u))) (of_≡ vu) & multiple (a * g1) (of_≡ (≤_antisymm _ _ none longer_held))) (reify atom) unfold follows in
+  tt), λ X Y low high. classical (g2 ≤ g1) X Y (λ k. low (k, below_held (≤_refl _) k)) (λ k. high (classical (
+  𝟘 ≤ a + rat (4 // 1) * y) _ _ (λ up. up) (λ no. absurd (k (lin (uv ✕ (≤_of_not-≤ _ _ no) & uv ✕ uv) (reify
+  atom) unfold follows in
+  tt))), ≤_of_not-≤ _ _ k, below_held (≤_of_not-≤ _ _ k) (≤_refl _)))) pub held_climbs : Up-held a z → Up-held
+  a y
+  × Climbs m1 w1 g1 m2 w2 g2 held_climbs up =
+  let up' : Up-held a y =
+  lin (up & zy) (reify atom) unfold follows in
+  tt in
+  let grown : g1 ≤ g2 =
+  lin (uv ✕ up & uv ✕ uv) (reify atom) unfold follows in
+  tt in
+  let bent : a * (v + v + u) ≤ (u + v) * (u + v) =
+  lin (up ✕ u0 & up ✕ uv & uv ✕ uv & uv ✕ u0) (reify atom) unfold follows in
+  tt in
+  (up', (longer_held, grown, mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_first & square_nonneg ℝ_algebra (
+  v - u) ✕ bent) (reify atom) unfold follows in
+  tt), below_held grown (≤_refl _)))
+both : (F : ℝ → ℝ → ℝ → ℝ) { h h' z z' k k' : ℝ } → h ≡ h' → z ≡ z' → k ≡ k' → F h z k ≡ F h' z' k'
+both F { h } { h' } { z } { z' } { k } { k' } eh ez ek =
+  ap (λ h. F h z k) eh ∙ ap (λ z. F h' z k) ez ∙ ap (λ k. F h' z' k) ek
+move { ℓ } : (C : ℝ → ℝ → ℝ → ℝ → ℝ → ℝ → Type ℓ) { t x s t' x' s' q y v q' y' v' : ℝ } → t ≡ q → x ≡ y → s ≡ v
+  → t' ≡ q' → x' ≡ y' → s' ≡ v' → C t x s t' x' s' → C q y v q' y' v'
+move C { t } { x } { s } { t' } { x' } { s' } { q } { y } { v } { q' } { y' } { v' } e1 e2 e3 e4 e5 e6 c =
+  subst (λ i. C q y v q' y' i) e6 (subst (λ i. C q y v q' i s') e5 (subst (λ i. C q y v i x' s') e4 (subst (λ
+  i. C q y i t' x' s') e3 (subst (λ i. C q i s t' x' s') e2 (subst (λ i. C i x s t' x' s') e1 c)))))
+mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) where abbrev P : ℝ → ℝ P =
+  peak_of l r a ap_ lr abbrev H : ℝ → ℝ H =
+  hold_of l r a ap_ lr abbrev Z : ℝ → ℝ Z =
+  low_of l r a ap_ lr abbrev K : ℝ → ℝ K =
+  rest_of l r a ap_ lr abbrev pub rate_of : ℝ → ℝ rate_of y =
+  rate r (P y) (Z y) (K y) abbrev T : ℝ → ℝ T =
+  time_of l r a ap_ lr abbrev A : ℝ → ℝ A =
+  area_of l r a ap_ lr a0 : 𝟘 ≤ a a0 =
+  ≤_of_< _ _ ap_ thin : a ≤ 𝟘 → ⊥ thin bad =
+  not-lt_of_≤ _ _ bad ap_ at : (y : ℝ) → neg a ≤ y → Level l r a (P y) (H y) (Z y) (K y) at =
+  level_at l r a ap_ lr abbrev Climbs-on : ℝ → ℝ → Type 0 Climbs-on x y =
+  Climbs (T x) (A x) (rate_of x) (T y) (A y) (rate_of y) abbrev gained : ℝ → ℝ gained y =
+  r - l + y * y mod _ (y : ℝ) (ay : neg a ≤ y) (y0 : y ≤ 𝟘) where low : (Z y ≡ y)
+  × (K y ≡ 𝟘) low =
+  low_le l r a ap_ lr y (≤_trans _ _ _ y0 a0) gains : gain_of l r a ap_ lr y ≡ gained y gains =
+  to_≡ (lin (multiple (Z y + y) (of_≡ low.0) & multiple (Z y) (of_≡ low.1)) (reify atom) unfold follows in
+  tt) mod _ (free : gained y ≤ a * a) where no_hold : H y ≡ 𝟘 no_hold =
+  (ramp_case l r a ap_ lr (gain_of l r a ap_ lr y) (gain0 l r a ap_ lr y ay) (lin (free & of_≡ gains) (reify
+  atom) unfold follows in
+  tt)) .1 free_level : l + P y * P y ≡ r + y * y free_level =
+  to_≡ (lin (of_≡ (at y ay) .8 & multiple (P y) (of_≡ no_hold) & multiple (Z y + y) (of_≡ low.0) & multiple (Z
+  y) (of_≡ low.1)) (reify atom) unfold follows in
+  tt) free_t : time (P y) 𝟘 y 𝟘 ≡ T y free_t =
+  sym (both (λ h z k. time (P y) h z k) no_hold low.0 low.1) free_x : area l r (P y) 𝟘 y 𝟘 ≡ A y free_x =
+  sym (both (λ h z k. area l r (P y) h z k) no_hold low.0 low.1) free_s : rate r (P y) y 𝟘 ≡ rate_of y free_s =
+  sym (both (λ h z k. rate r (P y) z k) no_hold low.0 low.1) free_sum : 𝟘 ≤ P y + y free_sum =
+  lin (opposed l r a (P y) (H y) (Z y) (K y) lr (at y ay) & of_≡ low.0) (reify atom) unfold follows in
+  tt mod _ (held : a * a ≤ gained y) where at_top : P y ≡ a at_top =
+  (hold_case l r a ap_ lr (gain_of l r a ap_ lr y) (gain0 l r a ap_ lr y ay) (lin (held & of_≡ gains) (reify
+  atom) unfold follows in
+  tt)) .0 held_level : l + a * a + a * H y ≡ r + y * y held_level =
+  to_≡ (lin (of_≡ (at y ay) .8 & multiple (P y + a + H y) (of_≡ at_top) & multiple (Z y + y) (of_≡ low.0) &
+  multiple (Z y) (of_≡ low.1)) (reify atom) unfold follows in
+  tt) held_t : time a (H y) y 𝟘 ≡ T y held_t =
+  sym (both (λ p z k. time p (H y) z k) at_top low.0 low.1) held_x : area l r a (H y) y 𝟘 ≡ A y held_x =
+  sym (both (λ p z k. area l r p (H y) z k) at_top low.0 low.1) held_s : rate r a y 𝟘 ≡ rate_of y held_s =
+  sym (both (λ p z k. rate r p z k) at_top low.0 low.1) mod _ (x y : ℝ) (ax : neg a ≤ x) (xy : x ≤ y) where ay
+  : neg a ≤ y ay =
+  ≤_trans _ _ _ ax xy mod _ (y0 : y ≤ 𝟘) where x0 : x ≤ 𝟘 x0 =
+  ≤_trans _ _ _ xy y0 sinks : gained y ≤ gained x sinks =
+  lin (times_nonneg (y - x) (neg y - x) (lin xy (reify atom) unfold follows in
+  tt) (lin (x0 & y0) (reify atom) unfold follows in
+  tt)) (reify atom) unfold follows in
+  tt mod _ (fx : gained x ≤ a * a) where fy : gained y ≤ a * a fy =
+  ≤_trans _ _ _ sinks fx order : P x + x ≤ P y + y order =
+  lin (time_mono l r a ap_ lr x y ax xy & of_≡ (free_t x ax x0 fx) & of_≡ (free_t y ay y0 fy)) (reify atom)
+  unfold follows in
+  tt free_on : Rises (Up-free (P y) y) (T x) (A x) (rate_of x) (T y) (A y) (rate_of y) free_on =
+  move (Rises (Up-free (P y) y)) (free_t x ax x0 fx) (free_x x ax x0 fx) (free_s x ax x0 fx) (free_t y ay y0 fy
+  ) (free_x y ay y0 fy) (free_s y ay y0 fy) (free_rises l r a (P x) x (P y) y (free_level x ax x0 fx) (
+  free_level y ay y0 fy) (free_sum x ax x0 fx) order xy y0) free_up : Up-free (P x) x → Up-free (P y) y
+  × Climbs-on x y free_up up =
+  let (up', on) =
+  free_climbs l r a (P x) x (P y) y (free_level x ax x0 fx) (free_level y ay y0 fy) (free_sum x ax x0 fx) order
+  xy y0 up in
+  (up', move Climbs (free_t x ax x0 fx) (free_x x ax x0 fx) (free_s x ax x0 fx) (free_t y ay y0 fy) (free_x y
+  ay y0 fy) (free_s y ay y0 fy) on) mod _ (hy : a * a ≤ gained y) where hx : a * a ≤ gained x hx =
+  ≤_trans _ _ _ hy sinks held_on : Rises (Up-held a y) (T x) (A x) (rate_of x) (T y) (A y) (rate_of y) held_on
+  =
+  move (Rises (Up-held a y)) (held_t x ax x0 hx) (held_x x ax x0 hx) (held_s x ax x0 hx) (held_t y ay y0 hy) (
+  held_x y ay y0 hy) (held_s y ay y0 hy) (held_rises l r a (H x) x (H y) y (held_level x ax x0 hx) (held_level
+  y ay y0 hy) thin ax xy) held_up : Up-held a x → Up-held a y
+  × Climbs-on x y held_up up =
+  let (up', on) =
+  held_climbs l r a (H x) x (H y) y (held_level x ax x0 hx) (held_level y ay y0 hy) thin ax xy up in
+  (up', move Climbs (held_t x ax x0 hx) (held_x x ax x0 hx) (held_s x ax x0 hx) (held_t y ay y0 hy) (held_x y
+  ay y0 hy) (held_s y ay y0 hy) on) positive : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → Climbs-on x y positive x y x0 xy =
+  let ax : neg a ≤ x =
+  lin (x0 & a0) (reify atom) unfold follows in
+  tt in
+  let ay' : neg a ≤ y =
+  ≤_trans _ _ _ ax xy in
+  let L =
+  at x ax in
+  let L' =
+  at y ay' in
+  let (p0, pa, h0, _, za, k0, fh, fk, e) =
+  L in
+  let (p0', pa', h0', _, za', k0', fh', fk', e') =
+  L' in
+  let z0 =
+  low_positive l r a ap_ lr x x0 in
+  let z0' =
+  low_positive l r a ap_ lr y (≤_trans _ _ _ x0 xy) in
+  let zz : 𝟘 ≤ Z y - Z x =
+  lin (low_mono l r a ap_ lr x y xy) (reify atom) unfold follows in
+  tt in
+  let kk : 𝟘 ≤ K y - K x =
+  lin (rest_mono l r a ap_ lr x y xy) (reify atom) unfold follows in
+  tt in
+  let more : 𝟘 ≤ Z y * Z y + Z y * K y - (Z x * Z x + Z x * K x) =
+  lin (zz ✕ z0 & zz ✕ z0' & zz ✕ k0' & z0 ✕ kk) (reify atom) unfold follows in
+  tt in
+  let pp : 𝟘 ≤ P y - P x =
+  lin (higher l r a ap_ lr (P x) (H x) (P y) (H y) p0 pa h0 p0' pa' h0' fh fh' (lin (more & of_≡ e & of_≡ e') (
+  reify atom) unfold follows in
+  tt)) .0 (reify atom) unfold follows in
+  tt in
+  (time_mono l r a ap_ lr x y ax xy, lin (more & pp ✕ z0' & p0 ✕ zz) (reify atom) unfold follows in
+  tt, lin (tangent l r a (P x) (H x) (Z x) (K x) (P y) (H y) (Z y) (K y) L L' z0 z0') (reify atom) unfold
+  follows in
+  tt, lin (tangent l r a (P y) (H y) (Z y) (K y) (P x) (H x) (Z x) (K x) L' L z0' z0) (reify atom) unfold
+  follows in
+  tt) mod _ (x y : ℝ) (ax : neg a ≤ x) (xy : x ≤ y) (y0 : y ≤ 𝟘) (hx : a * a ≤ gained x) (fy : gained y ≤ a * a
+  ) where spare : 𝟘 ≤ a * a - (r - l) spare =
+  lin (fy & square_nonneg ℝ_algebra y) (reify atom) unfold follows in
+  tt abbrev g : ℝ g =
+  neg (sqrt (a * a - (r - l))) gg : g * g ≡ a * a - (r - l) gg =
+  to_≡ (lin (of_≡ (sqrt-mul-sqrt_of_nonneg _ spare)) (reify atom) unfold follows in
+  tt) g0 : g ≤ 𝟘 g0 =
+  lin (sqrt_nonneg (a * a - (r - l))) (reify atom) unfold follows in
+  tt xg : x ≤ g xg =
+  lin (≤_of_squares ℝ_algebra (neg g) (neg x) (lin (xy & y0) (reify atom) unfold follows in
+  tt) (lin (of_≡ gg & hx) (reify atom) unfold follows in
+  tt)) (reify atom) unfold follows in
+  tt gy : g ≤ y gy =
+  lin (≤_of_squares ℝ_algebra (neg y) (neg g) (lin g0 (reify atom) unfold follows in
+  tt) (lin (of_≡ gg & fy) (reify atom) unfold follows in
+  tt)) (reify atom) unfold follows in
+  tt ag : neg a ≤ g ag =
+  ≤_trans _ _ _ ax xg hg : a * a ≤ gained g hg =
+  lin (of_≡ gg) (reify atom) unfold follows in
+  tt fg : gained g ≤ a * a fg =
+  lin (of_≡ gg) (reify atom) unfold follows in
+  tt turns : Up-held a g → Up-free (P g) g turns up =
+  let top =
+  at_top g ag g0 hg in
+  lin (up ✕ a0 & square_nonneg ℝ_algebra g & multiple (P g + a + rat (4 // 1) * g) (of_≡ top)) (reify atom)
+  unfold follows in
+  tt let_go : Rises (Up-free (P y) y) (T x) (A x) (rate_of x) (T y) (A y) (rate_of y) let_go =
+  rises_on (Up-held a g) (Up-free (P y) y) (T x) (A x) (rate_of x) (T g) (A g) (rate_of g) (T y) (A y) (
+  rate_of y) (held_on x g ax xg g0 hg) (free_on g y ag gy y0 fg) (λ up. free_up g y ag gy y0 fg (turns up))
+  let_go_up : Up-held a x → Up-free (P y) y
+  × Climbs-on x y let_go_up up =
+  let (up', on) =
+  held_up x g ax xg g0 hg up in
+  let (up'', on') =
+  free_up g y ag gy y0 fg (turns up') in
+  (up'', climbs_on (T x) (A x) (rate_of x) (T g) (A g) (rate_of g) (T y) (A y) (rate_of y) on on') mod _ (m : ℝ
+  ) (am : neg a ≤ m) (b : ℝ) (mb : m ≤ b) where abbrev On : Type 0 On =
+  A m + rate_of m * (T b - T m) ≤ A b past_0 : 𝟘 ≤ b → m ≤ 𝟘 → Climbs-on m 𝟘 → On past_0 b0 m0 on =
+  (climbs_on (T m) (A m) (rate_of m) (T 𝟘) (A 𝟘) (rate_of 𝟘) (T b) (A b) (rate_of b) on (positive 𝟘 b (≤_refl _
+  ) b0)) .2 ahead_free : m ≤ 𝟘 → gained m ≤ a * a → Up-free (P m) m → On ahead_free m0 fm up =
+  classical (b ≤ 𝟘) _ _ (λ b0. (free_up m b am mb b0 fm up) .1.2) (λ no. past_0 (≤_of_not-≤ _ _ no) m0 (
+  free_up m 𝟘 am m0 (≤_refl _) fm up) .1) ahead_held : m ≤ 𝟘 → a * a ≤ gained m → Up-held a m → On ahead_held
+  m0 hm up =
+  classical (b ≤ 𝟘) _ _ (λ b0. classical (gained b ≤ a * a) _ _ (λ fb. (let_go_up m b am mb b0 hm fb up) .1.2)
+  (λ no. (held_up m b am mb b0 (≤_of_not-≤ _ _ no) up) .1.2)) (λ no. classical (gained 𝟘 ≤ a * a) _ _ (λ fb.
+  past_0 (≤_of_not-≤ _ _ no) m0 (let_go_up m 𝟘 am m0 (≤_refl _) hm fb up) .1) (λ held. past_0 (≤_of_not-≤ _ _
+  no) m0 (held_up m 𝟘 am m0 (≤_refl _) (≤_of_not-≤ _ _ held) up) .1)) abbrev Ahead : ℝ → Type 1 Ahead m =
+  (b : ℝ) → m ≤ b → A m + rate_of m * (T b - T m) ≤ A b mod _ (x m : ℝ) (ax : neg a ≤ x) (xm : x ≤ m) (X Y : ℝ
+  ) (each : (U : Type 0) → Rises U (T x) (A x) (rate_of x) (T m) (A m) (rate_of m) → (U → Ahead m) → X ≤ Y)
+  where am : neg a ≤ m am =
+  ≤_trans _ _ _ ax xm just : (y : ℝ) → Climbs-on y m → Rises (𝟘 ≤ a) (T y) (A y) (rate_of y) (T m) (A m) (
+  rate_of m) just y on =
+  (on.0, λ none. lin (on.2 & multiple (rate_of y) (of_≡ (≤_antisymm _ _ on.0 none))) (reify atom) unfold
+  follows in
+  tt, λ X Y low high. high (a0, on.1, on.3)) through_0 : 𝟘 ≤ m → (U : Type 0) → Rises U (T x) (A x) (rate_of x
+  ) (T 𝟘) (A 𝟘) (rate_of 𝟘) → X ≤ Y through_0 m0 U to =
+  let on =
+  positive 𝟘 m (≤_refl _) m0 in
+  each (𝟘 ≤ a) (rises_on U (𝟘 ≤ a) (T x) (A x) (rate_of x) (T 𝟘) (A 𝟘) (rate_of 𝟘) (T m) (A m) (rate_of m) to (
+  just 𝟘 on) (λ _. (a0, on))) (λ _ b mb. (positive m b m0 mb) .2) rises_so : X ≤ Y rises_so =
+  classical (m ≤ 𝟘) _ _ (λ m0. classical (gained m ≤ a * a) _ _ (λ fm. classical (gained x ≤ a * a) _ _ (λ fx.
+  each _ (free_on x m ax xm m0 fx) (λ up b mb. ahead_free m am b mb m0 fm up)) (λ hx. each _ (let_go x m ax xm
+  m0 (≤_of_not-≤ _ _ hx) fm) (λ up b mb. ahead_free m am b mb m0 fm up))) (λ hm. each _ (held_on x m ax xm m0 (
+  ≤_of_not-≤ _ _ hm)) (λ up b mb. ahead_held m am b mb m0 (≤_of_not-≤ _ _ hm) up))) (λ no. let m0 =
+  ≤_of_not-≤ _ _ no in
+  classical (x ≤ 𝟘) _ _ (λ before. classical (gained 𝟘 ≤ a * a) _ _ (λ f0. classical (gained x ≤ a * a) _ _ (λ
+  fx. through_0 m0 _ (free_on x 𝟘 ax before (≤_refl _) fx)) (λ hx. through_0 m0 _ (let_go x 𝟘 ax before (
+  ≤_refl _) (≤_of_not-≤ _ _ hx) f0))) (λ h0. through_0 m0 _ (held_on x 𝟘 ax before (≤_refl _) (≤_of_not-≤ _ _
+  h0)))) (λ up. each (𝟘 ≤ a) (just x (positive x m (≤_of_not-≤ _ _ up) xm)) (λ _ b mb. (positive m b m0 mb) .2
+  ))) pub steady : (x m : ℝ) → neg a ≤ x → x ≤ m → T m ≤ T x → A x ≡ A m steady x m ax xm none =
+  ≤_antisymm _ _ (rises_so x m ax xm _ _ (λ U (_, still, _) _. still none)) (rises_so x m ax xm _ _ (λ U (on, _
+  , rises) _. let e =
+  ≤_antisymm _ _ none on in
+  rises _ _ (λ (_, less) . lin (less & multiple (rate_of x) (of_≡ e)) (reify atom) unfold follows in
+  tt) (λ (_, _, less) . lin (less & multiple (rate_of m) (of_≡ e)) (reify atom) unfold follows in
+  tt))) pub shut_between : (x m b C : ℝ) → neg a ≤ x → x ≤ m → m ≤ b → A x ≤ C → A b ≤ C → A x + rate_of x * (
+  T b - T x) ≤ C → A m ≤ C shut_between x m b C ax xm mb first last straight =
+  let on : 𝟘 ≤ T m - T x =
+  lin (time_mono l r a ap_ lr x m ax xm) (reify atom) unfold follows in
+  tt in
+  let to : 𝟘 ≤ T b - T m =
+  lin (time_mono l r a ap_ lr m b (≤_trans _ _ _ ax xm) mb) (reify atom) unfold follows in
+  tt in
+  rises_so x m ax xm (A m) C (λ U (_, _, rises) ahead. rises (A m) C (λ (_, less) . classical (rate_of x ≤ 𝟘) _
+  _ (λ down. lin (less & on ✕ down & first) (reify atom) unfold follows in
+  tt) (λ up. lin (less & to ✕ (≤_of_not-≤ _ _ up) & straight) (reify atom) unfold follows in
+  tt)) (λ (u, _, less) . classical (rate_of m ≤ 𝟘) _ _ (λ down. lin (less & on ✕ down & first) (reify atom)
+  unfold follows in
+  tt) (λ up. lin (ahead u b mb & to ✕ (≤_of_not-≤ _ _ up) & last) (reify atom) unfold follows in
+  tt)))
+
 == rattle/fast/lemmas/SpeedOnly/Motion.antt
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn, IsLeastIn, SegmentIn, StepIn
 from RattleFloats.Proofs.Real use total, ≤_refl, ≤_trans, ◌<◌
@@ -25318,11 +25995,12 @@ from RattleFloats.Ieee use binary64, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, table
-from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, Needs, NoLater, Reaches, Wants
+from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, kind, Needs, NoLater, Reaches, Wants
+from Rattle.fast.specs.GroupRow use speed-down, speed-up, taken
 from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Level-of, Located, mass, Near, Ordered, part,
-  Rowed, Sees, Side, side, Side-of, Sound, Within
+  Rowed, Sees, Side, side, Side-of, Sound, turned, Within
 from Rattle.fast.specs.Steps use Bounds
-from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View,
+from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Row, level-Sums, level-View,
   one_check-Stretch, plain-Joint
 from Rattle.pairs.specs use exact, Normal, Pair, Upto
 from Rattle.fast.specs.LeastTime.Contract use real, signed
@@ -25334,7 +26012,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use nat, ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use ◌⊎◌
 abbrev pub Fair : Float → Type 0
 Fair t =
@@ -25530,6 +26208,39 @@ Task-of s time span apart t =
 abbrev pub Rides-by : level-Sums → (time span : Float) → group_check-Move → Type 1
 Rides-by s time span m =
   (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span → Drives time q m
+abbrev pub Kept-row : Ask → (T : ℚ) → (down : Bool) → (first last top : Float) → level-Row → Type 0
+Kept-row q T down first last top r =
+  let b =
+  turned down q.b in
+  let f =
+  turned down q.f in
+  let s =
+  T ⊠ q.j ⊞ b ⊟ f in
+  let n =
+  kind r in
+  let m =
+  speed-up r n (turned down (q.u ⊠ q.j) ⊟ (1 // 2) ⊠ (b ⊠ b)) s in
+  let e =
+  speed-down r n (turned down (q.w ⊠ q.j) ⊟ (1 // 2) ⊠ (f ⊠ f)) s in
+  (IsFinite r.p
+  × IsFinite r.z
+  × IsFinite r.h
+  × IsFinite r.k)
+  × (b ≼ val r.p)
+  × (Q.neg f ≼ val r.z)
+  × (Q.𝟘 ≼ val r.p ⊞ val r.z)
+  × (val r.p ≼ val first)
+  × (val r.z ≼ val last)
+  × (Q.𝟘 ≼ val r.h)
+  × (Q.𝟘 ≼ val r.k)
+  × ((val r.c ≼ Q.𝟘)
+  ⊎ ((Q.𝟘 ≼ val r.p)
+  × (Q.𝟘 ≼ val r.z)))
+  × (Q.𝟘 ≼ s ⊟ taken r n)
+  × (size (m ⊟ e) ≼ part 43 ⊠ (q.v ⊠ q.j))
+  × (Q.𝟘 ≼ val top → val top ≼ (nat 1 ⊞ part 50) ⊠ (q.v ⊠ q.j) → (m ≼ val top ⊞ part 44 ⊠ (q.v ⊠ q.j))
+  ⊎ ((val r.p ≼ Q.𝟘)
+  ⊎ (val r.z ≼ Q.𝟘)))
 abbrev pub Reads : plain-Joint → group-Known → Type 1
 Reads x k =
   (q : Ask)
@@ -26330,6 +27041,7 @@ pub mod Crossing
 pub mod Waiting
 pub mod Around
 pub mod Steep
+pub mod Secant
 pub mod Margins
 pub mod LeastTime
 pub mod FixedTime
@@ -26370,9 +27082,9 @@ pub from Rattle.fast.specs.PlainSided use Equal-limits, other-limit, Sided-Answe
   Sided-Run, Sided-Sane, Sided-Shared, Sided-turned, Sided-View, sided, Slack
 pub from Rattle.fast.specs.Plain use Changed, CountsFor, Guarded, Lags, Lasts, Late, Misses as Plain-Misses,
   Past, Plain-Accepted, Plain-Beyond, Plain-Clear, Plain-Course, Plain-Extra, Plain-Follows, Plain-Gain,
-  Plain-Good, Plain-Hair, Plain-Moderate, Plain-Modest, Plain-Planned, Plain-Planned-raised, Plain-Ramped,
-  Plain-Reach, Plain-Rooms, Plain-Sides, Plain-Small, Plain-Speeds, Plain-Time, Plain-Timed, Plain-Turns,
-  Plain-Under, Plain-Way, Plain-Whole, request, Sane, Sizes, Terms
+  Plain-Good, Plain-Hair, Plain-Limit, Plain-Moderate, Plain-Modest, Plain-Planned, Plain-Planned-raised,
+  Plain-Ramped, Plain-Reach, Plain-Rooms, Plain-Sides, Plain-Small, Plain-Speeds, Plain-Time, Plain-Timed,
+  Plain-Turns, Plain-Under, Plain-Way, Plain-Whole, request, Sane, Sizes, Terms
 pub mod Group
 pub mod GroupSteps
 pub mod GroupRow
@@ -26381,18 +27093,18 @@ pub from Rattle.fast.specs.Group use After, Drives, Needs, Group as Arrive-toget
   Contained, Goes-by, Finite-row, Group-Answers, Is-late, Is-time, kind, lift, lifted, Liftable, Moves, Saves,
   Starts-by, Told, Under-way, Widened
 pub from Rattle.fast.specs.PlainGroup use Below, Bent, Not-less, Plain-Arrives, Plain-Asked, Plain-Barred,
-  Plain-Counts, Plain-Driven, Plain-Faces, Plain-Fits, Plain-Fronts, Plain-Group, Plain-Group-Answers,
-  Plain-Group-Planned, Plain-Group-NoLater, Plain-Held, Plain-Kept, Plain-Lacks, Plain-Lasted, Plain-Later,
-  Plain-Left, Plain-Margin, Plain-Reads, Plain-Real, Plain-Roomy, Plain-Sane, Plain-Short, Plain-Shut,
-  Plain-Span, Plain-Speed, Rounded-up
+  Plain-Counts, Plain-Driven, Plain-Faces, Plain-Fits, Plain-Fronts, Leaning-Fits, Leaning-Reaches,
+  Leaning-Shut, Plain-Group, Plain-Group-Answers, Plain-Group-Planned, Plain-Group-NoLater, Plain-Held,
+  Plain-Kept, Plain-Lacks, Plain-Lasted, Plain-Later, Plain-Left, Plain-Margin, Plain-Reads, Plain-Real,
+  Plain-Roomy, Plain-Sane, Plain-Short, Plain-Shut, Plain-Span, Plain-Speed, Rounded-up
 pub from Rattle.fast.specs.GroupRow use Amount, Ample, Around, Counts-in, Doubted, Enough, Fitting, Followed,
   Goes-on, Half, Hits, Lasting-for, loses, Meets, Moderate, One-ramp, Onwards, Peaks, Phased, Row-ran,
   same-speeds, Remains, Share, Stays, Travelled, Vague, Wholly, Words-fit
 pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, apart-of, At-rest, Awaits,
   Barred-from, Barred-until, Begins, Gets-to, Glides, Lasts-exactly, less-than, Paced-to, Climbing, Cruising,
-  Holding, Cleared, Driven-by, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Knows, Moves-on
-  , Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by, Reads,
-  Rides-by, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
+  Holding, Cleared, Driven-by, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Kept-row, Knows
+  , Moves-on, Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by
+  , Reads, Rides-by, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
 pub from Rattle.fast.specs.Paced use after-wait, Arrive-at-once, Arrive-on, no-wait, Barred-on, Asks-either,
   Asks-jerk, Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on,
@@ -26400,7 +27112,8 @@ pub from Rattle.fast.specs.Paced use after-wait, Arrive-at-once, Arrive-on, no-w
   Never-until, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from, Smooth, turned, Passed,
   Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until,
   less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on, Too-soon,
-  unwaited, up-to, Waited
+  unwaited, up-to, Waited, Asks-sided, Raised-joint, Sided-Keeps-mix, Sided-Reaches, Uneven, Asks-leaning,
+  Leaning, leaning, Leaning-Accepted, Leaning-Drives, Sided-Shuts, Knows-uneven
 pub mod Way
 pub from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Stored,
   Worded, Worded-ask, Worded-plan, Worded-short
@@ -26426,10 +27139,10 @@ pub from Rattle.fast.specs.PlainClause use toward
 pub from Rattle.pairs.specs use size
 pub mod Directed
 pub mod Sided
-pub from Rattle.fast.specs.Sided use Asked-in, bounds, Capping, Raised-to, Raising, Settles-below, Settles-over
-  , Sided-Accepted, Sided-Answered, Sided-Answers-jerk, Sided-Fits, Sided-Held, Sided-Held-with,
-  Sided-Planned-jerk, Sided-Keeps, Sided-Sees, Sided-Stays, Sided-Tops, Sided-Unbeaten-by, Sided-Unmatched,
-  Sided-Widest
+pub from Rattle.fast.specs.Sided use Asked-in, Sided-Begins, bounds, Capping, Raised-to, Raising, Settles-below
+  , Settles-over, Sided-Accepted, Sided-Answered, Sided-Answers-jerk, Sided-Fits, Sided-Held, Sided-Held-with,
+  Sided-Planned-jerk, Quickest, Sided-Keeps, Sided-Misses, Sided-Sees, Sided-Stays, Sided-Tops,
+  Sided-Unbeaten-by, Sided-Unmatched, Slight, Slight-by, Sided-Widest, Sided-Stops
 pub from Rattle.fast.specs.Clause use words as words-of
 pub mod Short
 pub from Rattle.fast.specs.Short use Aims, All-falls, Below-0, Both-falls, Clears, Free-falls, Gains-no-sooner
@@ -27409,23 +28122,30 @@ from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, eqb, false, length, List, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
-from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, NoLater, Reaches, Read, Saves,
-  Under-way, Wants, Widened
+from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window, Within
+use Rattle.fast.specs.Directed as D
+from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, course, Lands-window, NoLater, Reaches, Read,
+  Saves, Under-way, Wants, Widened
 from Rattle.fast.specs.GroupSteps use Fresh
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Plain use request, Sane
-from Rattle.fast.specs.PlainClause use Plain-Ask
-from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
+from Rattle.fast.specs.PlainClause use larger, Plain-Ask
+from Rattle.fast.specs.PlainSided use Equal-limits, Sided-Ask, Sided-Asks
+from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Asks-jerk, Sided-Fits, Sided-Held, Sided-Motion, Slight
+from Rattle.fast.specs.PlainGroup use Leaning-Fits, Leaning-Reaches, Plain-Drives-with, Plain-Reaches,
+  Plain-Wants
 from Rattle.fast.types use Any, group-Known, Own, mixed-Best, group_check-Move, group_near-Near, mixed-Either,
-  mixed-Near, Jerk, Plain, With, Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
+  mixed-Near, Jerk, Plain, Sided, sided_group-Near, Turning, With, Without, one_check-Limits, one_check-State,
+  plain_group_near-Near, plain_group_sided-Near, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.fast.specs.LeastTime.Contract use real
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use ◌≤◌
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌≤◌
+from native.Bool use eqb
+from std.Bool use not
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, nat, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, nat, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use Lift, ◌⊎◌
 abbrev pub First-from : ℚ → Float → Type 0
 First-from x t =
@@ -27488,6 +28208,11 @@ Together-on { Q =
   × Lift { 0, 1 } (Left-for waits i t d)
   × Drives d (q i) m)
   × NoLater-on Reach pace waits (length joints) q (real (val t)))
+abbrev pub Raised-joint : plain-Joint → plain-Joint → Type 0
+Raised-joint x y =
+  Widened x y
+  ⊎ ((¬ (Equal-limits x.limits))
+  × (y ≡ x))
 abbrev pub Answered-on : { M : Type 0 } → (List plain-Joint → List M → (t c : Float) → Type 1) → List Pair →
   List plain-Joint → List M → Float → (tries : ℕ) → Type 1
 Answered-on { M =
@@ -27499,7 +28224,8 @@ Answered-on { M =
   × Good joints first t c'
   × Under-way joints
   × (length raised ≡ length joints)
-  × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Widened x y)
+  × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y
+  )
   × Good raised moves t' c
   × Saves t t')) ((t : Float)
   × Good joints moves t c)
@@ -27526,7 +28252,16 @@ Plain-Group-Answers-on W pace waits =
 abbrev pub At-once : List Pair → ℕ → Type 0
 At-once waits n =
   (i : ℕ) (w : Pair) → i <ℕ n → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘
-pub data Kind : Type 0 where Jerky : Ask → Kind Smooth : Plain-Ask → Kind
+pub data Kind : Type 0 where Jerky : Ask → Kind Smooth : Plain-Ask → Kind Uneven : Ask → Bounds → Kind Leaning
+  : Sided-Ask → Kind
+abbrev pub freed : Sided-Ask → Plain-Ask
+freed q =
+  record { d =
+  q.d; u =
+  q.u; w =
+  q.w; v =
+  Q.𝟘; a =
+  q.rise }
 abbrev pub Mixed-Wants : plain-Joint → Kind → Type 0
 Mixed-Wants x (Jerky q) =
   (¬ (x.limits.j_max ≡ inf false))
@@ -27534,11 +28269,64 @@ Mixed-Wants x (Jerky q) =
 Mixed-Wants x (Smooth q) =
   (x.limits.j_max ≡ inf false)
   × Plain-Wants x q
+Mixed-Wants x (Uneven q l) =
+  (¬ (x.limits.j_max ≡ inf false))
+  × (x.mode ≡ 0)
+  × (x.control ≡ 0)
+  × Sided-Asks-jerk x.current x.target x.limits q l
+  × (¬ (Equal-limits x.limits))
+Mixed-Wants x (Leaning q) =
+  (x.limits.j_max ≡ inf false)
+  × (x.mode ≡ 0)
+  × (x.control ≡ 0)
+  × Sided-Asks x.current x.target x.limits q
+  × (q.fall ≡ q.rise)
+  × (¬ (Equal-limits x.limits))
+abbrev pub Sided-Reaches : Window → ℝ → Ask → Bounds → Type 1
+Sided-Reaches W s q l =
+  (x y : ℝ)
+  × Sided-Motion q l (real q.d + x) (real q.w + y) s
+  × (real q.f ≤ 𝟘 → real (nat 2 ⊠ q.j) * (real q.w + y) + real (q.f ⊠ q.f) ≤ real (nat 2 ⊠ q.j ⊠ l.up))
+  × (𝟘 ≤ real q.f → neg (real (nat 2 ⊠ q.j) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real (nat 2 ⊠ q.j ⊠ l.down)
+  )
+  × Within W q (3 // 4) s x y
+  × Slight l (3 // 4) s x y
+abbrev pub Sided-Shuts : Ask → Bounds → (from to : Float) → Type 1
+Sided-Shuts q l from to =
+  (s : ℝ) → real (val from) ≤ s → s ≤ real (val to) → Sided-Reaches table s q l → ⊥
+abbrev pub Sided-Keeps-mix : Float → Ask → Bounds → group_check-Move → Type 1
+Sided-Keeps-mix t q l m =
+  let M =
+  real (val m.mix) in
+  let more =
+  real (part 43 ⊠ q.v) in
+  let Kept : List (ℝ
+  × ℝ) → Type 1 =
+  λ ps. D.Follows (neg (real l.down + more)) (real l.up + more) (neg (real l.fall)) (real l.rise) ps 𝟘 (real
+  q.u) (real q.b) (λ _ _ b. b ≡ real q.f) in
+  (i : ℝ) → real q.j * i ≡ 𝟙 → ((M ≡ 𝟙)
+  ⊎ Kept (course q (val t) (not (eqb m.apart 0)) true m.low i))
+  × ((M ≡ 𝟘)
+  ⊎ Kept (course q (val t) (not (eqb m.apart 0)) false m.high i))
 abbrev pub Mixed-Reaches : Window → ℝ → Kind → Type 1
 Mixed-Reaches W s (Jerky q) =
   Reaches W s q
 Mixed-Reaches W s (Smooth q) =
   Plain-Reaches W s q
+Mixed-Reaches W s (Uneven q l) =
+  Sided-Reaches W s q l
+Mixed-Reaches W s (Leaning q) =
+  Leaning-Reaches q.up q.down W s (freed q)
+abbrev pub Leaning-Drives : Window → Float → Sided-Ask → plain_joint-Turn → Type 1
+Leaning-Drives W t q m =
+  Plain-Drives-with (Plain-Place W) t (record { d =
+  q.d; u =
+  q.u; w =
+  q.w; v =
+  larger q.up q.down; a =
+  q.rise }) m
+  × ((Q.neg q.down ≼ val m.w)
+  × (val m.w ≼ q.up))
 abbrev pub Mixed-Drives : Window → Float → Kind → mixed-Either → Type 1
 Mixed-Drives W t (Jerky q) (Jerk m) =
   Drives-with (Lands-window W) t q m
@@ -27548,6 +28336,15 @@ Mixed-Drives W t (Smooth q) (Jerk m) =
   Lift ⊥
 Mixed-Drives W t (Smooth q) (Plain m) =
   Plain-Drives-with (Plain-Place W) t q m
+Mixed-Drives W t (Uneven q l) (Jerk m) =
+  Drives-with (Lands-window W) t q m
+  × Sided-Keeps-mix t q l m
+Mixed-Drives W t (Uneven q l) (Plain m) =
+  Lift ⊥
+Mixed-Drives W t (Leaning q) (Jerk m) =
+  Lift ⊥
+Mixed-Drives W t (Leaning q) (Plain m) =
+  Leaning-Drives W t q m
 abbrev pub Mixed-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → (t c : Float) →
   Type 1
 Mixed-on W =
@@ -27632,18 +28429,62 @@ Asks-jerk (Jerky q) x =
   × Holds o q x.s
 Asks-jerk (Smooth q) x =
   ⊥
+Asks-jerk (Uneven q l) x =
+  ⊥
+Asks-jerk (Leaning q) x =
+  ⊥
 abbrev pub Asks-smooth : Kind → plain_group_near-Near → Type 0
 Asks-smooth q x =
   Sane x.p
   × (q ≡ Smooth (request x.p))
+abbrev pub Asks-sided : Kind → sided_group-Near → Type 0
+Asks-sided (Jerky q) x =
+  ⊥
+Asks-sided (Smooth q) x =
+  ⊥
+Asks-sided (Leaning q) x =
+  ⊥
+Asks-sided (Uneven q l) x =
+  (l ≡ bounds x.x)
+  × ((o : ℚ)
+  × Sound q
+  × Holds o q x.x.wide
+  × Sided-Fits q x.x)
+abbrev pub leaning : plain_group_sided-Near → Sided-Ask
+leaning x =
+  let q =
+  request x.p in
+  record { d =
+  q.d; u =
+  q.u; w =
+  q.w; up =
+  val x.up; down =
+  val x.down; rise =
+  q.a; fall =
+  q.a }
+abbrev pub Leaning-Accepted : one_check-State → one_check-State → one_check-Limits → plain_group_sided-Near →
+  Type 0
+Leaning-Accepted start target limits x =
+  Sided-Asks start target limits (leaning x)
+  × Sane x.p
+  × Leaning-Fits x.p x.up x.down
+abbrev pub Asks-leaning : Kind → plain_group_sided-Near → Type 0
+Asks-leaning q x =
+  Sane x.p
+  × Leaning-Fits x.p x.up x.down
+  × (q ≡ Leaning (leaning x))
 abbrev pub Asks-either : Kind → mixed-Near → Type 0
 Asks-either q (With x) =
   Asks-jerk q x
 Asks-either q (Without x) =
   Asks-smooth q x
+Asks-either q (Sided x) =
+  Asks-sided q x
+Asks-either q (Turning x) =
+  Asks-leaning q x
 abbrev pub Raised-to : Bool → plain-Joint → plain-Joint → Type 0
 Raised-to true x y =
-  Widened x y
+  Raised-joint x y
 Raised-to false x y =
   y ≡ x
 abbrev pub Mixed-under : Bool → (List plain-Joint → Type 1) → List plain-Joint → Type 1
@@ -27672,6 +28513,10 @@ Known-either (With x) =
   Held x.s
 Known-either (Without x) =
   ⊤
+Known-either (Sided x) =
+  Sided-Held x.x
+Known-either (Turning x) =
+  Sane x.p
 abbrev pub Each-is : { A : Type 0 } → (A → Type 0) → List A → Type 0
 Each-is { A =
   A } P all =
@@ -27723,9 +28568,16 @@ Knows-jerk (Jerky q) k =
   Fresh q k
 Knows-jerk (Smooth _) _ =
   Lift ⊥
+Knows-jerk (Uneven _ _) _ =
+  Lift ⊥
+Knows-jerk (Leaning _) _ =
+  Lift ⊥
 abbrev pub Knows-smooth : Kind → Type 1
 Knows-smooth _ =
   Lift ⊤
+abbrev pub Knows-uneven : Kind → ⊤ → Type 1
+Knows-uneven _ _ =
+  Lift ⊥
 abbrev pub Knows-either : Kind → mixed-Best → Type 1
 Knows-either q (Own k) =
   Knows-jerk q k
@@ -27733,6 +28585,10 @@ Knows-either (Jerky _) Any =
   Lift ⊥
 Knows-either (Smooth _) Any =
   Lift ⊤
+Knows-either (Uneven _ _) Any =
+  Lift ⊥
+Knows-either (Leaning _) Any =
+  Lift ⊥
 abbrev pub Never-until : Kind → Float → Type 1
 Never-until q t =
   (s : ℝ) → real Q.𝟘 ≤ s → s ≤ real (val t) → ¬ (Mixed-Reaches table s q)
@@ -27970,23 +28826,29 @@ free-way g m =
 abbrev pub held-way : (g m v : ℚ) → ℚ
 held-way g m v =
   nat 4 * (g * v - (v - m) * (v - m))
-abbrev pub Plain-Course : plain_check-Plain → Float → Pair → Float → Pair
+abbrev pub Plain-Limit : plain_check-Plain → (limit m : Float) → Type 0
+Plain-Limit p l m =
+  IsFinite l
+  × (val m ≤ val l)
+  × (𝟘 ≤ val l)
+  × (val l ≤ val p.top)
+abbrev pub Plain-Course : plain_check-Plain → (limit top : Float) → Pair → Float → Pair
   × Float → Type 0
-Plain-Course p top x far r =
+Plain-Course p limit top x far r =
   let g =
   exact x in
   let m =
   val top in
   let v =
-  val p.top in
+  val limit in
   Normal r.0
   × IsFinite r.1
   × (val r.1 ≤ power 50)
   × (((size (exact r.0 - free-way g m) ≤ part 95 * (val far * (val far + nat 4 * fast p)) + part 990)
   × ((nat 1 - part 50) * (val far + nat 4 * fast p) ≤ val r.1))
   ⊎ ((nat 2 * (v - m) + part 92 * val far ≤ g)
-  × (size (exact r.0 - held-way g m v) ≤ part 95 * (val far * (nat 8 * v)) + part 990)
-  × ((nat 1 - part 50) * (nat 8 * v) ≤ val r.1)))
+  × (size (exact r.0 - held-way g m v) ≤ part 95 * (val far * (nat 8 * val p.top)) + part 990)
+  × ((nat 1 - part 50) * (nat 8 * val p.top) ≤ val r.1)))
 abbrev pub Plain-Moderate : Float → Type 0
 Plain-Moderate x =
   IsFinite x
@@ -28229,13 +29091,13 @@ from native.List use get_elem?
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, true, ◌≡◌
 from Rattle.fast.specs.Clause use In-place, table, Window
 from Rattle.fast.specs.Group use After, Answered, Is-late, NoLater, Together
-from Rattle.fast.specs.Plain use free-way, held-way, request, Sane
+from Rattle.fast.specs.Plain use free-way, held-way, Plain-Limit, request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks
 from Rattle.fast.types use plain-Joint, plain_check-Plain, plain_group_near-Course, plain_joint-Left,
   plain_joint-Turn
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.specs.SpeedOnly.Motion use Changes
+from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
@@ -28255,8 +29117,8 @@ group-row =
   λ q w. nat 8 * max (size w) (max (size q.u) (size q.w)); over-real =
   λ q w. C.◌*◌ (real (nat 8)) (C.max (C.abs w) (real (max (size q.u) (size q.w))));
 }
-abbrev pub Plain-Turns : Plain-Ask → (s x w : ℝ) → Type 1
-Plain-Turns q s x w =
+abbrev pub Plain-Turns-by : (ℝ → Type 0) → Plain-Ask → (s x w : ℝ) → Type 1
+Plain-Turns-by In q s x w =
   let u =
   real q.u in
   let e =
@@ -28264,30 +29126,43 @@ Plain-Turns q s x w =
   let a =
   real q.a in
   (t1 t2 t3 : ℝ)
-  × C.◌≤◌ (C.abs w) (real q.v)
+  × In w
   × (C.◌*◌ a t1 ≡ C.abs (C.◌-◌ w u))
   × (C.◌*◌ a t3 ≡ C.abs (C.◌-◌ w e))
   × C.◌≤◌ C.𝟘 t2
   × (C.◌+◌ (C.◌+◌ t1 t2) t3 ≡ s)
   × (C.◌+◌ (C.◌*◌ (real (1 // 2)) (C.◌+◌ (C.◌*◌ (C.◌+◌ u w) t1) (C.◌*◌ (C.◌+◌ w e) t3))) (C.◌*◌ w t2) ≡ C.◌+◌ (
   real q.d) x)
-abbrev pub Plain-Within-row : Plain-Row → Window → Plain-Ask → (θ : ℚ) → (s x : ℝ) → Type 1
-Plain-Within-row R W q θ s x =
+abbrev pub Up-to-limit : Plain-Ask → ℝ → Type 0
+Up-to-limit q w =
+  C.◌≤◌ (C.abs w) (real q.v)
+abbrev pub Plain-Within-by : (ℝ → Type 0) → Plain-Row → Window → Plain-Ask → (θ : ℚ) → (s x : ℝ) → Type 1
+Plain-Within-by In R W q θ s x =
   let row : ℝ → ℝ =
   λ speeds. C.◌*◌ (C.◌*◌ (real (θ * part 53)) speeds) s in
   C.◌≤◌ (C.abs x) (row (real (R.known q)))
   ⊎ (((w : ℝ)
-  × Plain-Turns q s x w
+  × Plain-Turns-by In q s x w
   × C.◌≤◌ (C.abs x) (row (R.over-real q w)))
   ⊎ In-place W (size q.d) θ x)
+abbrev pub Plain-Reaches-by : (ℝ → Type 0) → (up down : ℚ) → Plain-Row → Window → ℝ → Plain-Ask → Type 1
+Plain-Reaches-by In up down R W s q =
+  (x : ℝ)
+  × ChangesIn (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real down) (real up) (real q.a) s
+  × Plain-Within-by In R W q (3 // 4) s x
 abbrev pub Plain-Reaches-row : Plain-Row → Window → ℝ → Plain-Ask → Type 1
 Plain-Reaches-row R W s q =
-  (x : ℝ)
-  × Changes (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real q.v) (real q.a) s
-  × Plain-Within-row R W q (3 // 4) s x
+  Plain-Reaches-by (Up-to-limit q) q.v q.v R W s q
 abbrev pub Plain-Reaches : Window → ℝ → Plain-Ask → Type 1
 Plain-Reaches =
   Plain-Reaches-row group-row
+abbrev pub Between : (up down : ℚ) → ℝ → Type 0
+Between up down w =
+  C.◌≤◌ (C.neg (real down)) w
+  × C.◌≤◌ w (real up)
+abbrev pub Leaning-Reaches : (up down : ℚ) → Window → ℝ → Plain-Ask → Type 1
+Leaning-Reaches up down =
+  Plain-Reaches-by (Between up down) up down group-row
 abbrev pub Plain-Drives-with : (Plain-Ask → (miss row : ℚ) → Type 0) → Float → Plain-Ask → plain_joint-Turn →
   Type 1
 Plain-Drives-with Place t q m =
@@ -28407,6 +29282,24 @@ Plain-Driven ps n t out =
 abbrev pub Plain-Shut : Plain-Ask → (t t' : Pair) → Type 1
 Plain-Shut q t t' =
   (s : ℝ) → C.◌≤◌ (real (exact t)) s → C.◌≤◌ s (real (exact t')) → ¬ (Plain-Reaches table s q)
+abbrev pub Leaning-Shut : (up down : Float) → Plain-Ask → (t t' : Pair) → Type 1
+Leaning-Shut up down q t t' =
+  (s : ℝ) → C.◌≤◌ (real (exact t)) s → C.◌≤◌ s (real (exact t')) → ¬ (Leaning-Reaches (val up) (val down) table
+  s q)
+abbrev pub Leaning-Fits : plain_check-Plain → (up down : Float) → Type 0
+Leaning-Fits p up down =
+  let q =
+  request p in
+  (IsFinite up
+  × (q.u ≤ val up)
+  × (q.w ≤ val up)
+  × (𝟘 ≤ val up)
+  × (val up ≤ q.v))
+  × (IsFinite down
+  × (𝟘 - q.u ≤ val down)
+  × (𝟘 - q.w ≤ val down)
+  × (𝟘 ≤ val down)
+  × (val down ≤ q.v))
 abbrev pub Plain-Group-NoLater : List plain_check-Plain → ℕ → ℝ → Type 1
 Plain-Group-NoLater ps n T =
   NoLater (Plain-Reaches table) n (plain-ask ps) T
@@ -28454,8 +29347,9 @@ Plain-Faces c q =
   part 990))
 abbrev pub Plain-Fronts : plain_check-Plain → plain_group_near-Course → Type 0
 Plain-Fronts p c =
-  Plain-Faces c (request p)
-  ⊎ Plain-Faces c (mirrored (request p))
+  Plain-Limit p c.limit c.top
+  × (Plain-Faces c (request p)
+  ⊎ Plain-Faces c (mirrored (request p)))
 abbrev pub Plain-Speed : plain_check-Plain → Float → Type 0
 Plain-Speed p w =
   IsFinite w
@@ -28497,21 +29391,22 @@ Plain-Lasted p t ramp r =
   × (val r ≤ power 45)
   × ((nat 1 - part 50) * (val p.a * exact t) - part 1000 ≤ val r)
   × ((nat 1 - part 50) * exact ramp ≤ val r)
-abbrev pub Plain-Out : Plain-Row → Plain-Ask → (top low g : ℚ) → Type 0
-Plain-Out R q m l g =
+abbrev pub Plain-Out : Plain-Row → Plain-Ask → (limit top low g : ℚ) → Type 0
+Plain-Out R q v m l g =
   let r =
   m - l in
   let X =
   beyond q r in
   (nat 4 * (l * g) + (nat 1 + part 22) * three * (R.over q l * (r + g)) + part 450 ≤ X)
   × ((free-way g m + three * (R.over q (m + (1 // 2) * g) * (r + g)) + part 450 ≤ X)
-  ⊎ ((nat 2 * (q.v - m) ≤ g)
-  × (held-way g m q.v + three * (R.over q q.v * (r + g)) + part 450 ≤ X)))
+  ⊎ ((nat 2 * (v - m) ≤ g)
+  × (held-way g m v + three * (R.over q v * (r + g)) + part 450 ≤ X)))
 abbrev pub Plain-Short : plain_check-Plain → plain_group_near-Course → Pair → Float → Type 0
 Plain-Short p c x far =
   (q : Plain-Ask) → (q ≡ request p)
   ⊎ (q ≡ mirrored (request p)) → Plain-Faces c q → (g : ℚ) → 𝟘 ≤ g → size (exact x - g) ≤ part 96 * val far → (
-  nat 1 - part 49) * (val c.top - val c.low + g) ≤ val far → Plain-Out group-row q (val c.top) (val c.low) g
+  nat 1 - part 49) * (val c.top - val c.low + g) ≤ val far → Plain-Out group-row q (val c.limit) (val c.top) (
+  val c.low) g
 
 == rattle/fast/specs/PlainSided.antt
 from Rattle.fast.specs.Clause use Counts, later, Limit
@@ -28650,29 +29545,27 @@ abbrev pub Sided-Right : Sided-Ask → Bool → plain_check-Ramps → Type 1
 Sided-Right q down r =
   Sided-Lands q down r
   × Sided-NoLater q (real (val r.time))
-abbrev pub Sided-Answers : one_check-State → one_check-State → one_check-Limits → plain_check-Ramps → Type 1
+abbrev pub Sided-Answers : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
 Sided-Answers start target limits r =
   (q : Sided-Ask)
   × Sided-Asks start target limits q
-  × ((down : Bool)
-  × Sided-Right q down r)
+  × Sided-Right q r.down r.ramps
+  × (r.rate ≡ limits.a_max)
 abbrev pub Equal-limits : one_check-Limits → Type 0
 Equal-limits l =
   ((F.eq l.v_min (of_bits binary64 0) ≡ true)
   ⊎ (F.eq l.v_min (F.neg l.v_max) ≡ true))
   × ((F.eq l.a_min (of_bits binary64 0) ≡ true)
   ⊎ (F.eq l.a_min (F.neg l.a_max) ≡ true))
-abbrev pub Sided-Planned : one_check-State → one_check-State → one_check-Limits → plain_check-Ramps → Type 1
+abbrev pub Sided-Planned : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
 Sided-Planned start target limits r =
   (Equal-limits limits
-  × ((q : plain-Plan)
   × Plain-Planned start target (record { v_max =
   limits.v_max; a_max =
   limits.a_max; j_max =
   limits.j_max; v_min =
   of_bits binary64 0; a_min =
-  of_bits binary64 0 }) q
-  × (r ≡ q.ramps)))
+  of_bits binary64 0 }) r)
   ⊎ Sided-Answers start target limits r
 abbrev pub sided : plain_sided-Sided → Sided-Ask
 sided p =
@@ -29267,12 +30160,12 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, Counts, Finite, Lands, later, Limit, places, speeds, table, ten12,
   Window, Within, words
-from Rattle.fast.specs.Near use forwards, Lasts-as, Planned, Roomy, row-lasts, Stands-for
+from Rattle.fast.specs.Near use forwards, Lasts-as, Misses-by, Planned, row-lasts, Stands-for
 from Rattle.fast.specs.One use back-row, Holds, part, Side, side, Sound
 from Rattle.fast.specs.PlainSided use Below, Equal-limits
 from Rattle.fast.specs.Short use Aim, turned-aim
 from Rattle.fast.types use level-Row, level-View, one-Plan, one_check-Limits, one_check-State, sided-Sided
-from Rattle.pairs.specs use OneOf, Up
+from Rattle.pairs.specs use OneOf, size as amount, Up
 use Rattle.fast.specs.Directed as D
 from Rattle.fast.specs.LeastTime.Contract use longest, phases, real, total
 from Rattle.fast.specs.LeastTime.Solve use Words
@@ -29280,7 +30173,7 @@ from Rattle.ramps.specs use size
 from RattleGenerated.Prelude use ◌⊎◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌≤◌
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌≤◌
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 pub record Bounds : Type 0 where pub up : ℚ pub down : ℚ pub rise : ℚ pub fall : ℚ
@@ -29472,12 +30365,18 @@ abbrev pub Sided-Motion : Ask → Bounds → (d w s : ℝ) → Type 1
 Sided-Motion q l d w s =
   D.Motion d (real q.u) (real q.b) w (real q.f) (neg (real l.down)) (real l.up) (neg (real l.fall)) (real
   l.rise) (real q.j) s
+abbrev pub Slight : Bounds → (θ : ℚ) → (s x y : ℝ) → Type 0
+Slight l θ s x y =
+  (abs y ≤ real (θ ⊠ (part 39 ⊠ l.up)))
+  × (abs y ≤ real (θ ⊠ (part 39 ⊠ l.down)))
+  × (abs x ≤ real (θ ⊠ (part 39 ⊠ l.up)) * s)
+  × (abs x ≤ real (θ ⊠ (part 39 ⊠ l.down)) * s)
 abbrev pub Sided-NoLater-jerk : Window → Ask → Bounds → ℝ → Type 1
 Sided-NoLater-jerk W q l T =
   (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s → (real q.f ≤ 𝟘 → real ((2 // 1) ⊠ q.j) * (
   real q.w + y) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.up)) → (𝟘 ≤ real q.f → neg (real ((2 // 1) ⊠ q.j
-  ) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down)) → Within W q (3 // 4) s x y → T ≤
-  later s
+  ) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down)) → Within W q (3 // 4) s x y → Slight
+  l (3 // 4) s x y → T ≤ later s
 abbrev pub Sided-Unbeaten-by : Ask → Bounds → Float → Type 1
 Sided-Unbeaten-by q l t =
   (T : ℝ) → 𝟘 ≤ T → Stands-for q t T → Sided-NoLater-jerk table q l T
@@ -29529,6 +30428,15 @@ Sided-Planned-jerk start target limits p =
   of_bits binary64 0; a_min =
   of_bits binary64 0 }) p)
   ⊎ Sided-Answers-jerk start target limits p
+abbrev pub Slight-by : Ask → Bounds → Float → Type 0
+Slight-by q l m =
+  Misses-by m
+  × ((B : ℚ)
+  × (Q.𝟘 ≼ B)
+  × ((B ≡ part 43 ⊠ speeds q)
+  ⊎ ((B ≡ part 39 ⊠ l.up)
+  ⊎ (B ≡ part 39 ⊠ l.down)))
+  × (((3 // 4) ⊞ part 12) ⊠ (B ⊠ q.j) ≼ val m))
 abbrev pub Sided-Held-with : sided-Sided → Float → Type 0
 Sided-Held-with x m =
   (o : ℚ)
@@ -29536,13 +30444,29 @@ Sided-Held-with x m =
   × Sound q
   × Holds o q x.wide
   × Sided-Fits q x
-  × Roomy q m
+  × Slight-by q (bounds x) m
 abbrev pub Sided-Unmatched : Ask → Bounds → ℝ → Type 1
 Sided-Unmatched q l T =
   (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s → (real q.f ≤ 𝟘 → real ((2 // 1) ⊠ q.j) * (
   real q.w + y) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.up)) → (𝟘 ≤ real q.f → neg (real ((2 // 1) ⊠ q.j
-  ) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down)) → Within table q (3 // 4) s x y → T
-  ≤ real q.j * s
+  ) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down)) → Within table q (3 // 4) s x y →
+  Slight l (3 // 4) s x y → T ≤ real q.j * s
+abbrev pub Sided-Misses : Ask → Bounds → (soon late : Float) → Type 1
+Sided-Misses q l soon late =
+  (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s → Within table q (3 // 4) s x y → Slight l (3
+  // 4) s x y → real (val soon) ≤ real q.j * s → real q.j * s ≤ real (val late) → ⊥
+abbrev pub Sided-Begins : (t j r : Float) → Type 0
+Sided-Begins t j r =
+  IsFinite r
+  × (val r ≼ val t ⊠ val j)
+abbrev pub Sided-Stops : (t j r : Float) → Type 0
+Sided-Stops t j r =
+  IsFinite r
+  × (val t ⊠ val j ≼ val r)
+abbrev pub Quickest : (b f r : Float) → Type 0
+Quickest b f r =
+  IsFinite r
+  × (val r ≼ amount (val b ⊟ val f))
 
 == rattle/fast/specs/SpeedOnly/Motion.antt
 from reals.Dedekind use ℝ

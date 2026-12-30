@@ -14,6 +14,7 @@ use crate::one::{Plan, plan};
 use crate::one_check::{LASTS, Limits, State};
 use crate::plain;
 use crate::plain_group;
+use crate::plain_group_sided;
 use crate::plain::Joint;
 use crate::plain_check::{Ramps, accept, check};
 use crate::plain_joint::Turn;
@@ -81,7 +82,7 @@ pub extern "C" fn fast_plain(input: &Request, out: &mut MaybeUninit<Ramps>) -> u
     }
     match plain_sided::plan(&input.current, &input.target, &input.limits) {
         Ok(q) => {
-            *out = MaybeUninit::new(q);
+            *out = MaybeUninit::new(q.ramps);
             why::DONE
         }
         Err(code) => code,
@@ -103,7 +104,12 @@ pub extern "C" fn fast_plain_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
 pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32 {
     for i in 0..joints.len() {
         let q = &joints[i];
-        match accept(&q.current, &q.target, &q.limits) {
+        let p = if plain_sided::equal(&q.limits) {
+            accept(&q.current, &q.target, &q.limits)
+        } else {
+            plain_group_sided::accept(&q.current, &q.target, &q.limits).map(|x| x.p)
+        };
+        match p {
             Ok(p) => out[i] = words_in(&p, turns[i].time, turns[i].w),
             Err(code) => return code,
         }

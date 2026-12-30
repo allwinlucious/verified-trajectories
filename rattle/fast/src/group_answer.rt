@@ -27,33 +27,52 @@ fn none(level: f64, fit: u32) -> Fixed {
     Fixed { row: NONE, way: 0.0, level, wide: 0.0, fit }
 }
 
+/// The limits of a direction, each a size: of the first and of the last peak, and of the speed.
+#[derive(Copy, Clone, Drop)]
+pub struct Tops {
+    pub first: f64,
+    pub last: f64,
+    /// The larger one of the two.
+    pub most: f64,
+    pub speed: f64,
+}
+
+/// The limits of the acceleration and of the speed, each a size.
+#[derive(Copy, Clone, Drop)]
+pub struct Sides {
+    pub rise: f64,
+    pub fall: f64,
+    pub up: f64,
+    pub down: f64,
+}
+
 /// The holds at both peaks.
 #[inline(never)]
 #[total]
-fn full(sum: f64, e: f64, cap: f64) -> (f64, f64, f64, f64) {
-    let area = cap * sum;
-    let h = (e + area - 4.0 * cap * cap) / (2.0 * cap);
-    let k = (area - e - 4.0 * cap * cap) / (2.0 * cap);
+fn full(sum: f64, e: f64, first: f64, last: f64) -> (f64, f64, f64, f64) {
+    let both = first + last;
+    let h = (e + last * sum - both * both) / both;
+    let k = (first * sum - e - both * both) / both;
     if (h > 0.0) & (k > 0.0) {
-        (cap, cap, h, k)
+        (first, last, h, k)
     } else if h > k {
-        let z = (area - e).sqrt() - cap;
-        (cap, z, max(0.0, sum - 2.0 * (z + cap)), 0.0)
+        let z = (first * sum - e).sqrt() - first;
+        (first, z, max(0.0, sum - 2.0 * (z + first)), 0.0)
     } else {
-        let p = (area + e).sqrt() - cap;
-        (p, cap, 0.0, max(0.0, sum - 2.0 * (p + cap)))
+        let p = (last * sum + e).sqrt() - last;
+        (p, last, 0.0, max(0.0, sum - 2.0 * (p + last)))
     }
 }
 
 /// A cruise at the speed limit.
 #[inline(never)]
 #[total]
-fn cruise(sum: f64, l: f64, r: f64, cap: f64, speed: f64) -> Row {
-    let square = cap * cap;
-    let g = speed - l;
-    let i = speed - r;
-    let (mut p, mut h) = if g > square { (cap, g / cap - cap) } else { (max(g, 0.0).sqrt(), 0.0) };
-    let (z, k) = if i > square { (cap, i / cap - cap) } else { (max(i, 0.0).sqrt(), 0.0) };
+fn cruise(sum: f64, l: f64, r: f64, top: &Tops) -> Row {
+    let (first, last) = (top.first, top.last);
+    let g = top.speed - l;
+    let i = top.speed - r;
+    let (mut p, mut h) = if g > first * first { (first, g / first - first) } else { (max(g, 0.0).sqrt(), 0.0) };
+    let (z, k) = if i > last * last { (last, i / last - last) } else { (max(i, 0.0).sqrt(), 0.0) };
     let mut c = sum - 2.0 * (p + z) - h - k;
     if (c < 0.0) & (c > -7.105427357601002e-15 * sum) {
         if h > 0.0 { h = max(0.0, h + c) } else { p += c }
@@ -65,12 +84,14 @@ fn cruise(sum: f64, l: f64, r: f64, cap: f64, speed: f64) -> Row {
 /// The furthest motion of the time `span`. `whole` is the time in which the errors of its lengths are counted.
 #[inline(always)]
 #[total]
-fn furthest(span: f64, whole: f64, l: f64, r: f64, b: f64, f: f64, cap: f64, speed: f64) -> Fixed {
+fn furthest(span: f64, whole: f64, l: f64, r: f64, b: f64, f: f64, top: &Tops) -> Fixed {
+    let speed = top.speed;
+    let cap = top.most;
     let sum = span + b - f;
     let e = r - l;
     let area = cap * sum;
     let slim = DOUBT * (area + l.abs() + r.abs() + cap * cap);
-    let spare = area - e.abs();
+    let spare = min(top.first * sum - e, top.last * sum + e);
     if !(sum > 0.0) || spare < slim {
         return none(-f, if !(sum > 0.0) | (spare < -slim) { 0 } else { 2 });
     }
@@ -79,8 +100,8 @@ fn furthest(span: f64, whole: f64, l: f64, r: f64, b: f64, f: f64, cap: f64, spe
     let mut z = 0.25 * sum - a;
     let mut h = 0.0;
     let mut k = 0.0;
-    if (p > cap) | (z > cap) {
-        (p, z, h, k) = full(sum, e, cap);
+    if (p > top.first) | (z > top.last) {
+        (p, z, h, k) = full(sum, e, top.first, top.last);
     }
     let lower = DOUBT * (sum + cap + b.abs() + f.abs() + (l.abs() + r.abs()) / sum);
     if (p < b + lower) | (z < lower - f) {
@@ -95,7 +116,7 @@ fn furthest(span: f64, whole: f64, l: f64, r: f64, b: f64, f: f64, cap: f64, spe
     let mut level = z;
     let mut m = p.mul_add(p + h, l);
     if (p > 0.0) & (z > 0.0) & (m > speed) {
-        row = cruise(sum, l, r, cap, speed);
+        row = cruise(sum, l, r, top);
         // A ramp from an end that leads right to the limit of the speed: rounding must not put its peak inside of that end.
         let hair = DOUBT * (speed + l.abs() + r.abs());
         if (row.p < b) & (b.mul_add(b, l) <= speed + hair) {
@@ -131,8 +152,16 @@ pub struct Mix {
 #[inline(always)]
 #[total]
 pub fn mix(t: &Task, whole: f64, cap: f64, speed: f64, allow: f64) -> Mix {
-    let high = furthest(t.span, whole, t.l, t.r, t.b, t.f, cap, speed);
-    let low = if high.fit == 1 { furthest(t.span, whole, -t.ul, -t.ur, -t.b, -t.f, cap, speed) } else { high };
+    let top = Tops { first: cap, last: cap, most: cap, speed };
+    between(t, whole, &top, &top, allow)
+}
+
+/// The same with limits for each direction.
+#[inline(always)]
+#[total]
+pub fn between(t: &Task, whole: f64, up: &Tops, down: &Tops, allow: f64) -> Mix {
+    let high = furthest(t.span, whole, t.l, t.r, t.b, t.f, up);
+    let low = if high.fit == 1 { furthest(t.span, whole, -t.ul, -t.ur, -t.b, -t.f, down) } else { high };
     if (high.fit != 1) | (low.fit != 1) {
         return Mix { high, low, mix: 0.0, side: 2, fit: if high.fit != 1 { high.fit } else { low.fit } };
     }
@@ -160,6 +189,27 @@ pub fn gentle(t: &Task, whole: f64, start: f64, most: f64, speed: f64) -> (Mix, 
         }
         cap = min(most, 2.0 * cap);
         m = mix(t, whole, cap, speed, allowance(t, cap, speed));
+    }
+    (m, cap)
+}
+
+/// The same with limits for each direction.
+#[inline(always)]
+#[total]
+pub fn gently(t: &Task, whole: f64, start: f64, x: &Sides) -> (Mix, f64) {
+    let (most, speed) = (max(x.rise, x.fall), max(x.up, x.down));
+    let mut cap = min(most, start);
+    let tried = |cap: f64| {
+        let (a, n) = (min(x.rise, cap), min(x.fall, cap));
+        between(t, whole, &Tops { first: a, last: n, most: cap, speed: x.up }, &Tops { first: n, last: a, most: cap, speed: x.down }, allowance(t, cap, speed))
+    };
+    let mut m = tried(cap);
+    for _ in 0..64 {
+        if (m.fit == 1) | (cap >= most) {
+            break;
+        }
+        cap = min(most, 2.0 * cap);
+        m = tried(cap);
     }
     (m, cap)
 }

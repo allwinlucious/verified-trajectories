@@ -186,8 +186,10 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
         }
         Err(code) => {
             // The quick way may have gone on to a time that is too long past one at which all end near their targets.
+            // That test leaves out the last moments, so they are searched.
             if (code == why::LONG) && sure(&fresh, &first, n, 0, 7000.0) {
-                return Err(code);
+                *near = true;
+                return searched(joints, 6999.9999, 7000.0, false, out).or(Err(code));
             }
             *near = true;
             if let Some(time) = guessed(joints, &fresh, &first, &own, n, 0, 0.0, 3, GUESSES, out) {
@@ -196,12 +198,12 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
         }
     }
     *near = true;
-    searched(joints, 7000.0, false, out)
+    searched(joints, 0.0, 7000.0, false, out)
 }
 
-/// The same by the search alone, up to a time.
+/// The same by the search alone, from one time to another.
 #[total]
-fn searched<level l>(joints: &[Joint], until: f64, every: bool, out: &mut [Move]) -> Result<f64, u32>
+fn searched<level l>(joints: &[Joint], from: f64, until: f64, every: bool, out: &mut [Move]) -> Result<f64, u32>
     where l >= 1, logic l
     ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together specs.table joints.now out.new t }
     ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
@@ -215,7 +217,7 @@ fn searched<level l>(joints: &[Joint], until: f64, every: bool, out: &mut [Move]
     let mut own = [0.0; MOST];
     let mut near = false;
     read(joints, &mut joint, &mut own, &mut near)?;
-    let time = waiting::sought(joints, &SOON, 0.0, until, 0.0, every, out)?;
+    let time = waiting::sought(joints, &SOON, from, until, 0.0, every, out)?;
     if landed(&joint, n, time, out) && (sure(&joint, &own, n, 0, time) || unbeaten(&joint, n, 0, time)) { Ok(time) } else { Err(why::CHECK) }
 }
 
@@ -389,7 +391,7 @@ pub fn plan_group_raised<level l>(joints: &[Joint], out: &mut [Move], tries: &mu
         return why::DONE;
     }
     let mut other = [out[0]; MOST];
-    let quick = match searched(&wide[..n], sooner(slow), true, &mut other[..n]) {
+    let quick = match searched(&wide[..n], 0.0, sooner(slow), true, &mut other[..n]) {
         Ok(time) => time,
         Err(_) => return why::DONE,
     };

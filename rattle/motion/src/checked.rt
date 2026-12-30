@@ -4,7 +4,7 @@
 // an acceleration limit. Velocity control under a jerk limit is the same problem without a jerk limit, one derivative lower. A missing limit is
 // replaced by a finite one that no motion as short as the answer can reach, and so is one that is far above that.
 
-use fast::{one, plain};
+use fast::{one, plain, plain_sided, sided};
 use fast::one_check::{Limits, State};
 use fast::plain_check::Ramps;
 use fast::why;
@@ -18,11 +18,11 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said-whole as Said_whole, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
+ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from RattleFloats.Ieee use inf, lt as less };
+ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
 ghost { from std.Bool use cond };
-ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from RattleFloats.Value use fl, IsFinite, val };
 ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised, Is-time as Is_time };
 ghost { from Rattle.fast.specs.PlainClause use lasted };
 ghost { from Rattle.pairs.specs use size };
@@ -325,6 +325,7 @@ pub fn topped(l: &Given, used: &Limits) -> bool
     ensures { result ≡ true → (to_bits l.now.v_max ≡ specs.infinity) ⊎ (to_bits l.now.a_max ≡ specs.infinity) }
 {
     (missing(l.a_max) && used.a_max >= TOP) || (missing(l.v_max) && used.v_max >= TOP)
+        || (missing(-l.a_min) && used.a_min <= -TOP) || (missing(-l.v_min) && used.v_min <= -TOP)
 }
 
 // What the caller is told where the planner has no answer. `free`: the largest number below 1e9 stood in for a missing limit.
@@ -346,7 +347,9 @@ fn refusal<level l>(input: &Input, free: bool) -> Error
 /// `x` units in seconds.
 #[total]
 pub fn brought(x: f64, unit: f64) -> f64
-    ensures { (k : ℕ) → Halved unit k → IsFinite x → IsFinite result × Said_whole (val unit) x (to_bits result) }
+    ensures { (k : ℕ) → Halved unit k → IsFinite x → Said (val unit) x (to_bits result) }
+    ensures rounded { (k : ℕ) → Halved unit k → IsFinite x → value (to_bits result) ≡ fl binary64 (val x ⊠ val unit) }
+    ensures finite { (k : ℕ) → Halved unit k → IsFinite x → IsFinite result }
 {
     x * unit
 }
@@ -356,7 +359,8 @@ pub fn brought(x: f64, unit: f64) -> f64
 #[total]
 pub fn peak(x: f64, unit: f64, beside: f64) -> f64
     ensures {
-        (k : ℕ) → Halved unit k → IsFinite x → IsFinite beside → Peak_word (val unit) x (val beside) (to_bits result)
+        (k : ℕ) → Halved unit k → IsFinite x → IsFinite beside
+            → Peak_word (val unit) x (val beside) (to_bits result)
     }
 {
     most(x * unit, beside)
@@ -377,7 +381,8 @@ fn smooth<level l>(input: &Input, q: &one::Plan, unit: f64) -> Trajectory
         row: 3, flip: if q.down { 1 } else { 0 },
         p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: a0.to_bits(),
         pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: af.to_bits(), j: q.jerk.to_bits(), lim: 0,
-        w0: peak(p, unit, b).to_bits(), w1: peak(z, unit, -f).to_bits(), w2: (h * unit).to_bits(), w3: (k * unit).to_bits(), w4: (q.row.c * unit).to_bits(),
+        w0: peak(p, unit, b).to_bits(), w1: peak(z, unit, -f).to_bits(), w2: brought(h, unit).to_bits(), w3: brought(k, unit).to_bits(),
+        w4: brought(q.row.c, unit).to_bits(),
     }
 }
 
@@ -772,4 +777,179 @@ pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
     let start = State { p: input.current.v, v: input.current.a, a: 0.0 };
     let target = State { p: input.target.v, v: input.target.a, a: 0.0 };
     sliding(input, &start, &target, input.limits.a_max, input.limits.j_max)
+}
+
+// Limits that differ by direction, all of them finite. The planner has a limit for each peak and for the speed of each direction.
+
+// What a motion of the time t reaches under the larger one of the two limits.
+#[total]
+fn reached_sides(start: &State, target: &State, l: &Given, t: f64) -> (f64, f64) {
+    let (v, a) = (most(l.v_max, below(l.v_min, l.v_max)), most(l.a_max, below(l.a_min, l.a_max)));
+    reached(start, target, &Given { v_max: v, a_max: a, ..*l }, t)
+}
+
+/// `given` for limits that differ by direction.
+#[total]
+pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits {
+    let (a, v) = reached_sides(start, target, l, t);
+    let stands = |x: f64, need: f64| if missing(x) { instead(x, need) } else { x };
+    Limits {
+        v_max: stands(l.v_max, v), a_max: stands(l.a_max, a), j_max: l.j_max,
+        v_min: -stands(below(l.v_min, l.v_max), v), a_min: -stands(below(l.a_min, l.a_max), a),
+    }
+}
+
+/// `serves` for limits that differ by direction.
+#[total]
+pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> (bool, bool) {
+    let (low, fall) = (below(l.v_min, l.v_max), below(l.a_min, l.a_max));
+    let (a, v) = reached_sides(start, target, l, t);
+    let holds = |x: f64, y: f64, need: f64| !missing(x) || need <= y;
+    let fits = holds(l.a_max, used.a_max, a) && holds(fall, -used.a_min, a) && holds(l.v_max, used.v_max, v) && holds(low, -used.v_min, v);
+    let (a, v) = reached_sides(start, target, l, 8.0 * t);
+    let near = !loose(l.a_max, used.a_max, a) && !loose(fall, -used.a_min, a) && !loose(l.v_max, used.v_max, v) && !loose(low, -used.v_min, v);
+    (fits, near)
+}
+
+// The limits in units of `unit` of the time for a motion of the time t, each no larger than what that motion can need.
+#[total]
+fn sides(start: &State, target: &State, l: &Given, t: f64) -> Limits {
+    let (up, low, rise, fall) = (l.v_max, below(l.v_min, l.v_max), l.a_max, below(l.a_min, l.a_max));
+    let (a, v) = reached_sides(start, target, l, t);
+    Limits { v_max: instead(up, v), a_max: instead(rise, a), j_max: l.j_max, v_min: -instead(low, v), a_min: -instead(fall, a) }
+}
+
+// Whether they do for a motion of the time t.
+#[total]
+fn suffice(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> bool {
+    let wide = sides(start, target, l, t);
+    wide.v_max <= used.v_max && wide.a_max <= used.a_max && wide.v_min >= used.v_min && wide.a_min >= used.a_min
+}
+
+// The size of a lower limit, for which 0 means the upper one.
+#[total]
+fn below(low: f64, high: f64) -> f64 {
+    if low == 0.0 { high } else { -low }
+}
+
+/// `wider` for limits that differ: a start that `check` lets pass is past a limit by no more than a hair of the larger one of the two.
+#[total]
+pub fn wider_sides(start: &State, l: &Limits) -> Limits {
+    if l.j_max.to_bits() == INFINITY {
+        return Limits { v_max: most(l.v_max, start.v), v_min: -most(-l.v_min, -start.v), ..*l };
+    }
+    let left = start.v + start.a * start.a.abs() / (2.0 * l.j_max);
+    let speed = |x: f64, y: f64, limit: f64| {
+        let own = most(limit, x);
+        if y < own * 0.999999999999999 { own } else { up(most(own, y)) }
+    };
+    Limits {
+        v_max: speed(start.v, left, l.v_max), a_max: most(l.a_max, start.a), j_max: l.j_max,
+        v_min: -speed(-start.v, -left, -l.v_min), a_min: -most(-l.a_min, -start.a),
+    }
+}
+
+/// The limits in units of `unit` of the time (`shrunk`), the lower ones too.
+#[total]
+pub fn shrunk_sides(given: &Given, unit: f64) -> Given {
+    let l = shrunk(&Given { v_min: 0.0, a_min: 0.0, ..*given }, unit);
+    let low = shrunk(&Given { v_max: below(given.v_min, given.v_max), a_max: below(given.a_min, given.a_max), j_max: given.j_max, v_min: 0.0, a_min: 0.0 }, unit);
+    Given { v_min: -low.v_max, a_min: -low.a_max, ..l }
+}
+
+// The answer in units of `unit`, for a motion of about the time t, and its own time, or None for the motion if the limits did not do for that.
+#[total]
+fn turned_out<level l>(input: &Input, t: f64, unit: f64, own: bool) -> Result<(Option<Trajectory>, f64), u32>
+    where l >= 1, logic l
+{
+    let (start, target) = seen(input, unit);
+    let given = &input.limits;
+    let l = shrunk_sides(given, unit);
+    let limits = if own { sides(&start, &target, &l, t / unit) } else { Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min } };
+    let q = match sided::plan(&start, &target, &limits) {
+        Err(why::START) => sided::plan(&start, &target, &wider_sides(&start, &limits))?,
+        found => found?,
+    };
+    let fits = !own || suffice(&start, &target, &l, &limits, q.time);
+    Ok((if fits { Some(smooth(input, &q, unit)) } else { None }, q.time * unit))
+}
+
+// Position control. A motion between very small numbers is planned in units of its own size.
+#[total]
+pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let even = Given { v_max: least(l.v_max, below(l.v_min, l.v_max)), a_max: least(l.a_max, below(l.a_min, l.a_max)), j_max: l.j_max, v_min: 0.0, a_min: 0.0 };
+    let quick = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &even);
+    if quick.is_none() {
+        if let Ok((Some(q), _)) = turned_out(input, 0.0, 1.0, false) {
+            return Ok(q);
+        }
+    }
+    let mut t = match quick {
+        Some(t) => t,
+        None => {
+            let (start, target) = seen(input, 1.0);
+            guessed(&start, &target, &even)
+        }
+    };
+    let mut unit = 0.0;
+    let mut left: u32 = 8;
+    while left > 0 {
+        if left == 4 {
+            unit = unit_below(own_time(input));
+        }
+        // Never in units above a second: the longest motion is 7000 of them.
+        t = match turned_out(input, t, least(if unit > 0.0 { unit } else { unit_below(t) }, 1.0), true) {
+            Ok((Some(q), _)) => return Ok(q),
+            Ok((None, time)) => time,
+            Err(_) => t * 0.5,
+        };
+        left -= 1;
+    }
+    Err(Error::TrajectoryDuration)
+}
+
+// Velocity control: as in `velocity`, with a limit of the acceleration for each direction.
+#[total]
+pub(crate) fn uneven_velocity<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    let (c, g, l) = (&input.current, &input.target, &input.limits);
+    let (start, target) = (State { p: c.v, v: c.a, a: 0.0 }, State { p: g.v, v: g.a, a: 0.0 });
+    let limits = Limits { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: -below(l.a_min, l.a_max), a_min: 0.0 };
+    let quick = brief(g.v - c.v, (c.a, g.a), (0.0, 0.0), &Given { v_max: least(l.a_max, -limits.v_min), a_max: l.j_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 });
+    let mut by = Units { time: 1.0, length: 1.0 };
+    if let Some(t) = quick {
+        by.time = unit_below(t);
+    }
+    let mut left: u32 = 3;
+    while left > 0 {
+        if let Some(tr) = sloped(input, &start, &target, &limits, by) {
+            return Ok(tr);
+        }
+        // The planner refuses the last part of a second before 7000. In units of 2 s that is not the last.
+        by = if left == 3 { Units { time: 2.0, length: if l.j_max < 500000000.0 { 0.5 } else { 1.0 } } } else { Units { time: least(unit_below(own_time(input)), 1.0), length: 1.0 } };
+        left -= 1;
+    }
+    Err(Error::TrajectoryDuration)
+}
+
+#[total]
+fn sloped<level l>(input: &Input, start: &State, target: &State, l: &Limits, by: Units) -> Option<Trajectory>
+    where l >= 1, logic l
+{
+    let (start, target) = told(start, target, by);
+    let far = |x: f64| least(x / by.length / by.time, TOP);
+    let limits = Limits { v_max: far(l.v_max), a_max: l.a_max / by.length, j_max: l.j_max, v_min: -far(-l.v_min), a_min: 0.0 };
+    // A limit past the range of the planner stands for one that no motion reaches.
+    let q = match plain_sided::plan(&start, &target, &limits) {
+        Err(why::START) => plain_sided::plan(&start, &target, &Limits { v_max: most(limits.v_max, start.v), v_min: -most(-limits.v_min, -start.v), ..limits }).ok()?,
+        found => found.ok()?,
+    };
+    if by.time == 2.0 && !in_time(&q.ramps) {
+        return None;
+    }
+    Some(ramped(input, &q, by))
 }
