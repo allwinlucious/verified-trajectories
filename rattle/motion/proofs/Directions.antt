@@ -1,0 +1,284 @@
+-- The limits of each direction in units, and what stands in for one that is missing: those for equal limits, taken twice.
+from RattleGenerated.Prelude use ThisTarget
+mod Directions ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Ieee use Float, fin, inf, lt, nan, neg, of_bits, binary64
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, eqb, false, true, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.types use one_check-Limits, one_check-State
+from Rattle.motion.crate.needs use
+    checked-shrunk_sides-returns-clause-jerk-goal, checked-shrunk_sides-returns-clause-plain-goal, checked-shrunk_sides-returns-clause-two-goal, checked-given_sides-returns-goal, checked-given_sides-returns-clause-two-goal, checked-reached_sides-returns-clause-plain-goal, checked-stands-returns-goal,
+    checked-serves_sides-returns-clause-jerk-goal, checked-serves_sides-returns-clause-plain-goal
+from Rattle.motion.specs.Lemmas.Floats use negated
+from Rattle.motion.crate.proofs.Serving use both-stand, Both-stand, missing-in, Placed, speed-stands, there-in
+from Rattle.motion.crate.proofs.Sizing use Eightfold, eightfold, not-both, zero-is
+from Rattle.motion.crate.proofs.Smoothing use minus
+from Rattle.motion.crate.proofs.Reaching use greater
+from Rattle.motion.crate.proofs.Wider use from-T, none-inf, is-true, lifted-by, quotient-most, two-good, two-is, W, size-of
+from RattleFloats.Proofs.ErrorFree use Good
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.proofs.Units use endless-is
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Kinds use word-is
+from Rattle.fast.specs.PlainSided use other-limit
+from Rattle.motion.specs.Seen use Allowed, Does, If, Modest, Reaches, Speed-close, Speed-free, Stands, Tight, wide, downs, Instead-one, larger-of, Reached-plain, Rate-raised-up, Speed-raised-up, Shrinks, Shrunk-jerk, Shrunk-plain
+from Rattle.motion.types use input-Limits
+from native.Rat use mul-inv, stable, total
+use reals.Rational.Rat as Q
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use ≤_dec, ℚ_algebra
+from Rattle.fast.specs.Lemmas.Floats use added, divided, doubled, eta, multiplied, plain, product, sizes, times, triangle, u
+from Rattle.pairs.specs use part, power
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, computes, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true, not
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+pub twice : (x : Float) → neg (neg x) ≡ x
+twice (fin s m e) = ap (λ s. fin s m e) (flip s)
+  where
+    flip : (s : Bool) → not (not s) ≡ s
+    flip true = refl
+    flip false = refl
+twice (inf true) = refl
+twice (inf false) = refl
+twice (nan true q p) = refl
+twice (nan false q p) = refl
+
+-- A limit in units is no zero, so its opposite is a lower limit.
+pub no-zero : (y : Float) → T (F.fits binary64 y) → Limit y ⊎ (y ≡ inf false) → F.eq (neg y) (of_bits binary64 0) ≡ false
+no-zero y fits (inl L) = elim (which (F.eq (neg y) (of_bits binary64 0))) [ | inr h ↦ h | inl e ↦ absurd (
+    let same = (eq_iff (neg y) (of_bits binary64 0) (negated y (L.0, fits)).0.0 tt).0 (is-true e) in
+    nothing (lin (L.1 & minus y fits & same & zero-is) (reify atom) unfold follows in tt)) ]
+  where
+    nothing : nat 1 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+no-zero y fits (inr e) = ap (λ y. F.eq (neg y) (of_bits binary64 0)) e
+
+pub down-is : (y high : Float) → T (F.fits binary64 y) → Limit y ⊎ (y ≡ inf false) → other-limit (neg y) high ≡ y
+down-is y high fits of = ap (λ b. cond b high (neg (neg y))) (no-zero y fits of) ∙ twice y
+
+still-one : (c : ℚ) (x y : Float) → Shrinks c x y → Allowed y
+still-one c x y (inl (_, L, _)) = inl L
+still-one c x y (inr (e, _)) = inr e
+
+pub checked-shrunk_sides-returns-clause-jerk {𝓁} : checked-shrunk_sides-returns-clause-jerk-goal {𝓁}
+checked-shrunk_sides-returns-clause-jerk known k halved ((V, A), (V', A')) some =
+    let (v, a, j) = known.shrunk-l.ensures.jerk k halved V A some in
+    let (v', a', _) = known.shrunk-low.ensures.jerk k halved (subst Allowed (sym known.below.ensures.value) V') (subst Allowed (sym known.below-2.ensures.value) A') some in
+    ((v, a, j),
+     (subst₂ (Shrinks _) known.below.ensures.value (sym (down-is _ _ known.shrunk-low.range-v_max.0 (still-one _ _ _ v'))) v', subst₂ (Shrinks _) known.below-2.ensures.value (sym (down-is _ _ known.shrunk-low.range-a_max.0 (still-one _ _ _ a'))) a', j))
+
+pub checked-shrunk_sides-returns-clause-plain {𝓁} : checked-shrunk_sides-returns-clause-plain-goal {𝓁}
+checked-shrunk_sides-returns-clause-plain known k halved ((V, A), (V', A')) none =
+    let (v, a, j) = known.shrunk-l.ensures.plain k halved V A none in
+    let (v', a', _) = known.shrunk-low.ensures.plain k halved (subst Allowed (sym known.below.ensures.value) V') (subst Allowed (sym known.below-2.ensures.value) A') none in
+    ((v, a, j),
+     (subst₂ (Shrinks _) known.below.ensures.value (sym (down-is _ _ known.shrunk-low.range-v_max.0 (still-one _ _ _ v'))) v', subst₂ (Shrinks _) known.below-2.ensures.value (sym (down-is _ _ known.shrunk-low.range-a_max.0 (still-one _ _ _ a'))) a', j))
+
+pub checked-shrunk_sides-returns-clause-two {𝓁} : checked-shrunk_sides-returns-clause-two-goal {𝓁}
+checked-shrunk_sides-returns-clause-two known k halved (_, (V', A')) =
+    let W = subst Allowed (sym known.below.ensures.value) V' in
+    let B = subst Allowed (sym known.below-2.ensures.value) A' in
+    elim (which (eqb (to_bits known.args.given.now.j_max) infinity)) [
+      | inl none ↦
+        let it = known.shrunk-low.ensures.plain k halved W B (endless-is _ known.ranges.given-j_max.0 (word-is _ _ none)) in
+        (no-zero _ known.shrunk-low.range-v_max.0 (still-one _ _ _ it.0), no-zero _ known.shrunk-low.range-a_max.0 (still-one _ _ _ it.1))
+      | inr some ↦
+        let it = known.shrunk-low.ensures.jerk k halved W B (λ e. false≢true (sym some ∙ ap (λ j. eqb (to_bits j) infinity) e)) in
+        (no-zero _ known.shrunk-low.range-v_max.0 (still-one _ _ _ it.0), no-zero _ known.shrunk-low.range-a_max.0 (still-one _ _ _ it.1))
+    ]
+
+-- ---- What stands in
+
+pub checked-stands-returns {𝓁} : checked-stands-returns-goal {𝓁}
+unfolding Placed
+checked-stands-returns k V = elim k.if-missing.branch [
+    | inl w ↦ missing-in _ _ k.ranges.x.0 (k.missing.ensures.value w.if-missing.is) (subst Limit (sym w.value-is) (w.instead.ensures.value V).0)
+    | inr w ↦ there-in _ _ V (k.missing.ensures.back w.if-missing.is) w.value-is
+  ]
+
+pub checked-given_sides-returns {𝓁} : checked-given_sides-returns-goal {𝓁}
+checked-given_sides-returns k ((V, A), (V', A')) =
+    (k.stands.ensures.value V, k.stands-2.ensures.value A,
+     subst₂ Instead-one k.below.ensures.value (sym (twice k.stands-3.result)) (k.stands-3.ensures.value (subst Allowed (sym k.below.ensures.value) V')),
+     subst₂ Instead-one k.below-2.ensures.value (sym (twice k.stands-4.result)) (k.stands-4.ensures.value (subst Allowed (sym k.below-2.ensures.value) A')), refl)
+
+pub checked-given_sides-returns-clause-two {𝓁} : checked-given_sides-returns-clause-two-goal {𝓁}
+checked-given_sides-returns-clause-two k (_, (V', _)) =
+    no-zero _ k.stands-3.range.0 (inl (k.stands-3.ensures.value (subst Allowed (sym k.below.ensures.value) V')).1)
+
+-- ---- The larger one of the limits of both directions
+
+above : (x y : Float) → IsFinite x → IsFinite y → (val y ≤ val x → ⊥) → lt x y ≡ true
+above x y X Y less = from-T _ ((lt_iff x y X Y).1 less)
+
+not-above : (x y : Float) → IsFinite x → IsFinite y → val y ≤ val x → lt x y ≡ false
+not-above x y X Y more = elim (which (lt x y)) [ | inl h ↦ absurd ((lt_iff x y X Y).0 (is-true h) more) | inr h ↦ h ]
+
+endless-above : (x : Float) → IsFinite x → lt x (inf false) ≡ true
+endless-above (fin _ _ _) _ = refl
+endless-above (inf _) X = absurd X
+endless-above (nan _ _ _) X = absurd X
+
+none-above : (x : Float) → lt (inf false) x ≡ false
+none-above (fin _ _ _) = refl
+none-above (inf true) = refl
+none-above (inf false) = refl
+none-above (nan _ _ _) = refl
+
+first-of : (x y : Float) → lt x y ≡ false → larger-of x y ≡ x
+first-of x y h = ap (λ b. cond b y x) h
+
+second-of : (x y : Float) → lt x y ≡ true → larger-of x y ≡ y
+second-of x y h = ap (λ b. cond b y x) h
+
+pub endless-first : (x y : Float) → x ≡ inf false → larger-of x y ≡ inf false
+endless-first x y e = first-of x y (ap (λ x. lt x y) e ∙ none-above y) ∙ e
+
+pub endless-second : (x y : Float) → Allowed x → y ≡ inf false → larger-of x y ≡ inf false
+endless-second x y (inl X) e = second-of x y (ap (lt x) e ∙ endless-above x X.0) ∙ e
+endless-second x y (inr e') e = endless-first x y e'
+
+pub larger-shrinks : (c : ℚ) (x x' y y' : Float) → nat 1 ≤ c → Shrinks c x y → Shrinks c x' y' → Shrinks c (larger-of x x') (larger-of y y')
+larger-shrinks c x x' y y' c1 (inl (X, Y, e)) (inl (X', Y', e')) = elim (which (lt x x')) [
+    | inl h ↦
+      let less = (lt_iff x x' X X').0 (is-true h) in
+      let up = above y y' Y.0 Y'.0 (λ back. less (lin (total _ _ less ✕ c1 & back & e & e') (reify atom) unfold follows in tt)) in
+      subst₂ (Shrinks c) (sym (second-of x x' h)) (sym (second-of y y' up)) (inl (X', Y', e'))
+    | inr h ↦
+      let more : val x' ≤ val x = stable _ _ (λ far. false≢true (sym h ∙ above x x' X X' far)) in
+      let down = not-above y y' Y.0 Y'.0 (lin (more ✕ c1 & more & e & e') (reify atom) unfold follows in tt) in
+      subst₂ (Shrinks c) (sym (first-of x x' h)) (sym (first-of y y' down)) (inl (X, Y, e))
+  ]
+larger-shrinks c x x' y y' c1 (inl (X, Y, e)) (inr (gone, why)) =
+    subst₂ (Shrinks c) (sym (second-of x x' (elim why [
+      | inl none ↦ ap (lt x) none ∙ endless-above x X
+      | inr (X', far) ↦ above x x' X X' (λ back. Y.2 (lin (back ✕ c1 & back & far & e) (reify atom) unfold follows in tt))
+    ]))) (sym (second-of y y' (ap (lt y) gone ∙ endless-above y Y.0))) (inr (gone, why))
+larger-shrinks c x x' y y' c1 (inr (gone, why)) (inl (X', Y', e')) =
+    subst₂ (Shrinks c) (sym (first-of x x' (elim why [
+      | inl none ↦ ap (λ x. lt x x') none ∙ none-above x'
+      | inr (X, far) ↦ not-above x x' X X' (stable _ _ (λ up. Y'.2 (lin (total _ _ up ✕ c1 & total _ _ up & far & e') (reify atom) unfold follows in tt)))
+    ]))) (sym (first-of y y' (ap (λ y. lt y y') gone ∙ none-above y'))) (inr (gone, why))
+larger-shrinks c x x' y y' c1 (inr (gone, why)) (inr (gone', why')) =
+    subst (Shrinks c (larger-of x x')) (sym (first-of y y' (ap (λ y. lt y y') gone ∙ none-above y'))) (elim (greater x x' (larger-of x x') refl) [
+      | inl is ↦ subst (λ z. Shrinks c z y) (sym is) (inr (gone, why))
+      | inr is ↦ subst (λ z. Shrinks c z y) (sym is) (inr (gone, why'))
+    ])
+
+-- A float with the value of a limit is one.
+down-limit : (x y : Float) → Limit x → val y ≡ val x → Limit y
+down-limit x (fin s m e) X same = (tt, lin (X.1 & same) (reify atom) unfold follows in tt, λ far. X.2 (lin (far & same) (reify atom) unfold follows in tt))
+down-limit x (inf s) X same = absurd (nothing (lin (X.1 & sym same ∙ none-inf s) (reify atom) unfold follows in tt))
+  where
+    nothing : nat 1 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+down-limit x (nan a b c) X same = absurd (nothing (lin (X.1 & sym same ∙ none) (reify atom) unfold follows in tt))
+  where
+    none : val (nan a b c) ≡ 𝟘
+    none = unfold val in refl
+    nothing : nat 1 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+
+same-larger : (x y : Float) → Limit x → val y ≡ val x → larger-of x y ≡ x
+same-larger x y X same = first-of x y (not-above x y X.0 (down-limit x y X same).0 (lin same (reify atom) unfold follows in tt))
+
+pub checked-reached_sides-returns-clause-plain {𝓁} : checked-reached_sides-returns-clause-plain-goal {𝓁}
+checked-reached_sides-returns-clause-plain k U W none A same T1 most =
+    let l = k.args.l.now in
+    let v-is : k.most.result ≡ larger-of l.v_max (downs l).v_max = k.most.ensures.value ∙ ap (larger-of l.v_max) k.below.ensures.value in
+    let a-is : k.most-2.result ≡ larger-of l.a_max (downs l).a_max = k.most-2.ensures.value ∙ ap (larger-of l.a_max) k.below-2.ensures.value in
+    subst₂ (λ v a. Reached-plain k.args.start.now k.args.target.now (record { v_max = v; a_max = a; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; }) k.args.t k.reached.result) v-is a-is
+      (k.reached.ensures.plain U W none (subst Limit (sym (a-is ∙ same-larger l.a_max (downs l).a_max A same)) A) T1 most)
+
+-- ---- Whether they do
+
+pub checked-serves_sides-returns-clause-jerk {𝓁} : checked-serves_sides-returns-clause-jerk-goal {𝓁}
+checked-serves_sides-returns-clause-jerk k r g h r1 (SV, SA, SJ) (SV', SA', _) J allowed ends time ((v-is, LV), (a-is, LA), (v-is', LV'), (a-is', LA'), j-is) near =
+    let s = k.args.start.now in
+    let e = k.args.target.now in
+    let l = k.args.l.now in
+    let d = downs l in
+    let used = k.args.used.now in
+    let t = k.args.t in
+    let (T8, T') = eightfold t k.mul.result k.ranges.t.0 (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) k.mul.ensures.value in
+    let T1 : Modest t = (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) in
+    let one = k.reached_sides-a.ensures.jerk ends J allowed T1 (lin time.2 (reify atom) unfold follows in tt) in
+    let eight = k.reached_sides-a-2.ensures.jerk ends J allowed T8 (lin (T'.3 & T'.1) (reify atom) unfold follows in tt) in
+    let does : k.after-if-does.fits ≡ true → (Does l.a_max used.a_max k.reached_sides-a.result.0 × Does l.v_max used.v_max k.reached_sides-a.result.1)
+              × (Does d.a_max (neg used.a_min) k.reached_sides-a.result.0 × Does d.v_max (neg used.v_min) k.reached_sides-a.result.1) = λ on.
+          elim k.after-if-does.branch [
+            | inl w ↦ ((k.does.ensures.value w.if-does.is LA.0 one.4, w.does-then-does-2.ensures.value w.if-does-then-does-2.is LV.0 one.6.4),
+                       (subst (λ x. Does x (neg used.a_min) k.reached_sides-a.result.0) k.below-2.ensures.value (w.does-then-does.ensures.value w.if-does-then-does.is LA'.0 one.4),
+                        subst (λ x. Does x (neg used.v_min) k.reached_sides-a.result.1) k.below.ensures.value (w.does-then-does-3.ensures.value w.if-does-then-does-3.is LV'.0 one.6.4)))
+            | inr w ↦ absurd (false≢true (sym w.fits-is ∙ on))
+          ] in
+    let tight : ((l.a_max ≡ inf false → Tight used.a_max k.reached_sides-a-2.result.0) × (l.v_max ≡ inf false → Tight used.v_max k.reached_sides-a-2.result.1))
+              × ((d.a_max ≡ inf false → Tight (neg used.a_min) k.reached_sides-a-2.result.0) × (d.v_max ≡ inf false → Tight (neg used.v_min) k.reached_sides-a-2.result.1)) =
+          elim k.after-if-not-loose.branch [
+            | inl w ↦ (((λ none. k.loose.ensures.value w.if-not-loose.is none LA.0 eight.4),
+                        (λ none. w.loose-then-not-loose-2.ensures.value w.if-not-loose-then-not-loose-2.is none LV.0 eight.6.4)),
+                       ((λ none. w.loose-then-not-loose.ensures.value w.if-not-loose-then-not-loose.is (k.below-2.ensures.value ∙ none) LA'.0 eight.4),
+                        (λ none. w.loose-then-not-loose-3.ensures.value w.if-not-loose-then-not-loose-3.is (k.below.ensures.value ∙ none) LV'.0 eight.6.4)))
+            | inr w ↦ absurd (false≢true (sym w.near-is ∙ near))
+          ] in
+    let ((V, A), (V', A')) = allowed in
+    let WV = larger-shrinks (r * r) _ _ _ _ (lin (r1 ✕ r1 & r1) (reify atom) unfold follows in tt) SV SV' in
+    let WA = larger-shrinks r _ _ _ _ r1 SA SA' in
+    let w : input-Limits = record { v_max = larger-of g.v_max h.v_max; a_max = larger-of g.a_max h.a_max; j_max = g.j_max; v_min = g.v_min; a_min = g.a_min; } in
+    let up = subst (Both-stand k.after-if-does.fits w g.v_max g.a_max r s e (val t) used.v_max used.a_max) SJ
+       (both-stand k.after-if-does.fits w (wide l) g.v_max g.a_max l.v_max l.a_max r s e t k.mul.result _ _ WV WA SV SA (endless-first _ _) (endless-first _ _) J ends T' v-is a-is LV LA
+          k.reached_sides-a.result k.reached_sides-a-2.result one eight (λ on. (does on).0) tight.0.0 tight.0.1) in
+    let down = subst (Both-stand k.after-if-does.fits w h.v_max h.a_max r s e (val t) (neg used.v_min) (neg used.a_min)) SJ
+       (both-stand k.after-if-does.fits w (wide l) h.v_max h.a_max d.v_max d.a_max r s e t k.mul.result _ _ WV WA SV' SA' (endless-second _ _ V) (endless-second _ _ A) J ends T' v-is' a-is' LV' LA'
+          k.reached_sides-a.result k.reached_sides-a-2.result one eight (λ on. (does on).1) tight.1.0 tight.1.1) in
+    (j-is ∙ SJ, up.0, down.0, up.1, down.1)
+
+pub checked-serves_sides-returns-clause-plain {𝓁} : checked-serves_sides-returns-clause-plain-goal {𝓁}
+checked-serves_sides-returns-clause-plain k r g h r1 (SV, _, _) (SV', _, _) none A same allowed U W time ((v-is, LV), (a-is, LA), (v-is', LV'), (a-is', LA'), j-is) near =
+    let s = k.args.start.now in
+    let e = k.args.target.now in
+    let l = k.args.l.now in
+    let d = downs l in
+    let used = k.args.used.now in
+    let t = k.args.t in
+    let (T8, T') = eightfold t k.mul.result k.ranges.t.0 (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) k.mul.ensures.value in
+    let T1 : Modest t = (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) in
+    let D : IsFinite d.a_max = (down-limit l.a_max d.a_max A same).0 in
+    let rate-is : larger-of l.a_max d.a_max ≡ l.a_max = same-larger l.a_max d.a_max A same in
+    let (rate1, (_, _, (r1, R1, less, _, M1))) = k.reached_sides-a.ensures.plain U W none A same T1 (lin time.2 (reify atom) unfold follows in tt) in
+    let (rate8, (turn, turned, (r8, R8, _, far, M8))) = k.reached_sides-a-2.ensures.plain U W none A same T8 (lin (T'.3 & T'.1) (reify atom) unfold follows in tt) in
+    let its : (x y : Float) → IsFinite x → ((IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false)) → val y ≡ val x = λ x y X of.
+          elim of [ | inl (_, e) ↦ ap val e | inr e ↦ absurd (not-both x X e) ] in
+    let stand : (gv lv y : Float) → Shrinks r gv lv → ((IsFinite lv × (y ≡ lv)) ⊎ (lv ≡ inf false)) → Limit y
+              → (k.after-if-does.fits ≡ true → Does lv y k.reached_sides-a.result.1) → (lv ≡ inf false → Tight y k.reached_sides-a-2.result.1)
+              → Stands gv r y (If k.after-if-does.fits (Speed-free (val s.v) (val e.v) (val t) (λ g. g ≡ val l.a_max))) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) (val t) (λ g. g ≡ val l.a_max)) =
+          λ gv lv y S y-is L does tight. speed-stands k.after-if-does.fits gv lv y r l.a_max r1 k.reached_sides-a.result.1 r8 k.reached_sides-a-2.result.1 turn s e t k.mul.result S y-is L A T'
+            (subst (λ g. Reaches s.v e.v g t r1) (rate1 ∙ rate-is) R1) less (subst (λ g. Reaches s.v e.v g k.mul.result r8) (rate8 ∙ rate-is) R8) far turned does tight in
+    (j-is ∙ none, its _ _ D a-is' ∙ same ∙ sym (its _ _ A.0 a-is), its _ _ A.0 a-is,
+     stand g.v_max l.v_max used.v_max SV v-is LV
+       (λ on. elim k.after-if-does.branch [
+         | inl w ↦ w.does-then-does-2.ensures.value w.if-does-then-does-2.is LV.0 M1
+         | inr w ↦ absurd (false≢true (sym w.fits-is ∙ on))
+       ])
+       (λ none. elim k.after-if-not-loose.branch [
+         | inl w ↦ w.loose-then-not-loose-2.ensures.value w.if-not-loose-then-not-loose-2.is none LV.0 M8
+         | inr w ↦ absurd (false≢true (sym w.near-is ∙ near))
+       ]),
+     stand h.v_max d.v_max (neg used.v_min) SV' v-is' LV'
+       (λ on. elim k.after-if-does.branch [
+         | inl w ↦ subst (λ x. Does x (neg used.v_min) k.reached_sides-a.result.1) k.below.ensures.value (w.does-then-does-3.ensures.value w.if-does-then-does-3.is LV'.0 M1)
+         | inr w ↦ absurd (false≢true (sym w.fits-is ∙ on))
+       ])
+       (λ none. elim k.after-if-not-loose.branch [
+         | inl w ↦ w.loose-then-not-loose-3.ensures.value w.if-not-loose-then-not-loose-3.is (k.below.ensures.value ∙ none) LV'.0 M8
+         | inr w ↦ absurd (false≢true (sym w.near-is ∙ near))
+       ]))

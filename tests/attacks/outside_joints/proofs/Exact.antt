@@ -13,12 +13,12 @@ from Rattle.fast.types use one_check-Limits, one_check-State, pace-Pace, plain-J
 from Rattle.group_motion.specs use Arranged-as, Together-as
 from Rattle.motion.specs.Sides use sided
 from RattleFloats.Ieee use inf
-from Rattle.group_motion.specs.Seen use fall-of, Given-jerk-sided, Given-plain-sided, lower-of, Asks, Beats, Sees, Soonest, Spoken, Unsolved, Used, firsts, plainly, planned, seconds
+from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, lower-of, Asks, Beats, Sees, Soonest, Spoken, Unsolved, Used, firsts, plainly, planned, seconds
 from Rattle.group_motion.types use group-Pace, group-Plan
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.types use joints-Fault, joints-Joint, Shared
 from Rattle.joint_modes.specs.Lemmas.Lists use some-at, some-inside
-from Rattle.motion.specs.Seen use Given-jerk, Given-plain, Holding, Reads, Sees-jerk, Sees-plain, Sided-raised, rate, speed, top
+from Rattle.motion.specs.Seen use Given-jerk, Given-plain, Given-plain-sides, Holding, Reads, Sees-jerk, Sees-plain, Sided-raised, rate, speed, top
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity
 from Rattle.pairs.specs use Pair
 from RattleFloats.Ieee use Float
@@ -44,7 +44,7 @@ still-reads c y x zero (_, inr (_, none)) = none
 -- The planner sees no motion at the start of a joint at rest.
 unmoved : (full : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → val i.current.v ≡ 𝟘 → val i.current.a ≡ 𝟘 → Sees full i r t x
     → ¬ (Moves x.limits x.current.v x.current.a)
-unmoved full i r t x v a (_, _, (l, held, sees, given)) = at (plainly i) sees (λ e. none-of (plainly i) (sided i) e given)
+unmoved full i r t x v a (_, _, (l, held, sees)) = at (plainly i) sees
   where
     jerk : (l m : one_check-Limits) (s : one_check-State) → (Holding i s l m ⊎ ((sided i ≡ true) × Sided-raised s l m)) → m.j_max ≡ l.j_max
     jerk l m s (inl (inl same)) = ap (λ l. l.j_max) same
@@ -53,21 +53,19 @@ unmoved full i r t x v a (_, _, (l, held, sees, given)) = at (plainly i) sees (�
     speeds : (c : input-Control) → val (speed c i.current) ≡ 𝟘
     speeds Position = v
     speeds Velocity = a
-    none-of : (b d : Bool) → b ≡ true
-        → cond d
-            (cond b (Given-plain-sided full (top i.control i.limits) (lower-of i.control i.limits) (rate i.control i.limits) (fall-of i.control i.limits) r x.current x.target t l)
-              (Given-jerk-sided full i.limits r x.current x.target t l))
-            (cond b (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l))
+    none-of : (d : Bool)
+        → cond d (Given-plain-sides full (top i.control i.limits) (lower-of i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l)
+            (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l)
         → l.j_max ≡ inf false
-    none-of true true _ given = given.0
-    none-of true false _ given = given.0
-    none-of false d e _ = absurd (false≢true e)
-    at : (b : Bool) → cond b (Sees-plain i r (nat 1) x.current x.target) (Sees-jerk i r x.current x.target) → (b ≡ true → l.j_max ≡ inf false)
+    none-of true given = given.0
+    none-of false given = given.0
+    at : (b : Bool)
+        → cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
         → ¬ (Moves x.limits x.current.v x.current.a)
-    at true (_, _, reads, _, _) _ (inl moves) = moves (still-reads _ _ _ (speeds i.control) reads)
-    at true _ given (inr (jerky, _)) = jerky (jerk l x.limits x.current held ∙ given refl)
-    at false (_, _, reads, _, _, _) _ (inl moves) = moves (still-reads _ _ _ v reads)
-    at false (_, _, _, _, reads, _) _ (inr (_, moves)) = moves (still-reads _ _ _ a reads)
+    at true ((_, _, reads, _, _), _) (inl moves) = moves (still-reads _ _ _ (speeds i.control) reads)
+    at true (_, given) (inr (jerky, _)) = jerky (jerk l x.limits x.current held ∙ none-of (sided i) given)
+    at false ((_, _, reads, _, _, _), _) (inl moves) = moves (still-reads _ _ _ v reads)
+    at false ((_, _, _, _, reads, _), _) (inr (_, moves)) = moves (still-reads _ _ _ a reads)
 
 not-under-way : (whole : ℕ → Bool) (i : input-Input) (w : Pair) (r t : ℚ) (xs : List plain-Joint) (ws : List Pair) → val i.current.v ≡ 𝟘 → val i.current.a ≡ 𝟘
     → Asks whole [ (i, w) ] r t xs ws → ¬ (Under-way xs)

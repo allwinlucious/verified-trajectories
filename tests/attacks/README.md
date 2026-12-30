@@ -90,7 +90,8 @@ On `plan_joints` no such program was found: [joint_modes](joint_modes/src/lib.rt
 
 Two folders were written with their contracts, not after them. [late](late/src/lib.rt) is in the table. [reasons](reasons/src/lib.rt) holds wrong answers to the questions
 why an input is refused, what the jerk is at a time and how long each joint needs alone. They never met a published
-contract, and it is proved that none of them can meet the present ones where it differs from the library.
+contract, and it is proved that a wrong reason or jerk cannot meet the present ones. A time alone is one that `plan` may give, so what refuses a
+wrong one is the contract of `plan`.
 
 Most rows have one cause in common: an end error was allowed relative to the limits, to the longest joint, to an acceleration that hardly lasts or as a fixed length, so
 a small move could be left out. The new clauses measure it by the move itself, or fix the answer word by word.

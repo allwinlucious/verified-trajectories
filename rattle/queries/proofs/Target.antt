@@ -14,9 +14,10 @@ from Rattle.joint_modes.types use IfNecessary, Independent, Line, Off, Own, Shar
 from Rattle.motion.specs use Scale, Size, Zero, a-start, a-target, displacement, p-start, p-target, v-start, v-target
 use Rattle.motion.specs as P
 use Rattle.motion.specs.Answer as R
-from Rattle.motion.specs.Seen use Ramp-words, Plainly
-from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Seen use Plainly
 from Rattle.motion.specs.Apart use Found-sides, Sided
+from Rattle.motion.specs.Seen use Ramp-words
+from Rattle.motion.specs.Sides use sided
 from Rattle.motion.specs.Special use Going, Held, Leapt, Opened, Placed-at, Ramped, bent, steady-on
 use Rattle.motion.specs.Special as Z
 from Rattle.motion.specs.Rules use unlimited
@@ -314,21 +315,17 @@ found-not Position false i tr sl con (_, _, _, _, _, _, _, _, _, _, (_, _, _, _,
 found-not Position true i tr sl con h asked = plainly-not i tr sl h asked
 found-not Velocity b i tr sl con h asked = plainly-not i tr sl h asked
 
-sided-not : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → Found-sides c i tr → Asked-of tr → ⊥
-sided-not Position i tr con (_, _, _, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) asked = neither tr 3 words.0 refl refl refl asked
-sided-not Velocity i tr con (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, _, words)) asked =
-    neither tr 1 (ramp i.control con words) refl refl refl asked
-  where
-    ramp : {down : Bool} (c : input-Control) → c ≡ Velocity → Ramp-words c i w w0 w1 w2 tr down → tr.row ≡ 1
-    ramp Velocity e h = h.0
-    ramp Position e h = absurd (true≢false (ap (λ c. elim c [ Position ↦ true | Velocity ↦ false ]) e))
+found-sides-not : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → Found-sides c i tr → Asked-of tr → ⊥
+found-sides-not Position i tr con (_, _, _, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) asked = neither tr 3 words.0 refl refl refl asked
+found-sides-not Velocity i tr con (_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, _, words)) asked =
+    neither tr 1 (subst (λ c. Ramp-words c i w w0 w1 w2 tr q.down) con words).0 refl refl refl asked
 
 abbrev Small : sample-Trajectory → Type 0
 Small tr = (tr.v0 < 2 ^ 64) × (tr.a0 < 2 ^ 64) × (tr.lim < 2 ^ 64)
 
 planned-near : (i : input-Input) (tr : sample-Trajectory) → Small tr → R.Planned i (Ok tr) → Asked-of tr → Near tr
 planned-near i tr (sv, sa, sl) h asked = elim (which (sided i)) [
-  | inl uneven ↦ absurd (sided-not i.control i tr refl (subst (λ b. cond b (Sided i (Ok tr)) (R.Planned-even i (Ok tr))) uneven h).1 asked)
+  | inl uneven ↦ absurd (found-sides-not i.control i tr refl (subst (λ b. cond b (Sided i (Ok tr)) (R.Planned-even i (Ok tr))) uneven h).1 asked)
   | inr even ↦
     let h = subst (λ b. cond b (Sided i (Ok tr)) (R.Planned-even i (Ok tr))) even h in
     elim (which (R.special i)) [

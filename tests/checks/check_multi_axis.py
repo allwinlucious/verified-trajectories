@@ -1,87 +1,22 @@
-"""Cases and an exact checker for rattle/multi_axis (docs/math.md, chapter 6).
-
-    python tests/checks/check_multi_axis.py cases [N] > build/multi_axis.txt
-    python tests/checks/check_multi_axis.py check build/multi_axis.txt build/multi_axis.out
+"""An exact judge of joints that move together from rest to rest (docs/math.md, chapter 6).
 
 Every number of an answer is read as the binary64 value it prints and compared as an exact fraction. The
-one-axis optimum comes from the same exact comparison that checks rattle/position_jerk.
+one-axis optimum comes from the same exact comparison that checks a single joint.
 
 A case is `id together|straight n` and for each axis `distance v_max a_max j_max`. The answer is `id ok n` and for each
 axis `r h c k`, the phases r h r c r h r with the jerks k 0 -k 0 -k 0 k, or `id ErrorInvalidInput 0` or
 `id ErrorTrajectoryDuration 0`.
 """
 import math
-import random
-import sys
 from fractions import Fraction as Q
 
-import rowcheck
 from common import INVALID, TOO_LONG, U, compare_position_jerk_time, require
 
-MODES = ("together", "straight")
 L_LO, L_HI = 1e-6, 1e9
 T_HI = Q(7000)
 ETA = Q(1, 2**1070)
 SPECK = Q(1, 2**1035)
 FACTOR = 1 + 20 * U
-
-
-def cases(n=4000, seed=1):
-    """(mode, [(distance, v_max, a_max, j_max), ...]) pairs: ordinary moves, edges and errors."""
-    rng = random.Random(seed)
-    log = lambda lo, hi: 10.0 ** rng.uniform(lo, hi)
-    out = []
-
-    def axis(kind):
-        sign = rng.choice((-1.0, 1.0))
-        if kind == "ordinary":
-            return (sign * log(-3, 1.5), log(-1, 1.5), log(-1, 2), log(0, 3))
-        if kind == "wide":
-            return (sign * log(-12, 6), log(-6, 8.9), log(-6, 8.9), log(-6, 8.9))
-        if kind == "slow":
-            return (sign * log(2, 5), log(-2, 0), log(-2, 0), log(-2, 0))
-        require(kind == "still", f"unknown kind {kind}")
-        return (rng.choice((0.0, -0.0)), log(-1, 1), log(-1, 1), log(0, 2))
-
-    fixed = [
-        [],
-        [(0.0, 1.0, 1.0, 1.0)],
-        [(0.0, 1.0, 1.0, 1.0)] * 3,
-        [(1.0, 1.0, 1.0, 1.0)],
-        [(1.0, 1.0, 1.0, 1.0), (-1.0, 1.0, 1.0, 1.0)],
-        [(1.0, 1.0, 1.0, 1.0), (5e-324, 1.0, 1.0, 1.0)],
-        [(1e-12, 1.0, 1.0, 1.0), (3e-12, 2.0, 2.0, 2.0)],
-        [(1e-8, 1.0, 1.0, 1.0)],
-        [(6e12, 9.9e8, 9.9e8, 9.9e8), (0.02, 1.0, 1.0, 1.0)],
-        [(1.0, L_LO, 1.0, 1.0), (1.0, 1.0, 1.0, 1.0)],
-        [(6999.0, 1.0, 1e3, 1e6), (1.0, 1.0, 1.0, 1.0)],
-        [(7001.0, 1.0, 1e3, 1e6), (1.0, 1.0, 1.0, 1.0)],
-        [(1.0, 1.0, 1.0, L_LO), (1.0, 1.0, 1.0, 1.0)],
-        [(1e300, 1e8, 1e8, 1e8)],
-        [(1.0, 0.0, 1.0, 1.0)],
-        [(1.0, 1.0, L_HI, 1.0)],
-        [(1.0, 1.0, 1.0, math.nextafter(L_LO, 0.0))],
-        [(math.nan, 1.0, 1.0, 1.0)],
-        [(math.inf, 1.0, 1.0, 1.0)],
-        [(1e300, 1.0, 1.0, 1.0), (1.0, -1.0, 1.0, 1.0)],
-    ]
-    # Far more axes than the random moves below have: the program that reads them is outside the contracts.
-    fixed += [[((-1) ** i * (1 + i % 97) / 8, 1.0 + i % 5, 1.0 + i % 3, 1.0 + i % 11) for i in range(count)]
-              for count in (200, 1000)]
-    for axes in fixed:
-        out += [(mode, axes) for mode in MODES]
-    for _ in range(n):
-        count = rng.choice((1, 2, 2, 3, 6, 7, 29, 30, 32))
-        family = rng.choice(("ordinary",) * 6 + ("wide", "slow"))
-        axes = [axis("still" if rng.random() < 0.08 else family) for _ in range(count)]
-        out.append((rng.choice(MODES), axes))
-    return out
-
-
-def write_cases(items, stream):
-    for index, (mode, axes) in enumerate(items):
-        numbers = " ".join(repr(value) for axis in axes for value in axis)
-        stream.write(f"m{index} {mode} {len(axes)} {numbers}".rstrip() + "\n")
 
 
 def valid_axis(axis):
@@ -175,28 +110,3 @@ def check_line(mode, axes, tokens):
     profiles = [tuple(map(float, numbers[4 * i:4 * i + 4])) for i in range(count)]
     check_answer(mode, axes, profiles)
     return status
-
-
-def read_case(words):
-    mode, count, *numbers = words
-    require(mode in MODES and len(numbers) == 4 * int(count), "bad case")
-    return mode, [tuple(map(float, numbers[4 * i:4 * i + 4])) for i in range(int(count))]
-
-
-def read_cases(path):
-    out = rowcheck.read_cases(path, read_case)
-    require(bool(out), f"{path}: no cases")
-    return out
-
-
-def check_row(case, tokens):
-    return f"{case[0]:9} {check_line(*case, tokens)}"
-
-
-def check(case_path, result_path):
-    return rowcheck.check(read_cases(case_path), result_path, check_row, width=34)
-
-
-if __name__ == "__main__":
-    rowcheck.command(__doc__, {"cases": (lambda *n: write_cases(cases(*map(int, n)), sys.stdout), 0, 1),
-                               "check": (check, 2, 2)}, asserts=False)

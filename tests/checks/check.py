@@ -1,6 +1,6 @@
-"""One shared checker for the built binaries and for the Ruckig oracle.
+"""One shared checker for rows of exact motions and for the Ruckig oracle.
 
-    python tests/checks/check.py PROGRAM CASES RESULTS [--strict]             # exact binary checker
+    python tests/checks/check.py PROGRAM CASES RESULTS [--strict]             # exact checker of rows
     python tests/checks/check.py PROGRAM CASES RESULTS --oracle [--strict]    # Ruckig comparison
     python tests/checks/check.py selftest PROGRAM                             # reference-math self-test
 
@@ -17,7 +17,7 @@ jerk or acceleration of the first phase is k, and the last fields are the end as
     position_jerk           id ok r h c k x_end v_end a_end     phases r h r c r h r with k 0 -k 0 -k 0 k
     brake                   id ok d1 j1 d2 j2 d3 j3 d4 j4 v_end a_end
     velocity_state          id ok d1 d2 d3 k v_end a_end        phases with k, 0, -k; a row `pstate` ends p_end v_end
-    position_jerk_general   id ok sign p z h k c                rattle/position_jerk_general/src/main.rt
+    position_jerk_general   id ok sign p z h k c                the six numbers of `pjgeneral_phases` in common.py
 
 Where there is no answer the id is followed by the name of the error, or by `none` for a duration that is too short,
 and by zeros in place of the fields.
@@ -126,7 +126,7 @@ def position_result(case, status, fields):
     require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
     if requested:
         require(t == requested, "duration differs from request")
-        # The contract of rattle/position decides D ≤ C exactly.
+        # The contract decides D ≤ C exactly.
         require(d <= room, "accepted a duration that the distance does not fit")
     if d == 0:
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
@@ -370,7 +370,7 @@ def read_velocity_output(path, cases):
             require(status in ("ok", "none", *ERRORS), f"unknown status {status!r}")
             t, a, v_end = numbers(tokens[1:])
             if status == "ok":
-                # The same two binary64 operations as in rattle/velocity/src/main.rt.
+                # The same two binary64 operations as in the program.
                 require(v_end == cases[i][1] + a * t, "incorrect reported endpoint")
             else:
                 require(not any((t, a, v_end)), "nonzero number in a refusal")
@@ -491,7 +491,7 @@ def check_velocity_results(cases, results):
 
 
 def velocity_markdown(name, r, worst_opt, n_cases):
-    lines = [f"# {name} against the contract of rattle/velocity", "", f"{n_cases} cases.", "",
+    lines = [f"# {name} against the contract", "", f"{n_cases} cases.", "",
              "| Guarantee | Checked | Failed |", "|---|---:|---:|"]
     for item in sorted(r.checked):
         lines.append(f"| {item} | {r.checked[item]} | {len(r.failed[item])} |")

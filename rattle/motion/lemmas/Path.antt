@@ -6,11 +6,12 @@ from Prim.Native.Nat use ◌^◌, zero, suc
 from Rattle.motion.specs use
     value, mag, Fits, Phase, State3, Walk, step, passed, enter, advance, sign, phase, initial, walked, after, concluded,
     target, exact, length-of, full, reached, still, velocity_phase, ramp_phase, position_phase, general_phase,
-    symmetric_phase, trapezoid_phase, swept_phase, Toward, infinity, Size, Sampled, Given, Time, Scale, six-jj, Accelerates,
-    Speeds, Unramped, Jerks, Forward, Timely
+    symmetric_phase, trapezoid_phase, swept_phase, Toward, infinity, Size, Sampled, Given, Time, Scale, six-jj,
+    Unramped, Jerks, Forward, Timely
+from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in
 from Rattle.motion.types use sample-Trajectory, input-State
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which, of_path
-pub from Rattle.motion.specs.Lemmas.Rounding use cancel, mag-within, read-word, toward-exact, toward-within, word-bits
+pub from Rattle.motion.specs.Lemmas.Rounding use cancel, float-in, mag-within, read-word, toward-exact, toward-within, word-bits
 from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of
 from Rattle.motion.specs.Lemmas.Words use
     negated, nonneg, mono, strict, zero-word, mag-pos, mag-neg, cleared, either, tiny, tiny-pos, high
@@ -403,32 +404,20 @@ six-jj-pos tr h =
     let six : Q0 ≺ (6 // (2 ^ 0)) = λ back. lin back (reify atom) unfold follows in tt in
     mul-pos _ _ six (mul-pos _ _ h h)
 
--- The acceleration of every sample is within a bound that the exact states keep.
-pub accelerates : (tr : sample-Trajectory) (A : ℚ) → ((t : ℚ) → Q0 ≼ t → Size (exact tr t).0 A) → Accelerates tr A
-accelerates tr A h =
-    (h, λ t out s.
-        let time = s.0 in
+-- The acceleration of every sample is within bounds that the exact states keep, one for each direction.
+pub rates-in : (tr : sample-Trajectory) (l h : ℚ) → Q0 ≼ l → Q0 ≼ h → ((t : ℚ) → Q0 ≼ t → Inside (exact tr t).0 l h) → Rates-in tr l h
+rates-in tr l h l0 h0 on =
+    (on, λ t out s.
         let given = s.2 in
-        let size = h (value (to_bits t)) time.1 in
-        let wa = given.2 in
-        let toward : Toward wa (1 // (2 ^ 0)) (exact tr (value (to_bits t))).0 = given.5 in
-        let fits : Size (exact tr (value (to_bits t))).0 (one ⊠ A) =
-            (lin size.0 (reify atom) unfold follows in tt, lin size.1 (reify atom) unfold follows in tt) in
-        let found = toward-within wa one _ A toward one-pos fits in
-        let word = (read-word wa one _ toward).1 in
-        let bits : to_bits out.a ≡ wa = ap to_bits given.8 ∙ word-bits wa word in
-        subst (λ z. Size z A) (sym (ap value bits)) found)
+        let a = (exact tr (value (to_bits t))).0 in
+        let held = on (value (to_bits t)) s.0.1 in
+        let toward : Toward given.2 (1 // (2 ^ 0)) a = given.5 in
+        float-in out.a given.2 one a l h given.8 toward one-pos l0 h0
+          (lin held.0 (reify atom) unfold follows in tt, lin held.1 (reify atom) unfold follows in tt))
 
-pub speeds : (tr : sample-Trajectory) (V : ℚ)
-    → ((t : ℚ) → Q0 ≼ t → Unramped tr t → Size (exact tr t).1 (value tr.j ⊠ V)) → Speeds tr V
-speeds tr V h =
-    (h, λ t out s still.
-        let time = s.0 in
+pub speeds-in : (tr : sample-Trajectory) (l h : ℚ) → Q0 ≼ l → Q0 ≼ h
+    → ((t : ℚ) → Q0 ≼ t → Unramped tr t → Inside (exact tr t).1 (value tr.j ⊠ l) (value tr.j ⊠ h)) → Speeds-in tr l h
+speeds-in tr l h l0 h0 on =
+    (on, λ t out s still.
         let given = s.2 in
-        let size = h (value (to_bits t)) time.1 still in
-        let wv = given.1 in
-        let toward : Toward wv (value tr.j) (exact tr (value (to_bits t))).1 = given.4 in
-        let found = toward-within wv (value tr.j) _ V toward s.1 size in
-        let word = (read-word wv (value tr.j) _ toward).1 in
-        let bits : to_bits out.v ≡ wv = ap to_bits given.7 ∙ word-bits wv word in
-        subst (λ z. Size z V) (sym (ap value bits)) found)
+        float-in out.v given.1 (value tr.j) (exact tr (value (to_bits t))).1 l h given.7 given.4 s.1 l0 h0 (on (value (to_bits t)) s.0.1 still))

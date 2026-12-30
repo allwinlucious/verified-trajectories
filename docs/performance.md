@@ -163,7 +163,7 @@ Plans that take longer have their times where they are explained: [limits per di
 ### By kind of motion
 
 The library alone, on the motions of [`check_library.py`](../tests/checks/check_library.py) and
-[`range_test.py`](../tests/random/range_test.py), one joint. Each call is repeated 20 times, which is kinder to the caches than the tables
+[`range_test.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/random/range_test.py), one joint. Each call is repeated 20 times, which is kinder to the caches than the tables
 above; median of 7 runs of the mean, with the slowest input at its fastest run:
 
 | Motion | Cases | `plan` [µs] | Slowest `plan` [µs] | `sample` [µs] |
@@ -201,7 +201,7 @@ From Python, `motion.plan` takes 3.14 µs for a move from rest to rest, and `sam
 
 ## Where Ruckig differs from the spec
 
-In a run of 2026-12-24 over the whole input range, on the inputs of `tests/random/range_test.py`, judged by the least time of the specs:
+In a run of 2026-12-24 over the whole input range, on the inputs of [`range_test.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/random/range_test.py), judged by the least time of the specs:
 
 - **No answer.** 10,325 inputs get `ErrorExecutionTimeCalculation` and 125 `ErrorSynchronizationCalculation`. Most have
   magnitudes far from ordinary robotics, but not all: 61 have every nonzero number between `0.001` and `10,000`. Some
@@ -229,10 +229,10 @@ In a run of 2026-12-24 over the whole input range, on the inputs of `tests/rando
 
 ## Known differences that the checks accept
 
-With limits that are infinite or 0 ([`check_unlimited.py`](../tests/checks/check_unlimited.py)), Ruckig's result can miss the target, be an
+With limits that are infinite or 0 ([`check_unlimited.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/checks/check_unlimited.py)), Ruckig's result can miss the target, be an
 error or take longer where the library answers, and can give a motion where the library answers `LimitRange` or `Unbounded`, or
-for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reach the target takes less time than
-the library's by more than `1e-9`, and the check fails if one does.
+for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reached the target took less time than
+the library's by more than `1e-9`.
 
 `tests/checks/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
 the generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations

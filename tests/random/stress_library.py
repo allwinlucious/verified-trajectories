@@ -43,12 +43,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_recovery  # noqa: E402
 import check_unlimited as open_limits  # noqa: E402
 import stress  # noqa: E402
-from common import (EPS, ETA, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
-                    check_optimal, cmp, compare_position_jerk_state_time, compare_position_jerk_time,
-                    compare_position_state_time, compare_ramp_time, compare_velocity_state_time, down,
-                    nearby_room, pjgeneral_bounds, pjgeneral_jumps, pjgeneral_end, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay,
-                    pjgeneral_within, position_state_tolerances, ramp_side, require,
-                    rounded_down_tolerances, up, velocity_state_tolerances)
+from common import (ETA, INVALID, L_LO, T_HI, TOO_LONG, WIDE_L_HI, cmp, compare_position_jerk_state_time, compare_position_state_time,
+                    compare_velocity_state_time, down, pjgeneral_bounds, pjgeneral_jumps,
+                    require, up)
 
 INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
@@ -85,7 +82,7 @@ def exact_float(x):
 def problem(case):
     """(error, row, effective speed limit, effective acceleration limit) that the spec asks for."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
-    bad = (stress.INVALID, None, None, None)
+    bad = (INVALID, None, None, None)
     # A limit that the tolerance raises has to stay in the range that the solvers accept.
     if control == "velocity":
         if not (math.isfinite(p0) and limit(a) and math.isfinite(v0) and math.isfinite(vf)):
@@ -94,7 +91,7 @@ def problem(case):
             if af != 0:
                 return bad
             late = abs(Q(vf) - Q(v0)) > T_HI * Q(a)
-            return (stress.check.TOO_LONG if late else None), "velocity", None, Q(a)
+            return (TOO_LONG if late else None), "velocity", None, Q(a)
         if not (limit(j) and math.isfinite(a0) and math.isfinite(af) and abs(af) <= a
                 and abs(Q(a0)) <= (1 + TAU)*Q(a)):
             return bad
@@ -102,7 +99,7 @@ def problem(case):
         if top >= WIDE_L_HI:
             return bad
         late = compare_velocity_state_time(T_HI, Q(v0), Q(a0), Q(vf), Q(af), top, Q(j)) < 0
-        return (stress.check.TOO_LONG if late else None), "velocity_state", None, top
+        return (TOO_LONG if late else None), "velocity_state", None, top
     if not (all(map(math.isfinite, (p0, pf, v0, vf, af))) and limit(v) and limit(a) and abs(vf) <= v
             and abs(Q(v0)) <= (1 + TAU)*Q(v)):
         return bad
@@ -113,7 +110,7 @@ def problem(case):
         if af != 0:
             return bad
         late = compare_position_state_time(T_HI, d, Q(v0), Q(vf), cap, Q(a)) < 0
-        return (stress.check.TOO_LONG if late else None), "position_state", cap, Q(a)
+        return (TOO_LONG if late else None), "position_state", cap, Q(a)
     if not (limit(j) and math.isfinite(a0) and abs(af) <= a and abs(Q(a0)) <= (1 + TAU)*Q(a)):
         return bad
     top = max(Q(a), abs(Q(a0)))
@@ -125,7 +122,7 @@ def problem(case):
         return bad
     if a0 == af == 0:
         late = compare_position_jerk_state_time(T_HI, d, Q(v0), Q(vf), cap, top, Q(j)) < 0
-        return (stress.check.TOO_LONG if late else None), "position_jerk_general", cap, top
+        return (TOO_LONG if late else None), "position_jerk_general", cap, top
     return "ask", "position_jerk_general", cap, top
 
 
@@ -458,9 +455,9 @@ def least(case):
     if extended(case):
         return open_least(case)
     error, row, cap, top = problem(case)
-    if error == stress.INVALID:
+    if error == INVALID:
         return None
-    if error == stress.check.TOO_LONG:
+    if error == TOO_LONG:
         return INF
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     d, dv = Q(pf) - Q(p0) if control == "position" else None, Q(vf) - Q(v0)
@@ -493,7 +490,7 @@ def open_least(case):
         T = abs(Q(case[4]) - Q(case[1]))/Q(asked[1][6])
         return INF if T > T_HI else T
     if right != "ok":
-        return {stress.check.TOO_LONG: INF, open_limits.STILL: 0}.get(right)
+        return {TOO_LONG: INF, open_limits.STILL: 0}.get(right)
     if isinstance(motion, open_limits.Jerk):
         return pjgeneral_bounds(motion.real())[0]
     return least_by(lambda t: motion.compare(t, motion.real_limit()))
@@ -509,7 +506,7 @@ def verdict(case, code, raw):
     k = 0 if code else raise_of(case, raw)
     if not k:
         out = one_verdict(case, code, raw)
-        if out[0] in ("ok", stress.check.TOO_LONG) and under_way(case):
+        if out[0] in ("ok", TOO_LONG) and under_way(case):
             most = raised(case, CAP)
             quick, slow = least(most), T_HI if out[3] is None else out[3]
             require(quick is not None or not contained(most), "limits raised out of their range")
@@ -537,17 +534,17 @@ def open_problem(case):
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     if control == "velocity" and j == INF:
         if not all(map(math.isfinite, (p0, v0, vf))) or af != 0:
-            return stress.INVALID
+            return INVALID
         return open_limits.STILL if v0 == vf else open_limits.STUCK if a == 0 else open_limits.OPEN
     ends = (p0, v0, vf, af) + ((a0,) if j < INF else ()) + ((pf,) if control == "position" else ())
     if not all(map(math.isfinite, ends)):
-        return stress.INVALID
+        return INVALID
     if 0 not in (case[7:] if control == "position" else case[8:]):
         # With a zero limit a state past a limit has no motion, which the checker of the layer decides.
         speeds = [(vf, v0, v)] if control == "position" else []
         for target, current, top in speeds + ([(af, a0, a)] if j < INF else []):
             if top < INF and not (abs(target) <= top and abs(Q(current)) <= (1 + TAU)*Q(top)):
-                return stress.INVALID
+                return INVALID
     top = applied(a0, a) if a < INF and j < INF else a  # without a jerk limit a0 is not read, and may be anything
     if control == "velocity":
         return "anyvelocity", (v0, a0, vf, af, top, j)
@@ -563,7 +560,7 @@ def leap_verdict(case, status, raw, cap, fast):
     """Neither acceleration nor jerk limited, and the speed limit cap: the constant speed cap towards the target, reached and left by a jump."""
     _, p0, _, _, pf, vf, af, *_ = case
     way = Q(pf) - Q(p0)
-    right = open_limits.RANGE if not limit(cap) else stress.check.TOO_LONG if abs(way) > T_HI*Q(cap) else "ok"
+    right = open_limits.RANGE if not limit(cap) else TOO_LONG if abs(way) > T_HI*Q(cap) else "ok"
     require(status == right, f"{status}, expected {right}")
     if status != "ok":
         return status, None, None, None
@@ -679,13 +676,13 @@ def one_verdict(case, code, raw, given=None):
         if bounds[0] <= T_HI < bounds[1]:
             bounds = pjgeneral_bounds(exact, 4000)  # the square of the least number is 2^-2148
         require(not bounds[0] <= T_HI < bounds[1], "duration too close to 7000 s to decide")
-        error = stress.check.TOO_LONG if bounds[0] > T_HI else None
+        error = TOO_LONG if bounds[0] > T_HI else None
     if code:
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
     if code == 2 and not error and least(case) > T_HI - edge(case):
-        return stress.check.TOO_LONG, row, None, None
+        return TOO_LONG, row, None, None
     # Past a jump of the least time a shorter motion may be answered for (check_time decides).
-    near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_general")
+    near = error == TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_general")
     require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
     if code:
         return status, row, None, None
@@ -786,10 +783,10 @@ def starts_outside(case):
 def refused(case):
     """Whether the case is an invalid input for a motion within the limits. With a zero limit a state past a limit is none: it has no motion."""
     if not extended(case):
-        return problem(case)[0] == stress.INVALID
+        return problem(case)[0] == INVALID
     asked = open_problem(case)
     motion = asked if isinstance(asked, str) else open_limits.problem(*asked)
-    return (motion if isinstance(motion, str) else motion.expected()) == stress.INVALID
+    return (motion if isinstance(motion, str) else motion.expected()) == INVALID
 
 
 def stood(case):
@@ -934,7 +931,7 @@ def check_outside(library, case, code, raw, rng):
                 ramps = peak/Q(a) + (0 if j == INF else 2*Q(a)/Q(j) + 2*peak/min(Q(a), Q(4) * Q(v) * Q(j) / Q(a)))
                 least = (way + peak*(back + 2*ramps))/Q(v) + 4*ramps
             require(least >= T_HI/4, "a start outside is refused for its duration")
-        return stress.check.TOO_LONG, None, None
+        return TOO_LONG, None, None
     require(raw.lead == (2 if control == "position" and j == INF else 1), "no way back")
     way = [number(w) for w in raw.way]
     start_a = 0.0 if j == INF else a0
@@ -998,7 +995,7 @@ def check_case(library, case, rng, times=6):
         return status, None, T, spent, 0.0
     if code == 2 and refused(case) and long_back(case):
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
-        return stress.check.TOO_LONG, None, None, spent, 0.0
+        return TOO_LONG, None, None, spent, 0.0
     require(code or not (raw.lead or raw.down or any(raw.way)), "a way back from a start within the limits")
     status, row, plan, T = verdict(case, code, raw)
     if plan is None:
@@ -1236,7 +1233,7 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
                 tally["recovered: Ruckig is " + ("quicker" if Q(t) < T*(1 - Q(1, 10**6)) else "not quicker")] += 1
             elif status != "ok":
                 if t <= T_HI:
-                    if status == stress.check.INVALID:
+                    if status == INVALID:
                         why = cause(case)
                     else:
                         why = "T* is over 7000 s, " + ("Ruckig says 0" if t == 0 else "Ruckig rounds it to 7000"
