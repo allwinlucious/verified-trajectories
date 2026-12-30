@@ -1193,8 +1193,9 @@ acceleration `a0`:
 | Limits and start | The stop |
 |---|---|
 | `a_max` and `j_max` finite and above 0, `a0` within its limit | the shortest of all |
-| the same, `a0` past its limit by at most `10⁻¹²` of it | the shortest of all under the limit `\|a0\|` on that side |
-| the same, `a0` farther past its limit | the acceleration goes back to the limit at the rate `j_max`, which nothing does faster (chapter 4); then the shortest stop from there |
+| the same, `a0` past its limit by at most `10⁻¹²` of the larger of the two limits | the shortest of all under the limit `\|a0\|` on that side |
+| the same, `a0` farther past its limit, and that limit is the same in both directions | the acceleration goes back to the limit at the rate `j_max`, which nothing does faster (chapter 4); then the shortest stop from there |
+| `a0` farther past its limit, and the two limits differ | none: `InvalidInput` ([chapter 9](#promise-a-stop-under-limits-per-direction)) |
 | `a_max = ∞` | the shortest of all, under any limit of the acceleration. It holds no peak |
 | no jerk limit, `a_max` above 0 | one ramp at `a_max`, in `\|v0\|/a_max`, rounded down |
 | `a_max = 0` or `j_max = 0` | only a joint with `v0 = 0`, and with a jerk limit `a0 = 0` too, has a stop: it stands already, and the stop takes 0 s |
@@ -1240,7 +1241,7 @@ names the first that cannot.
 | `FloatSettings` | the settings of the thread are changed (chapter 2) |
 | `NoMotion` | the joint is not at rest, and `a_max = 0` or `j_max = 0` |
 | `Unbounded` | the joint is not at rest, and neither acceleration nor jerk is limited, so no stop is the shortest |
-| `LimitRange` | `a_max` is missing, and `\|a0\|` or the peak of the shortest stop is `10⁹` or more, whatever time that takes |
+| `LimitRange` | `a_max` is missing, and `\|a0\|` is more than `10⁹`, or the peak of the shortest stop is `10⁹` or more, whatever time that takes |
 
 `v_max` may be `∞` or 0 too: a stop may pass it.
 
@@ -1716,7 +1717,7 @@ p0|` and `Δv = |vf − v0|`, exactly.
 - What is below `10⁻⁶⁰` and counts as 0 (chapter 2).
 - For a line, a number may also be off by what the reference does in `10⁻¹² s`, times the ratio.
 - The rows of a stop are for equal limits. Under limits per direction it has the last row, *one joint, by velocity*, for its end. An
-  acceleration that is past its limit by at most `10⁻¹²` of it counts as the limit there.
+  acceleration that is past its limit by at most `10⁻¹²` of the larger of the two counts as the limit there.
 - A stop from outside the limits it is given has the rows of velocity control, and of the way back.
 - A sample, a duration and each answer to a question is the exact number, rounded once. The direction is in chapter 8.
 
