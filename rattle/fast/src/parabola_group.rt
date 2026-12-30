@@ -1,15 +1,18 @@
 #![dialect(Rust)]
 
-//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take, but for a 2^-48th.
+//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take, but for a 2^-48th and 2^-80 s.
 //!
 //! No joint is shorter than its one ramp. From the longest of these on, each step leaves one blocked stretch of a joint for good, and there are
-//! two for a joint. Only a proved step is taken, so the stretches themselves are trusted for nothing.
+//! two for a joint. Only a step that is proved or ends within 2^-80 s is taken, so the stretches themselves are trusted for nothing.
 
 use pairs::once::{by, larger, minus, size, smaller};
 
 use crate::one_check::sound;
 use crate::parabola::{self, Bow};
 use crate::plain_check::Plain;
+
+/// 2^-80 s, which an answer may last longer than the least time.
+const SOON: f64 = 8.271806125530277e-25;
 
 /// One joint: its request, its limits of the speed, its tolerance and the times that each direction blocks.
 #[derive(Copy, Clone, Drop)]
@@ -90,7 +93,8 @@ fn ramps<level l>(all: &[Arch]) -> f64
 }
 
 /// Asks each joint once, from `time` on, and leaves each stretch that it finds. Nothing counts before `sure`, and `time` is no more than a
-/// few roundings after it. A step that is not proved is not taken: the joint opens so soon that it can come already, or its motion will fail.
+/// few roundings or 2^-80 s after it. Another step that is not proved is not taken: the joint opens so soon that it can come already, or its
+/// motion will fail.
 #[inline(always)]
 #[total]
 fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> (f64, f64)
@@ -103,18 +107,22 @@ fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> (f64, f64)
         if let Some(to) = all[i].gap(time) {
             if all[i].shut(sure, to) {
                 (sure, time) = (to, to);
+            } else if sound(to) & (to >= 0.0) & (to <= SOON) {
+                // The roundings hide so short a stretch, and its end needs no proof.
+                time = to;
             }
         }
     }
     (sure, time)
 }
 
-/// A time that all joints can take, with their motions: no time at which all have a motion that counts is shorter by more than a 2^-48th.
-/// None says nothing of the request, and `out` may hold some motions then.
+/// A time that all joints can take, with their motions: no time at which all have a motion that counts is shorter by more than a 2^-48th
+/// and 2^-80 s. None says nothing of the request, there is none above 8192 s, and `out` may hold some motions then.
 #[total]
 pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
     where l >= 1, logic l
     requires { specs.Each-fits all.now × (length out.old ≡ length all.now) }
+    ensures lasts { (t : _) → result ≡ Some t → specs.Lasts t }
     ensures lands { (t : _) → result ≡ Some t → specs.Each-lands all.now out.new t }
     ensures first { (t : _) → result ≡ Some t → specs.First-of all.now t }
     ensures same { length out.new ≡ length out.old }
