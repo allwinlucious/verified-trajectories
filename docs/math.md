@@ -948,6 +948,19 @@ the end, but not past the end, is first moved to the end. If one of the three is
 rows as it is, and two rows with the same exact acceleration have it in the mix too. In a joint that sets the arrival time of its group these hold for
 many cycles in a row. The proofs are in [`Clock.antt`](../rattle/joint_modes/proofs/Clock.antt) of `joint_modes`.
 
+**Before that walk, a state strictly inside a motion is summed over its switches,** which needs no walk and does the same steps for every
+motion, so four joints are read side by side. The rate of a row changes at a switch `s_k` by `c_k`. With `x_k = max(0, s − s_k)` for the
+length `s = j·t` the row adds `Σ c_k·x_k` to the acceleration, `Σ c_k·x_k²` to `2·j` times the speed and `Σ c_k·x_k³` to `6·j²` times
+the position. The three switches before the hold that is left over are counted from the start and the three after it from the end, so no
+two large sums cancel. The bound is `2⁻⁸⁰` of the size of the largest term, for all steps at once. A joint is told if no word is negative, no
+switch is within the bound and each number rounds to one word. Otherwise the walk above decides for that joint. An
+acceleration on a hold and a jerk are often a binary64 number exactly, above all with limits of few digits, and no bound tells those. So
+for the weight `c` they are computed as `c·(up + down) − down`, each step with what it loses, and are known if that is 0. For a joint of a
+group with a jerk limit whose row takes the first acceleration away at the start and builds the last one up at the end, this holds only
+between these two ramps. Joints under velocity control, on a line at another scale or without a jerk limit on a motion of their own always take the walk.
+Words up to `2¹⁰⁰` in size are read this way, and `j` from `2⁻⁶⁰`. The proofs are in [`Group.antt`](../rattle/switches/proofs/Group.antt), [`Rows.antt`](../rattle/switches/proofs/Rows.antt) and [`Finds.antt`](../rattle/switches/proofs/Finds.antt)
+of `switches`, and for motions of one joint in [`Ones.antt`](../rattle/switches/proofs/Ones.antt).
+
 **On a motion with a way back** the main part begins at the sum of two binary64 numbers, and the time since then is a difference of two pairs.
 Both are taken only if nothing is lost, so the pair that the main part is walked to is the time itself. Before that time the way back is walked
 as a motion of its own. A sample, a jerk and a cycle do the same. The proofs are in [`Paired.antt`](../rattle/outside/proofs/Paired.antt) of

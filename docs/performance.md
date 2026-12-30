@@ -134,6 +134,17 @@ Random loops of the library before and after in turns, all bits equal, 26,000 to
 One cycle in 1000 took 5 to 35 µs before, and 0.8 to 16 µs after. These are mostly the last few cycles before the end. There the speed is so close to 0 that its last digit is
 finer than the bound.
 
+**Four joints side by side.** Since 2026-12-30 a sample, and a cycle that follows, first sum over the switches of the motion, four joints at once
+in a cycle ([how](math.md#decide-exactly-round-once)). Seven joints that arrive together, random moves, the library before and after in turns with equal bits, µs for all seven
+(AMD Ryzen 7 9850X3D). Limits of few digits, such as 1.5, 5 and 10, take longer than those with random digits, because more numbers on the way are a float exactly:
+
+| Limits | Jerk limit | Samples before | Samples after | Cycle before | Cycle after |
+|---|---|---:|---:|---:|---:|
+| random digits | yes | 1.26–1.68 | 0.53–0.77 | 1.75–1.77 | 0.65–0.77 |
+| few digits | yes | 1.34–1.71 | 0.66–0.89 | 1.87–1.94 | 0.71–0.93 |
+| random digits | no | 0.59 | 0.27 | 0.74–0.75 | 0.38 |
+| few digits | no | 0.67–0.68 | 0.43–0.46 | 0.78–0.82 | 0.43–0.45 |
+
 **Hard cases.** [`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times the cases of
 [the allocator test](determinism-and-running-time.md#the-allocator-counted), some of which need the exact numbers. µs a call, each at
 its fastest of five passes, the range of three runs:
