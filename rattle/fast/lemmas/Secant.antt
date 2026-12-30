@@ -1,0 +1,307 @@
+-- How far the furthest motion gets, as a function of its time, where the jerk limit is 1 and its end is fixed: the rate at which it gets further
+-- first falls and then grows. So between two times it rises by no more than the larger of the two rates allows, wherever the rate turns.
+from Rattle.fast.specs.Lemmas.LeastTime.Compete use times_nonneg
+from Rattle.fast.specs.Lemmas.LeastTime.Level use area, high, Level, opposed, rate, tangent, time
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm, ≤_of_not-≤
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_cancel, square_nonneg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Two times t ≤ t' with the ways x and x' and the rates s and s'
+
+-- The rate grows from the first to the second, and the way lies between what the two rates give.
+abbrev pub Climbs : (t x s t' x' s' : ℝ) → Type 0
+Climbs t x s t' x' s' = (t ≤ t') × (s ≤ s') × (x + s * (t' - t) ≤ x') × (x' ≤ x + s' * (t' - t))
+
+-- One of two holds, as far as an inequality can tell.
+abbrev pub Or : Type 0 → Type 0 → Type 1
+Or A B = (x y : ℝ) → (A → x ≤ y) → (B → x ≤ y) → x ≤ y
+
+-- The way rises by no more than the first rate allows, or by no more than the second, and then U holds of the second time.
+abbrev pub Rises : Type 0 → (t x s t' x' s' : ℝ) → Type 1
+Rises U t x s t' x' s' = (t ≤ t') × Or ((s' ≤ s) × (x' ≤ x + s * (t' - t))) (U × (s ≤ s') × (x' ≤ x + s' * (t' - t)))
+
+pub climbs_on : (t x s t' x' s' t'' x'' s'' : ℝ) → Climbs t x s t' x' s' → Climbs t' x' s' t'' x'' s'' → Climbs t x s t'' x'' s''
+climbs_on t x s t' x' s' t'' x'' s'' (a, b, c, d) (a', b', c', d') =
+    let one : 𝟘 ≤ (s' - s) * (t'' - t') = times_nonneg _ _ (lin b (reify atom) unfold follows in tt) (lin a' (reify atom) unfold follows in tt) in
+    let two : 𝟘 ≤ (s'' - s') * (t' - t) = times_nonneg _ _ (lin b' (reify atom) unfold follows in tt) (lin a (reify atom) unfold follows in tt) in
+    (≤_trans _ _ _ a a', ≤_trans _ _ _ b b', lin (c & c' & one) (reify atom) unfold follows in tt, lin (d & d' & two) (reify atom) unfold follows in tt)
+
+pub rises_on : (U V : Type 0) (t x s t' x' s' t'' x'' s'' : ℝ) → Rises U t x s t' x' s' → Rises V t' x' s' t'' x'' s''
+    → (U → V × Climbs t' x' s' t'' x'' s'') → Rises V t x s t'' x'' s''
+rises_on U V t x s t' x' s' t'' x'' s'' (a, first) (a', second) on =
+    let up : 𝟘 ≤ t' - t = lin a (reify atom) unfold follows in tt in
+    let up' : 𝟘 ≤ t'' - t' = lin a' (reify atom) unfold follows in tt in
+    (≤_trans _ _ _ a a', λ X Y low high. first X Y
+      (λ (b, c).
+        let later : 𝟘 ≤ (s - s') * (t'' - t') = times_nonneg _ _ (lin b (reify atom) unfold follows in tt) up' in
+        second X Y
+          (λ (b', c'). low (≤_trans _ _ _ b' b, lin (c & c' & later) (reify atom) unfold follows in tt))
+          (λ (v, b', c'). classical (s'' ≤ s) X Y
+            (λ k. low (k, lin (c & c' & times_nonneg (s - s'') (t'' - t') (lin k (reify atom) unfold follows in tt) up') (reify atom) unfold follows in tt))
+            (λ k. let k' = ≤_of_not-≤ _ _ k in
+              high (v, k', lin (c & c' & times_nonneg (s'' - s) (t' - t) (lin k' (reify atom) unfold follows in tt) up) (reify atom) unfold follows in tt))))
+      (λ (u, b, c).
+        let (v, (_, b', _, d')) = on u in
+        high (v, ≤_trans _ _ _ b b', lin (c & d' & times_nonneg (s'' - s') (t' - t) (lin b' (reify atom) unfold follows in tt) up) (reify atom) unfold follows in tt)))
+
+-- ---- Two levels with the same mode
+
+-- From a level without holds on which this holds, the rate grows.
+abbrev pub Up-free : ℝ → ℝ → Type 0
+Up-free p z = (p - z) * (p - z) ≤ rat (3 // 1) * ((p + z) * (p + z))
+
+-- And with the first peak held at the limit a.
+abbrev pub Up-held : ℝ → ℝ → Type 0
+Up-held a z = 𝟘 ≤ a + rat (4 // 1) * z
+
+mod _ (l r a : ℝ) where
+
+  -- Without holds.
+  mod _ (p z q y : ℝ) (e : l + p * p ≡ r + z * z) (e' : l + q * q ≡ r + y * y) (s0 : 𝟘 ≤ p + z) (st : p + z ≤ q + y) where
+
+    abbrev s : ℝ
+    s = p + z
+    abbrev t : ℝ
+    t = q + y
+    abbrev G : ℝ
+    G = p * p - z * z - q * q + y * y
+
+    gap : G ≡ 𝟘
+    gap = to_≡ (lin (of_≡ e & of_≡ e') (reify atom) unfold follows in tt)
+
+    same : s * (p - z) ≡ t * (q - y)
+    same = to_≡ (lin (of_≡ gap) (reify atom) unfold follows in tt)
+
+    t0 : 𝟘 ≤ t
+    t0 = ≤_trans _ _ _ s0 st
+
+    -- How far the second is from the tangent at the first, and the first from that at the second.
+    from_first : rat (4 // 1) * t * (area l r q 𝟘 y 𝟘 - area l r p 𝟘 z 𝟘 - rate r p z 𝟘 * (time q 𝟘 y 𝟘 - time p 𝟘 z 𝟘))
+        ≡ (t - s) * (t - s) * ((t + s + s) * t - (p - z) * (p - z))
+    from_first = to_≡ (lin (multiple ((p - q) * (q + y)) (of_≡ e) & multiple (p * p + q * q + rat (4 // 1) * q * y + rat (3 // 1) * y * y - z * z) (of_≡ gap)) (reify atom) unfold follows in tt)
+
+    from_second : rat (4 // 1) * t * t * (area l r p 𝟘 z 𝟘 - area l r q 𝟘 y 𝟘 - rate r q y 𝟘 * (time p 𝟘 z 𝟘 - time q 𝟘 y 𝟘))
+        ≡ (t - s) * (t - s) * ((s + t + t) * t * t - s * ((p - z) * (p - z)))
+    from_second = to_≡ (lin (multiple ((p - q) * (q + y) * (q + y)) (of_≡ e) & multiple (p * p * p - rat (2 // 1) * p * p * q - rat (2 // 1) * p * p * y + p * p * z
+        - rat (3 // 1) * p * q * q - rat (8 // 1) * p * q * y - rat (5 // 1) * p * y * y - p * z * z + rat (2 // 1) * q * q * q + rat (6 // 1) * q * q * y - rat (3 // 1) * q * q * z
+        + rat (6 // 1) * q * y * y - rat (8 // 1) * q * y * z + rat (2 // 1) * q * z * z + rat (2 // 1) * y * y * y - rat (5 // 1) * y * y * z + rat (2 // 1) * y * z * z - z * z * z) (of_≡ gap))
+        (reify atom) unfold follows in tt)
+
+    by_rate : rat (8 // 1) * t * t * (rate r q y 𝟘 - rate r p z 𝟘) ≡ (t * t - s * s) * (rat (3 // 1) * (t * t) - (p - z) * (p - z))
+    by_rate = to_≡ (lin (multiple (rat (3 // 1) * q * q - p * p + rat (8 // 1) * q * y + rat (5 // 1) * y * y + z * z) (of_≡ gap)) (reify atom) unfold follows in tt)
+
+  -- A level without holds that takes no time covers nothing.
+  flat : (p z : ℝ) → l + p * p ≡ r + z * z → p + z ≡ 𝟘 → area l r p 𝟘 z 𝟘 ≡ 𝟘
+  flat p z e none = to_≡ (lin (multiple (r + z * z + r + p * (z - p)) (of_≡ none) & multiple p (of_≡ e)) (reify atom) unfold follows in tt)
+
+  mod _ (p z q y : ℝ) (e : l + p * p ≡ r + z * z) (e' : l + q * q ≡ r + y * y) (s0 : 𝟘 ≤ p + z) (st : p + z ≤ q + y) where
+
+    abbrev t1 : ℝ
+    t1 = time p 𝟘 z 𝟘
+    abbrev t2 : ℝ
+    t2 = time q 𝟘 y 𝟘
+    abbrev x1 : ℝ
+    x1 = area l r p 𝟘 z 𝟘
+    abbrev x2 : ℝ
+    x2 = area l r q 𝟘 y 𝟘
+    abbrev v1 : ℝ
+    v1 = rate r p z 𝟘
+    abbrev v2 : ℝ
+    v2 = rate r q y 𝟘
+
+    n0 : 𝟘 ≤ q + y
+    n0 = ≤_trans _ _ _ s0 st
+
+    apart : 𝟘 ≤ q + y - (p + z)
+    apart = lin st (reify atom) unfold follows in tt
+
+    both0 : 𝟘 ≤ q + y + (p + z)
+    both0 = lin (n0 & s0) (reify atom) unfold follows in tt
+
+    longer_by : 𝟘 ≤ (q + y - (p + z)) * (q + y + (p + z))
+    longer_by = times_nonneg _ _ apart both0
+
+    -- Nothing changes where both take no time.
+    mod _ (none : q + y ≤ 𝟘) where
+
+      n1 : p + z ≡ 𝟘
+      n1 = ≤_antisymm _ _ (≤_trans _ _ _ st none) s0
+
+      n2 : q + y ≡ 𝟘
+      n2 = ≤_antisymm _ _ none n0
+
+      still : x1 ≡ x2
+      still = flat p z e n1 ∙ sym (flat q y e' n2)
+
+    mod _ (some : q + y ≤ 𝟘 → ⊥) where
+
+      square : (q + y) * (q + y) ≤ 𝟘 → ⊥
+      square bad = some (mul_cancel ℝ_algebra _ _ (q + y) some (lin bad (reify atom) unfold follows in tt))
+
+      -- The first is up: so is the second, and the way is above the tangents at both.
+      mod _ (up : Up-free p z) where
+
+        bent : (p - z) * (p - z) ≤ (q + y + (p + z) + (p + z)) * (q + y)
+        bent = lin (up & apart ✕ n0 & apart ✕ s0) (reify atom) unfold follows in tt
+
+        pub up_on : Up-free q y
+        up_on = mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square
+            (lin (square_nonneg ℝ_algebra (p + z) ✕ up
+                & multiple ((p + z) * (p - z) + (q + y) * (q - y)) (of_≡ (same p z q y e e' s0 st))
+                & square_nonneg ℝ_algebra (q + y) ✕ longer_by
+                & square_nonneg ℝ_algebra (p + z) ✕ longer_by) (reify atom) unfold follows in tt)
+
+        pub above_first : x1 + v1 * (t2 - t1) ≤ x2
+        above_first = mul_cancel ℝ_algebra _ _ (q + y) some
+            (lin (of_≡ (from_first p z q y e e' s0 st) & square_nonneg ℝ_algebra (q + y - (p + z)) ✕ bent)
+                (reify atom) unfold follows in tt)
+
+      -- One of the two tangents is above the way, whatever the levels are.
+      pub below_second : ((q + y + (p + z) + (p + z)) * (q + y) ≤ (p - z) * (p - z) → ⊥) → x2 ≤ x1 + v2 * (t2 - t1)
+      below_second high =
+          let less : (p - z) * (p - z) ≤ (q + y + (p + z) + (p + z)) * (q + y) = ≤_of_not-≤ _ _ high in
+          let room : 𝟘 ≤ (p + z + (q + y) + (q + y)) * (q + y) * (q + y) - (p + z) * ((p - z) * (p - z)) =
+                lin (s0 ✕ less & times_nonneg _ _ longer_by n0) (reify atom) unfold follows in tt in
+          mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square
+            (lin (of_≡ (from_second p z q y e e' s0 st) & times_nonneg _ _ (square_nonneg ℝ_algebra (q + y - (p + z))) room) (reify atom) unfold follows in tt)
+
+      pub below_first : (q + y + (p + z) + (p + z)) * (q + y) ≤ (p - z) * (p - z) → x2 ≤ x1 + v1 * (t2 - t1)
+      below_first low = mul_cancel ℝ_algebra _ _ (q + y) some
+          (lin (of_≡ (from_first p z q y e e' s0 st) & square_nonneg ℝ_algebra (q + y - (p + z)) ✕ low) (reify atom) unfold follows in tt)
+
+      pub faster : (p - z) * (p - z) ≤ rat (3 // 1) * ((q + y) * (q + y)) → v1 ≤ v2
+      faster low = mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square
+          (lin (of_≡ (by_rate p z q y e e' s0 st) & longer_by ✕ low)
+              (reify atom) unfold follows in tt)
+
+      pub slower : rat (3 // 1) * ((q + y) * (q + y)) ≤ (p - z) * (p - z) → v2 ≤ v1
+      slower high = mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square
+          (lin (of_≡ (by_rate p z q y e e' s0 st) & longer_by ✕ high)
+              (reify atom) unfold follows in tt)
+
+      -- The second is up if the rate is larger there.
+      pub up_if_faster : (v2 ≤ v1 → ⊥) → Up-free q y
+      up_if_faster more =
+          let less : (p - z) * (p - z) ≤ rat (3 // 1) * ((q + y) * (q + y)) = ≤_of_not-≤ _ _ (λ high. more (slower high)) in
+          mul_cancel ℝ_algebra _ _ ((q + y) * (q + y)) square
+            (lin (square_nonneg ℝ_algebra (p + z) ✕ less & multiple ((p + z) * (p - z) + (q + y) * (q - y)) (of_≡ (same p z q y e e' s0 st))
+                & square_nonneg ℝ_algebra (q + y) ✕ longer_by) (reify atom) unfold follows in tt)
+
+    -- The way rises by no more than a rate allows that is not below either of the two.
+    pub below : (q + y ≤ 𝟘 → ⊥) → {v : ℝ} → v1 ≤ v → v2 ≤ v → x2 ≤ x1 + v * (t2 - t1)
+    below some {v} k1 k2 =
+        classical ((q + y + (p + z) + (p + z)) * (q + y) ≤ (p - z) * (p - z)) _ _
+          (λ low. lin (below_first some low & apart ✕ k1) (reify atom) unfold follows in tt)
+          (λ high. lin (below_second some high & apart ✕ k2) (reify atom) unfold follows in tt)
+
+    -- Levels below 0 whose second peaks grow.
+    mod _ (zy : z ≤ y) (y0 : y ≤ 𝟘) where
+
+      fallen : 𝟘 ≤ (y - z) * (neg y - z)
+      fallen = times_nonneg _ _ (lin zy (reify atom) unfold follows in tt) (lin (zy & y0) (reify atom) unfold follows in tt)
+
+      times_on : t1 ≤ t2
+      times_on = lin st (reify atom) unfold follows in tt
+
+      pub free_rises : Rises (Up-free q y) t1 x1 v1 t2 x2 v2
+      free_rises = (times_on, λ X Y low high. classical (q + y ≤ 𝟘) X Y
+          (λ none. low (lin (multiple z (of_≡ (n1 none)) & multiple y (of_≡ (n2 none)) & fallen) (reify atom) unfold follows in tt,
+            lin (of_≡ (still none) & multiple v1 (of_≡ (n1 none)) & multiple v1 (of_≡ (n2 none))) (reify atom) unfold follows in tt))
+          (λ some. classical (v2 ≤ v1) X Y
+            (λ k. low (k, below some (≤_refl _) k))
+            (λ k. high (up_if_faster some k, ≤_of_not-≤ _ _ k, below some (≤_of_not-≤ _ _ k) (≤_refl _)))))
+
+      pub free_climbs : Up-free p z → Up-free q y × Climbs t1 x1 v1 t2 x2 v2
+      free_climbs up =
+          let small : q + y ≤ 𝟘 → (p - z) * (p - z) ≤ 𝟘 = λ none. lin (up & multiple (p + z) (of_≡ (n1 none))) (reify atom) unfold follows in tt in
+          let grown = classical (q + y ≤ 𝟘) v1 v2
+                (λ none. lin (small none & multiple z (of_≡ (n1 none)) & multiple (p - z) (of_≡ (n1 none)) & multiple y (of_≡ (n2 none)) & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt)
+                (λ some. faster some (lin (up & longer_by) (reify atom) unfold follows in tt)) in
+          (classical (q + y ≤ 𝟘) _ _
+             (λ none.
+               let z0 : z * z ≤ 𝟘 = lin (small none & multiple (p - rat (3 // 1) * z) (of_≡ (n1 none))) (reify atom) unfold follows in tt in
+               lin (z0 & fallen & multiple (q + y) (of_≡ (n2 none)) & multiple y (of_≡ (n2 none))) (reify atom) unfold follows in tt)
+             (λ some. up_on some up), (
+           times_on, grown,
+           classical (q + y ≤ 𝟘) _ _
+             (λ none. lin (of_≡ (still none) & multiple v1 (of_≡ (n1 none)) & multiple v1 (of_≡ (n2 none))) (reify atom) unfold follows in tt)
+             (λ some. above_first some up),
+           classical (q + y ≤ 𝟘) _ _
+             (λ none. lin (of_≡ (still none) & multiple v2 (of_≡ (n1 none)) & multiple v2 (of_≡ (n2 none))) (reify atom) unfold follows in tt)
+             (λ some. below some grown (≤_refl _))))
+
+  -- With the first peak at the limit.
+  mod _ (h z j y : ℝ) (e : l + a * a + a * h ≡ r + z * z) (e' : l + a * a + a * j ≡ r + y * y) (some : a ≤ 𝟘 → ⊥) (az : neg a ≤ z) (zy : z ≤ y) where
+
+    abbrev m1 : ℝ
+    m1 = time a h z 𝟘
+    abbrev m2 : ℝ
+    m2 = time a j y 𝟘
+    abbrev w1 : ℝ
+    w1 = area l r a h z 𝟘
+    abbrev w2 : ℝ
+    w2 = area l r a j y 𝟘
+    abbrev g1 : ℝ
+    g1 = rate r a z 𝟘
+    abbrev g2 : ℝ
+    g2 = rate r a y 𝟘
+    abbrev u : ℝ
+    u = z + a
+    abbrev v : ℝ
+    v = y + a
+
+    gap' : a * h - a * j - z * z + y * y ≡ 𝟘
+    gap' = to_≡ (lin (of_≡ e & of_≡ e') (reify atom) unfold follows in tt)
+
+    u0 : 𝟘 ≤ u
+    u0 = lin az (reify atom) unfold follows in tt
+
+    uv : 𝟘 ≤ v - u
+    uv = lin zy (reify atom) unfold follows in tt
+
+    longer_held : m1 ≤ m2
+    longer_held = mul_cancel ℝ_algebra _ _ a some (lin (of_≡ gap' & uv ✕ uv & uv ✕ u0) (reify atom) unfold follows in tt)
+
+    held_first : rat (2 // 1) * a * (w2 - w1 - g1 * (m2 - m1)) ≡ (v - u) * (v - u) * ((u + v) * (u + v) - a * (v + v + u))
+    held_first = to_≡ (lin (multiple (a * (h - j)) (of_≡ e) & multiple (a * a + a * h + a * z - y * y + z * z) (of_≡ gap')) (reify atom) unfold follows in tt)
+
+    held_second : rat (2 // 1) * a * (w1 - w2 - g2 * (m1 - m2)) ≡ (v - u) * (v - u) * ((u + v) * (u + v) - a * (u + u + v))
+    held_second = to_≡ (lin (multiple (a * (h - j)) (of_≡ e) & multiple (a * a + a * h + a * y + y * y - z * z) (of_≡ gap')) (reify atom) unfold follows in tt)
+
+    pub below_held : {k : ℝ} → g1 ≤ k → g2 ≤ k → w2 ≤ w1 + k * (m2 - m1)
+    below_held {k} k1 k2 =
+        let on : 𝟘 ≤ m2 - m1 = lin longer_held (reify atom) unfold follows in tt in
+        let a0 : 𝟘 ≤ a = ≤_of_not-≤ _ _ some in
+        classical ((u + v) * (u + v) ≤ a * (v + v + u)) _ _
+          (λ low.
+            let less : w2 ≤ w1 + g1 * (m2 - m1) = mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_first & square_nonneg ℝ_algebra (v - u) ✕ low) (reify atom) unfold follows in tt) in
+            lin (less & on ✕ k1) (reify atom) unfold follows in tt)
+          (λ high.
+            let room : a * (u + u + v) ≤ (u + v) * (u + v) = lin (≤_of_not-≤ _ _ high & a0 ✕ uv) (reify atom) unfold follows in tt in
+            let less : w2 ≤ w1 + g2 * (m2 - m1) = mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_second & square_nonneg ℝ_algebra (v - u) ✕ room) (reify atom) unfold follows in tt) in
+            lin (less & on ✕ k2) (reify atom) unfold follows in tt)
+
+    pub held_rises : Rises (Up-held a y) m1 w1 g1 m2 w2 g2
+    held_rises = (longer_held, λ X Y low high. classical (g2 ≤ g1) X Y
+        (λ k. low (k, below_held (≤_refl _) k))
+        (λ k. high
+          (classical (𝟘 ≤ a + rat (4 // 1) * y) _ _ (λ up. up)
+             (λ no. absurd (k (lin (uv ✕ (≤_of_not-≤ _ _ no) & uv ✕ uv) (reify atom) unfold follows in tt))),
+           ≤_of_not-≤ _ _ k, below_held (≤_of_not-≤ _ _ k) (≤_refl _))))
+
+    pub held_climbs : Up-held a z → Up-held a y × Climbs m1 w1 g1 m2 w2 g2
+    held_climbs up =
+        let up' : Up-held a y = lin (up & zy) (reify atom) unfold follows in tt in
+        let grown : g1 ≤ g2 = lin (uv ✕ up & uv ✕ uv) (reify atom) unfold follows in tt in
+        let bent : a * (v + v + u) ≤ (u + v) * (u + v) = lin (up ✕ u0 & up ✕ uv & uv ✕ uv & uv ✕ u0) (reify atom) unfold follows in tt in
+        (up', (longer_held, grown,
+          mul_cancel ℝ_algebra _ _ a some (lin (of_≡ held_first & square_nonneg ℝ_algebra (v - u) ✕ bent) (reify atom) unfold follows in tt),
+          below_held grown (≤_refl _)))
