@@ -21,14 +21,16 @@ use fast::why;
 use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, told, topped, unit_below, wider};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
 use pairs::exact::{Pair, two_sum};
-use shared_motion::build::{blend, position_plain, velocity_jerk};
-use shared_motion::joint::{Level, Row, Smooth};
+use shared_motion::build::{HIGH, Row, blend, levelled};
 use shared_motion::sample::{Shared, formed};
 
 use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat, ◌<◌ as ◌≺◌ };
 
 const INFINITY: u64 = 9218868437227405312;
 // 2^-91: the planner cannot tell shorter least times from 0.
@@ -113,13 +115,21 @@ fn unit_of(joints: &[Asking], named: f64) -> f64 {
     if most > 0.0 && most < 0.000001 { unit_below(most) } else { 1.0 }
 }
 
-// The row with its number, which says what the others leave of the duration: the cruise 1, or the longer hold, 0 at the first peak and 2 at the
-// second, whose own word is then 0; 3 more where both accelerations are taken away first and last.
+// The row r of the planner in seconds, with its number, which says what the others leave of the duration: the cruise 1, or the longer hold, 0 at the
+// first peak and 2 at the second, whose own word is then 0; 3 more where both accelerations are taken away first and last (`apart`). It goes from the
+// acceleration b to f. One that the planner took for 0 can be past a peak: then it is that peak.
 #[total]
-fn row(r: &Lengths, apart: bool) -> Row {
-    let n: u64 = if r.c > 0.0 || (r.h <= 0.0 && r.k <= 0.0 && r.p >= 0.0 && r.z >= 0.0) { 1 } else if r.h >= r.k { 0 } else { 2 };
-    let (h, k) = (if n == 0 { 0 } else { r.h.to_bits() }, if n == 2 { 0 } else { r.k.to_bits() });
-    (if apart { n + 3 } else { n }, r.p.to_bits(), r.z.to_bits(), h, k)
+fn row(r: &Lengths, apart: bool, b: f64, f: f64, down: bool, unit: f64) -> Row
+    ensures {
+        (k : ℕ) → Halved unit k → IsFinite b → IsFinite f → specs.Finite-row r.now
+            → specs.Row-said (val unit) apart down (val b) (val f) r.now result
+    }
+{
+    let (b, f) = if apart { (0.0, 0.0) } else if down { (-b, -f) } else { (b, f) };
+    let n: u64 = if r.c > 0.0 || (r.h <= 0.0 && r.k <= 0.0 && r.p >= 0.0 && r.z >= 0.0) { 1 } else if r.k <= r.h { 0 } else { 2 };
+    let h = if n == 0 { 0 } else { brought(r.h, unit).to_bits() };
+    let k = if n == 2 { 0 } else { brought(r.k, unit).to_bits() };
+    (if apart { n + 3 } else { n }, peak(r.p, unit, b).to_bits(), peak(r.z, unit, -f).to_bits(), h, k)
 }
 
 // A row for the direction that has no part in the motion: the single ramp from b to f, and then nothing.
@@ -141,51 +151,60 @@ fn left_out(input: &Input, unit: f64) -> f64 {
     4.0 * (b + f) / input.limits.j_max
 }
 
-// The lengths in seconds, for a row that goes from the acceleration b to f. One that the planner took for 0 can be past a peak of the row: then it is
-// that peak.
 #[total]
-fn lengths(r: &Lengths, b: f64, f: f64, down: bool, unit: f64) -> Lengths {
-    let (b, f) = if down { (-b, -f) } else { (b, f) };
-    Lengths { p: peak(r.p, unit, b), z: peak(r.z, unit, -f), h: brought(r.h, unit), k: brought(r.k, unit), c: brought(r.c, unit) }
+fn smooth(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Shared
+    ensures {
+        (k : ℕ) → Halved unit k → IsFinite input.now.current.a → IsFinite input.now.target.a
+            → IsFinite m.now.mix × (val m.now.mix ≺ nat 1 → specs.Finite-row m.now.low) × (nat 0 ≺ val m.now.mix → specs.Finite-row m.now.high)
+            → specs.Smooth-said (val unit) input.now (to_bits time) q.now m.now result
+    }
+{
+    let (s, e, apart) = (&input.current, &input.target, m.apart != 0);
+    let low = if m.mix < 1.0 { row(&m.low, apart, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
+    let high = if m.mix > 0.0 { row(&m.high, apart, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
+    blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e))
 }
 
 #[total]
-fn smooth(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Shared {
-    let (b, f, apart) = (input.current.a, input.target.a, m.apart != 0);
-    let (from, to) = if apart { (0.0, 0.0) } else { (b, f) };
-    let low = if m.mix < 1.0 { row(&lengths(&m.low, from, to, true, unit), apart) } else { unused(b, f, true) };
-    let high = if m.mix > 0.0 { row(&lengths(&m.high, from, to, false, unit), apart) } else { unused(b, f, false) };
-    let cap = m.cap * unit;
-    let joint = Smooth {
-        d: ((q.target.p - q.current.p) * unit * unit * unit).to_bits(), u: input.current.v.to_bits(), b: b.to_bits(), w: input.target.v.to_bits(),
-        f: f.to_bits(), v: (q.limits.v_max * unit * unit).to_bits(), a: cap.to_bits(), j: q.limits.j_max.to_bits(),
-    };
-    blend(input.current.p.to_bits(), input.target.p.to_bits(), time.to_bits(), joint, (cap.to_bits(), m.mix.to_bits(), low, high))
+fn words(s: &At) -> (u64, u64, u64)
+    ensures { result ≡ (to_bits s.now.p, to_bits s.now.v, to_bits s.now.a) }
+{
+    (s.p.to_bits(), s.v.to_bits(), s.a.to_bits())
+}
+
+// The motion to the level `found.1`, down if `found.0`.
+#[total]
+fn level(input: &Input, q: &Asked, time: f64, found: (bool, u64)) -> Shared
+    ensures { specs.Level-said input.now (to_bits time) q.now found result }
+{
+    let (s, e) = (words(&input.current), words(&input.target));
+    let j = q.limits.a_max.to_bits();
+    if placed(input) {
+        levelled(2, time.to_bits(), j, found, (s.0, s.1, HIGH), (e.0, e.1, 0))
+    } else {
+        levelled(1, time.to_bits(), j, found, s, (0, e.1, e.2))
+    }
 }
 
 // The level is the change of the speed in the first ramp. Where the two ramps fill the duration, their sum may be past it by a rounding: then the
 // level is a word or two lower.
 #[total]
-fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64) -> Shared {
-    let own = seen(input);
-    let (s, e) = (&own.current, &own.target);
-    let gap = m.w * unit - s.v;
-    let joint = Level {
-        ramp: false, p: s.p.to_bits(), q: e.p.to_bits(), u: s.v.to_bits(), w: e.v.to_bits(), m: (q.limits.v_max * unit).to_bits(),
-        r: q.limits.a_max.to_bits(),
-    };
-    let levelled = |level: u64| if placed(input) {
-        position_plain(time.to_bits(), joint, (gap < 0.0, level))
-    } else {
-        velocity_jerk(input.current.p.to_bits(), time.to_bits(), joint, (gap < 0.0, level))
-    };
-    let mut level = gap.abs().to_bits();
-    let mut motion = levelled(level);
+fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64) -> Shared
+    ensures {
+        (k : ℕ) → Halved unit k → specs.Middling m.now.w → specs.Middling (specs.speed-from input.now)
+            → specs.Plain-said (val unit) input.now (to_bits time) q.now m.now result
+    }
+{
+    let from = if placed(input) { input.current.v } else { input.current.a };
+    let gap = brought(m.w, unit) - from;
+    let down = gap < 0.0;
+    let mut word = gap.abs().to_bits();
+    let mut motion = level(input, q, time, (down, word));
     let mut left: u32 = 4;
-    while left > 0 && level > 0 && !formed(&motion) {
-        level -= 1;
+    while left > 0 && word > 0 && !formed(&motion) {
+        word -= 1;
         left -= 1;
-        motion = levelled(level);
+        motion = level(input, q, time, (down, word));
     }
     motion
 }
@@ -399,7 +418,9 @@ pub struct Found {
 #[total]
 pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Shared
     where l >= 1, logic l
-    requires { specs.Answer-for input.now found.now }
+    requires taken { specs.Taken input.now }
+    requires moves { specs.planned input.now ≡ true }
+    requires answer { specs.Answer-for input.now found.now }
     ensures { specs.Written input.now found.now (to_bits time) result }
 {
     match &found.motion {
