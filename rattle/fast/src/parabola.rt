@@ -8,8 +8,8 @@
 //! parabola at both ends, in pairs of floats, and `within` that a motion lands. The roots aim between what counts, half of k, and k.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{by, fused, halve, larger, minus, opposite, plus as sum, size, smaller};
-use pairs::pair::{above, add, below, exactly, subtract};
+use pairs::once::{by, fused, halve, larger, minus, opposite, plus as sum, size, smaller, times};
+use pairs::pair::{above, add, before, below, exactly, subtract};
 
 use crate::one_check::sound;
 use crate::plain_check::{Plain, lasting};
@@ -116,6 +116,24 @@ pub fn shut<level l>(p: &Plain, up: f64, down: f64, k: f64, slip: f64, from: f64
         Side { past: opposite(past), ahead: -p.d.high, top: -low, limit: down }
     };
     (away(&c, miss, ramp) || behind(p, &c, miss, ramp, first, far(p, from, ramp))) && behind(p, &c, miss, ramp, last, until)
+}
+
+/// Whether the target is farther away than the joint can get by `to` from the speed that it has, with what it may miss. In so short a time that
+/// the roundings of `shut` hide it, this still tells.
+#[inline(never)]
+#[total]
+pub fn apart<level l>(p: &Plain, k: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Tolerance p.now k }
+    ensures apart { result ≡ true → specs.Lasts to × specs.Bow-Apart k (specs.request p.now) to }
+{
+    if !(sound(to) & (to >= 0.0) & (to <= 8192.0)) {
+        return false;
+    }
+    let (speed, ahead) = if p.d.high < 0.0 { (-p.v0, opposite(p.d)) } else { (p.v0, p.d) };
+    // A 2^-40th more, for the rounding.
+    let more = by(sum(halve(k), by(p.a, to)), 1.0000000000009095);
+    above(ahead, 0.0) && before(times(two_sum(speed, more), to), ahead)
 }
 
 /// In which direction the target can be out of reach. This may be anything.
@@ -237,13 +255,13 @@ pub fn gaps(p: &Plain, up: f64, down: f64, k: f64) -> [(f64, f64); 2] {
     [blocked(p, s.ramp, s.past, s.high, up, k), blocked(p, s.ramp, -s.past, -s.low, down, k)]
 }
 
-/// The end of the gap in which `time` is, or `time`.
+/// The end of the gap in which `time` is, or `time`. No other time than 0 is below 1e-60 s.
 #[inline(always)]
 #[total]
 pub fn after(gaps: &[(f64, f64); 2], time: f64) -> f64 {
     let (one, two) = (gaps[0], gaps[1]);
-    let time = if (time > one.0) & (time < one.1) { one.1 } else { time };
-    if (time > two.0) & (time < two.1) { two.1 } else { time }
+    let time = if (time > one.0) & (time < one.1) { one.1.max(1e-60) } else { time };
+    if (time > two.0) & (time < two.1) { two.1.max(1e-60) } else { time }
 }
 
 // ---- The two answers
@@ -257,6 +275,8 @@ pub fn motion(p: &Plain, up: f64, down: f64, k: f64, time: f64) -> Option<Bow>
     ensures ends { (m : _) → result ≡ Some m → m.end ≡ p.now.vf }
 {
     let w = level(p, up, down, time);
+    // No other speed than 0 is below 1e-60.
+    let w = if w.abs() < 1e-60 { 0.0 } else { w };
     if within(p, up, down, k, time, w) { Some(Bow { time, w, end: p.vf }) } else { None }
 }
 
