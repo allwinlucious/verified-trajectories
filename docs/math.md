@@ -950,7 +950,7 @@ and bound each quotient and each rounding error with it.
 
 ### One joint by a formula, without a test of its own
 
-A test of an answer costs more than the answer. Three kinds of requests by position need none (tested, not proved yet).
+A test of an answer costs more than the answer. Three kinds of requests by position need none.
 
 - **From rest to rest,** in plain floats ([`one.rt`](../rattle/fast/src/one.rt), [`plain.rt`](../rattle/fast/src/plain.rt)). The words are those of
   chapter 3: a cube root or a square root, a quotient, and what is left of the way for the cruise. Every step adds terms of one sign or takes away less
@@ -965,6 +965,11 @@ A test of an answer costs more than the answer. Three kinds of requests by posit
 larger speed at the ends. That changes `w²` by at most `m(3m + 12aT)`, and so the time by twice that over `w·a`. If `w` is small, a hair at
 the end is worth a lot of time: a joint that overshoots its target a little turns there almost at rest. The time may be off by `2⁻³⁸` of it and `2⁻⁴⁰` s,
 which gives the condition `m(6m + 24aT + 3w) ≤ w(2¹⁵aT + 2¹³a)`. Where it fails, and next to the end of the one ramp, an answer is tested as before.
+So is one that reaches the speed limit and has a hold of 0: the rounding may have hidden that the target asks for a little less than that speed.
+
+**Proved** without a jerk limit, for all three: `right` in [`PlainRest.antt`](../rattle/fast/proofs/PlainRest.antt), and
+`plain-sure-returns-clause-good` in [`PlainSureRight.antt`](../rattle/fast/proofs/PlainSureRight.antt) from the time (`PlainSureTime.no_later`) and the end
+(`PlainSureLands.lands`). From rest to rest with a jerk limit the formula is tested, not proved yet.
 
 ### An error is a share of the motion
 
