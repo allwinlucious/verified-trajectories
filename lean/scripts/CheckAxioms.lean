@@ -701,7 +701,19 @@ def listedTheorems : List Name := [
   `Trajectories.Window.Plain.least_listed,
   `Trajectories.Window.Plain.search,
   `Trajectories.Window.Plain.listed_finite,
-  `Trajectories.Window.Plain.not_uncut]
+  `Trajectories.Window.Plain.not_uncut,
+  `Trajectories.Recovery.Motion.mono,
+  `Trajectories.Recovery.Motion.moves,
+  `Trajectories.Recovery.Limits.free_symmetric,
+  `Trajectories.OneIdea.average,
+  `Trajectories.OneIdea.least_near,
+  `Trajectories.OneIdea.least_near_rest,
+  `Trajectories.OneIdea.tends,
+  `Trajectories.OneIdea.alone,
+  `Trajectories.OneIdea.way_held,
+  `Trajectories.OneIdea.way_free,
+  `Trajectories.Openings.two_pieces,
+  `Trajectories.Openings.blocked_four]
 
 def isTrajectoriesModule (n : Name) : Bool :=
   n == `Trajectories || (`Trajectories).isPrefixOf n
