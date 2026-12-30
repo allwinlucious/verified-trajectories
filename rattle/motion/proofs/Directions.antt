@@ -8,24 +8,27 @@ use RattleFloats.Ieee as F
 from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ◌≡◌, ◌⊎◌
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.types use one_check-Limits, one_check-State
 from Rattle.motion.crate.needs use
-    checked-shrunk_sides-returns-clause-jerk-goal, checked-shrunk_sides-returns-clause-plain-goal, checked-given_sides-returns-goal, checked-stands-returns-goal,
-    checked-serves_sides-returns-clause-jerk-goal, checked-serves_sides-returns-clause-plain-goal, checked-upward-returns-clause-room-goal, checked-upward-returns-clause-least-goal,
+    checked-shrunk_sides-returns-clause-jerk-goal, checked-shrunk_sides-returns-clause-plain-goal, checked-shrunk_sides-returns-clause-two-goal, checked-given_sides-returns-goal, checked-given_sides-returns-clause-two-goal, checked-reached_sides-returns-clause-plain-goal, checked-stands-returns-goal,
+    checked-serves_sides-returns-clause-jerk-goal, checked-serves_sides-returns-clause-plain-goal, checked-upward-returns-goal,
     checked-wider_sides-returns-then-to_bits-eq9218868437227405312-goal, checked-wider_sides-returns-goal
 from Rattle.motion.crate.proofs.Floats use negated
 from Rattle.motion.crate.proofs.Serving use both-stand, Both-stand, missing-in, Placed, speed-stands, there-in
 from Rattle.motion.crate.proofs.Sizing use Eightfold, eightfold, not-both, zero-is
 from Rattle.motion.crate.proofs.Smoothing use minus
 from Rattle.motion.crate.proofs.Reaching use greater
-from Rattle.motion.crate.proofs.Wider use from-T, is-true, lifted-by, quotient-most, two-good, two-is, W, size-of
+from Rattle.motion.crate.proofs.Wider use from-T, none-inf, is-true, lifted-by, quotient-most, two-good, two-is, W, size-of
 from RattleFloats.Proofs.ErrorFree use Good
 from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.proofs.Units use endless-is
+from Rattle.motion.specs use infinity
 from Rattle.motion.specs.Lemmas.Facts use differ, which
-from Rattle.motion.specs.Seen use Allowed, Does, If, Modest, Reaches, Speed-close, Speed-free, Stands, Tight, wide, down-of, downs, Instead-one, larger-of, Rate-raised-up, Speed-raised-up, Shrinks, Shrunk-jerk, Shrunk-plain
+from Rattle.motion.specs.Lemmas.Kinds use word-is
+from Rattle.motion.specs.Seen use Allowed, Does, If, Modest, Reaches, Speed-close, Speed-free, Stands, Tight, wide, down-of, downs, Instead-one, larger-of, Reached-plain, Rate-raised-up, Speed-raised-up, Shrinks, Shrunk-jerk, Shrunk-plain
 from Rattle.motion.types use input-Limits
 from native.Rat use mul-inv, stable, total
 use reals.Rational.Rat as Q
@@ -50,17 +53,17 @@ twice (nan true q p) = refl
 twice (nan false q p) = refl
 
 -- A limit in units is no zero, so its opposite is a lower limit.
-pub down-is : (y high : Float) → T (F.fits binary64 y) → Limit y ⊎ (y ≡ inf false) → down-of (neg y) high ≡ y
-down-is y high fits of = ap (λ b. cond b high (neg (neg y))) (some of) ∙ twice y
+pub no-zero : (y : Float) → T (F.fits binary64 y) → Limit y ⊎ (y ≡ inf false) → F.eq (neg y) (of_bits binary64 0) ≡ false
+no-zero y fits (inl L) = elim (which (F.eq (neg y) (of_bits binary64 0))) [ | inr h ↦ h | inl e ↦ absurd (
+    let same = (eq_iff (neg y) (of_bits binary64 0) (negated y (L.0, fits)).0.0 tt).0 (is-true e) in
+    nothing (lin (L.1 & minus y fits & same & zero-is) (reify atom) unfold follows in tt)) ]
   where
-    some : Limit y ⊎ (y ≡ inf false) → F.eq (neg y) (of_bits binary64 0) ≡ false
-    some (inl L) = elim (which (F.eq (neg y) (of_bits binary64 0))) [ | inr h ↦ h | inl e ↦ absurd (
-        let same = (eq_iff (neg y) (of_bits binary64 0) (negated y (L.0, fits)).0.0 tt).0 (is-true e) in
-        nothing (lin (L.1 & minus y fits & same & zero-is) (reify atom) unfold follows in tt)) ]
-      where
-        nothing : nat 1 ≤ 𝟘 → ⊥
-        nothing h = lin h (reify atom) unfold follows in tt
-    some (inr e) = ap (λ y. F.eq (neg y) (of_bits binary64 0)) e
+    nothing : nat 1 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+no-zero y fits (inr e) = ap (λ y. F.eq (neg y) (of_bits binary64 0)) e
+
+pub down-is : (y high : Float) → T (F.fits binary64 y) → Limit y ⊎ (y ≡ inf false) → down-of (neg y) high ≡ y
+down-is y high fits of = ap (λ b. cond b high (neg (neg y))) (no-zero y fits of) ∙ twice y
 
 still-one : (c : ℚ) (x y : Float) → Shrinks c x y → Allowed y
 still-one c x y (inl (_, L, _)) = inl L
@@ -80,6 +83,19 @@ checked-shrunk_sides-returns-clause-plain known k halved ((V, A), (V', A')) none
     ((v, a, j),
      (subst₂ (Shrinks _) known.below.ensures.value (sym (down-is _ _ known.shrunk-low.range-v_max.0 (still-one _ _ _ v'))) v', subst₂ (Shrinks _) known.below-2.ensures.value (sym (down-is _ _ known.shrunk-low.range-a_max.0 (still-one _ _ _ a'))) a', j))
 
+pub checked-shrunk_sides-returns-clause-two {𝓁} : checked-shrunk_sides-returns-clause-two-goal {𝓁}
+checked-shrunk_sides-returns-clause-two known k halved (_, (V', A')) =
+    let W = subst Allowed (sym known.below.ensures.value) V' in
+    let B = subst Allowed (sym known.below-2.ensures.value) A' in
+    elim (which (eqb (to_bits known.args.given.now.j_max) infinity)) [
+      | inl none ↦
+        let it = known.shrunk-low.ensures.plain k halved W B (endless-is _ known.ranges.given-j_max.0 (word-is _ _ none)) in
+        (no-zero _ known.shrunk-low.range-v_max.0 (still-one _ _ _ it.0), no-zero _ known.shrunk-low.range-a_max.0 (still-one _ _ _ it.1))
+      | inr some ↦
+        let it = known.shrunk-low.ensures.jerk k halved W B (λ e. false≢true (sym some ∙ ap (λ j. eqb (to_bits j) infinity) e)) in
+        (no-zero _ known.shrunk-low.range-v_max.0 (still-one _ _ _ it.0), no-zero _ known.shrunk-low.range-a_max.0 (still-one _ _ _ it.1))
+    ]
+
 -- ---- What stands in
 
 pub checked-stands-returns {𝓁} : checked-stands-returns-goal {𝓁}
@@ -94,6 +110,10 @@ checked-given_sides-returns k ((V, A), (V', A')) =
     (k.stands.ensures.value V, k.stands-2.ensures.value A,
      subst₂ Instead-one k.below.ensures.value (sym (twice k.stands-3.result)) (k.stands-3.ensures.value (subst Allowed (sym k.below.ensures.value) V')),
      subst₂ Instead-one k.below-2.ensures.value (sym (twice k.stands-4.result)) (k.stands-4.ensures.value (subst Allowed (sym k.below-2.ensures.value) A')), refl)
+
+pub checked-given_sides-returns-clause-two {𝓁} : checked-given_sides-returns-clause-two-goal {𝓁}
+checked-given_sides-returns-clause-two k (_, (V', _)) =
+    no-zero _ k.stands-3.range.0 (inl (k.stands-3.ensures.value (subst Allowed (sym k.below.ensures.value) V')).1)
 
 -- ---- The larger one of the limits of both directions
 
@@ -154,6 +174,31 @@ larger-shrinks c x x' y y' c1 (inr (gone, why)) (inr (gone', why')) =
       | inr is ↦ subst (λ z. Shrinks c z y) (sym is) (inr (gone, why'))
     ])
 
+-- A float with the value of a limit is one.
+down-limit : (x y : Float) → Limit x → val y ≡ val x → Limit y
+down-limit x (fin s m e) X same = (tt, lin (X.1 & same) (reify atom) unfold follows in tt, λ far. X.2 (lin (far & same) (reify atom) unfold follows in tt))
+down-limit x (inf s) X same = absurd (nothing (lin (X.1 & sym same ∙ none-inf s) (reify atom) unfold follows in tt))
+  where
+    nothing : nat 1 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+down-limit x (nan a b c) X same = absurd (nothing (lin (X.1 & sym same ∙ none) (reify atom) unfold follows in tt))
+  where
+    none : val (nan a b c) ≡ 𝟘
+    none = unfold val in refl
+    nothing : nat 1 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+
+same-larger : (x y : Float) → Limit x → val y ≡ val x → larger-of x y ≡ x
+same-larger x y X same = first-of x y (not-above x y X.0 (down-limit x y X same).0 (lin same (reify atom) unfold follows in tt))
+
+pub checked-reached_sides-returns-clause-plain {𝓁} : checked-reached_sides-returns-clause-plain-goal {𝓁}
+checked-reached_sides-returns-clause-plain k U W none A same T1 most =
+    let l = k.args.l.now in
+    let v-is : k.most.result ≡ larger-of l.v_max (downs l).v_max = k.most.ensures.value ∙ ap (larger-of l.v_max) k.below.ensures.value in
+    let a-is : k.most-2.result ≡ larger-of l.a_max (downs l).a_max = k.most-2.ensures.value ∙ ap (larger-of l.a_max) k.below-2.ensures.value in
+    subst₂ (λ v a. Reached-plain k.args.start.now k.args.target.now (record { v_max = v; a_max = a; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; }) k.args.t k.reached.result) v-is a-is
+      (k.reached.ensures.plain U W none (subst Limit (sym (a-is ∙ same-larger l.a_max (downs l).a_max A same)) A) T1 most)
+
 -- ---- Whether they do
 
 pub checked-serves_sides-returns-clause-jerk {𝓁} : checked-serves_sides-returns-clause-jerk-goal {𝓁}
@@ -207,17 +252,18 @@ checked-serves_sides-returns-clause-plain k r g h r1 (SV, _, _) (SV', _, _) none
     let t = k.args.t in
     let (T8, T') = eightfold t k.mul.result k.ranges.t.0 time k.mul.ensures.value in
     let T1 : Modest t = (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) in
-    let rate-is : larger-of l.a_max d.a_max ≡ l.a_max = elim (greater l.a_max d.a_max _ refl) [ | inl e ↦ e | inr e ↦ e ∙ same ] in
+    let D : IsFinite d.a_max = (down-limit l.a_max d.a_max A same).0 in
+    let rate-is : larger-of l.a_max d.a_max ≡ l.a_max = same-larger l.a_max d.a_max A same in
     let (rate1, (_, _, (r1, R1, less, _, M1))) = k.reached_sides-a.ensures.plain U W none A same T1 (lin time.2 (reify atom) unfold follows in tt) in
     let (rate8, (turn, turned, (r8, R8, _, far, M8))) = k.reached_sides-a-2.ensures.plain U W none A same T8 (lin (T'.3 & T'.1) (reify atom) unfold follows in tt) in
-    let its : (x y : Float) → (x ≡ l.a_max) → ((IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false)) → y ≡ l.a_max = λ x y is of.
-          elim of [ | inl (_, e) ↦ e ∙ is | inr e ↦ absurd (not-both l.a_max A.0 (sym is ∙ e)) ] in
+    let its : (x y : Float) → IsFinite x → ((IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false)) → val y ≡ val x = λ x y X of.
+          elim of [ | inl (_, e) ↦ ap val e | inr e ↦ absurd (not-both x X e) ] in
     let stand : (gv lv y : Float) → Shrinks r gv lv → ((IsFinite lv × (y ≡ lv)) ⊎ (lv ≡ inf false)) → Limit y
               → (k.after-if-does.fits ≡ true → Does lv y k.reached_sides-a.result.1) → (lv ≡ inf false → Tight y k.reached_sides-a-2.result.1)
               → Stands gv r y (If k.after-if-does.fits (Speed-free (val s.v) (val e.v) (val t) (λ g. g ≡ val l.a_max))) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) (val t) (λ g. g ≡ val l.a_max)) =
           λ gv lv y S y-is L does tight. speed-stands k.after-if-does.fits gv lv y r l.a_max r1 k.reached_sides-a.result.1 r8 k.reached_sides-a-2.result.1 turn s e t k.mul.result S y-is L A T'
             (subst (λ g. Reaches s.v e.v g t r1) (rate1 ∙ rate-is) R1) less (subst (λ g. Reaches s.v e.v g k.mul.result r8) (rate8 ∙ rate-is) R8) far turned does tight in
-    (j-is ∙ none, its _ _ same a-is' ∙ sym (its _ _ refl a-is), ap val (its _ _ refl a-is),
+    (j-is ∙ none, its _ _ D a-is' ∙ same ∙ sym (its _ _ A.0 a-is), its _ _ A.0 a-is,
      stand g.v_max l.v_max used.v_max SV v-is LV
        (λ on. elim k.after-if-does.branch [
          | inl w ↦ w.does-then-does-2.ensures.value w.if-does-then-does-2.is LV.0 M1
@@ -252,31 +298,38 @@ bigger x y r is X Y = elim (which (lt x y)) [
       (subst IsFinite (sym e) X, lin (ap val e) (reify atom) unfold follows in tt, lin (stable _ _ (λ far. false≢true (sym h ∙ above x y X Y far)) & ap val e) (reify atom) unfold follows in tt, inl e)
   ]
 
-pub checked-upward-returns-clause-room {𝓁} : checked-upward-returns-clause-room-goal {𝓁}
-checked-upward-returns-clause-room k X Y y-most Lo lo0 lo1 L R =
+pub checked-upward-returns {𝓁} : checked-upward-returns-goal {𝓁}
+checked-upward-returns k X Y y-most Lo lo0 lo1 L =
     let a = k.args in
     let (O, l-in, x-in, own-is) = bigger a.limit a.x k.most-own.result k.most-own.ensures.value L.0 X in
     let (S, near) = added a.y a.lost (Y, k.ranges.y.0) (Lo, k.ranges.lost.0) k.add-left.result k.add-left.ensures.value
           (lin (triangle (val a.y) (val a.lost) & y-most & plain (val a.lost) lo0 & lo1) (reify atom) unfold follows in tt) in
     let y = val a.y + val a.lost in
-    let (hi, lo, _) = sizes (val k.add-left.result - y) in
-    let (y-hi, y-lo, y0) = sizes y in
     elim k.if-left-own.branch [
       | inl w ↦
         let less = total _ _ ((lt_iff _ _ S.0 O).0 (is-true w.if-left-own.is)) in
         let is = ap val w.value-is in
-        (lin (is & l-in) (reify atom) unfold follows in tt, lin (is & x-in) (reify atom) unfold follows in tt,
-         room (val k.if-left-own.value) y (val k.add-left.result) (lin R.1 (reify atom) unfold follows in tt) (lin (less & is) (reify atom) unfold follows in tt) near,
-         elim own-is [ | inl e ↦ inl (w.value-is ∙ e) | inr e ↦ inr (inl (w.value-is ∙ e)) ])
+        let r0 : 1 // 1000001 ≤ val k.if-left-own.value = lin (is & l-in & L.1) (reify atom) unfold follows in tt in
+        (subst IsFinite (sym w.value-is) O,
+         (lin (is & l-in) (reify atom) unfold follows in tt, lin (is & x-in) (reify atom) unfold follows in tt,
+         room (val k.if-left-own.value) y (val k.add-left.result) r0 (lin (less & is) (reify atom) unfold follows in tt) near,
+         elim own-is [ | inl e ↦ inl (w.value-is ∙ e) | inr e ↦ inr (inl (w.value-is ∙ e)) ]))
       | inr w ↦
         let more : val k.most-own.result ≤ val k.add-left.result = stable _ _ (λ far. false≢true (sym w.if-left-own.is ∙ above _ _ S.0 O far)) in
         let is = ap val w.value-is in
-        let r0 : 1 // 1000001 ≤ val k.if-left-own.value = lin R.1 (reify atom) unfold follows in tt in
-        let (_, to) = w.up.ensures.value (subst IsFinite w.value-is R.0) in
-        let (up-lo, up-hi) = lifted-by k.add-left.result w.up.result to (lin (is & r0) (reify atom) unfold follows in tt) in
-        (lin (is & l-in & more & up-lo) (reify atom) unfold follows in tt, lin (is & x-in & more & up-lo) (reify atom) unfold follows in tt,
+        let R = w.up.ensures.finite S.0 in
+        let (_, to) = w.up.ensures.value R in
+        let l0 : 1 // 1000001 ≤ val k.add-left.result = lin (more & l-in & L.1) (reify atom) unfold follows in tt in
+        let u0 : 𝟘 ≤ val w.up.result = elim to [
+            | inl e ↦ lin (ap val e & l0) (reify atom) unfold follows in tt
+            | inr (_, up, _) ↦ lin (up & l0) (reify atom) unfold follows in tt
+          ] in
+        let (up-lo, up-hi) = lifted-by k.add-left.result w.up.result to u0 in
+        let r0 : 1 // 1000001 ≤ val k.if-left-own.value = lin (is & up-lo & l0) (reify atom) unfold follows in tt in
+        (subst IsFinite (sym w.value-is) R,
+         (lin (is & l-in & more & up-lo) (reify atom) unfold follows in tt, lin (is & x-in & more & up-lo) (reify atom) unfold follows in tt,
          room (val k.if-left-own.value) y (val k.add-left.result) r0 (lin (up-lo & is) (reify atom) unfold follows in tt) near,
-         inr (inr (rise (val k.if-left-own.value) y (val k.add-left.result) r0 (lin (up-hi & is) (reify atom) unfold follows in tt) near)))
+         inr (inr (rise (val k.if-left-own.value) y (val k.add-left.result) r0 (lin (up-hi & is) (reify atom) unfold follows in tt) near))))
     ]
   where
     room : (r y z : ℚ) → 1 // 1000001 ≤ r → z ≤ r → abs (z - y) ≤ u * abs y + eta → y ≤ r + part 50 * r
@@ -296,20 +349,6 @@ checked-upward-returns-clause-room k X Y y-most Lo lo0 lo1 L R =
         nothing h = lin h (reify atom) unfold follows in tt
         turned : (y : ℚ) → y ≤ 𝟘 → abs y ≡ 𝟘 - y
         turned y below = sym (O.abs-neg ℚ_algebra y) ∙ plain (neg-of y) (lin below (reify atom) unfold follows in tt) ∙ ring (reify atom) (unfold alike in tt)
-
-pub checked-upward-returns-clause-least {𝓁} : checked-upward-returns-clause-least-goal {𝓁}
-checked-upward-returns-clause-least k X L R =
-    let a = k.args in
-    let (O, l-in, x-in, _) = bigger a.limit a.x k.most-own.result k.most-own.ensures.value L.0 X in
-    elim k.if-left-own.branch [
-      | inl w ↦ (lin (ap val w.value-is & x-in) (reify atom) unfold follows in tt, lin (ap val w.value-is & l-in) (reify atom) unfold follows in tt)
-      | inr w ↦
-        let is = ap val w.value-is in
-        let (S, to) = w.up.ensures.value (subst IsFinite w.value-is R.0) in
-        let more : val k.most-own.result ≤ val k.add-left.result = stable _ _ (λ far. false≢true (sym w.if-left-own.is ∙ above _ _ S O far)) in
-        let up = (lifted-by k.add-left.result w.up.result to (lin (is & R.1) (reify atom) unfold follows in tt)).0 in
-        (lin (is & x-in & more & up) (reify atom) unfold follows in tt, lin (is & l-in & more & up) (reify atom) unfold follows in tt)
-    ]
 
 -- r = U + C / 2J, rounded, for speeds up to w.
 left-near : (U C J m1 q r w : ℚ) → part 20 ≤ J → abs (m1 - C) ≤ u * abs C + eta → abs (q - m1 / W J) ≤ u * abs (m1 / W J) + eta
@@ -374,13 +413,14 @@ rate-down x y r fx fy fr is X Y =
       (subst (Rate-raised-up (val (neg x)) (val (neg y))) (lin (minus r fr) (reify atom) unfold follows in tt) (rate-up (neg x) (neg y) r is X Y))
 
 pub checked-wider_sides-returns-then-to_bits-eq9218868437227405312 {𝓁} : checked-wider_sides-returns-then-to_bits-eq9218868437227405312-goal {𝓁}
-checked-wider_sides-returns-then-to_bits-eq9218868437227405312 k S A LV LV' LA LA' J RV RV' RA RA' =
+checked-wider_sides-returns-then-to_bits-eq9218868437227405312 k (S, _) _ LV LV' LA LA' J =
     let s = k.args.start.now in
     let l = k.args.l.now in
     let up = k.most.result in
     let down = k.most-then-to_bits-eq9218868437227405312.result in
     let (w, w1, w2, which') = largest (val up) (𝟘 - val (neg down)) in
-    let w0 : 𝟘 ≤ w = lin (w1 & RV.1) (reify atom) unfold follows in tt in
+    let (_, up-in, _, _) = bigger l.v_max s.v up k.most.ensures.value LV.0 S in
+    let w0 : 𝟘 ≤ w = lin (w1 & up-in & LV.1) (reify atom) unfold follows in tt in
     let S' = (negated s.v (S, k.ranges.start-v.0)).0.0 in
     ((w, w1, w2, which',
       speed (val l.v_max) (val s.v) (val s.a) l.j_max w (val up) w0 (rate-up l.v_max s.v up k.most.ensures.value LV.0 S),
@@ -403,42 +443,29 @@ unfolding F.fits
 lost-good = (tt, tt)
 
 pub checked-wider_sides-returns {𝓁} : checked-wider_sides-returns-goal {𝓁}
-checked-wider_sides-returns k S A LV LV' LA LA' J RV RV' RA RA' =
+checked-wider_sides-returns k (S, s-most) a-ordinary LV LV' LA LA' J =
     let s = k.args.start.now in
     let l = k.args.l.now in
     let R = k.ranges in
     let up = k.upward.result in
     let down = k.upward-2.result in
     let j = val l.j_max in
+    let JL : Limit l.j_max = elim J [ | inl L ↦ L | inr e ↦ absurd (k.if-to_bits-eq9218868437227405312.is (k.to_bits.ensures.value ∙ ap to_bits e)) ] in
+    let (A, a-small) = a-ordinary JL in
     let (w, w1, w2, which') = largest (val up) (𝟘 - val (neg down)) in
-    let w0 : 𝟘 ≤ w = lin (w1 & RV.1) (reify atom) unfold follows in tt in
-    let w-low : part 32 ≤ w = lin (w1 & RV.1) (reify atom) unfold follows in tt in
-    let D = twice down in
-    let RD : Limit down = subst Limit D RV' in
-    let w-high : w ≤ nat 1000000000 = elim which' [
-        | inl e ↦ lin (e & total _ _ RV.2) (reify atom) unfold follows in tt
-        | inr e ↦ lin (e & minus down k.upward-2.range.0 & total _ _ RD.2) (reify atom) unfold follows in tt
-      ] in
     let (S', s-neg) = negated s.v (S, R.start-v.0) in
     let (A', a-neg) = negated s.a (A, R.start-a.0) in
-    let (_, _, a-in, _) = bigger l.a_max s.a k.most-3.result k.most-3.ensures.value LA.0 A in
-    let (_, _, a-in', _) = bigger (neg l.a_min) (neg s.a) k.most-4.result k.most-4.ensures.value LA'.0 A'.0 in
-    let RA2 : Limit k.most-4.result = subst Limit (twice k.most-4.result) RA' in
-    let a-most : abs (val s.a) ≤ power 30 = within-abs _ _ (lin (a-in & total _ _ RA.2) (reify atom) unfold follows in tt)
-          (lin (a-in' & a-neg & total _ _ RA2.2) (reify atom) unfold follows in tt) in
-    let JL : Limit l.j_max = elim J [ | inl L ↦ L | inr e ↦ absurd (k.if-to_bits-eq9218868437227405312.is (k.to_bits.ensures.value ∙ ap to_bits e)) ] in
+    let (s-hi, s-lo, _) = sizes (val s.v) in
+    let a-most : abs (val s.a) ≤ power 31 = lin a-small (reify atom) unfold follows in tt in
+    let v-most : abs (val s.v) ≤ power 31 = lin s-most (reify atom) unfold follows in tt in
     let j-low : part 20 ≤ j = lin JL.1 (reify atom) unfold follows in tt in
     let j-high : j ≤ power 30 = lin (total _ _ JL.2) (reify atom) unfold follows in tt in
     let j0 : 𝟘 ≤ j = lin j-low (reify atom) unfold follows in tt in
-    let (v-in, l-in) = k.upward.ensures.least S LV RV in
-    let (v-in', l-in') = k.upward-2.ensures.least S'.0 LV' RD in
     let down-is = minus down k.upward-2.range.0 in
-    let v-abs : abs (val s.v) ≤ w = within-abs _ _ (lin (v-in & w1) (reify atom) unfold follows in tt)
-          (lin (v-in' & s-neg & w2 & minus down k.upward-2.range.0) (reify atom) unfold follows in tt) in
     -- the speed that is left
     let C = val s.a * abs (val s.a) in
     let (M0, b-val) = size-of s.a k.abs.result A k.abs.ensures.value in
-    let bb = times (val s.a) (val k.abs.result) (power 30) (power 30) a-most
+    let bb = times (val s.a) (val k.abs.result) (power 31) (power 31) a-most
           (lin (ap abs b-val & plain (abs (val s.a)) (sizes (val s.a)).2 & a-most) (reify atom) unfold follows in tt) in
     let (M1, m1-near) = multiplied s.a k.abs.result (A, R.start-a.0) (M0, k.abs.range.0) k.mul.result k.mul.ensures.value (lin bb (reify atom) unfold follows in tt) in
     let (M2, m2-val) = doubled (of_bits binary64 4611686018427387904) l.j_max k.mul-2.result two-good (JL.0, R.l-j_max.0) two-is
@@ -451,36 +478,47 @@ checked-wider_sides-returns k S A LV LV' LA LA' J RV RV' RA RA' =
     let q-most : abs (val k.div.result) ≤ power 100 + power 60 = lin (triangle' (val k.div.result) (val k.mul.result / val k.mul-2.result) & q-near & qm) (reify atom) unfold follows in tt in
     let left = k.add-left.result in
     let (Left, r-near) = added s.v k.div.result (S, R.start-v.0) Q' left k.add-left.ensures.value
-          (lin (triangle (val s.v) (val k.div.result) & v-abs & w-high & q-most) (reify atom) unfold follows in tt) in
+          (lin (triangle (val s.v) (val k.div.result) & v-most & q-most) (reify atom) unfold follows in tt) in
     let left-most : abs (val left) ≤ power 101 = lin (triangle' (val left) (val s.v + val k.div.result) & r-near
-          & triangle (val s.v) (val k.div.result) & v-abs & w-high & q-most) (reify atom) unfold follows in tt in
+          & triangle (val s.v) (val k.div.result) & v-most & q-most) (reify atom) unfold follows in tt in
     let (Left', left-neg) = negated left Left in
     -- what it may have lost
     let top = k.most-2.result in
     let (Top, top-up, top-down, top-one) = bigger l.v_max (neg l.v_min) top k.most-2.ensures.value LV.0 LV'.0 in
-    let top-in : val top ≤ w = elim top-one [
-        | inl e ↦ lin (ap val e & l-in & w1) (reify atom) unfold follows in tt
-        | inr e ↦ lin (ap val e & l-in' & down-is & w2) (reify atom) unfold follows in tt
+    let top-high : val top ≤ nat 1000000000 = elim top-one [
+        | inl e ↦ lin (ap val e & total _ _ LV.2) (reify atom) unfold follows in tt
+        | inr e ↦ lin (ap val e & total _ _ LV'.2) (reify atom) unfold follows in tt
       ] in
     let top0 : 𝟘 ≤ val top = lin (top-up & LV.1) (reify atom) unfold follows in tt in
     let c = val (of_bits binary64 4387073039832405526) in
     let c0 = lost-low in
     let ct0 : 𝟘 ≤ c * val top = lin (c0 ✕ top0 & top0) (reify atom) unfold follows in tt in
-    let ct1 : c * val top ≤ part 48 * w = lin (lost-is ✕ top0 & top-in) (reify atom) unfold follows in tt in
+    let ct1 : c * val top ≤ part 48 * val top = lin (lost-is ✕ top0) (reify atom) unfold follows in tt in
     let lost = k.mul-lost.result in
     let ct-is = plain (c * val top) ct0 in
     let (Lost, lost-near) = multiplied (of_bits binary64 4387073039832405526) top lost-good (Top, k.most-2.range.0) lost k.mul-lost.ensures.value
-          (lin (ct-is & ct1 & w-high) (reify atom) unfold follows in tt) in
+          (lin (ct-is & ct1 & top-high) (reify atom) unfold follows in tt) in
     let (hi, lo, _) = sizes (val lost - c * val top) in
     let ct2 : part 70 ≤ c * val top = lin (c0 ✕ top0 & top-up & LV.1) (reify atom) unfold follows in tt in
     let lost0 : 𝟘 ≤ val lost = lin (lo & lost-near & ct-is & ct2) (reify atom) unfold follows in tt in
-    let lost1 : val lost ≤ part 47 * w = lin (hi & lost-near & ct-is & ct1 & w-low) (reify atom) unfold follows in tt in
-    let lost2 : val lost ≤ 1 // 1 = lin (lost1 & w-high) (reify atom) unfold follows in tt in
-    let ups = k.upward.ensures.room S Left.0 left-most Lost.0 lost0 lost2 LV RV in
-    let downs' = k.upward-2.ensures.room S'.0 Left'.0 (subst (λ z. abs z ≤ power 101) (sym left-neg) (subst (λ z. z ≤ power 101) (sym (O.abs-neg ℚ_algebra (val left))) left-most)) Lost.0 lost0 lost2 LV' RD in
+    let lost1' : val lost ≤ part 47 * val top = lin (hi & lost-near & ct-is & ct1 & top-up & LV.1) (reify atom) unfold follows in tt in
+    let lost2 : val lost ≤ 1 // 1 = lin (lost1' & top-high) (reify atom) unfold follows in tt in
+    let (_, ups) = k.upward.ensures.value S Left.0 left-most Lost.0 lost0 lost2 LV in
+    let (_, downs') = k.upward-2.ensures.value S'.0 Left'.0 (subst (λ z. abs z ≤ power 101) (sym left-neg) (subst (λ z. z ≤ power 101) (sym (O.abs-neg ℚ_algebra (val left))) left-most)) Lost.0 lost0 lost2 LV' in
+    let l-in = ups.0 in
+    let l-in' = downs'.0 in
+    let w0 : 𝟘 ≤ w = lin (w1 & l-in & LV.1) (reify atom) unfold follows in tt in
+    let w-low : part 32 ≤ w = lin (w1 & l-in & LV.1) (reify atom) unfold follows in tt in
+    let v-abs : abs (val s.v) ≤ w = within-abs _ _ (lin (ups.1 & w1) (reify atom) unfold follows in tt)
+          (lin (downs'.1 & s-neg & w2 & down-is) (reify atom) unfold follows in tt) in
+    let top-in : val top ≤ w = elim top-one [
+        | inl e ↦ lin (ap val e & l-in & w1) (reify atom) unfold follows in tt
+        | inr e ↦ lin (ap val e & l-in' & down-is & w2) (reify atom) unfold follows in tt
+      ] in
+    let lost1 : val lost ≤ part 47 * w = lin (lost1' & top-in) (reify atom) unfold follows in tt in
     let left-in : abs (val left) ≤ (nat 1 + part 40) * w = within-abs _ _
-          (lin (ups.2 & lost0 & w1 & w0 & RV.1) (reify atom) unfold follows in tt)
-          (lin (downs'.2 & lost0 & left-neg & down-is & w2 & w0 & RD.1) (reify atom) unfold follows in tt) in
+          (lin (ups.2 & lost0 & w1 & w0 & l-in & LV.1) (reify atom) unfold follows in tt)
+          (lin (downs'.2 & lost0 & left-neg & down-is & w2 & w0 & l-in' & LV'.1) (reify atom) unfold follows in tt) in
     let left-neg-by = multiple j left-neg in
     let down-by = multiple j down-is in
     let near = left-near (val s.v) C j (val k.mul.result) (val k.div.result) (val left) w j-low

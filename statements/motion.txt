@@ -45,7 +45,7 @@ use ramps::nat::{ at_most, constant, decode, plus };
 use crate::input::{ Control, Error, Input, Limits as Given };
 use crate::plan::INFINITY;
 use crate::sample::Trajectory;
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
@@ -128,6 +128,8 @@ const ONE: u64 =
 #[total] pub fn about(start: &State, target: &State, l: &Given) -> f64
 #[total] pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits
   ensures { Allowed l.now.v_max → Allowed l.now.a_max → Instead l.now result }
+  ensures lower { (result.v_min ≡ from_bits 0)
+  × (result.a_min ≡ from_bits 0) }
 #[total] pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
   ensures jerk
     { (r : _) (g : _) → Shrunk_jerk r g l.now → Clause.Limit l.now.j_max → Ordinary_ends start.now target.now →
@@ -162,6 +164,8 @@ const ONE: u64 =
   ensures plain
     { (k : ℕ) → Halved unit k → Allowed l.now.v_max → Allowed l.now.a_max → l.now.j_max ≡ inf false → Shrunk_plain (
   whole (2 ^ k)) l.now result }
+  ensures others { (result.v_min ≡ l.now.v_min)
+  × (result.a_min ≡ l.now.a_min) }
 #[total] pub fn brief(d: f64, speeds:(f64, f64), rates:(f64, f64), l: &Given) -> Option<f64>
 #[total] pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
@@ -199,6 +203,7 @@ const ONE: u64 =
   ensures { Searched input.now result }
 #[total] pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits
   ensures { Allowed_sides l.now → Instead_sides l.now result }
+  ensures two { Allowed_sides l.now → F.eq result.v_min (from_bits 0) ≡ false }
 #[total] pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
   ensures jerk
     { (r : _) (g : _) (h : _) → 1 // 1 ≼ r → Shrunk_jerk r g l.now → Shrunk_jerk r h (downs l.now) → Clause.Limit
@@ -207,15 +212,16 @@ const ONE: u64 =
   used.now }
   ensures plain
     { (r : _) (g : _) (h : _) → 1 // 1 ≼ r → Shrunk_plain r g l.now → Shrunk_plain r h (downs l.now) → l.now.j_max ≡
-  inf false → Clause.Limit l.now.a_max → (downs l.now) .a_max ≡ l.now.a_max → Allowed_sides l.now → Ordinary
-  start.now.v → Ordinary target.now.v → Is_time t → Instead_sides l.now used.now → result.1 ≡ true →
+  inf false → Clause.Limit l.now.a_max → val (downs l.now) .a_max ≡ val l.now.a_max → Allowed_sides l.now →
+  Ordinary start.now.v → Ordinary target.now.v → Is_time t → Instead_sides l.now used.now → result.1 ≡ true →
   Given_plain_sides result.0 g.v_max h.v_max (val l.now.a_max) r start.now target.now (val t) used.now }
 #[total] pub fn wider_sides(start: &State, l: &Limits) -> Limits
   ensures
-    { IsFinite start.now.v → IsFinite start.now.a → Clause.Limit l.now.v_max → Clause.Limit (F.neg l.now.v_min) →
-  Clause.Limit l.now.a_max → Clause.Limit (F.neg l.now.a_min) → Clause.Limit l.now.j_max
-  ⊎ (l.now.j_max ≡ inf false) → Clause.Limit result.v_max → Clause.Limit (F.neg result.v_min) → Clause.Limit
-  result.a_max → Clause.Limit (F.neg result.a_min) → Sided_raised start.now l.now result }
+    { Ordinary start.now.v → (Clause.Limit l.now.j_max → Ordinary start.now.a) → Clause.Limit l.now.v_max →
+  Clause.Limit (F.neg l.now.v_min) → Clause.Limit l.now.a_max → Clause.Limit (F.neg l.now.a_min) → Clause.Limit
+  l.now.j_max
+  ⊎ (l.now.j_max ≡ inf false) → Sided_raised start.now l.now result }
+  ensures others { result.j_max ≡ l.now.j_max }
 #[total] pub fn shrunk_sides(given: &Given, unit: f64) -> Given
   ensures jerk
     { (k : ℕ) → Halved unit k → Allowed_sides given.now → given.now.j_max ≢ inf false → Shrunk_jerk (whole (2 ^ k))
@@ -225,6 +231,9 @@ const ONE: u64 =
     { (k : ℕ) → Halved unit k → Allowed_sides given.now → given.now.j_max ≡ inf false → Shrunk_plain (whole (2 ^ k))
   given.now result
   × Shrunk_plain (whole (2 ^ k)) (downs given.now) (downs result) }
+  ensures two
+    { (k : ℕ) → Halved unit k → Allowed_sides given.now → (F.eq result.v_min (from_bits 0) ≡ false)
+  × (F.eq result.a_min (from_bits 0) ≡ false) }
 #[total] pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
 #[total] pub(crate) fn uneven_velocity<level l>(input: &Input) -> Result<Trajectory, Error>
@@ -3248,7 +3257,7 @@ Given-plain-sides full v low a r s e t l =
   let close =
   Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
   (l.j_max ≡ inf false)
-  × (neg l.a_min ≡ l.a_max)
+  × (val (neg l.a_min) ≡ val l.a_max)
   × (val l.a_max ≡ a)
   × Stands v r l.v_max free close
   × Stands low r (neg l.v_min) free close

@@ -13,9 +13,9 @@ from Rattle.group_motion.crate.proofs.Found use asked-at, by-speed, elem-at, all
 from Rattle.group_motion.crate.proofs.Pace use word-number, short-finite, up-of
 from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, plain-Joint
 from Rattle.group_motion.specs.Asked use Scaled-by, Of-kind, Held, Sees-by
-from Rattle.group_motion.specs.Seen use If, Limits-jerk, Limits-jerk-even, Limits-jerk-sided, Limits-plain, lower-of, plainly
-from Rattle.motion.specs.Seen use rate as rate-of, Sees-jerk, Sees-plain, Speed-close, Speed-free, Stands
-from Rattle.motion.specs.Sides use low, matches, sided, sided-at
+from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, lower-of, plainly
+from Rattle.motion.specs.Seen use Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, rate as rate-of, Sees-jerk, Sees-plain, top as top-of
+from Rattle.motion.specs.Sides use a-low, low, matches, sided, sided-at, v-low
 from Rattle.motion.specs use infinity
 from Rattle.group_motion.specs use over, firsts-of, seconds-of, Used, Answer-for, Planned-by, inert, is-placed, ramps, placed, planned, seen, Allows, askings, Beat-from, Common, counted, last, lasting, Proper, Up
 from Rattle.group_motion.types use quick-Asking, quick-Found, AtLeast, Cycles, Fastest, group-Pace
@@ -64,6 +64,9 @@ counted-is (Cycles c) k t h = refl
 Sees-state : input-Input → ℚ → one_check-State → one_check-State → Type 0
 Sees-state i r s e = cond (plainly i) (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e)
 
+Limits-of : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-of full i r s e t l = cond (plainly i) (Limits-plain full i r s e t l) (Limits-jerk full i r s e t l)
+
 -- By speed with a jerk limit it is the same request.
 sided-speed : (i : input-Input) → i.control ≡ Velocity → sided (by-speed i) ≡ sided i
 sided-speed i moving = pick (sided i) (ap (λ c. sided-at c i.limits) moving)
@@ -85,18 +88,14 @@ seen-by-speed i moving some full r t x h =
     let control-is : i.control ≡ Velocity = pick i.control moving in
     let (m, c, (l, held, (sees, limits))) = subst (λ i. Sees-by full i r t x) (seen-moving i moving) h in
     (m, c, (l, subst (λ b. Held b x.current l x.limits) (sided-speed i control-is) held, rw control-is sees,
-      (limits.0, limits.1, rw control-is limits.2, rw control-is limits.3, lower (sided i) refl control-is l (subst (λ b. Lower-limit b (lower-of Position (by-speed i).limits) l) (sided-speed i control-is)
-        (subst (λ a. Lower-at a (sided (by-speed i)) (lower-of Position (by-speed i).limits) l) (sym (ap (λ c. val (rate-of c i.limits)) control-is)) limits.4)))))
+      moved control-is l (sided i) refl (subst (λ b. Lowered Velocity b (lower-of Position (by-speed i).limits) l) (sided-speed i control-is) limits)))
   where
-    Lower-at : ℚ → Bool → Float → one_check-Limits → Type 0
-    Lower-at a b low l =
-        cond b (Stands low r (neg l.v_min) (If full (Speed-free (val x.current.v) (val x.target.v) t (λ g. g ≡ a)))
-            (Speed-close (val x.current.v) (val x.target.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a))) (val l.v_min ≡ 𝟘)
-    Lower-limit : Bool → Float → one_check-Limits → Type 0
-    Lower-limit = Lower-at (val (rate-of i.control i.limits))
-    lower : (b : Bool) → sided i ≡ b → i.control ≡ Velocity → (l : one_check-Limits) → Lower-limit b (lower-of Position (by-speed i).limits) l → Lower-limit b (lower-of i.control i.limits) l
-    lower true differ control-is l h = subst (λ x. Lower-limit true x l) (lower-speed i control-is differ) h
-    lower false differ control-is l h = h
+    Lowered : input-Control → Bool → Float → one_check-Limits → Type 0
+    Lowered c b low l =
+        cond b (Given-plain-sides full (top-of c i.limits) low (val (rate-of c i.limits)) r x.current x.target t l) (Given-plain full (top-of c i.limits) (val (rate-of c i.limits)) r x.current x.target t l)
+    moved : i.control ≡ Velocity → (l : one_check-Limits) (b : Bool) → sided i ≡ b → Lowered Velocity b (lower-of Position (by-speed i).limits) l → Lowered i.control b (lower-of i.control i.limits) l
+    moved is l true differ h = subst (λ low. Lowered i.control true low l) (lower-speed i is differ) (subst (λ c. Lowered c true (lower-of Position (by-speed i).limits) l) (sym is) h)
+    moved is l false even h = subst (λ c. Lowered c false (lower-of Position (by-speed i).limits) l) (sym is) h
     pick : (c : input-Control) → is-placed c ≡ false → c ≡ Velocity
     pick Position e = absurd (false≢true (sym e))
     pick Velocity e = refl
@@ -117,11 +116,17 @@ sees-seen i p full r t x h = elim (which (placed i)) [
       let some : eqb (to_bits i.limits.j_max) infinity ≡ false = no-ramp i p b in
       let (m, c, (l, held, sees, limits)) = seen-by-speed i b some full r t x h in
       let plain : plainly i ≡ true = ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) b in
-      (m, c, (l, held, rw plain sees, limits))
+      (m, c, (l, held, rw plain (sees, limits)))
   ]
 
 state-seen : (i : input-Input) (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full i r t x → cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
-state-seen i full r t x (_, _, (_, _, sees, _)) = sees
+state-seen i full r t x h = pick (plainly i) h.2.2
+  where
+    pick : {l : one_check-Limits} (b : Bool)
+        → cond b (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
+        → cond b (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
+    pick true h = h.0
+    pick false h = h.0
 
 or-yes-too : (b : Bool) → (b || true) ≡ true
 or-yes-too true = refl
@@ -135,15 +140,18 @@ jerk-seen i full r t x (_, _, (l, held, both)) =
     pick same (plainly i) refl both
   where
     kept : (b : Bool) → Held b x.current l x.limits → x.limits.j_max ≡ l.j_max
-    kept true h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.4 ]
+    kept true h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.3 ]
     kept false h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.2 ]
-    its-own : (b : Bool) → cond b (Limits-jerk-sided full i r x.current x.target t l) (Limits-jerk-even full i r x.current x.target t l) → l.j_max ≡ i.limits.j_max
+    its-own : (b : Bool) → cond b (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l) → l.j_max ≡ i.limits.j_max
     its-own true h = h.0
     its-own false h = h.0
+    without : (b : Bool) (v low : Float) (a : ℚ) → cond b (Given-plain-sides full v low a r x.current x.target t l) (Given-plain full v a r x.current x.target t l) → l.j_max ≡ inf false
+    without true v low a h = h.0
+    without false v low a h = h.0
     pick : x.limits.j_max ≡ l.j_max → (b : Bool) → plainly i ≡ b
-        → cond b (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l)
+        → cond b (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
         → (b ≡ true → x.limits.j_max ≡ inf false) × (b ≡ false → x.limits.j_max ≡ inf false → ⊥)
-    pick same true p h = (λ _. same ∙ h.0, λ e. absurd (false≢true (sym e)))
+    pick same true p h = (λ _. same ∙ without (sided i) _ _ _ h.1, λ e. absurd (false≢true (sym e)))
     pick same false p h = (λ e. absurd (false≢true e), λ _ top.
         let j : i.limits.j_max ≡ inf false = sym (its-own (sided i) h.1) ∙ sym same ∙ top in
         false≢true (sym p ∙ ap (λ j. not (placed i) || eqb (to_bits j) infinity) j ∙ or-yes-too (not (placed i))))
@@ -207,7 +215,8 @@ used-as : (raised : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List pl
 used-as false beat ws xs used T n x y h at-x at-y =
     subst (Alike x) (some-injective _ _ (sym at-x ∙ sym (ap (λ l. get_elem? l n) h.lower) ∙ at-y)) (refl, refl, λ e. e, λ e. e)
 used-as true beat ws xs used T n x y h at-x at-y = elim (h.3 n x y at-x at-y) [
-    | inl w ↦ subst (Alike x) (sym w.2) (refl, refl, (wide-jerk x).0, (wide-jerk x).1)
+    | inl (inl w, _) ↦ subst (Alike x) (sym w.2) (refl, refl, (wide-jerk x).0, (wide-jerk x).1)
+    | inl (inr w, _) ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
     | inr w ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
   ]
 

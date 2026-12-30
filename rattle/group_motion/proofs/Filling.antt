@@ -5,11 +5,15 @@ mod Filling ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from Rattle.fast.types use mixed-Either, plain-Joint
 from Rattle.fast.specs.Group use Widened
+from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.group_motion.crate.needs use
     quick-filled-loop-i-preserved-goal, quick-finished-loop-i-preserved-goal, quick-finished-returns-clause-ends-goal, quick-finished-returns-clause-found-goal,
     quick-standing-loop-i-init-goal, quick-standing-loop-i-preserved-goal, quick-standing-returns-goal
 from Rattle.group_motion.crate.proofs.Found use elem-at
 from Rattle.group_motion.crate.proofs.Times use at-end, length-end, same-val, unscaled
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use infinity
+from Rattle.motion.types use input-Limits
 from Rattle.group_motion.specs use Answers-at, chosen, Counts, ended, First-from, Ends-at, Finds, Filled-as, Serves, Wide-as
 from RattleFloats.Ieee use binary64, Float, fin, inf, nan
 use RattleFloats.Ieee as F
@@ -32,12 +36,20 @@ quick-filled-loop-i-preserved k =
        | inr (n-is, y-is) ↦
          let x-is : k.element-plain.value ≡ x = some-injective _ _ (sym k.element-plain.is ∙ ap (λ i. get_elem? k.args.plain.now i) (sym (n-is ∙ many)) ∙ at-x) in
          let l-is : k.element-limits.value ≡ l = some-injective _ _ (sym k.element-limits.is ∙ ap (λ i. get_elem? k.args.limits.now i) (sym (n-is ∙ many)) ∙ at-l) in
-         subst (Filled-as x l) y-is (subst (λ x. Filled-as x l _) x-is (subst (λ l. Filled-as k.element-plain.value l _) l-is (refl, refl, refl, refl, k.given-used.ensures.value)))
+         subst (Filled-as x l) y-is (subst (λ x. Filled-as x l _) x-is (subst (λ l. Filled-as k.element-plain.value l _) l-is (refl, refl, refl, refl, k.stand_ins-used.ensures.value)))
      ]),
      λ p is. elim k.after-if-is_none.branch [
-       | inl w ↦ (i, w.element-asked_by.value, w.element-asked_by.is, some-injective _ _ (sym w.endless-is ∙ is), w.topped-then-is_none.ensures.value w.if-topped-then-is_none.is)
+       | inl w ↦ (i, w.element-asked_by.value, w.element-asked_by.is, some-injective _ _ (sym w.endless-is ∙ is),
+         without {l = w.element-asked_by.value.input.limits} (k.requires.ready i w.element-asked_by.value w.element-asked_by.is).9 (w.topped-then-is_none.ensures.value w.if-topped-then-is_none.is))
        | inr w ↦ named p (sym w.endless-is ∙ is)
      ])
+  where
+    without : {l : input-Limits} {A : Type 0} → A × (to_bits (F.neg l.v_min) ≡ infinity → to_bits l.v_max ≡ infinity) × (to_bits (F.neg l.a_min) ≡ infinity → to_bits l.a_max ≡ infinity)
+        → ((to_bits l.v_max ≡ infinity) ⊎ (to_bits l.a_max ≡ infinity)) ⊎ ((to_bits (F.neg l.v_min) ≡ infinity) ⊎ (to_bits (F.neg l.a_min) ≡ infinity))
+        → (to_bits l.v_max ≡ infinity) ⊎ (to_bits l.a_max ≡ infinity)
+    without lows (inl up) = up
+    without lows (inr (inl v)) = inl (lows.1 v)
+    without lows (inr (inr a)) = inr (lows.2 a)
 
 chosen-end : {A : Type 0} (bs : List Bool) (xs : List A) (b : Bool) (x : A) → get_elem? xs (length bs) ≡ Some x → chosen (bs ++ (b ∷ [])) xs ≡ chosen bs xs ++ cond b (x ∷ []) []
 chosen-end [] [] b x h = absurd (none-ne-some _ h)
@@ -61,7 +73,7 @@ pub quick-standing-loop-i-preserved {𝓁} : quick-standing-loop-i-preserved-goa
 quick-standing-loop-i-preserved k = (omega only (k.i.is, k.loop-i-test.is, k.len.ensures.value), λ near. elim k.after-if-near.branch [
     | inl v ↦
       let (whole, many, rest-is, left-is, serves) = k.loop-i.invariant.1 v.if-near.is in
-      let b = k.serves-a.result.0 in
+      let b = k.served-a.result.0 in
       let i = k.loop-i.i in
       (whole ++ (b ∷ []), length-end whole b ∙ ap suc many ∙ sym (k.i.is ∙ omega),
        elim k.if-a.branch [
@@ -82,8 +94,7 @@ quick-standing-loop-i-preserved k = (omega only (k.i.is, k.loop-i-test.is, k.len
            let x-is : k.element-first.value ≡ x = some-injective _ _ (sym k.element-first.is ∙ ap (λ i. get_elem? k.args.first.now i) (sym (n-is ∙ many)) ∙ at-x) in
            let l-is : k.element-limits.value ≡ l = some-injective _ _ (sym k.element-limits.is ∙ ap (λ i. get_elem? k.args.limits.now i) (sym (n-is ∙ many)) ∙ at-l) in
            subst (λ c. Serves c x l k.args.time) c-is (subst (λ x. Serves b x l k.args.time) x-is (subst (λ l. Serves b k.element-first.value l k.args.time) l-is
-             ((λ r g shrunk j ends t instead. k.serves-a.ensures.jerk r g shrunk j ends t instead v.if-b.is),
-              λ r g shrunk j a s e t instead. k.serves-a.ensures.plain r g shrunk j a s e t instead v.if-b.is)))
+             (k.served-a.ensures.value v.if-b.is)))
        ])
     | inr v ↦ absurd (false≢true (sym v.value-is ∙ near))
   ])
@@ -103,13 +114,20 @@ quick-finished-loop-i-preserved k =
        | inl old ↦ found n x f at-x old
        | inr (n-is, f-is) ↦
          let place : n ≡ i = n-is ∙ many in
-         let wide : Wide-as k.args.wide x q = elim k.if-wide.branch [
+         let wide : Wide-as k.args.wide x q = elim k.after-if-wide.branch [
              | inl w ↦
                let x-is : w.element-joints.value ≡ x = some-injective _ _ (sym w.element-joints.is ∙ ap (λ i. get_elem? k.args.joints.now i) (sym place) ∙ at-x) in
-               subst (λ b. Wide-as b x q) (sym w.if-wide.is) (subst (λ x. Widened x q) x-is (w.raised.ensures.widened q (sym w.value-is ∙ k.in-Some.is)))
+               subst (λ b. Wide-as b x q) (sym w.if-wide.is)
+                 (inl (subst (λ x. Widened x q) x-is (w.raised.ensures.widened q (sym w.value-is ∙ k.in-Some.is)), inl (subst (λ x. Equal-limits x.limits) x-is (w.equal.ensures.equal w.if-equal.is))))
              | inr w ↦
                let x-is : w.element-joints.value ≡ x = some-injective _ _ (sym w.element-joints.is ∙ ap (λ i. get_elem? k.args.joints.now i) (sym place) ∙ at-x) in
-               subst (λ b. Wide-as b x q) (sym w.if-wide.is) (sym (some-injective _ _ (sym w.value-is ∙ k.in-Some.is)) ∙ x-is)
+               let q-is : q ≡ x = sym (some-injective _ _ (sym w.value-is ∙ k.in-Some.is)) ∙ x-is in
+               elim w.not-then-wide.branch [
+                 | inl u ↦ subst (λ b. Wide-as b x q) (sym u.if-wide.is) q-is
+                 | inr u ↦
+                   let u-is : u.element-joints.value ≡ x = some-injective _ _ (sym u.element-joints.is ∙ ap (λ i. get_elem? k.args.joints.now i) (sym place) ∙ at-x) in
+                   subst (λ b. Wide-as b x q) (sym u.if-wide.is) (inr ((λ same. u.equal.ensures.differ u.if-equal.is (subst (λ x. Equal-limits x.limits) (sym u-is) same)), q-is))
+               ]
            ] in
          subst (λ f. Wide-as k.args.wide x f.asked × ((m : mixed-Either) → Answers-at k.args.kind k.args.found.now n m → f.motion ≡ m) × (f.unit ≡ k.args.unit)) f-is
            (wide, (λ m at. k.own.ensures.value m (subst (λ n. Answers-at k.args.kind k.args.found.now n m) place at)), refl)

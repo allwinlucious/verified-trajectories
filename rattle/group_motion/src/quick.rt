@@ -15,6 +15,7 @@ use fast::plain::{Joint as Asked, MOST};
 use fast::plain_group;
 use fast::mixed::{self, Either};
 use fast::plain_joint::Turn;
+use fast::plain_sided::equal;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
@@ -260,26 +261,43 @@ fn nothing() -> Answers {
 
 // Whether a limit is missing in the units of the planner.
 #[total]
-fn without(l: &Given) -> bool {
+fn without(l: &Given) -> bool
+    ensures { result ≡ false → specs.Without l.now }
+{
     !(l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && l.v_min > -f64::INFINITY && l.a_min > -f64::INFINITY)
 }
 
-// Whether the limits of the directions are two, as `seen` and `asked` give them.
+// Whether the limits of the directions are two, as `in_units` and what stands for them give them.
 #[total]
-fn apart(l: &Given) -> bool {
-    l.v_min != 0.0 || l.a_min != 0.0
+fn apart(v_min: f64) -> bool
+    ensures { result ≡ specs.two v_min }
+{
+    v_min != 0.0
+}
+
+// The limits in units of `unit` of the time.
+#[total]
+fn in_units(own: &Input, unit: f64) -> Given
+    requires { specs.Ready own.now }
+    ensures { (k : ℕ) → Halved unit k → specs.Shrunk-by own.now ((2 ^ k) // 1) result }
+{
+    if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) }
 }
 
 // The limits of the joint, with a finite one that no motion of the time t reaches for each that is missing.
 #[total]
-fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits {
-    if apart(l) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
+fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
+    ensures { specs.Stood l.now result }
+{
+    if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
 }
 
 // Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
 #[total]
-fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool) {
-    if apart(l) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { serves(&q.current, &q.target, l, &q.limits, t) }
+fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool)
+    ensures { result.1 ≡ true → specs.Serves result.0 q.now l.now t }
+{
+    if apart(l.v_min) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { serves(&q.current, &q.target, l, &q.limits, t) }
 }
 
 // The time of the joint's own motion.
@@ -437,7 +455,7 @@ fn solved<level l>(joints: &mut [Asked], kind: Kind, when: &When, out: &mut Answ
             let mut i = 0;
             while i < joints.len() {
                 let l = &joints[i].limits;
-                joints[i].limits = if l.v_min == 0.0 { wider(&joints[i].current, l) } else { wider_sides(&joints[i].current, l) };
+                joints[i].limits = if apart(l.v_min) { wider_sides(&joints[i].current, l) } else { wider(&joints[i].current, l) };
                 i += 1;
             }
             tried(joints, kind, when, out)
@@ -490,6 +508,7 @@ pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Shared
 #[total]
 fn filled(asked_by: &[Asking], plain: &[Asked], limits: &[Given], t: f64) -> (Vec<Asked>, bool, Option<usize>)
     requires { (length plain.now ≡ length asked_by.now) × (length limits.now ≡ length asked_by.now) }
+    requires ready { specs.All-ready asked_by.now }
     ensures joints { (length result.0 ≡ length plain.now) × specs.Filled plain.now limits.now result.0 }
     ensures endless { (p : _) → result.2 ≡ Some p → specs.Without-end asked_by.now p }
 {
@@ -500,7 +519,7 @@ fn filled(asked_by: &[Asking], plain: &[Asked], limits: &[Given], t: f64) -> (Ve
     let mut i = 0;
     while i < n {
         let q = &plain[i];
-        let used = given(&q.current, &q.target, &limits[i], t);
+        let used = stand_ins(q, &limits[i], t);
         top = top || topped(&limits[i], &used);
         if endless.is_none() && topped(&asked_by[i].input.limits, &used) {
             endless = Some(asked_by[i].place);
@@ -521,7 +540,7 @@ fn standing(first: &[Asked], joints: &[Asked], limits: &[Given], waits: &[Pair],
     let mut near = true;
     let mut i = 0;
     while i < first.len() {
-        let (a, b) = serves(&first[i].current, &first[i].target, &limits[i], &first[i].limits, time);
+        let (a, b) = served(&first[i], &limits[i], time);
         if a {
             rest.push(joints[i]);
             left.push(waits[i]);
@@ -542,7 +561,8 @@ fn finished<level l>(joints: &[Asked], kind: Kind, found: &Answers, wide: bool, 
     let mut out = Vec::with_capacity(joints.len());
     let mut i = 0;
     while i < joints.len() {
-        let asked = match if wide { raised(&joints[i]) } else { Some(joints[i]) } {
+        // One whose limits differ by direction keeps its own.
+        let asked = match if wide && equal(&joints[i].limits) { raised(&joints[i]) } else { Some(joints[i]) } {
             Some(q) => q,
             None => return None,
         };
@@ -589,7 +609,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
     let mut i = 0;
     while i < n {
         let own = &asked_by[i].input;
-        let l = if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) };
+        let l = in_units(own, unit);
         let q = asked(own, &l, unit);
         free = free || without(&l);
         t = most(t, about(&q.current, &q.target, &l));

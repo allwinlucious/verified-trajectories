@@ -158,6 +158,7 @@ use fast::plain::{ Joint as Asked, MOST };
 use fast::plain_group;
 use fast::mixed::{ self, Either };
 use fast::plain_joint::Turn;
+use fast::plain_sided::equal;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
@@ -244,10 +245,10 @@ const INFINITY: u64 =
 
 == rattle/group_motion/specs/Asked.antt
 from Prim.Native.Nat use suc, ◌^◌
-from RattleFloats.Ieee use Float, binary64, fits, inf, lt
+from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false,
-  length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌+◌
+from RattleGenerated.Prelude use Bool, not, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb,
+  false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌+◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, Limit, table
 from Rattle.fast.specs.Group use Binary64, Is-time, Widened
@@ -264,9 +265,10 @@ from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found,
   quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
 from Rattle.motion.specs use infinity, mag, value
-from Rattle.motion.specs.Seen use Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends,
-  Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
-from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Seen use Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides,
+  Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised,
+  Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity,
   TrajectoryDuration
@@ -343,6 +345,19 @@ Beat-in js pace r beat =
   ⊎ ((s : ℚ) (k : ℕ) → val pace.least ≼ s → (k // 1) ⊠ val pace.cycle ≼ s → (0 < k
   ⊎ ((val pace.cycle ≡ Q0)
   ⊎ All-still js)) → val beat.least ≼ r ⊠ s))
+abbrev pub Ready-sides : input-Input → Type 0
+Ready-sides i =
+  let l =
+  i.limits in
+  (sided i ≡ true → (Limit l.v_max
+  × Limit l.a_max)
+  × (Limit (downs l) .v_max
+  × Limit (downs l) .a_max)
+  × (from_bits (v-low l) ≡ (downs l) .v_max)
+  × (from_bits (a-low l) ≡ (downs l) .a_max)
+  × (plainly i ≡ true → (downs l) .a_max ≡ l.a_max))
+  × (to_bits (neg l.v_min) ≡ infinity → to_bits l.v_max ≡ infinity)
+  × (to_bits (neg l.a_min) ≡ infinity → to_bits l.a_max ≡ infinity)
 abbrev pub Ready : input-Input → Type 0
 Ready i =
   (placed i ≡ true)
@@ -358,6 +373,7 @@ Ready i =
   × IsFinite i.target.v
   × (eqb (to_bits i.limits.j_max) infinity ≡ false → IsFinite i.current.a
   × IsFinite i.target.a)
+  × Ready-sides i
 abbrev pub All-ready : List quick-Asking → Type 0
 All-ready js =
   (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
@@ -369,8 +385,8 @@ Asked-by i l r q =
   l.v_max; a_max =
   l.a_max; j_max =
   l.j_max; v_min =
-  from_bits 0; a_min =
-  from_bits 0; })
+  l.v_min; a_min =
+  l.a_min; })
   × cond (plainly i) (IsFinite q.current.v → IsFinite q.target.p → IsFinite q.target.v → Sees-plain i r (1 // 1
   ) q.current q.target) (Finite q.current → Finite q.target → Sees-jerk i r q.current q.target)
 abbrev pub From-up : (x y : Float) → Type 0
@@ -478,20 +494,44 @@ Answered w kind xs out wide t =
   × ((i : ℕ) (m : mixed-Either) → get_elem? ms i ≡ Some m → Answers-at kind out i m)
   × Used wide w.beat ws xs used t
   × Mixed-on table w.beat ws used ms t out.cycles)
+abbrev pub two : (v_min : Float) → Bool
+two v_min =
+  not (eq v_min (from_bits 0))
+abbrev pub All-limits : one_check-Limits → Type 0
+All-limits l =
+  Limit l.v_max
+  × Limit (neg l.v_min)
+  × Limit l.a_max
+  × Limit (neg l.a_min)
 abbrev pub Held-as : plain-Joint → plain-Joint → Type 0
 Held-as x y =
   (y.mode ≡ x.mode)
   × (y.control ≡ x.control)
   × (y.current ≡ x.current)
   × (y.target ≡ x.target)
-  × ((q : Kind) → Mixed-Wants y q → Held x.current x.limits y.limits)
+  × ((q : Kind) → Mixed-Wants y q → (two x.limits.v_min ≡ true → All-limits x.limits) → Held (two
+  x.limits.v_min) x.current x.limits y.limits)
 abbrev pub All-held : List plain-Joint → List plain-Joint → Type 0
 All-held xs ys =
   (length ys ≡ length xs)
   × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? ys n ≡ Some y → Held-as x y)
 abbrev pub Shrunk-by : input-Input → (r : ℚ) → input-Limits → Type 0
 Shrunk-by i r l =
-  cond (plainly i) (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l)
+  let Up =
+  cond (plainly i) (Shrunk-plain r i.limits l) (Shrunk-jerk r i.limits l) in
+  cond (sided i) ((two l.v_min ≡ true)
+  × (two l.a_min ≡ true)
+  × Up
+  × cond (plainly i) (Shrunk-plain r (downs i.limits) (downs l)) (Shrunk-jerk r (downs i.limits) (downs l))) (
+  (l.v_min ≡ from_bits 0)
+  × (l.a_min ≡ from_bits 0)
+  × Up)
+abbrev pub Without : input-Limits → Type 0
+Without l =
+  ((¬ (to_bits l.v_max ≡ infinity))
+  × (¬ (to_bits l.a_max ≡ infinity)))
+  × ((¬ (to_bits (neg l.v_min) ≡ infinity))
+  × (¬ (to_bits (neg l.a_min) ≡ infinity)))
 abbrev pub Prepared : List quick-Asking → (unit : Float) → List input-Limits → List plain-Joint → (free : Bool
   ) → ℕ → Type 0
 Prepared js unit ls xs free m =
@@ -500,15 +540,20 @@ Prepared js unit ls xs free m =
   × ((n k : ℕ) (a : quick-Asking) (l : input-Limits) (x : plain-Joint) → get_elem? js n ≡ Some a → get_elem? ls
   n ≡ Some l → get_elem? xs n ≡ Some x → Halved unit k → Shrunk-by a.input ((2 ^ k) // 1) l
   × Asked-by a.input l ((2 ^ k) // 1) x)
-  × (free ≡ false → (n : ℕ) (l : input-Limits) → get_elem? ls n ≡ Some l → (¬ (to_bits l.v_max ≡ infinity))
-  × (¬ (to_bits l.a_max ≡ infinity)))
+  × (free ≡ false → (n : ℕ) (l : input-Limits) → get_elem? ls n ≡ Some l → Without l)
+abbrev pub Stood : input-Limits → one_check-Limits → Type 0
+Stood l m =
+  cond (two l.v_min) (Allowed-sides l → Instead-sides l m
+  × (two m.v_min ≡ true)) ((Allowed l.v_max → Allowed l.a_max → Instead l m)
+  × (m.v_min ≡ from_bits 0)
+  × (m.a_min ≡ from_bits 0))
 abbrev pub Filled-as : plain-Joint → input-Limits → plain-Joint → Type 0
 Filled-as x l y =
   (y.mode ≡ x.mode)
   × (y.control ≡ x.control)
   × (y.current ≡ x.current)
   × (y.target ≡ x.target)
-  × (Allowed l.v_max → Allowed l.a_max → Instead l y.limits)
+  × Stood l y.limits
 abbrev pub Filled : List plain-Joint → List input-Limits → List plain-Joint → Type 0
 Filled xs ls ys =
   (n : ℕ) (x y : plain-Joint) (l : input-Limits) → get_elem? xs n ≡ Some x → get_elem? ls n ≡ Some l →
@@ -521,13 +566,25 @@ Without-end js p =
   × (a.place ≡ p)
   × ((to_bits a.input.limits.v_max ≡ infinity)
   ⊎ (to_bits a.input.limits.a_max ≡ infinity))
-abbrev pub Serves : Bool → plain-Joint → input-Limits → Float → Type 0
-Serves full x l t =
+abbrev pub Serves-even : Bool → plain-Joint → input-Limits → Float → Type 0
+Serves-even full x l t =
   ((r : ℚ) (g : input-Limits) → Shrunk-jerk r g l → Limit l.j_max → Ordinary-ends x.current x.target → Is-time
   t → Instead l x.limits → Given-jerk full g r x.current x.target (val t) x.limits)
   × ((r : ℚ) (g : input-Limits) → Shrunk-plain r g l → l.j_max ≡ inf false → Limit l.a_max → Ordinary
   x.current.v → Ordinary x.target.v → Is-time t → Instead l x.limits → Given-plain full g.v_max (val l.a_max) r
   x.current x.target (val t) x.limits)
+abbrev pub Serves-sides : Bool → plain-Joint → input-Limits → Float → Type 0
+Serves-sides full x l t =
+  ((r : ℚ) (g h : input-Limits) → 1 // 1 ≼ r → Shrunk-jerk r g l → Shrunk-jerk r h (downs l) → Limit l.j_max →
+  Allowed-sides l → Ordinary-ends x.current x.target → Is-time t → Instead-sides l x.limits → Given-jerk-sides
+  full g h.v_max h.a_max r x.current x.target (val t) x.limits)
+  × ((r : ℚ) (g h : input-Limits) → 1 // 1 ≼ r → Shrunk-plain r g l → Shrunk-plain r h (downs l) → l.j_max ≡
+  inf false → Limit l.a_max → val (downs l) .a_max ≡ val l.a_max → Allowed-sides l → Ordinary x.current.v →
+  Ordinary x.target.v → Is-time t → Instead-sides l x.limits → Given-plain-sides full g.v_max h.v_max (val
+  l.a_max) r x.current x.target (val t) x.limits)
+abbrev pub Serves : Bool → plain-Joint → input-Limits → Float → Type 0
+Serves full x l t =
+  cond (two l.v_min) (Serves-sides full x l t) (Serves-even full x l t)
 abbrev pub chosen : { A : Type 0 } → List Bool → List A → List A
 chosen [] xs =
   []
@@ -711,10 +768,10 @@ pub from Rattle.group_motion.specs.Seen use Asks, Beats, change, Enough, Evenly,
   Level-said, Middling, Motions, planned, plainly, ramps, Plain-said, Room, Row-said, Said-as, Slow,
   Smooth-said, speed-from, seconds, Sees, Solved, Soonest, Spoken, Unsolved, Used, asking
 pub from Rattle.group_motion.specs.Asked use All-held, All-ready, Answered, Answers-at, Asked-by, Ends-by,
-  From-up, chosen, Filled-as, Wide-as, Prepared, Ends-at, Filled, Finds, Serves, Standing, Without-end, Held-as
-  , Searched, Moving, Still, Stays, Waited, Fills, Only-now, span, Fair, Ready, Waits-fit, Waits-longer,
-  When-in, Answer-for, askings, Beat-from, Common, cycles-of, First, firsts-of, pairs, Planned-by, Quick,
-  Said-in, seconds-of, seen, Soon, Unplanned, Written
+  From-up, chosen, Filled-as, two, Without, Shrunk-by, Stood, Wide-as, Prepared, Ends-at, Filled, Finds, Serves
+  , Standing, Without-end, Held-as, Searched, Moving, Still, Stays, Waited, Fills, Only-now, span, Fair, Ready
+  , Waits-fit, Waits-longer, When-in, Answer-for, askings, Beat-from, Common, cycles-of, First, firsts-of,
+  pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon, Unplanned, Written
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Arrives, Bound,
   Coasted, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar,
   steady
