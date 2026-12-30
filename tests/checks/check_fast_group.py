@@ -20,7 +20,7 @@ INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
-FEWEST = 161  # kept wrong answers
+FEWEST = 154  # kept wrong answers
 # How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
 JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
 # Joints with a jerk limit that took detours or had no answer, and the time in s in which they can arrive:
@@ -70,7 +70,7 @@ class Row(ctypes.Structure):
 
 class Move(ctypes.Structure):
     _fields_ = [("time", ctypes.c_double), ("cap", ctypes.c_double), ("mix", ctypes.c_double), ("low", Row), ("high", Row),
-                ("apart", ctypes.c_uint32), ("kinds", ctypes.c_uint32)]
+                ("kinds", ctypes.c_uint32)]
 
 
 class Ramps(ctypes.Structure):
@@ -82,7 +82,7 @@ def joint(x):
 
 
 def move(x):
-    return Move(*x[:3], Row(*x[5:10]), Row(*x[10:15]), int(x[3]), int(x[4]))
+    return Move(*x[:3], Row(*x[4:9]), Row(*x[9:14]), int(x[3]))
 
 
 class Planner:
@@ -147,8 +147,8 @@ def phases_of(q, m, row, down):
     s, j = (-1 if down else 1), F(q.limits.j_max)
     b, f = F(q.current.a), F(q.target.a)
     p, z, h, k, c = [F(getattr(row, n)) for n, _ in Row._fields_]
-    inner = (F(0), F(0)) if m.apart else (s * b, s * f)
-    left = F(m.time) * j - (abs(b) + abs(f) if m.apart else 0) - (2 * p - inner[0] + 2 * z + inner[1] + h + k + c)
+    inner = (s * b, s * f)
+    left = F(m.time) * j - (2 * p - inner[0] + 2 * z + inner[1] + h + k + c)
     if c > 0 or (h <= 0 and k <= 0 and p >= 0 and z >= 0):
         c += left
     elif h >= k:
@@ -157,8 +157,6 @@ def phases_of(q, m, row, down):
         k += left
     fall = [(p, -s), (c, 0), (z, -s)] if c else [(p + z, -s)]
     found = [(p - inner[0], s), (h, 0), *fall, (k, 0), (z + inner[1], s)]
-    if m.apart:
-        found = [(abs(b), -1 if b > 0 else 1), *found, (abs(f), 1 if f > 0 else -1)]
     return [(length / j, sign * j, None) for length, sign in found]
 
 
