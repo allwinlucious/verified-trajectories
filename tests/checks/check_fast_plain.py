@@ -33,7 +33,11 @@ RIGHT = (
     ((0.0, 2.0**-199, 0.0, 2.0**-199, 1.0, 1.0), (0.0, 2.0**-199, 0.0, 0.0, 0.0), [True, True]),
 )
 # A ramp of 2000 s ends beside the target, and the fastest motion to the target itself takes 10000 s.
-ANSWERED = ((0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),)
+# The second one asks for a speed that is a quarter of a unit below the limit, between ends just below it.
+ANSWERED = (
+    (0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),
+    (0.0, 1.3814887864912146, 0.00011311094642991467, 1.3818475766942515, 1.3824095054038119, 18.115350345064538),
+)
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
 FEWEST = 56  # kept wrong answers, and none broke the clause "keeps"
 
@@ -178,6 +182,12 @@ def fresh(rng, kind):
         p0, pf = 0.0, float(ramp * ((F(v0) + F(vf)) / 2 + F(rng.uniform(-3, 3)) * F(row)))
     if kind == "at the limits":
         v0, vf = rng.choice(((v, vf), (-v, vf), (v0, v), (v0, -v), (v, v)))
+    if kind == "up to the limit":
+        # The speed between the ramps is the limit, but for a few units.
+        side = rng.choice((-1, 1))
+        v0, vf = (side * v * (1 - 10 ** rng.uniform(-6, 0)) for _ in range(2))
+        square = F(v) ** 2 * (1 + F(rng.uniform(-3, 3)) * UNIT)
+        p0, pf = 0.0, side * float((square - (F(v0) ** 2 + F(vf) ** 2) / 2) / F(a))
     return p0, v0, pf, vf, v, a
 
 
@@ -219,7 +229,7 @@ def restarted(given, r, t):
     return p + u * x - s * b * x * x / 2, max(-down, min(v, u - s * b * x)), *given[2:]
 
 
-KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "restarted")
+KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "restarted", "up to the limit")
 
 
 def read_cases():
