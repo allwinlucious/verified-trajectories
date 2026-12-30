@@ -28,6 +28,7 @@ use shared_motion::jerk as shared;
 use shared_motion::near::state;
 use shared_motion::quick;
 use shared_motion::sample::{Shared, read};
+use switches::moment::moment;
 
 // 2^53 cycles: every count up to it is a binary64 number.
 const LAST: u64 = 9007199254740992;
@@ -249,6 +250,9 @@ fn reading_shared(x: &Shared, at: Pair, whole: bool) -> Option<(State, bool, f64
     ensures { Each result λ out. Answers (types.Shared x.now) (snap whole (types.Shared x.now) t) out }
 {
     let at = snap_pair(at, x, whole)?;
+    if let Some((state, jerk)) = moment(x, at) {
+        return Some((state, false, jerk));
+    }
     let found = quick::moment(x, at, reach(at)?)?;
     Some((found.state, found.ended, quick::jerk_of(x, found.turn)?))
 }
@@ -276,7 +280,12 @@ fn state_at(m: &Motion, at: Pair) -> Option<State>
     let span = reach(at)?;
     match m {
         Motion::Own(x) => Some(own_reading(x, at, span)?.0),
-        Motion::Shared(x) => Some(quick::moment(x, at, span)?.state),
+        Motion::Shared(x) => {
+            if let Some((state, _)) = moment(x, at) {
+                return Some(state);
+            }
+            Some(quick::moment(x, at, span)?.state)
+        }
     }
 }
 

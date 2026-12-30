@@ -34,7 +34,8 @@ from Rattle.joint_modes.crate.needs use
     clock-reading_shared-returns-goal, clock-reading_at-reach-requires-goal, clock-reading_at-reading-requires-goal, clock-reading_at-returns-goal,
     clock-reading_at-reading_shared-requires-goal, clock-reading-reading_at-requires-goal, clock-reading-returns-goal,
     clock-cycled-paired-requires-goal, clock-cycled-returns-goal, clock-cycled-returns-clause-bounds-goal, clock-cycled-state_at-requires-goal, clock-state_at-reach-span-requires-goal,
-    clock-state_at-reading-requires-goal, clock-state_at-moment-requires-goal, clock-state_at-returns-goal
+    clock-state_at-reading-requires-goal, clock-state_at-moment-requires-goal, clock-state_at-moment-in-Shared-requires-goal, clock-state_at-returns-goal,
+    clock-state_at-returns-in-Some-goal, clock-reading_shared-moment-requires-goal, clock-reading_shared-returns-in-Some-goal
 from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
@@ -51,6 +52,7 @@ from Rattle.pairs.specs use HasProduct, Normal, Pair, Upto, exact as number, par
 from Rattle.shared_motion.types use quick-Moment
 from Rattle.shared_motion.specs.Quick use Does as Does-shared
 from Rattle.shared_motion.specs.Jerk use JerkAt as JerkAt-shared
+from Rattle.switches.specs.Shared use Answers as Beside
 from RattleFloats.Ieee use of_int
 from RattleFloats.Proofs.Whole use of_int_exact
 from RattleFloats.Value use IsFinite
@@ -624,6 +626,23 @@ clock-reading_shared-jerk_of-requires ghosts k =
     let does' = subst (λ z. Does-shared k.args.x.now z k.in_ok-found.field-0) since.1 does in
     (plain, does'.0.0, native.Rat.total _ _ since.2, (does'.1 since.2).0)
 
+pub clock-reading_shared-moment-requires {𝓁} : clock-reading_shared-moment-requires-goal {𝓁}
+clock-reading_shared-moment-requires ghosts k = (k.snap_pair-at.ensures.value _ k.in_ok-at.is).0
+
+pub clock-reading_shared-returns-in-Some {𝓁} : clock-reading_shared-returns-in-Some-goal {𝓁}
+clock-reading_shared-returns-in-Some ghosts k = λ out is.
+    let m = k.args.x.now in
+    let t = snap k.args.whole (Shared m) ghosts.t in
+    let (_, at, some) = k.snap_pair-at.ensures.value _ k.in_ok-at.is in
+    let z = k.in-Some.field-0.0 in
+    let j = k.in-Some.field-0.1 in
+    let (form, given, turn) = subst (Beside m k.in_ok-at.field-0) k.in-Some.is k.moment.ensures.value in
+    let before = subst (λ x. x ≺ value m.t) at (k.moment.ensures.before _ k.in-Some.is) in
+    let read : StateAt (Shared m) t (Ok z) = subst (λ x. StateAt (Shared m) x (Ok z)) at (form, given) in
+    subst (Answers (Shared m) t) (some-injective _ _ is)
+      (read, shared-bounds-at m t (Ok z) read, shared-arrives-at m t (Ok z) read, λ over. absurd (false≢true over),
+        λ _. subst (λ z. z ≺ value m.t) (sym (unrated t)) before, subst (λ x. JerkAt-shared m x j) at turn)
+
 pub clock-reading_shared-returns {𝓁} : clock-reading_shared-returns-goal {𝓁}
 clock-reading_shared-returns ghosts k = λ out is.
     let m = k.args.x.now in
@@ -706,7 +725,21 @@ pub clock-state_at-reading-requires {𝓁} : clock-state_at-reading-requires-goa
 clock-state_at-reading-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
 
 pub clock-state_at-moment-requires {𝓁} : clock-state_at-moment-requires-goal {𝓁}
-clock-state_at-moment-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
+clock-state_at-moment-requires k = k.requires.0
+
+pub clock-state_at-moment-in-Shared-requires {𝓁} : clock-state_at-moment-in-Shared-requires-goal {𝓁}
+clock-state_at-moment-in-Shared-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
+
+pub clock-state_at-returns-in-Some {𝓁} : clock-state_at-returns-in-Some-goal {𝓁}
+clock-state_at-returns-in-Some k = λ out is.
+    let t = number k.args.at in
+    let m = k.in-Shared.field-0 in
+    let (form, given, _) = subst (Beside m k.args.at) k.in-Some.is k.moment.ensures.value in
+    let z = k.in-Some.field-0.0 in
+    let read : StateAt (Shared m) t (Ok z) = (form, given) in
+    subst (λ m. StateAt m t (Ok out) × BoundsAt m t (Ok out) × ArrivesAt m t (Ok out)) (sym k.in-Shared.is)
+      (subst (λ z. StateAt (Shared m) t (Ok z) × BoundsAt (Shared m) t (Ok z) × ArrivesAt (Shared m) t (Ok z)) (some-injective _ _ is)
+        (read, shared-bounds-at m t (Ok z) read, shared-arrives-at m t (Ok z) read))
 
 pub clock-state_at-returns {𝓁} : clock-state_at-returns-goal {𝓁}
 clock-state_at-returns k = λ out is.
@@ -720,7 +753,7 @@ clock-state_at-returns k = λ out is.
       | inr w ↦
         let m = w.in-Shared.field-0 in
         let same = some-injective _ _ (sym w.value-is ∙ is) in
-        let read = (w.moment.ensures.value _ w.in_ok-moment.is).1.0 in
+        let read = (w.moment-in-Shared.ensures.value _ w.in_ok-moment.is).1.0 in
         subst (λ m. StateAt m t (Ok out) × BoundsAt m t (Ok out) × ArrivesAt m t (Ok out)) (sym w.in-Shared.is)
           (subst (λ z. StateAt (Shared m) t (Ok z) × BoundsAt (Shared m) t (Ok z) × ArrivesAt (Shared m) t (Ok z)) same
             (read, shared-bounds-at m t (Ok w.in_ok-moment.field-0.state) read, shared-arrives-at m t (Ok w.in_ok-moment.field-0.state) read))
