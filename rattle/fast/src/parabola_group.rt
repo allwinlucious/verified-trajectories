@@ -1,0 +1,142 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take.
+//!
+//! No joint is shorter than its one ramp. From the longest of these on, each step leaves one blocked stretch of a joint for good, and there are
+//! two for a joint. Each step is proved before it is taken, so the stretches themselves are trusted for nothing.
+
+use pairs::once::{by, larger, minus, size};
+
+use crate::one_check::sound;
+use crate::parabola::{self, Bow};
+use crate::plain_check::Plain;
+
+/// One joint: its request, its limits of the speed, its tolerance and the times that each direction blocks.
+#[derive(Copy, Clone, Drop)]
+pub struct Arch {
+    pub p: Plain,
+    pub up: f64,
+    pub down: f64,
+    pub k: f64,
+    pub gaps: [(f64, f64); 2],
+}
+
+impl Arch {
+    #[inline(always)]
+    #[total]
+    pub fn new(p: &Plain, up: f64, down: f64, k: f64) -> Arch
+        ensures same { (result.p ≡ p.now) × (result.up ≡ up) × (result.down ≡ down) × (result.k ≡ k) }
+    {
+        Arch { p: *p, up, down, k, gaps: parabola::gaps(p, up, down, k) }
+    }
+
+    /// A time that no motion that counts is shorter than: that of the one ramp, less a rounding.
+    #[inline(always)]
+    #[total]
+    pub fn least<level l>(&self) -> f64
+        where l >= 1, logic l
+        requires { specs.Arch-Fits self.now }
+        ensures least { specs.Lasts result × specs.Arch-Least self.now result }
+    {
+        let ramp = size(minus(self.p.vf, self.p.v0));
+        let time = ramp / self.p.a * 0.999999999999999;
+        // The quotient is trusted for nothing.
+        if (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(self.p.a, time) <= by(0.9999999999999996, ramp) { time } else { 0.0 }
+    }
+
+    /// When the joint opens, if it is shut at `time`. This may be anything.
+    #[inline(always)]
+    #[total]
+    pub fn gap(&self, time: f64) -> Option<f64> {
+        let to = parabola::after(&self.gaps, time);
+        if to > time { Some(to) } else { None }
+    }
+
+    /// Whether no motion that counts takes a time from `from` to `to`.
+    #[inline(always)]
+    #[total]
+    pub fn shut<level l>(&self, from: f64, to: f64) -> bool
+        where l >= 1, logic l
+        requires { specs.Arch-Fits self.now }
+        ensures shut { result ≡ true → specs.Lasts to × specs.Arch-Shut self.now from to }
+    {
+        parabola::shut(&self.p, self.up, self.down, self.k, 0.0, from, to)
+    }
+
+    /// A motion of this time.
+    #[inline(always)]
+    #[total]
+    pub fn moves(&self, time: f64) -> Option<Bow>
+        requires { specs.Arch-Fits self.now }
+        ensures lands { (m : _) → result ≡ Some m → specs.Arch-Lands self.now time m }
+    {
+        parabola::motion(&self.p, self.up, self.down, self.k, time)
+    }
+}
+
+/// The least times of all.
+#[inline(always)]
+#[total]
+fn ramps<level l>(all: &[Arch]) -> f64
+    where l >= 1, logic l
+    requires { specs.Each-fits all.now }
+    ensures ramps { specs.Lasts result × specs.None-before all.now result }
+{
+    let mut time = 0.0;
+    for i in 0..all.len() {
+        time = larger(time, all[i].least());
+    }
+    time
+}
+
+/// Asks each joint once, from `time` on, and leaves each stretch that it finds. Nothing counts before `sure`, and `time` is no more than a
+/// rounding after it. If a step is not proved there is no answer.
+#[inline(always)]
+#[total]
+fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> Option<(f64, f64)>
+    where l >= 1, logic l
+    requires { specs.Each-fits all.now × specs.Gone-by all.now sure time }
+    ensures swept { (r : _) → result ≡ Some r → specs.Gone-by all.now r.0 r.1 }
+{
+    let (mut sure, mut time) = (sure, time);
+    for i in 0..all.len() {
+        if let Some(to) = all[i].gap(time) {
+            if !all[i].shut(sure, to) {
+                return None;
+            }
+            (sure, time) = (to, to);
+        }
+    }
+    Some((sure, time))
+}
+
+/// The first time that all joints can take, and their motions.
+#[total]
+pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Each-fits all.now × (length out.old ≡ length all.now) }
+    ensures lands { (t : _) → result ≡ Some t → specs.Each-lands all.now out.new t }
+    ensures first { (t : _) → result ≡ Some t → specs.First-of all.now t }
+    ensures same { length out.new ≡ length out.old }
+{
+    let least = ramps(all);
+    let (mut sure, mut time) = (least, by(1.0000000000000004, least));
+    if !(sound(time) & (time >= 0.0) & (time <= 8192.0)) {
+        return None;
+    }
+    // Two stretches for a joint, so no more sweeps than that find one.
+    'steps: for _ in 0..all.len() {
+        for _ in 0..2usize {
+            let next = sweep(all, sure, time)?;
+            let still = next.1 == time;
+            (sure, time) = next;
+            if still {
+                break 'steps;
+            }
+        }
+    }
+    for i in 0..all.len() {
+        out[i] = all[i].moves(time)?;
+    }
+    Some(time)
+}
