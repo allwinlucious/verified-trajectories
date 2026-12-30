@@ -264,8 +264,8 @@ binary64 (chapter 4).
 given and the least time is above 7000 s, it is always the answer. Where the least motion has a formula, more is proved of it:
 
 - for a stop, and for [a change of the speed](#promise-a-change-of-the-speed), it says that every one takes more than 7000 s;
-- for a joint from rest to rest in position control with a jerk limit, with every limit given and the same in both directions, it says that every
-  motion takes at least `7000·(1 − 2⁻⁴³)` s, which is 0.8 ns less.
+- for a joint from rest to rest in position control with a jerk limit, between two different places of at most `2⁹⁹⁶ m`, with every limit given
+  and the same in both directions, it says that every motion takes at least `7000·(1 − 2⁻⁴³)` s, which is 0.8 ns less.
 
 For other requests it can also be the answer although a motion exists: the planner looks for one in floating point, checks what it finds, and
 gives nothing that does not pass. How rarely that happens is tested, with a fixed limit for each kind of request.
@@ -279,7 +279,7 @@ Motions up to exactly 7000 s are answered, with and without a jerk limit. One co
 acceleration limit next to `10⁻⁶` may be refused within the last `10⁻⁶ s`. The contract bounds the returned duration by 7001 s and not by
 7000 s, which leaves room for rounding.
 
-- **Contract:** `motion plan: planned` (`Unfound`, `Formed`), `motion plan: late` (`Refused-late`, from rest to rest), `motion plan: safe`
+- **Contract:** `motion plan: planned` (`Unfound`, `Formed`), `motion plan: late`, `outside plan: late` (`Refused-late`, from rest to rest), `motion plan: safe`
   (`Timely`: the 7001 s).
 - **Tested, not proved:** how rarely a motion that exists is not found ([test](../tests/checks/check_fast.py)).
 
@@ -327,7 +327,7 @@ that are there. Finite limits from `10⁹` on are refused, so that a slip in an 
 - The library computes with numbers below `10⁹`. If a motion at least as fast **might** need a speed or an acceleration of `10⁹`
   or more where there is no limit, the answer is `LimitRange`, and so it is for a state of that size. The test errs on one side: some
   moves that need a little less are refused although they could be answered. For [a change of the speed](#promise-a-change-of-the-speed) only the
-  acceleration of the shortest motion itself counts, at its start and at its peak.
+  shortest motion itself counts: the answer is `LimitRange` if `|a0|` is more than `10⁹` or its peak is `10⁹` or more.
 - `LimitRange` for a request with a missing limit says, like `TrajectoryDuration`, that it keeps every rule and that no motion was found.
   A motion that cannot be done in 7000 s gets one of the two.
 
@@ -452,8 +452,8 @@ By velocity, with a jerk limit and an acceleration limit that are not 0, from a 
 the least motion has a formula: a ramp of the acceleration to a peak, a hold and a ramp to 0. The library takes the three lengths from it, in
 exact numbers, and rounds each of them down. So of such a change more is **proved** than of other motions:
 
-- **There is always an answer**, unless every such motion takes more than 7000 s, or `a_max = ∞` and the least one needs an acceleration of
-  `10⁹` or more.
+- **There is always an answer**, unless every such motion takes more than 7000 s, or `a_max = ∞` and `|a0|` is more than `10⁹`
+  or the peak of the least one is `10⁹` or more.
 - **No motion is shorter**, to the last bit, among all that keep the limits and end exactly on the target. If the start is past `a_max` by a small
   excess that is accepted (chapter 2), the limit goes up to it for this. If `a_max = ∞`, it is the shortest under any limit of the acceleration.
 - **There is one answer** for each request.
@@ -545,7 +545,7 @@ above `999999999`, one whose limits differ by direction, and one with a zero lim
   `fast mixed::plan_many` (`Answered-on`, `Raised-joint`).
 - **Tested, not proved:** that the raise is made where it saves a detour, that limits are raised without an answer under those given only in
   rare cases, and that the states of such a motion are accepted again as a start. The planner tells the second in the word `tries`; the
-  library does not.
+  library does not. So that a raise saves that share, where the limits as given have an answer, is proved of the planner and not of the library.
 
 ### Example
 
@@ -756,7 +756,8 @@ then hold for the main parts.
 All joints of a group start in their own current state, keep to their own limits, and end at the same instant.
 
 - The duration is one binary64 number `T`, the same for all joints. In `plan_axes`, a joint that has a way to go takes `T` up to a share
-  of `2⁻⁴⁰`, by which phases may be made longer where rounding would pass a limit.
+  of `2⁻⁴⁰`, by which phases may be made longer where rounding would pass a limit. So it is in `plan_joints` where all joints of the group are
+  ones that `plan_axes` takes, and no wait and no timing is asked for.
 - The limits hold as in chapter 3. In `plan_axes` the jerk limit is exact. In `plan_joints` the acceleration of
   each joint with a jerk limit changes within `s` seconds by at most `j_max·s`, on a line too, between two times after the start and
   before the end. Both ends are left out: there the state is the given one and the target. If the limits of the group were raised
@@ -1270,7 +1271,7 @@ names the first that cannot.
 | Error | When |
 |---|---|
 | `InvalidInput` | nothing has been commanded yet; a limit that is not accepted, `v_max` included; with a jerk limit, an acceleration that is about `2³²` times `a_max` or more, or a way back that ends at a number too large for binary64 (chapter 4); another number of limits than joints; for `stop`, a state that is not finite (without a jerk limit `a0` is not read) |
-| `TrajectoryDuration` | every stop takes more than 7000 s. If there is a way back: that or every stop from where it ends does |
+| `TrajectoryDuration` | every stop takes more than 7000 s. If there is a way back: that one does, or every stop from the state where it ends, as rounded in chapter 4. Each of the two parts may take 7000 s |
 | `FloatSettings` | the settings of the thread are changed (chapter 2) |
 | `NoMotion` | the joint is not at rest, and `a_max = 0` or `j_max = 0` |
 | `Unbounded` | the joint is not at rest, and neither acceleration nor jerk is limited, so no stop is the shortest |
@@ -1580,7 +1581,7 @@ This is proved where the contract of a function admits one answer only:
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
 | `controller`, `release`, `set_cycle`, an `update` that follows a motion (one joint) | proved: contract |
 | `stop`, and `protective_stop` | proved from every state, also for a refusal: contract; a stop depends on the state commanded last and these limits, on nothing else |
-| `plan` by velocity with a jerk limit, from within the limits to a speed that is held | proved, also for a refusal: theorem |
+| `plan` by velocity with a jerk limit and an acceleration limit that are not 0, from within the limits to a speed that is held | proved, also for a refusal: theorem |
 | `plan` otherwise, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
 | the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
 
