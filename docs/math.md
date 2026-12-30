@@ -765,7 +765,12 @@ The durations that are tested are guesses again: where several joints arrive at 
 when the others arrive. And before a group is planned once more under limits raised by a hair, it is asked by the same chain whether that
 can be shorter at all.
 
-**Proved:** in AnTT the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
+**Where one joint sets the time.** Far from every jump the group arrives when its slowest joint does, and that joint alone shows that nothing
+shorter would do: if it has no motion in all that its wait leaves of the times before, the others need not be asked. So only the joint that
+seems to need longest is planned by itself, and each of the others is asked for one motion of the time that this leaves it. If one of them cannot,
+that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
+
+**Proved:** in AnTT that one joint is enough in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt), the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
 [`GroupShut`](../rattle/fast/proofs/GroupShut.antt).
 
 ### Next to a tie, with a jerk limit

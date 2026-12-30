@@ -12,10 +12,13 @@ use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
+use crate::plain_sided::equal;
 use crate::raise::{raised, saves};
 use crate::raise_all::under_way;
 use crate::pace::Pace;
 use crate::search::{Checks, Comes, arrivals, led, sooner};
+use crate::sided;
+use crate::sided_group;
 use crate::waiting::{at_once, timed};
 use crate::why;
 
@@ -40,6 +43,8 @@ pub enum Near {
     /// With a jerk limit.
     With(group_near::Near),
     Without(plain_group_near::Near),
+    /// With a jerk limit, and with limits that differ by direction.
+    Sided(sided_group::Near),
 }
 
 /// The list of a joint of either kind, of which only its own is filled.
@@ -47,6 +52,7 @@ pub enum Near {
 pub struct Lists {
     jerk: group_near::Firsts,
     plain: plain_group_near::Firsts,
+    sided: sided_group::Firsts,
 }
 
 impl Comes for Near {
@@ -59,6 +65,7 @@ impl Comes for Near {
         match self {
             Near::With(x) => x.list(&mut out.jerk),
             Near::Without(x) => x.list(&mut out.plain),
+            Near::Sided(x) => x.list(&mut out.sided),
         }
     }
 
@@ -67,6 +74,7 @@ impl Comes for Near {
         match self {
             Near::With(x) => x.lands(time).map(|q| Either::Jerk(q)),
             Near::Without(x) => x.lands(time).map(|q| Either::Plain(q)),
+            Near::Sided(x) => x.lands(time).map(|q| Either::Jerk(q)),
         }
     }
 
@@ -75,6 +83,7 @@ impl Comes for Near {
         match self {
             Near::With(x) => x.lands_first(time, &list.jerk).map(|q| Either::Jerk(q)),
             Near::Without(x) => x.lands_first(time, &list.plain).map(|q| Either::Plain(q)),
+            Near::Sided(x) => x.lands_first(time, &list.sided).map(|q| Either::Jerk(q)),
         }
     }
 
@@ -83,6 +92,7 @@ impl Comes for Near {
         match self {
             Near::With(x) => x.never(time),
             Near::Without(x) => x.never(time),
+            Near::Sided(x) => x.never(time),
         }
     }
 
@@ -91,6 +101,7 @@ impl Comes for Near {
         match self {
             Near::With(x) => x.leaps(time, &list.jerk),
             Near::Without(x) => x.leaps(time, &list.plain),
+            Near::Sided(x) => x.leaps(time, &list.sided),
         }
     }
 
@@ -99,6 +110,7 @@ impl Comes for Near {
         match self {
             Near::With(x) => x.next(time, &list.jerk),
             Near::Without(x) => x.next(time, &list.plain),
+            Near::Sided(x) => x.next(time, &list.sided),
         }
     }
 }
@@ -123,6 +135,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
         match self {
             Near::With(x) => x.about(),
             Near::Without(x) => x.about(),
+            Near::Sided(x) => x.about(),
         }
     }
 
@@ -138,6 +151,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
                 let (time, _, near) = x.alone()?;
                 Some((time, Best::Any, near))
             }
+            Near::Sided(_) => None,
         }
     }
 
@@ -157,6 +171,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
         match self {
             Near::With(x) => x.comes(time).map(|q| Either::Jerk(q)),
             Near::Without(x) => x.comes(time).map(|q| Either::Plain(q)),
+            Near::Sided(x) => x.comes(time).map(|q| Either::Jerk(q)),
         }
     }
 
@@ -175,6 +190,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
         match (self, answer) {
             (Near::With(x), Either::Jerk(q)) => x.again(time, q).map(|q| Either::Jerk(q)),
             (Near::Without(x), Either::Plain(q)) => x.again(time, q).map(|q| Either::Plain(q)),
+            (Near::Sided(x), Either::Jerk(q)) => x.again(time, q).map(|q| Either::Jerk(q)),
             _ => None,
         }
     }
@@ -184,6 +200,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
         match self {
             Near::With(x) => Checks::shut(x, from, to),
             Near::Without(x) => Checks::shut(x, from, to),
+            Near::Sided(x) => Checks::shut(x, from, to),
         }
     }
 
@@ -192,6 +209,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
         match self {
             Near::With(x) => Checks::opens(x, from),
             Near::Without(x) => Checks::opens(x, from),
+            Near::Sided(x) => Checks::opens(x, from),
         }
     }
 }
@@ -261,8 +279,16 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
     }
     let (mut hard, mut last) = (0, -1.0);
     for i in 0..n {
-        let q = if raise { raised(&joints[i]).ok_or(why::INPUT)? } else { joints[i] };
-        let own = if q.limits.j_max < f64::INFINITY {
+        let same = equal(&joints[i].limits);
+        let q = if raise && same { raised(&joints[i]).ok_or(why::INPUT)? } else { joints[i] };
+        let own = if !same {
+            if (q.mode != 0) | (q.control != 0) {
+                return Err(why::INPUT);
+            }
+            let x = sided::accept(&q.current, &q.target, &q.limits)?;
+            all[i] = Near::Sided(sided_group::Near::new(&x));
+            sided::about(&x)
+        } else if q.limits.j_max < f64::INFINITY {
             let s = asked(&q)?;
             all[i] = Near::With(group_near::Near::new(&s));
             roughly(&s)
@@ -284,7 +310,7 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
         return Ok((time, none));
     }
     *near = true;
-    let mut lists = [Lists { jerk: group_near::EMPTY, plain: plain_group_near::EMPTY }; 2];
+    let mut lists = [Lists { jerk: group_near::EMPTY, plain: plain_group_near::EMPTY, sided: sided_group::EMPTY }; 2];
     arrivals(all, waits, hard, pace, 0.0, until, &mut lists, out).ok_or(if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK })
 }
 

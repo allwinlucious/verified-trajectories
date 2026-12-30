@@ -175,6 +175,70 @@ fn found<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, goal: f64, size: f
     }
 }
 
+/// A motion to the target: its words from the start on, its direction, and its time.
+#[derive(Copy, Clone, Drop)]
+pub struct Reached {
+    pub down: bool,
+    pub row: Row,
+    pub time: f64,
+}
+
+/// At most one for each of the five stretches of both directions, and one at the limit of the speed for each.
+pub const EACH: usize = 12;
+const NOWHERE: Reached = Reached { down: false, row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: f64::INFINITY };
+
+/// All furthest motions that end at the target, in no order. The rest of the places have no finite time.
+#[total]
+pub fn all(q: &Ends, x: &Caps) -> [Reached; EACH] {
+    let mut out = [NOWHERE; EACH];
+    for k in 0..2 {
+        let down = k == 1;
+        let v = read(q, x, down);
+        let at_levels = levels(&v);
+        let ends = v.b - v.f;
+        let size = v.x2.abs() + v.size * (v.b.abs() + v.f.abs() + at_levels.full);
+        let s = &at_levels;
+        let pieces = [(s.from, s.crest), (s.crest, s.dip), (s.dip, s.rest), (s.rise, s.still), (s.still, s.full)];
+        for i in 0..5 {
+            let (from, to) = pieces[i];
+            let n = 6 * k + i;
+            if from <= to {
+                if let Some(y) = found(from, to, v.x2, size, |y: f64| at(&v, y).way) {
+                    let a = at(&v, y);
+                    if n < EACH {
+                        out[n] = Reached { down, row: turned(v.back, &a.row), time: a.long - ends };
+                    }
+                }
+            }
+        }
+        let a = at(&v, s.full);
+        let n = 6 * k + 5;
+        if (v.x2 > a.way) & (v.top > 0.0) & (n < EACH) {
+            let c = (v.x2 - a.way) / (2.0 * v.top);
+            out[n] = Reached { down, row: turned(v.back, &Row { c, ..a.row }), time: a.long + c - ends };
+        }
+    }
+    out
+}
+
+/// The times from which on there are motions to the target's speed: at most two in each direction.
+#[total]
+pub fn starts(q: &Ends, x: &Caps) -> [f64; 4] {
+    let mut out = [f64::INFINITY; 4];
+    for down in [false, true] {
+        let v = read(q, x, down);
+        let n = levels(&v);
+        let k = if down { 2 } else { 0 };
+        if n.from <= n.rest {
+            out[k] = at(&v, n.from).long - (v.b - v.f);
+        }
+        if n.rise <= n.full {
+            out[k + 1] = at(&v, n.rise).long - (v.b - v.f);
+        }
+    }
+    out
+}
+
 /// The shortest motion to the target, as words from the start on, and its direction.
 #[total]
 pub fn least(q: &Ends, x: &Caps) -> Option<(bool, Row)> {

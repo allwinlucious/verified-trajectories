@@ -14,28 +14,31 @@ from Rattle.fast.crate.needs use
     mixed-plan_many-under_way-requires-goal,
     mixed-plan_many-returns-then-not-under_way-clause-answers-goal,
     mixed-plan_many-returns-clause-answers-goal,
-    waiting-at_once-loop-i-preserved-goal
+    waiting-at_once-loop-i-preserved-goal, waiting-at_once-returns-then-not-high-low-clause-some-goal
 from Rattle.fast.crate.proofs.PlainBase use and_true, none
 from Rattle.fast.crate.proofs.GroupAll use ok_pair, held_of, nothing
 from Rattle.fast.crate.proofs.PlainGroup use found, one_more, subst2
 from Rattle.fast.specs use places, table
 from Rattle.fast.specs.Group use Read, Widened
 from Rattle.fast.specs.Paced use
-    Asks-either, At-once, Each-either, Held-each, Jerky, Kind, Known-either, Mixed-Answers-on, Mixed-Drives, Mixed-on, Mixed-Reaches, Mixed-under, Mixed-Wants, Raised-to, Smooth
-from Rattle.fast.specs.One use Holds
+    Asks-either, At-once, Each-either, Held-each, Jerky, Kind, Known-either, Mixed-Answers-on, Mixed-Drives, Mixed-on, Mixed-Reaches, Mixed-under, Mixed-Wants, no-wait, Raised-to, Smooth, Uneven, unwaited
+from Rattle.fast.specs.One use Holds, Sound
+from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.specs.Sided use bounds, Sided-Fits
 from Rattle.fast.specs.Plain use request, Sane
-from Rattle.fast.types use mixed-Either, mixed-Near, pace-Pace, plain-Joint, With, Without
+from Rattle.fast.types use mixed-Either, mixed-Near, pace-Pace, plain-Joint, Sided, With, Without
 from Rattle.pairs.specs use exact, Pair
-from RattleGenerated.Prelude use [], Bool, false, length, List, None, Ok, Option, Result, Some, true, ℕ, ◌+◌, ◌%◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, Err
-from RattleFloats.Ieee use Float, inf, lt
+from RattleGenerated.Prelude use [], Bool, false, length, List, None, Ok, Option, Result, Some, true, ℕ, ◌+◌, ◌%◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, Err, ◌&&◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from RattleFloats.Ieee use eq, Float, inf, lt
 from RattleFloats.Value use IsFinite, val
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from RattleLanguage.Target use address_space
-from reals.Rational.Rat use 𝟘
+from reals.Rational.Rat use ℚ, 𝟘
 from std.Bool use false≢true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
 last_or : (i n : ℕ) → i < n + 1 → (i < n) ⊎ (i ≡ n)
 last_or zero zero _ = inr refl
@@ -57,6 +60,20 @@ waiting-at_once-loop-i-preserved k =
       | inr is ↦ subst (λ w. exact w ≡ 𝟘) (some-injective _ _ (sym k.element-waits.is ∙ ap (get_elem? k.args.waits.now) (sym is) ∙ w-is)) here
     ])
 
+-- Every joint that does not wait has the pair of two zeros.
+no_waits : (n i : ℕ) (w : Pair) → get_elem? (unwaited n) i ≡ Some w → w ≡ no-wait
+unfolding native.List.replicate
+no_waits zero i w at = absurd (grind (at))
+no_waits (suc n) zero w at = sym (some-injective _ _ at)
+no_waits (suc n) (suc i) w at = no_waits n i w at
+
+pub waiting-at_once-returns-then-not-high-low-clause-some {𝓁} : waiting-at_once-returns-then-not-high-low-clause-some-goal {𝓁}
+waiting-at_once-returns-then-not-high-low-clause-some k _ all =
+    let is = no_waits _ k.loop-i.i k.element-waits.value (ap (λ ws. get_elem? ws k.loop-i.i) (sym all) ∙ k.element-waits.is) in
+    let high : k.fields_of-waits.high ≡ from_bits 0 = ap (λ (w : Pair). w.0) (sym k.fields_of-waits.is ∙ is) in
+    let low : k.fields_of-waits-2.low ≡ from_bits 0 = ap (λ (w : Pair). w.1) (sym k.fields_of-waits-2.is ∙ is) in
+    false≢true (sym k.if-not-high-low.is ∙ ap₂ (λ a b. eq a (from_bits 0) && eq b (from_bits 0)) high low)
+
 jerk_there : (j : Float) → lt j (inf false) ≡ true → ¬ (j ≡ inf false)
 jerk_there j less is = false≢true (subst (λ j. lt j (inf false) ≡ true) is less)
 
@@ -70,37 +87,54 @@ mixed-together-loop-i-preserved k =
     let joints = k.args.joints.now in
     let raise = k.args.raise in
     let at = k.loop-i.i in
-    let X : plain-Joint = record { mode = k.if-raise.q-mode; control = k.if-raise.q-control; current = k.if-raise.q-current; target = k.if-raise.q-target; limits = k.if-raise.q-limits } in
-    let read : (x : plain-Joint) → get_elem? joints at ≡ Some x → Raised-to raise x X = elim k.if-raise.branch [
+    let X : plain-Joint = record { mode = k.after-if-raise.q-mode; control = k.after-if-raise.q-control; current = k.after-if-raise.q-current; target = k.after-if-raise.q-target; limits = k.after-if-raise.q-limits } in
+    let read : (x : plain-Joint) → get_elem? joints at ≡ Some x → Raised-to raise x X = elim k.after-if-raise.branch [
       | inl way ↦ λ x x-is.
-          let wide : Widened way.element-joints.value way.in_ok-q.field-0 = way.raised.ensures.widened _ (raised_is _ _ _ (sym way.ok_or-q.ensures.value ∙ way.in_ok-q.is)) in
+          let wide : Widened k.element-joints.value way.in_ok-q.field-0 = way.raised.ensures.widened _ (raised_is _ _ _ (sym way.ok_or-q.ensures.value ∙ way.in_ok-q.is)) in
           let same : X ≡ way.in_ok-q.field-0 = λ i. record { mode = way.q-mode-is i; control = way.q-control-is i; current = way.q-current-is i; target = way.q-target-is i; limits = way.q-limits-is i } in
-          subst (λ r. Raised-to r x X) (sym way.if-raise.is) (subst2 Widened (some-injective _ _ (sym way.element-joints.is ∙ x-is)) (sym same) wide)
+          subst (λ r. Raised-to r x X) (sym way.if-raise.is) (inl (subst2 Widened (some-injective _ _ (sym k.element-joints.is ∙ x-is)) (sym same) wide))
       | inr way ↦ λ x x-is.
-          let same : X ≡ way.element-joints.value = λ i. record { mode = way.q-mode-is i; control = way.q-control-is i; current = way.q-current-is i; target = way.q-target-is i; limits = way.q-limits-is i } in
-          subst (λ r. Raised-to r x X) (sym way.if-raise.is) (same ∙ some-injective _ _ (sym way.element-joints.is ∙ x-is))
+          let same : X ≡ k.element-joints.value = λ i. record { mode = way.q-mode-is i; control = way.q-control-is i; current = way.q-current-is i; target = way.q-target-is i; limits = way.q-limits-is i } in
+          let is : X ≡ x = same ∙ some-injective _ _ (sym k.element-joints.is ∙ x-is) in
+          elim way.not-then-raise.branch [
+            | inl as_it ↦ subst (λ r. Raised-to r x X) (sym as_it.if-raise.is) is
+            | inr uneven ↦ subst (λ r. Raised-to r x X) (sym uneven.if-raise.is)
+                (inr ((λ even. k.equal-same.ensures.differ uneven.if-same.is (subst (λ x. Equal-limits x.limits) (sym (some-injective _ _ (sym k.element-joints.is ∙ x-is))) even)), is))
+          ]
     ] in
     let Stands : ℕ → mixed-Near → Type 0 = λ i y. (x : plain-Joint) → get_elem? joints i ≡ Some x → (x' : plain-Joint) × (q : Kind) × Raised-to raise x x' × Mixed-Wants x' q × Asks-either q y in
-    let more : (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? k.if-j_max-lt.all i ≡ Some y → Stands i y = elim k.if-j_max-lt.branch [
+    let more : (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? k.if-not-same.all i ≡ Some y → Stands i y = elim k.if-not-same.branch [
       | inl way ↦
-          let (mode, control, (q, asks, sound, holds)) = way.asked-s.ensures.asked way.in_ok-s.field-0 way.in_ok-s.is in
-          let o = places X.current X.target in
-          subst (λ all. (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? all i ≡ Some y → Stands i y) (sym way.all-is)
-            (one_more Stands k.loop-i.all at (With way.new.result) (λ i y less y-is x x-is. old i x y less x-is y-is)
-              (λ x x-is. (X, Jerky q, read x x-is, (jerk_there _ way.if-j_max-lt.is, (mode, control, asks)), (o, sound, subst (Holds o q) (sym way.new.ensures.value) holds))))
-      | inr way ↦
-          let (asks, sane) = way.accept-p.ensures.asked way.in_ok-p.field-0 way.in_ok-p.is in
-          let p = way.in_ok-p.field-0 in
+          let (q, asks, sound, holds, fits) = way.accept-x.ensures.asked way.in_ok-x.field-0 way.in_ok-x.is in
+          let y = way.in_ok-x.field-0 in
           let mode : X.mode ≡ 0 = grind only (way.if-mode-control.is) in
           let control : X.control ≡ 0 = grind only (way.if-mode-control.is) in
-          let (_, (_, _, free), _, _, _, _) = asks in
+          let (_, _, _, _, (J, _, _)) = asks.2 in
           subst (λ all. (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? all i ≡ Some y → Stands i y) (sym way.all-is)
-            (one_more Stands k.loop-i.all at (Without way.new-else-j_max-lt.result) (λ i y less y-is x x-is. old i x y less x-is y-is)
-              (λ x x-is. (X, Smooth (request p), read x x-is, (free, (mode, control, asks)),
-                (subst Sane (sym way.new-else-j_max-lt.ensures.value) sane, ap (λ p. Smooth (request p)) (sym way.new-else-j_max-lt.ensures.value)))))
+            (one_more Stands k.loop-i.all at (Sided way.new.result) (λ i y less y-is x x-is. old i x y less x-is y-is)
+              (λ x x-is. (X, Uneven q (bounds y), read x x-is, ((λ free. subst IsFinite free J), mode, control, asks),
+                subst (λ z. (bounds y ≡ bounds z) × ((o : ℚ) × Sound q × Holds o q z.wide × Sided-Fits q z)) (sym way.new.ensures.value) (refl, (_, sound, holds, fits)))))
+      | inr same ↦ subst (λ all. (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? all i ≡ Some y → Stands i y) (sym same.all-is) (elim same.if-j_max-lt.branch [
+          | inl way ↦
+              let (mode, control, (q, asks, sound, holds)) = way.asked-s.ensures.asked way.in_ok-s.field-0 way.in_ok-s.is in
+              let o = places X.current X.target in
+              subst (λ all. (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? all i ≡ Some y → Stands i y) (sym way.all-is)
+                (one_more Stands k.loop-i.all at (With way.new-then-j_max-lt.result) (λ i y less y-is x x-is. old i x y less x-is y-is)
+                  (λ x x-is. (X, Jerky q, read x x-is, (jerk_there _ way.if-j_max-lt.is, (mode, control, asks)), (o, sound, subst (Holds o q) (sym way.new-then-j_max-lt.ensures.value) holds))))
+          | inr way ↦
+              let (asks, sane) = way.accept-p.ensures.asked way.in_ok-p.field-0 way.in_ok-p.is in
+              let p = way.in_ok-p.field-0 in
+              let mode : X.mode ≡ 0 = grind only (way.if-mode-control-else-j_max-lt.is) in
+              let control : X.control ≡ 0 = grind only (way.if-mode-control-else-j_max-lt.is) in
+              let (_, (_, _, free), _, _, _, _) = asks in
+              subst (λ all. (i : ℕ) (y : mixed-Near) → i < at + 1 → get_elem? all i ≡ Some y → Stands i y) (sym way.all-is)
+                (one_more Stands k.loop-i.all at (Without way.new-else-j_max-lt.result) (λ i y less y-is x x-is. old i x y less x-is y-is)
+                  (λ x x-is. (X, Smooth (request p), read x x-is, (free, (mode, control, asks)),
+                    (subst Sane (sym way.new-else-j_max-lt.ensures.value) sane, ap (λ p. Smooth (request p)) (sym way.new-else-j_max-lt.ensures.value)))))
+        ])
     ] in
     (elim k.if-ends-last.branch [ inl way ↦ subst (λ h. h < k.len-n.result) (sym way.hard-is) k.loop-i-test.is | inr way ↦ subst (λ h. h < k.len-n.result) (sym way.hard-is) hard ],
-     k.if-j_max-lt.all-keeps_length ∙ sized,
+     k.if-not-same.all-keeps_length ∙ sized,
      λ i x y less x-is y-is. more i y (let few = k.len-n.range in let test = k.loop-i-test.is in let step : (at + 1) % address_space k.target ≡ at + 1 = grind (few, test) in subst (λ n. i < n) step less) y-is x x-is)
 
 -- ---- One request for each joint
@@ -197,6 +231,9 @@ mixed-impl-Checks-for-Near-bars-bars-in-Without-requires k =
 known_of : (q : Kind) (x : mixed-Near) → Asks-either q x → Known-either x
 known_of q (With x) asks = held_of q x asks
 known_of _ (Without _) _ = tt
+known_of (Uneven q l) (Sided x) (_, (o, sound, holds, fits)) = (o, q, sound, holds, fits)
+known_of (Jerky _) (Sided x) bad = absurd bad
+known_of (Smooth _) (Sided x) bad = absurd bad
 
 pub mixed-together-arrivals-requires-clause-known {𝓁} : mixed-together-arrivals-requires-clause-known-goal {𝓁}
 mixed-together-arrivals-requires-clause-known k i y y-is =
@@ -269,6 +306,7 @@ as_given pace waits joints out t c (wide, size, given, (some, w, o, time, on, (q
 
 finite : (x : plain-Joint) (q : Kind) → Mixed-Wants x q → (IsFinite x.current.v × (¬ (x.limits.j_max ≡ inf false) → IsFinite x.current.a)) × (IsFinite x.target.v × (¬ (x.limits.j_max ≡ inf false) → IsFinite x.target.a))
 finite x (Jerky q) (_, (_, _, asks)) = ((asks.0.1, λ _. asks.0.2), (asks.1.1, λ _. asks.1.2))
+finite x (Uneven q l) (_, _, _, asks) = ((asks.2.0.1, λ _. asks.2.0.2), (asks.2.1.1, λ _. asks.2.1.2))
 finite x (Smooth q) (free, (_, _, asks)) =
     let ((_, v, _, w), _, (_, _, f), _, _, _) = asks in
     ((v, λ jerk. absurd (jerk free)), (w, λ _. f.0))
