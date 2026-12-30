@@ -595,11 +595,22 @@ fn slow<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
     lacks(q, sign, from, may) && lacks(q, sign, to, may)
 }
 
-/// How far no motion of the time gets past the target, twice, and a bound of how fast that grows with the time, by the row with this peak and
-/// hold, whose end is `end` faster than the target.
+/// A row of phases that takes a time: how far it gets past the target, twice, and how fast that grows with the time, with room for the roundings.
+#[derive(Copy, Clone, Drop)]
+struct Past {
+    over: f64,
+    slope: f64,
+    z: f64,
+    /// What the two halves change the speed by, and the speeds that their errors are counted in.
+    more: f64,
+    less: f64,
+    size: f64,
+}
+
+/// The row with this peak and hold. The end is `end` faster than the target.
 #[inline(always)]
 #[total]
-fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64, alone: bool) -> (f64, f64)
+fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64) -> Past
     requires { specs.Ready q.now }
 {
     let Course { span, mean, b, f, change, .. } = *x;
@@ -618,19 +629,84 @@ fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64, al
     let size = end.abs() + more.abs() + less.abs() + x.size;
     let over = (m + l) * (2.0 * p + h) + (m + r) * (2.0 * z + k) - (way + ends);
     let slope = own - change - b * b + p * (2.0 * (p + h) + z) + mean * (3.0 * p + 2.0 * h + z - 2.0 * b - span);
-    if alone {
-        return (over + WIDE * (long * size + way.abs()), slope + (p + mean) * (p + z) + STEEP * (own.abs() + size));
+    Past { over: over + WIDE * (long * size + way.abs()), slope: slope + STEEP * (own.abs() + size), z, more, less, size }
+}
+
+/// Until when a way that is `y` past its target, less than 0, and grows at most so fast surely stays there.
+#[inline(always)]
+#[total]
+fn until(t: f64, y: f64, slope: f64, to: f64) -> f64 {
+    if slope <= 0.0 { to } else { min(t - 0.999999999 * y / slope, to) }
+}
+
+/// Whether the motion with one peak falls short by more than `far` from one time to the other: no motion of the same time gets further. Each
+/// step goes no further than the tangent is below 0. The concave part of the way is below its tangents, and the convex one is at most the
+/// larger of its two ends: so nothing depends on where the one becomes the other.
+#[inline(always)]
+#[total]
+fn peaked<level l>(q: &Seen, sign: f64, far: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room far }
+    ensures falls { result ≡ true → specs.Stays-any q.now sign far from to }
+{
+    let mut t = from;
+    for _ in 0..16 {
+        let x = course(q, sign, t);
+        let (p, h) = one_peak(&x);
+        let r = past(q, sign, t, &x, p, h, 0.0);
+        let y = r.over + far;
+        let slope = (r.slope + (p + x.mean) * (p + r.z)) * q.jerk;
+        if !((y < 0.0) & (slope < f64::INFINITY)) {
+            return false;
+        }
+        if t >= to {
+            return true;
+        }
+        t = until(t, y, slope, to);
     }
-    // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
-    let gap = more - less - (change + end + 0.5 * (b * b - f * f));
-    let less = (gap + GRAIN * size) / (p + z);
-    let near = 6.6e-16 * (span + b.abs() + f.abs());
-    if !((gap >= 1.25 * GRAIN * size) & (p + x.down >= less) & (z + f >= near) & (p + z > 0.0)) {
-        return (f64::INFINITY, 0.0);
+    false
+}
+
+/// The same for the furthest motion with an end that is at most `end` faster than the target: it is compared with a row that ends a little
+/// faster.
+#[inline(always)]
+#[total]
+fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room end × specs.Small-room far }
+    ensures falls { result ≡ true → specs.Stays-short q.now sign end far from to }
+{
+    let (b, f) = (q.b, q.f);
+    // Whether one peak ends fast enough at any time: it does so least where it is 0.
+    let any = sign * q.change + 0.5 * (b * b + f * f) + end + GRAIN * (q.change.abs() + b * b + f * f + end) <= 0.0;
+    if !(any || can(q, sign, from, end, 1.0) || can(q, sign, to, end, -1.0)) {
+        return false;
     }
-    // Its peaks are off by no more than that.
-    let turned = 5.0 * less * ((p + mean).abs() + (z - mean).abs() + less);
-    (over + WIDE * (long * size + way.abs()), slope + turned + STEEP * (own.abs() + size))
+    let mut t = from;
+    for _ in 0..16 {
+        let x = course(q, sign, t);
+        let (p, h) = aimed(&x, end);
+        let r = past(q, sign, t, &x, p, h, end);
+        // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
+        let gap = r.more - r.less - (x.change + end + 0.5 * (x.b * x.b - x.f * x.f));
+        let less = (gap + GRAIN * r.size) / (p + r.z);
+        let near = 6.6e-16 * (x.span + x.b.abs() + x.f.abs());
+        if !((gap >= 1.25 * GRAIN * r.size) & (p + x.down >= less) & (r.z + x.f >= near) & (p + r.z > 0.0)) {
+            return false;
+        }
+        // Its peaks are off by no more than that.
+        let turned = 5.0 * less * ((p + x.mean).abs() + (r.z - x.mean).abs() + less);
+        let y = r.over + far;
+        let slope = (r.slope + turned) * q.jerk;
+        if !((y < 0.0) & (slope < f64::INFINITY)) {
+            return false;
+        }
+        if t >= to {
+            return true;
+        }
+        t = until(t, y, slope, to);
+    }
+    false
 }
 
 const WIDE: f64 = 1.7763568394002505e-15;
@@ -694,24 +770,26 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
     } else {
         (end, ((20.0 * GRAIN * x.size - (sign * q.change + 0.5 * (b * b - f * f))) / q.cap - (b - f)) / q.jerk)
     };
-    // Whether one peak ends fast enough at any time: it does so least where it is 0.
-    let any = sign * q.change + 0.5 * (b * b + f * f) + end + GRAIN * (q.change.abs() + b * b + f * f + end) <= 0.0;
+    if !(end >= 0.0) {
+        return false;
+    }
     let cruise = cruising(q, sign, end);
     for _ in 0..7 {
-        if at >= cruise.from {
-            return goes_on(q, sign, end, &cruise, to) + 2.0 * pace * to * q.jerk < 0.0;
+        if at >= cruise {
+            return cruised(q, sign, end, 2.0 * pace * to * q.jerk, at, to);
         }
         let mut next = to;
-        for t in [steady, close, first, last, early, cruise.from] {
+        for t in [steady, close, first, last, early, cruise] {
             if t > at {
                 next = min(next, t);
             }
         }
+        if !timely(next) {
+            return false;
+        }
+        let far = 2.0 * pace * next * q.jerk;
         let alone = (at < max(steady, early)) | ((gain > 0.0) & (at >= first) & (at < last));
-        let room = 2.0 * pace * next * q.jerk;
-        let fits = alone || any || can(q, sign, at, end, 1.0) || can(q, sign, next, end, -1.0);
-        // No motion of the time gets further than the one with one peak.
-        if !(fits && stays_below(q, sign, end, room, alone, at, next)) && (alone || !stays_below(q, sign, end, room, true, at, next)) {
+        if !(!alone && rowed(q, sign, end, far, at, next)) && !peaked(q, sign, far, at, next) {
             return false;
         }
         if next >= to {
@@ -722,15 +800,6 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
     false
 }
 
-/// The motions that get to the limit of the speed between a start and an end that is a little faster than the target.
-#[derive(Copy, Clone, Drop)]
-struct Cruise {
-    /// The time that the two changes of the speed take, from which on they do.
-    from: f64,
-    /// How much less way they make than at the limit all the time, twice.
-    lost: f64,
-}
-
 /// The time in which the speed changes by this from one acceleration of 0 to the next.
 #[inline(always)]
 #[total]
@@ -738,30 +807,46 @@ fn changing(x: f64, cap: f64) -> f64 {
     if x > cap * cap { x / cap + cap } else { 2.0 * x.sqrt() }
 }
 
+/// What the speed is to change by up to its limit, from the start and to an end that is `end` faster than the target.
 #[inline(always)]
 #[total]
-fn cruising(q: &Seen, sign: f64, end: f64) -> Cruise {
-    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
+fn to_limit(q: &Seen, sign: f64, end: f64) -> (f64, f64)
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+{
+    let change = facing(sign, q.change);
     let top = if sign > 0.0 { q.above } else { q.under };
-    let one = max(top + 0.5 * (change + b * b), 0.0);
-    let two = max(top - 0.5 * change - end + 0.5 * (f * f), 0.0);
-    let (first, last) = (changing(one, q.cap), changing(two, q.cap));
-    Cruise { from: max((first + last) * 1.0000000000000009 - (b - f), 0.0) * 1.0000000000000009 / q.jerk, lost: one * first + two * last }
+    (max(top + 0.5 * (change + q.b * q.b), 0.0), max(top - 0.5 * change - end + 0.5 * (q.f * q.f), 0.0))
 }
 
-/// How far the motion with a cruise gets past the target in this time, twice.
+/// From when on the furthest motion with this end gets to the limit of the speed.
 #[inline(always)]
 #[total]
-fn goes_on(q: &Seen, sign: f64, end: f64, x: &Cruise, time: f64) -> f64
-    requires { specs.Ready q.now }
+fn cruising(q: &Seen, sign: f64, end: f64) -> f64
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+{
+    let (one, two) = to_limit(q, sign, end);
+    max((changing(one, q.cap) + changing(two, q.cap)) * 1.0000000000000009 - (facing(sign, q.b) - facing(sign, q.f)), 0.0) * 1.0000000000000009 / q.jerk
+}
+
+/// Whether a motion with a cruise falls short by more than `far`: its way grows with the time, so the last one decides.
+#[inline(always)]
+#[total]
+fn cruised<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room end × specs.Small-room far }
+    ensures falls { result ≡ true → specs.Stays-short q.now sign end far from to }
 {
     let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
     let top = if sign > 0.0 { q.above } else { q.under };
-    let span = time * q.jerk;
+    let (one, two) = to_limit(q, sign, end);
+    let (first, last) = (changing(one, q.cap), changing(two, q.cap));
+    // How much less way the two changes make than the limit all the time, twice.
+    let lost = one * first + two * last;
+    let span = to * q.jerk;
     let ends = -change * b - 0.6666666666666666 * (b * b * b) - (change + 2.0 * end) * f + 0.6666666666666666 * (f * f * f);
-    let way = sign * left(q, time);
+    let way = sign * left(q, to);
     let size = 4.0 * top + b * b + f * f + change.abs();
-    2.0 * top * (span + (b - f)) - x.lost - (way + ends) + WIDE * (span * size + way.abs())
+    (from >= cruising(q, sign, end)) & (2.0 * top * (span + (b - f)) - lost - (way + ends) + WIDE * (span * size + way.abs()) + far < 0.0)
 }
 
 /// Whether one peak alone ends fast enough at this time and, by the side of its peak, at all later or all earlier ones.
@@ -784,32 +869,6 @@ fn aimed(x: &Course, may: f64) -> (f64, f64) {
     let e = e + 1.6 * GRAIN * ((p * (p + h)).abs() + (z * (z + k)).abs() + x.size);
     let (p, _, h, _) = peaks(sum, e, x.up, x.down);
     (p, h)
-}
-
-/// Whether the furthest motion with this end falls short by more than `far` from one time to the other. Each step goes no further than the
-/// tangent is below 0. The concave part of the way is below its tangents, and the convex one is at most the larger of its two ends: so
-/// nothing depends on where the one becomes the other.
-#[inline(always)]
-#[total]
-fn stays_below(q: &Seen, sign: f64, end: f64, far: f64, alone: bool, from: f64, to: f64) -> bool
-    requires { specs.Ready q.now }
-{
-    let mut t = from;
-    for _ in 0..16 {
-        let x = course(q, sign, t);
-        let (p, h) = if alone { one_peak(&x) } else { aimed(&x, end) };
-        let (over, slope) = past(q, sign, t, &x, p, h, end, alone);
-        let y = over + far;
-        let slope = slope * q.jerk;
-        if !((y < 0.0) & (slope < f64::INFINITY)) {
-            return false;
-        }
-        if t >= to {
-            return true;
-        }
-        t = if slope <= 0.0 { to } else { min(t - 0.999999999 * y / slope, to) };
-    }
-    false
 }
 
 /// `shut` alone, for the measurements.
