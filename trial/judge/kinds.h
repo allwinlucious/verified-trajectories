@@ -107,6 +107,7 @@ template <size_t N> struct Row {
             if (kind == "both") push_out(j[random() % N], 2, jerk);
             if (kind == "all") for (auto &q : j) push_out(q, jerk ? random() % 3 : 0, jerk);
             if (kind == "halved") for (auto &q : j) q.limits.v_max /= 2, q.limits.a_max /= 2;
+            if (kind == "slowed") for (auto &q : j) q.limits.v_max /= 8;
             if (kind == "mixed") for (auto &q : j) if (random() & 1) q.limits.j_max = INFINITY, q.current.a = 0;
             return j;
         }

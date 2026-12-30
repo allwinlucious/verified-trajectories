@@ -308,8 +308,10 @@ struct Way { double t1, t2; };
 inline Way get_back(Ask &q) {
     const double settled = q.v0 + q.a0 * std::fabs(q.a0) * q.e / 2;
     auto fast = [&](double v) { return v > q.V * HAIR || v < -q.low * HAIR; };
-    const bool steep = q.a0 > q.A * HAIR || q.a0 < -q.down * HAIR;
-    if (!steep && ((!fast(q.v0) && !fast(settled)))) return {0, 0};
+    bool steep = q.a0 > q.A * HAIR || q.a0 < -q.down * HAIR;
+    if (!steep && !fast(q.v0) && !fast(settled)) return {0, 0};
+    // The way back has a lower limit for the acceleration if the speed limit is low for the given one (spec/motion.md, chapter 4).
+    steep = steep || q.a0 * q.a0 * q.e > 4 * (q.a0 > 0 ? q.low : q.V) * HAIR;
     const double g = std::copysign(1, steep ? q.a0 : fast(settled) ? settled : q.v0);
     const double G = g > 0 ? q.V : q.low, H = g > 0 ? q.low : q.V, up = g > 0 ? q.A : q.down, down = g > 0 ? q.down : q.A;
     double a = g * q.a0, v = g * q.v0, t1, t2 = 0, b, w;
