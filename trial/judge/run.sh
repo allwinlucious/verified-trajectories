@@ -2,7 +2,7 @@
 # run.sh LIB COUNT SEED JOINTS KIND...: the states of the trial that TRIALS names (folders beside this file), three processors
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-docker run --rm -e ROW ${TIMES:+-e TIMES=1} ${TRIALS:+-e TRIALS="$TRIALS"} --cpus 3 --memory 3g -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work speed-tools bash -c '
+docker run --rm -e ROW -e EACH ${TIMES:+-e TIMES=1} ${TRIALS:+-e TRIALS="$TRIALS"} --cpus 3 --memory 3g -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work speed-tools bash -c '
 set -e; b=build/judge; mkdir -p $b; lib=$1 count=$2 seed=$3 joints=$4; shift 4
 f="-std=gnu++17 -O2 -mavx2 -mfma -Iinclude -Itrial/judge"
 [ $b/judge -nt trial/judge/judge.cpp ] && [ $b/judge -nt trial/judge/traps.h ] && [ $b/judge -nt trial/judge/kinds.h ] || g++ $f trial/judge/judge.cpp -o $b/judge -ldl -lquadmath

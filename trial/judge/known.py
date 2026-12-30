@@ -171,7 +171,7 @@ def main():
                 note("END misses the row", float(max(p[0] for p in parts)))
         print(f"{Path(kind).name:24} {n if not source else ''}", " | ".join(f"{k} {v}" + (f" ({worst[k][0]:.2g})" if k in worst and worst[k][0] else "") for k, v in sorted(found.items()) if v), flush=True)
         for k, (size, asked, time) in worst.items():
-            if "longer" in k and size > 1e-3 or "END" in k or "none" in k:
+            if "longer than the known" in k or "END" in k or "none" in k:
                 print("   #", k, f"{size:.3g}", float(time), [tuple(y.hex() for y in x) for x in asked[:2]] if len(asked) < 3 else "group", file=sys.stderr)
 
 

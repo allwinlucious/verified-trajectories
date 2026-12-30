@@ -155,6 +155,19 @@ inline double rate(const Side &q, const Shape &m) { return m.kind & CRUISE ? q.V
 inline double over(const One &o, const Shape &m, double T) { return m.over + o.may(T); }  // with what may be missed
 inline bool shut(const One &o, const Shape &m, double T) { return m.over < 0 && over(o, m, T) < -16 * U * (std::fabs(m.speed) + o.own) * T; }
 
+// The opening between a time that is shut and one that is open, where the way is nearly a line.
+inline double between(const One &o, const Side &q, double low, double below, double high, double above) {
+    for (int i = 0; i < 60; i++) {
+        const double part = below / (below - above);
+        double x = low + (high - low) * part;
+        if (i % 3 == 2 || !(x > low && x < high)) x = (low + high) / 2;
+        if (!(x > low && x < high)) break;
+        const double now = over(o, furthest(q, x), x);
+        if (now >= 0) high = x, above = now; else low = x, below = now;
+    }
+    return high;
+}
+
 // The end of the shut time around T; m is the furthest motion of T. Only a guess: the search asks again there.
 inline double opening(const One &o, const Side &q, double T, Shape m) {
     double low = T, high = 0;
@@ -162,17 +175,7 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
     if (const double full = (m.x <= 0x1p-20 * m.y) | (m.y <= 0x1p-20 * m.x) ? gate::full(q) : 0; T < full && full - T <= 0x1p-20 * T) {  // the speed at the end still grows with the time, up to `full`, so the rate says nothing
         const Shape n = furthest(q, full);
         if (over(o, n, full) >= 0) {
-            high = full;
-            double below = over(o, m, low), above = over(o, n, high);
-            for (int i = 0; i < 60; i++) {  // the way is nearly a line here
-                const double part = below / (below - above);
-                double x = low + (high - low) * part;
-                if (i % 3 == 2 || !(x > low && x < high)) x = (low + high) / 2;
-                if (!(x > low && x < high)) break;
-                const double now = over(o, furthest(q, x), x);
-                if (now >= 0) high = x, above = now; else low = x, below = now;
-            }
-            return high;
+            return between(o, q, low, over(o, m, low), full, over(o, n, full));
         }
         low = T = full, m = n;
     }
@@ -280,7 +283,13 @@ inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, 
             const int k = j ^ (o[i].twice < o[i].sum * (T - lead));  // the way that is longer than that of the mean speed is the one that may be shut
             Shape &m = out[i].m[k] = j && o[i].mirror ? mirrored(o[i], out[i].m[k ^ 1], k ^ 1) : furthest(o[i].side[k], T - lead);
             if (!shut(o[i], m, T - lead)) continue;
-            T = std::fmax(lead + opening(o[i], o[i].side[k], T - lead, m), std::nextafter(T, INFINITY)), leave();
+            const double now = T - lead, from = o[i].from;
+            double next = opening(o[i], o[i].side[k], now, m);
+            if (now < from && next > from) {  // the times from `from` to `to` have no motion: the last one before them and the first one after them are asked
+                const Shape last = furthest(o[i].side[k], from);
+                next = shut(o[i], last, from) ? o[i].to : last.over >= 0 ? between(o[i], o[i].side[k], now, over(o[i], m, now), from, over(o[i], last, from)) : from;
+            }
+            T = std::fmax(lead + next, std::nextafter(T, INFINITY)), leave();
             break;
         }
         fine = T == was ? fine + 1 : 0;

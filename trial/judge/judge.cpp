@@ -127,6 +127,10 @@ template <size_t N> static int run(char **a, const char *cases) {
             char s[600]; w.first = size, w.second.clear(); snprintf(s, sizeof s, "library %.17g trial %.17g", L, T), w.second = s;
             for (auto &x : q) snprintf(s, sizeof s, "\n    %a %a %a %a %a %a %a %a %a %a %a", x.p0, x.v0, x.a0, x.pf, x.vf, x.af, x.V, x.A, x.J, x.low, x.down), w.second += s;
         };
+        auto each = [&](const char *what, double size) {  // every one of a kind, for the exact question afterwards
+            if (!cases || !getenv("EACH")) return;
+            if (FILE *f = fopen((std::string(cases) + ".each").c_str(), "a")) { fprintf(f, "%d %s | %s | %.3g | library %.17g trial %.17g\n", (int)N, kind.c_str(), what, size, L, T); for (auto &x : q) fprintf(f, "    %a %a %a %a %a %a %a %a %a %a %a\n", x.p0, x.v0, x.a0, x.pf, x.vf, x.af, x.V, x.A, x.J, x.low, x.down); fclose(f); }
+        };
         ++n["asked"];
         if (code == 1) { ++n["no request"]; continue; }
         if (code) { ++n["library: code " + std::to_string(code)]; if (T < 0 && T != -9) continue; }
@@ -153,6 +157,7 @@ template <size_t N> static int run(char **a, const char *cases) {
         if (code) { note("ANSWERS what the library refuses", T); continue; }
         const double more = T - L, may = L * 0x1p-38 + 0x1p-40;
         if (more > may) { bool all = within, some = N == 1; if (within) for (auto &x : q) all = all && reaches(x, N > 1, L, false), some = some && reaches(x, false, L, true); note(within ? all ? "LONGER, a breach" : some ? "longer, by the rounding of the positions" : "longer, at the edge" : "longer, from outside", more / std::max(L, 1e-9)); }
+        if (more > may && within && N == 1) each("longer", more / L);
         if (more > .01 * L && more > 1e-6) note(within ? "detour" : "detour, from outside", more);
         if (more > may) ; else if (more < -may) note("shorter", -more / L); else if (!fault) ++n["right"];
     }
