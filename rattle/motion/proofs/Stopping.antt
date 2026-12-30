@@ -154,12 +154,18 @@ size-turned : (b : Bool) (x B : ℚ) → Size x B → Size (signed b x) B
 size-turned true x B h = (lin h.1 (reify atom) unfold follows in tt, lin h.0 (reify atom) unfold follows in tt)
 size-turned false x B h = h
 
-zero-fits : T (fits binary64 zero)
+pub zero-fits : T (fits binary64 zero)
 unfolding fits
 zero-fits = tt
 
 residual : (k k' x : ℚ) → k' ≡ k ⊠ (1 // (2 ^ 53)) → Slack k' x ≡ Residual k x
 residual k k' x e = lin (multiple x e) (reify atom) unfold follows in tt
+
+-- The planner's stop with other phases.
+abbrev pub refitted-by : sample-Trajectory → (w0 w1 w2 : ℕ) → sample-Trajectory
+refitted-by tr w0 w1 w2 = record {
+  row = 1; flip = tr.flip; p0 = tr.p0; v0 = tr.v0; a0 = tr.a0; pf = tr.pf; vf = tr.vf; af = tr.af; j = tr.j; lim = tr.lim; w0 = w0; w1 = w1; w2 = w2; w3 = tr.w3; w4 = tr.w4;
+}
 
 pub row-of : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Plainly (halt s l) tr → tr.row ≡ 1
 row-of s l tr (_, _, _, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, (_, _, _, _, _, _, _, _, _, hold))) = hold.0
@@ -259,17 +265,11 @@ mod _ (s : input-State) (l : input-Limits) (fp : T (fits binary64 s.p)) (fv : T 
       tops true = ap abs (ring {y = qneg (peak-at (stopping true w0 w1 w2) w0)} (reify atom) (unfold alike in tt)) ∙ O.abs-neg ℚ_algebra _
       tops false = ap abs (ring (reify atom) (unfold alike in tt))
 
-  -- The planner's stop with other phases, if they pass.
-  abbrev pub refitted : sample-Trajectory → (w0 w1 w2 : ℕ) → sample-Trajectory
-  refitted tr w0 w1 w2 = record {
-    row = 1; flip = tr.flip; p0 = tr.p0; v0 = tr.v0; a0 = tr.a0; pf = tr.pf; vf = tr.vf; af = tr.af; j = tr.j; lim = tr.lim; w0 = w0; w1 = w1; w2 = w2; w3 = tr.w3; w4 = tr.w4;
-  }
-
-  pub refits : (tr : sample-Trajectory) (w0 w1 w2 : ℕ) → Plainly i tr → Fine tr w0 w1 w2 l → Always i (refitted tr w0 w1 w2) × Exactly s l (refitted tr w0 w1 w2)
+  pub refits : (tr : sample-Trajectory) (w0 w1 w2 : ℕ) → Plainly i tr → Fine tr w0 w1 w2 l → Always i (refitted-by tr w0 w1 w2) × Exactly s l (refitted-by tr w0 w1 w2)
   refits tr w0 w1 w2 (_, _, _, _, _, _, _, q, _, _, _, _, (_, _, _, _, _, (o0, o1, o2, w, _, _, _, _, _, hold))) fine =
       let is = gather tr _ _ _ _ _ _ _ _ _ _ _ _ _ hold in
       let rate : w ≡ to_bits l.j_max = sym hold.8 ∙ fine.1 in
-      subst (λ tr. Always i (refitted tr w0 w1 w2) × Exactly s l (refitted tr w0 w1 w2)) (sym is)
+      subst (λ tr. Always i (refitted-by tr w0 w1 w2) × Exactly s l (refitted-by tr w0 w1 w2)) (sym is)
         (subst (λ w. Always i (Stop-words q.down (to_bits s.p) (to_bits s.v) (to_bits s.a) (to_bits zero) (to_bits zero) w w0 w1 w2)
                   × Exactly s l (Stop-words q.down (to_bits s.p) (to_bits s.v) (to_bits s.a) (to_bits zero) (to_bits zero) w w0 w1 w2)) (sym rate)
           (promised q.down o0 o1 o2 w0 w1 w2
