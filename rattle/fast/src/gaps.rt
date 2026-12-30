@@ -1059,6 +1059,158 @@ fn way_over(q: &Seen, pace: f64, to: f64) -> f64
     plus(by(by(2.0, plus(pace, by(8.271806125530277e-25, q.ends))), by(to, q.jerk)), TINY)
 }
 
+/// A joint in one direction, seen by someone who moves with the constant acceleration `mean` and with the mean of the speeds at both ends. The end is
+/// read backwards: `f` is its acceleration with the other sign.
+#[derive(Copy, Clone, Drop)]
+struct Frame {
+    mean: f64,
+    b: f64,
+    f: f64,
+    up: f64,
+    down: f64,
+    change: f64,
+}
+
+/// Two ramps and what follows them: `x` from the start, `h` at the limit, and the same from the end.
+#[derive(Copy, Clone, Drop)]
+struct Ramps {
+    x: f64,
+    h: f64,
+    y: f64,
+    k: f64,
+}
+
+#[inline(always)]
+#[total]
+fn frame(q: &Seen, sign: f64, time: f64) -> Frame {
+    let span = time * q.jerk;
+    let (b, f) = (sign * q.b, sign * q.f);
+    let (first, last) = q.caps(sign);
+    let mean = middle(b, f, span, first, last);
+    Frame { mean, b: b - mean, f: mean - f, up: first - mean, down: last + mean, change: sign * q.change }
+}
+
+/// Twice the way of a ramp and its hold, and twice the speed after them, from twice the speed `v`.
+#[inline(always)]
+#[total]
+fn climbed(v: f64, b: f64, a: f64, x: f64, h: f64) -> (f64, f64) {
+    let (g, u) = (a * h, v + (b + b + x) * x);
+    (x * (v + x * (b + 0.3333333333333333 * x)) + h * (u + g), u + (g + g))
+}
+
+/// Twice how far any motion of this time gets past the target. `free`: whatever its end is, else for one that ends no more than `end` faster.
+#[inline(always)]
+#[total]
+fn bound(q: &Seen, sign: f64, time: f64, o: &Frame, r: &Ramps, end: f64, pace: f64, free: bool) -> (f64, f64, f64) {
+    let span = time * q.jerk;
+    let drawn = o.mean * span;
+    let c = o.change - drawn;
+    let (one, u) = climbed(-c, o.b, o.up, r.x, r.h);
+    let (two, w) = climbed(c + (end + end), o.f, o.down, r.y, r.k);
+    let l = (span - (r.x + r.h)) - (r.y + r.k);
+    let ll = l * l;
+    let (rest, rate) = if free { (l * (u - l * (o.f - 0.6666666666666666 * l)), u - 2.0 * l * (o.f - l)) } else { (l * (0.5 * (u + w) + 0.16666666666666666 * ll), 0.5 * (u + w + ll)) };
+    let way = sign * left(q, time);
+    // The roundings, counted at their worst, are at most 0.8 of this. Where even the fastest end is too slow no motion is near, and it may be more.
+    let size = 2.0 * (c.abs() + drawn.abs() + end) + u.abs() + w.abs() + ll + r.x * (r.x + o.b.abs()) + r.y * (r.y + o.f.abs());
+    let grain = if free { 1.17e-15 } else { 3.9e-16 };
+    if l >= 0.0 {
+        (one + if free { 0.0 } else { two } + rest - way + (grain * (span * size) + 3.4e-16 * way.abs() + 2.0 * pace * span + TINY), rate, l)
+    } else {
+        (1e300, 0.0, l)
+    }
+}
+
+/// Whether no motion of a time between these two that ends no more than `end` faster than the target gets there. For the same ramps the bound is a
+/// convex function of the time.
+#[inline(always)]
+#[total]
+fn falls_short(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> bool {
+    let own = sign * q.both.high;
+    let mut last = to;
+    for _ in 0..24 {
+        let o = frame(q, sign, last);
+        let span = last * q.jerk;
+        let c = o.change - o.mean * span;
+        let sum = span + (o.b + o.f);
+        if !(sum > 0.0) {
+            return false;
+        }
+        // The fastest end, by one peak.
+        let e = c + end + 0.5 * (o.b * o.b - o.f * o.f);
+        let one = 0.5 * sum - o.f;
+        let (p, h) = if one > o.up { (o.up, 2.0 * (one - o.up)) } else { (one, 0.0) };
+        let near = peaks(sum, e, o.up, o.down);
+        let free = e > p * (p + h) - o.f * o.f;
+        let (p, h, z, k) = if free {
+            (p, h, o.f, 0.0)
+        } else if near.0 >= o.b {
+            (near.0, near.2, near.1, near.3)
+        } else {
+            // Even the slowest end is faster.
+            let z = 0.5 * sum - o.b;
+            if z > o.down { (o.b, 0.0, o.down, 2.0 * (z - o.down)) } else { (o.b, 0.0, z, 0.0) }
+        };
+        let (x, y) = (max(p - o.b, 0.0), if free { 0.0 } else { max(z - o.f, 0.0) });
+        // It has to fit into the time.
+        let all = x + y + h + k;
+        if last < to {
+            // Far from the opening shorter ramps are enough, that fit into all of the times.
+            let start = from * q.jerk;
+            let fit = if all > start { start / all * 0.9999999999999991 } else { 1.0 };
+            let r = Ramps { x: x * fit, h: h * fit, y: y * fit, k: k * fit };
+            let (one, _, _) = bound(q, sign, last, &o, &r, end, pace, free);
+            let (two, _, l) = bound(q, sign, from, &o, &r, end, pace, free);
+            let long = span - start;
+            if (one + if free { max(o.f - 2.0 * l, 0.0) * long * long } else { 0.0 } < 0.0) & (two < 0.0) {
+                return true;
+            }
+        }
+        let fit = if all > span { span / all * 0.9999999999999991 } else { 1.0 };
+        let r = Ramps { x: x * fit, h: h * fit, y: y * fit, k: k * fit };
+        let (over, rate, l) = bound(q, sign, last, &o, &r, end, pace, free);
+        if !(over < 0.0) {
+            return false;
+        }
+        if last <= from {
+            return true;
+        }
+        let rate = rate + own + pace + pace;
+        let both = if free { r.h > 0.0 } else { (r.h > 0.0) & (r.k > 0.0) };
+        let part = if free { 1.0 } else { o.down / (o.up + o.down) };
+        let (bend, most) = if !both {
+            (if free { max(2.0 * l - o.f, 0.0) } else { 0.5 * l }, l)
+        } else {
+            (if free { o.up } else { o.up * part }, if free { r.h } else { min(r.h / part, r.k / (1.0 - part)) })
+        };
+        let root = (rate * rate - 4.0 * bend * over).sqrt();
+        let step = if rate > 0.0 { if bend > 0.0 { 0.45 * (rate + root) / bend } else { most } } else { -1.8 * over / (root - rate) };
+        let mut step = min(step, most);
+        let mut done = false;
+        for _ in 0..4 {
+            let next = if (last - from) * q.jerk <= step { from } else { last - step / q.jerk };
+            let less = (last - next) * q.jerk;
+            let s = if both { Ramps { h: max(r.h - part * less, 0.0), k: if free { 0.0 } else { max(r.k - (1.0 - part) * less, 0.0) }, ..r } } else { r };
+            let (first, _, l1) = bound(q, sign, next, &o, &s, end, pace, free);
+            let bent = if free & !both { max(o.f - 2.0 * l1, 0.0) * less * less } else { 0.0 };
+            if (first + bent < 0.0) & (next < last) {
+                last = next;
+                done = true;
+                break;
+            }
+            step *= 0.25;
+        }
+        if !done {
+            return false;
+        }
+        if last <= from {
+            return true;
+        }
+    }
+    false
+}
+
+/// `short` before the rows.
 /// Whether the furthest motion falls short at all times between these two. Its end is as fast as it may be but between two times, and there it
 /// is the fastest that the time allows. In both cases the way is first a concave and then a convex function of the time.
 #[total]
@@ -1080,62 +1232,16 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
         return true;
     }
     let start = if first > from { first } else { from };
-    // What is chosen from here on decides only whether the comparison succeeds.
-    let (b, f, change) = (sign * q.b, sign * q.f, sign * q.change + 1.06 * may);
-    let gain = change + 0.5 * (b * b + f * f);
-    // The rows that are compared end a little faster.
-    let more = 6.0 * GRAIN * (gain.abs() + change.abs() + b * b + f * f);
-    let (change, gain) = (change + more, gain + more);
-    let (up, down) = q.caps(sign);
-    let clipped = clip(change, gain, b, f, up);
-    let (rising, falling) = (clipped.0 / q.jerk, clipped.1 / q.jerk);
-    let ramp = (b - f).abs() / q.jerk;
-    let steady = ramp * 1.0000000000000009;
-    // Until shortly after it the peaks can be too small beside the roundings.
-    let close = ramp + 9.5367431640625e-7 * (b.abs() + f.abs()) / q.jerk;
-    // No first peak is below the limit of the acceleration: until then even the slowest end is faster than asked for.
-    let x = course(q, sign, start);
-    let long = x.span + (x.b - x.f);
-    let miss = 32.0 * GRAIN * (min(long * long, 4.0 * min(down * long, q.speed)) + x.size);
-    let low = miss - (x.down * long + x.change + 0.5 * (x.b * x.b - x.f * x.f));
-    let (end, early) = if low <= 64.0 * (may + miss) {
-        (max(least, low), 0.0)
-    } else {
-        (least, ((20.0 * GRAIN * x.size - (sign * q.change + 0.5 * (b * b - f * f))) / down - (b - f)) / q.jerk)
-    };
-    if !((end >= least) & (end <= 1e30)) {
-        return false;
+    let cruise = cruising(q, sign, least);
+    if cruise <= start {
+        let far = way_over(q, pace, to);
+        return far <= 1e30 && cruised(q, sign, least, far, start, to);
     }
-    let cruise = cruising(q, sign, end);
-    let mut at = start;
-    for _ in 0..7 {
-        if at >= cruise {
-            let far = way_over(q, pace, to);
-            return far <= 1e30 && cruised(q, sign, end, far, at, to);
-        }
-        let mut next = to;
-        for t in [steady, close, rising, falling, early, cruise] {
-            if t > at {
-                next = min(next, t);
-            }
-        }
-        if !(timely(next) & (at <= next) & (next <= to)) {
-            return false;
-        }
-        let far = way_over(q, pace, next);
-        if !(far <= 1e30) {
-            return false;
-        }
-        let alone = (at < max(steady, early)) | ((gain > 0.0) & (at >= rising) & (at < falling));
-        if !(!alone && rowed(q, sign, end, far, at, next)) && !peaked(q, sign, far, at, next) {
-            return false;
-        }
-        if next >= to {
-            return true;
-        }
-        at = next;
+    if cruise < to {
+        let far = way_over(q, pace, to);
+        return far <= 1e30 && cruised(q, sign, least, far, cruise, to) && falls_short(q, sign, least, pace, start, cruise);
     }
-    false
+    falls_short(q, sign, least, pace, start, to)
 }
 
 /// If the joint is shut at `time`, the reason, and when it opens; infinity if it does not.
