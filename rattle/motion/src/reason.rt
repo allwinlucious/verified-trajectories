@@ -22,7 +22,7 @@ ghost { from std.Bool use cond };
 ghost { use Rattle.fast.specs.Clause as Clause };
 ghost { from Rattle.pairs.specs use size };
 ghost { from RattleFloats.Value use IsFinite, val };
-ghost { from reals.Rational.Rat use nat as whole, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
+ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
 
 /// What an input can break, in the order in which it is checked. `Control` and `Line` can only be wrong in C, where
 /// they are numbers; `Joints` and `Distance` belong to `check_axes`.
@@ -413,15 +413,28 @@ fn usual(x: f64) -> bool
     x >= 0.000001 && x < 1000000000.0
 }
 
-// Whether a state is within the limits, and the speed that is left without its acceleration too, by more than rounding can hide.
+// The size of the speed `s`, or 0 where the acceleration `b` takes the joint away from the limit that the speed is next to.
+#[inline(always)]
 #[total]
-fn inside(s: &State, v: f64, a: f64, j: f64) -> bool
-    requires { Clause.Limit v × Clause.Limit a × Clause.Limit j }
+fn outward(s: f64, b: f64) -> f64
+    requires { IsFinite s × IsFinite b }
     ensures {
-        result ≡ true → (size (val s.now.v) ≼ val v) × (size (val s.now.a) ≼ val a) × IsFinite s.now.v × IsFinite s.now.a × (whole 2 ⊠ val j ⊠ size (val s.now.v) ⊞ val s.now.a ⊠ val s.now.a ≼ whole 2 ⊠ val j ⊠ val v)
+        IsFinite result × (𝟘 ≼ val result) × (val result ≼ size (val s)) × (𝟘 ≺ val b → val s ≼ val result) × (val b ≺ 𝟘 → qneg (val s) ≼ val result)
     }
 {
-    s.v.abs() <= v && s.a.abs() <= a && (2.0 * j * s.v.abs() + s.a * s.a) * 1.000000001 <= 2.0 * j * v
+    if (s >= 0.0 && b <= 0.0) || (s <= 0.0 && b >= 0.0) { 0.0 } else { s.abs() }
+}
+
+// Whether the speed `s` and the acceleration `b` are within the limits, and the speed that is left without the acceleration too, by more than
+// rounding can hide.
+#[total]
+fn inside(s: f64, b: f64, v: f64, a: f64, j: f64) -> bool
+    requires { Clause.Limit v × Clause.Limit a × Clause.Limit j }
+    ensures {
+        result ≡ true → (size (val s) ≼ val v) × (size (val b) ≼ val a) × IsFinite s × IsFinite b × Turns (val s) (val b) (val v) (val j)
+    }
+{
+    s.abs() <= v && b.abs() <= a && (2.0 * j * outward(s, b) + b * b) * 1.000000001 <= 2.0 * j * v
 }
 
 // Whether all is clearly within usual limits. Most inputs are, and then no exact number is needed.
@@ -440,10 +453,37 @@ fn surely(input: &Input) -> bool
         Control::Position => {
             e.p.is_finite()
                 && usual(v)
-                && if free { e.a == 0.0 && s.v.abs() <= v && e.v.abs() <= v } else { inside(s, v, a, j) && inside(e, v, a, j) }
+                && if free { e.a == 0.0 && s.v.abs() <= v && e.v.abs() <= v } else { inside(s.v, s.a, v, a, j) && inside(e.v, -e.a, v, a, j) }
         }
         Control::Velocity => if free { e.a == 0.0 } else { s.a.abs() <= a && e.a.abs() <= a },
     }
+}
+
+// The same for limits that differ by direction. The speed that is left without the acceleration is within them for either sign of it.
+#[total]
+fn surely_sided(input: &Input) -> bool
+    requires { sided_as input.now ≡ true }
+    ensures { result ≡ true → (s : Which) → HoldsSided input.now.control input.now s }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let usual = |x: f64| x >= 0.000001 && x < 1000000000.0;
+    let other = |low: f64, high: f64| if low == 0.0 { high } else { -low };
+    let position = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
+    let (down, fall) = (other(l.v_min, v), other(l.a_min, a));
+    if !s.p.is_finite() || !usual(a) || !usual(fall) || !usual(j) || (position && !(usual(v) && usual(down) && e.p.is_finite())) {
+        return false;
+    }
+    let (top, least) = (2.0 * j * v, 2.0 * j * down);
+    let within = |s: &State| {
+        let (speed, square) = (2.0 * j * s.v, s.a * s.a);
+        s.v.is_finite() && s.a <= a && -s.a <= fall
+            && (!position || (speed + square + 0.000000001 * (speed.abs() + square) <= top && square - speed + 0.000000001 * (speed.abs() + square) <= least))
+    };
+    within(s) && within(e)
 }
 
 /// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors
@@ -455,7 +495,7 @@ pub fn check<level l>(input: &Input) -> Option<Reason>
     ensures agrees { Agrees input.now result }
 {
     let found = if sided(input) {
-        broken_sided(input)
+        if surely_sided(input) { None } else { broken_sided(input) }
     } else if surely(input) {
         None
     } else {
