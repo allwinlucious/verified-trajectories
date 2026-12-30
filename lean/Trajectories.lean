@@ -34,3 +34,4 @@ import Trajectories.DirectionalExact
 import Trajectories.Window
 import Trajectories.OneIdea
 import Trajectories.Openings
+import Trajectories.Frame

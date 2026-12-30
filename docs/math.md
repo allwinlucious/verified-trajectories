@@ -84,6 +84,16 @@ to pass `a0` and `af` on its ramps, so there can be durations that no motion tak
 ([levels](#levels-and-the-gap-between-them)). And without a jerk limit nothing is shifted: that is why `a0` counts for
 nothing there.
 
+**A short motion** is better not drawn back: the shift adds a time of about `a0 e`, which can be a hundred thousand
+times as long as the motion. Look at it instead from a frame with the constant acceleration `c = (a0 + af)/2`. There
+all accelerations and their limits are less by `c`, the speed at the time `t` by `c t`, and the way by `c T²/2`; the
+jerk is the same. The ends have the accelerations `−q` and `q`, with `q = (af − a0)/2`, and the ramps from them to 0 are
+no longer than the motion. Only the speed limit would move along with the frame, but a motion shorter than `(|a0| +
+|af|) e` never meets it: its acceleration has no time to change its sign, so its speed stays between `v0` and `vf`. It
+is the same formula with other numbers. *Proved* in `lean/Trajectories/Frame.lean`: the request in the frame has the
+same motions (`free_frame_iff`), the furthest one there is the furthest one (`greatest_frame`, `far_frame`), a short
+one needs no speed limit (`motion_iff_frame`), and both forms are equal where both hold (`reach_brief`).
+
 ### Without a jerk limit as the limit of it
 
 **More limit, less time.** Raising a limit adds motions, so as long as start and target are within the limits the

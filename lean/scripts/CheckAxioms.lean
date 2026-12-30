@@ -713,7 +713,23 @@ def listedTheorems : List Name := [
   `Trajectories.OneIdea.way_held,
   `Trajectories.OneIdea.way_free,
   `Trajectories.Openings.two_pieces,
-  `Trajectories.Openings.blocked_four]
+  `Trajectories.Openings.blocked_four,
+  `Trajectories.Frame.motion_iff_free,
+  `Trajectories.Frame.vel_frame,
+  `Trajectories.Frame.Free.frame,
+  `Trajectories.Frame.free_frame_iff,
+  `Trajectories.Frame.greatest_frame,
+  `Trajectories.Frame.Free.speed,
+  `Trajectories.Frame.motion_iff_frame,
+  `Trajectories.Frame.contact_frame,
+  `Trajectories.Frame.joins_frame,
+  `Trajectories.Frame.area_frame,
+  `Trajectories.Frame.far_frame,
+  `Trajectories.Frame.cruise_late,
+  `Trajectories.Frame.contact_brief,
+  `Trajectories.Frame.reach_brief,
+  `Trajectories.Frame.brief_iff,
+  `Trajectories.Frame.far_centre]
 
 def isTrajectoriesModule (n : Name) : Bool :=
   n == `Trajectories || (`Trajectories).isPrefixOf n
