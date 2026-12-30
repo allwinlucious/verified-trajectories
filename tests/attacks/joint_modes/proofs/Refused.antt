@@ -16,15 +16,17 @@ from Rattle.motion.specs.Answer use Always
 from Rattle.motion.specs.Sides use Inside, a-sides, sided, v-sides
 from Rattle.shared_motion.specs use exact as shared-exact
 from Rattle.pairs.specs use Pair
+from RattleFloats.Value use IsFinite, val
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use Position, input-Error, input-Input, InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged, sample-Trajectory
-from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
 from std.Bool use Bool-discrete, cond, not, false≢true
 from std.Logic use inl, inr
 from std.Option use some-injective
 from native.List use get_elem?, replicate
-from Rattle.fast.specs.Paced use no-wait
+from Rattle.fast.specs.Paced use no-wait, Waitless
+from reals.Rational.Rat use computes
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 nothing : {A : Type 0} (n : ℕ) (x : A) → get_elem? {A = A} [] n ≡ Some x → ⊥
@@ -58,6 +60,32 @@ waits-none (j ∷ js) = go (grouped j) (waits-none js)
     go true e = ap (λ xs. no-wait ∷ xs) e
     go false e = e
 
+no-wait-nil : (IsFinite no-wait.0 × (val no-wait.0 ≡ 𝟘)) × (IsFinite no-wait.1 × (val no-wait.1 ≡ 𝟘))
+no-wait-nil = unfold val computes in ((tt, refl), (tt, refl))
+
+no-other : (n i : ℕ) (w : Pair) → get_elem? (unwaited n) i ≡ Some w → w ≡ no-wait
+unfolding replicate
+no-other nought i w at = absurd (grind (at))
+no-other (suc n) nought w at = sym (some-injective _ _ at)
+no-other (suc n) (suc i) w at = no-other n i w at
+
+all-nil : (ws : List Pair) (n : ℕ) → ws ≡ unwaited n → (m : ℕ) → Waitless ws m
+all-nil ws n is m i w less at = nil n i (ap (λ ws. get_elem? ws i) (sym is) ∙ at)
+  where
+    nil : (n i : ℕ) → get_elem? (unwaited n) i ≡ Some w → (IsFinite w.0 × (val w.0 ≡ 𝟘)) × (IsFinite w.1 × (val w.1 ≡ 𝟘))
+    nil n i at = subst (λ (w : Pair). (IsFinite w.0 × (val w.0 ≡ 𝟘)) × (IsFinite w.1 × (val w.1 ≡ 𝟘))) (sym (no-other n i w at)) no-wait-nil
+
+-- Two joints that would go from rest to rest are planned so if a wait is −0 too, and by nothing else.
+pub no-other-way : (js : List joints-Joint) (pace : _) → rests js pace ≡ true
+    → ¬ (Goes js [ (from_bits 9223372036854775808, from_bits 0), (from_bits 0, from_bits 9223372036854775808) ] pace)
+no-other-way js pace both (inl other) = false≢true (sym other ∙ both)
+no-other-way js pace both (inr waits) = waits each
+  where
+    each : Waitless [ (from_bits 9223372036854775808, from_bits 0), (from_bits 0, from_bits 9223372036854775808) ] 2
+    each nought w less at = subst (λ (w : Pair). (IsFinite w.0 × (val w.0 ≡ 𝟘)) × (IsFinite w.1 × (val w.1 ≡ 𝟘))) (some-injective _ _ at) (unfold val computes in ((tt, refl), (tt, refl)))
+    each (suc nought) w less at = subst (λ (w : Pair). (IsFinite w.0 × (val w.0 ≡ 𝟘)) × (IsFinite w.1 × (val w.1 ≡ 𝟘))) (some-injective _ _ at) (unfold val computes in ((tt, refl), (tt, refl)))
+    each (suc (suc n)) w less at = absurd (omega (less))
+
 other-error : (b : Bool) (e : line-Error) → NoLine ≡ no-group b e → e ≡ Unlined
 other-error true Refused-group is = absurd (grind (is))
 other-error false Refused-group is = absurd (grind (is))
@@ -83,7 +111,7 @@ line-refused js pace n (inr (inr (_, _, inr h))) = named n
       (subst (λ e. Unplanned js (waiting js (unwaited (length js))) pace e n) (other-error (boundless-at js n) h.lower.0 h.lower.1) h.lower.3)
   where
     other : rests js pace ≡ false
-    other = elim h.lower.2 [ inl plain ↦ plain | inr waits ↦ absurd (waits (waits-none js)) ]
+    other = elim h.lower.2 [ inl plain ↦ plain | inr waits ↦ absurd (waits (all-nil _ _ (waits-none js) _)) ]
     named : (n : Option ℕ) → Unplanned js (waiting js (unwaited (length js))) pace Unlined n → Off-its-line js pace n
     named None h = absurd h
     named (Some n) h = (other, h)
@@ -164,7 +192,7 @@ on-the-line js p many on (inl few, _) = absurd (grind (many, few.0))
 on-the-line js p many on (inr (own, alone, _, inl (_, _, (true, _, (moved, planned, _, is)))), _) = (own, moved, alone, planned, is)
 on-the-line js p many on (inr (own, alone, _, inl (_, _, (false, off, _))), _) = absurd (omega only (many, one-line js on off))
 on-the-line js p many on (inr (own, alone, _, inr (inl other, _)), _) = absurd (grind_qf only (on, other))
-on-the-line js p many on (inr (own, alone, _, inr (inr waits, _)), _) = absurd (waits (waits-none js))
+on-the-line js p many on (inr (own, alone, _, inr (inr waits, _)), _) = absurd (waits (all-nil _ _ (waits-none js) _))
 
 -- Several joints of any other group that asked for the line get motions on it, and no other, under the limits as given or raised ones.
 -- Lines.antt says what these are.
