@@ -1,56 +1,33 @@
 pub mod Quick
 
 -- Weaker clauses of shared_motion and group_motion, each without a part that the contract has.
-from RattleGenerated.Prelude use [], ◌∷◌, ◌+◌, Err, Lift, List, None, Ok, Option, Result, Some, cond, ℕ, ◌≡◌, ◌⊎◌
-from Rattle.group_motion.specs use Refused, Together
-pub from Rattle.group_motion.specs use Unasked-at
-from Rattle.group_motion.types use Fastest, group-Fault, group-Pace, group-Plan, line-Fault, line-Member, TrajectoryDuration as Longer
-from Rattle.motion.types use input-Error, input-Input, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
-from Rattle.attack_durations.specs use CanBefore, MinimumBefore
-from Rattle.durations.specs.Step use After, F, JointV, last
-from Rattle.durations.types use Jerky, Plain, Skew, TrajectoryDuration as Long, Uneven
-from Rattle.group_motion.specs use Asks, Freed, inert, Meets
-from Rattle.group_motion.specs.Loose use either-way
-from Rattle.group_motion.specs.Raise use Arranged, Under-way
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
-from Rattle.fixed_duration_state.specs use RowV
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, cond, ℕ, ◌≡◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.types use input-State
+from Rattle.group_motion.specs use Refused, Taken, Together
+from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan
+from Rattle.motion.types use input-Error, input-Input, input-State, InvalidInput
+from Rattle.pairs.specs use Pair
 from Rattle.shared_motion.specs use Itself, Read, Time, value
-from RattleFloats.Ieee use Float
 from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from native.List use get_elem?
 
-abbrev pub LevelledBefore : (kind t j : ℕ) → RowV → sample-Shared → Type 0
+abbrev pub LevelledBefore : (kind t j : ℕ) → Bool × ℕ → sample-Shared → Type 0
 LevelledBefore kind t j (down, x) m = (m.kind ≡ kind) × (m.down ≡ cond down 1 0) × (m.t ≡ t) × (m.j ≡ j) × (m.l0 ≡ x) × Itself m
 
-abbrev pub RefusedBefore : List input-Input → group-Pace → input-Error → Option ℕ → Type 1
-RefusedBefore is pace InvalidInput (Some n) = Lift (Unasked-at is n)
-RefusedBefore is pace InvalidInput None = Refused is pace InvalidInput None
-RefusedBefore is pace e n = Refused is pace e n
+-- The group does not take joint n, which need not be the first one.
+abbrev pub Unfit-at : List input-Input → ℕ → Type 0
+Unfit-at is n = (i : input-Input) × (get_elem? is n ≡ Some i) × (¬ (Taken i))
 
-abbrev pub TogetherBefore : List input-Input → group-Pace → Result group-Plan group-Fault → Type 1
-TogetherBefore is pace (Ok plan) = Together is pace (Ok plan)
-TogetherBefore is pace (Err fault) = RefusedBefore is pace fault.error fault.joint
+abbrev pub RefusedBefore : List input-Input → List Pair → group-Pace → input-Error → Option ℕ → Type 0
+RefusedBefore is ws pace InvalidInput (Some n) = Unfit-at is n
+RefusedBefore is ws pace InvalidInput None = Refused is ws pace InvalidInput None
+RefusedBefore is ws pace e n = Refused is ws pace e n
+
+abbrev pub TogetherBefore : List input-Input → List Pair → group-Pace → Result group-Plan group-Fault → Type 1
+TogetherBefore is ws pace (Ok plan) = Together is ws pace (Ok plan)
+TogetherBefore is ws pace (Err fault) = Lift (RefusedBefore is ws pace fault.error fault.joint)
 
 abbrev pub SampledBefore : sample-Shared → Float → Result input-State input-Error → Type 0
 SampledBefore m t (Ok out) = Time (to_bits t) × Read m (value (to_bits t)) (Ok out)
 SampledBefore m t (Err e) = (¬ (Time (to_bits t))) ⊎ Read m (value (to_bits t)) (Err e)
-
--- ---- A weaker contract for one joint with limits per direction, at the pace `Fastest`: see tests/attacks/durations.
-abbrev pub FreedBefore : ℝ → input-Input → JointV → Type 1
-FreedBefore T i (Uneven q) = CanBefore T (Uneven q)
-FreedBefore T i (Jerky q) = Freed T i (Jerky q)
-FreedBefore T i (Plain q) = Freed T i (Plain q)
-FreedBefore T i (Skew q) = Freed T i (Skew q)
-
-abbrev pub TooLongBefore : input-Input → Type 1
-TooLongBefore i =
-    (q : JointV) × Asks (i ∷ []) (q ∷ []) × MinimumBefore (q ∷ []) 0 (Err Long)
-    × ((T : ℝ) → F 0 ≤ℝ T → either-way (inert i) (Meets T i) (FreedBefore T i q) → After (last + 1) T)
-
-abbrev pub ArrangedBefore : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-ArrangedBefore (m ∷ []) Fastest (Err (record { error = Longer; joint = None })) =
-    ◌⊎◌ {1, 1} (Arranged (m ∷ []) Fastest (Err (record { error = Longer; joint = None }))) ((¬ (Under-way (m ∷ []))) × TooLongBefore m.input)
-ArrangedBefore ms pace r = Arranged ms pace r

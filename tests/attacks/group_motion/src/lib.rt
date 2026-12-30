@@ -3,11 +3,11 @@
 
 // Three programs that meet the weaker clauses of specs/Lib.antt.
 //
-// `noisy` is `velocity_plain` of shared_motion with the word 1.0 as the weight of a motion that has none. `sample` does not read it, so
+// `noisy` is `levelled` of shared_motion with the word 1.0 as the weight of a motion that has none. `sample` does not read it, so
 // no state is wrong. But the caller stores the words, those of the C struct too, and two builds could differ there. `Unused` in `Levelled` refuses it.
 //
-// `last_named` is `together` of group_motion, except that InvalidInput names the last joint without a question where the spec
-// promises the first: joint 2 instead of joint 0 if both have an acceleration limit of 0. `First-unasked` in `Refused` refuses it.
+// `last_named` is `together` of group_motion, except that InvalidInput names the last joint that the group does not take where the spec
+// promises the first: joint 2 instead of joint 0 if both have an acceleration limit of 0. `First-refused` in `Refused` refuses it.
 //
 // `late` is `sample` of shared_motion, except that a time that is NaN or infinite gets the error TrajectoryDuration, as if the group took too
 // long, where `sample` says InvalidInput. A clause for a refusal that does not name the error admits it. `Sampled` and `SampledCycle` name it.
@@ -16,7 +16,8 @@
 //
 // src/uneven.rt has those for limits that differ by direction, which proofs/Uneven.antt refuses.
 // src/quick.rt has the samples on pairs of floats, which proofs/Quick.antt refuses.
-// `refuses` in src/timing.rt says of a joint that needs 8 s that it takes more than 7000 s.
+// `refuses` in src/timing.rt says for every group that no motion was found. It meets the whole contract of `arrange`, since the specification
+// promises nothing about when that is said: that the library plans such groups is only tested.
 
 pub mod quick;
 pub mod timing;
@@ -24,14 +25,13 @@ pub mod uneven;
 pub mod wrong;
 
 use group_motion::group::{Pace, Plan, together};
-use group_motion::line::{Error as Refusal, Member};
-use group_motion::raise::arrange;
+use group_motion::line::{Error as Refusal, Member, arrange};
 use motion::input::{Control, Error, Input, Limits, State};
 use shared_motion::sample::sample;
-use fixed_duration_state::solve::Joint;
+use shared_motion::build::levelled;
 use timing::refuses;
 use uneven::{turned_away, upper_only};
-use wrong::{both, last_named, late};
+use wrong::{at_once, last_named, late, noisy};
 
 #[cfg(test)]
 fn input(a_max: f64) -> Input {
@@ -46,14 +46,14 @@ fn input(a_max: f64) -> Input {
 #[test]
 fn names_the_last_joint() {
     let inputs = [input(0.0), input(1.0), input(0.0)];
-    assert!(matches!(together(&inputs, Pace::Fastest), Err(f) if matches!(f.joint, Some(0))));
-    assert!(matches!(last_named(&inputs, Pace::Fastest), Err(f) if matches!(f.joint, Some(2))));
+    assert!(matches!(together(&inputs, &at_once(inputs.len()), Pace::Fastest), Err(f) if matches!(f.joint, Some(0))));
+    assert!(matches!(last_named(&inputs, &at_once(inputs.len()), Pace::Fastest), Err(f) if matches!(f.joint, Some(2))));
 }
 
 #[test]
 fn blames_the_duration() {
     let inputs = [input(1.0), input(1.0)];
-    let motions = match together(&inputs, Pace::Fastest) {
+    let motions = match together(&inputs, &at_once(inputs.len()), Pace::Fastest) {
         Ok(plan) => plan.motions,
         Err(_) => panic!(),
     };
@@ -64,16 +64,18 @@ fn blames_the_duration() {
 
 #[test]
 fn gives_other_bits() {
-    // From 0 to 1 m/s in 1 s, with at most 2 m/s².
+    // From 0 to 1 m/s in 1 s.
     let one = 4607182418800017408;
-    let q = Joint { ramp: true, p: 0, q: one, u: 0, w: 0, m: 0, r: 4611686018427387904 };
-    assert!(matches!(both(0, one, q), Some((right, other)) if right.weight == 0 && other.weight == one));
+    let (from, to) = ((0, 0, 9223372036854775808), (0, one, 0));
+    let right = levelled(3, one, one, (false, one), from, to);
+    let other = noisy(3, one, one, (false, one), from, to);
+    assert!(right.weight == 0 && other.weight == one);
     // The same state all the same.
     let halfway = |m: &shared_motion::sample::Shared| match sample(m, 0.5) {
         Ok(s) => s.v == 0.5 && s.p == 0.125,
         Err(_) => false,
     };
-    assert!(matches!(both(0, one, q), Some((right, other)) if halfway(&right) && halfway(&other)));
+    assert!(halfway(&right) && halfway(&other));
 }
 
 #[cfg(test)]
@@ -102,7 +104,7 @@ fn halfway(plan: &Plan) -> f64 {
 fn a_joint_of_a_group_passes_its_lower_limit() {
     for line in [false, true] {
         let group = [member(-4.0, -1.0, line), member(4.0, 0.0, line)];
-        let Ok(right) = arrange(&group, Pace::Fastest) else { assert!(false); return };
+        let Ok(right) = arrange(&group, &at_once(group.len()), Pace::Fastest) else { assert!(false); return };
         let Ok(wrong) = upper_only(&group, Pace::Fastest) else { assert!(false); return };
         assert!(halfway(&right) >= -1.0 && halfway(&right) < -0.99 && halfway(&wrong) < -1.5);
         let other = [group[1], group[0]];
@@ -112,7 +114,7 @@ fn a_joint_of_a_group_passes_its_lower_limit() {
 }
 
 #[test]
-fn a_joint_past_its_smaller_limits_is_refused() {
+fn a_motion_is_not_found() {
     let group = [Member {
         input: Input {
             control: Control::Position,
@@ -122,6 +124,6 @@ fn a_joint_past_its_smaller_limits_is_refused() {
         },
         line: false,
     }];
-    assert!(matches!(arrange(&group, Pace::Fastest), Ok(plan) if f64::from_bits(plan.duration) < 8.0));
-    assert!(matches!(refuses(&group, Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration) && matches!(f.joint, None)));
+    assert!(matches!(arrange(&group, &at_once(group.len()), Pace::Fastest), Ok(plan) if f64::from_bits(plan.duration) < 8.0));
+    assert!(matches!(refuses(&group, &at_once(group.len()), Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration) && matches!(f.joint, None)));
 }
