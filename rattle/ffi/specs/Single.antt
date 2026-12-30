@@ -1,0 +1,135 @@
+-- What the C functions of include/motion_controller.h promise for one joint: the contract of the loop for several joints, for the
+-- controller with one place that the caller's memory stands for. Its only joint is of a group of its own.
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, [], ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌, ◌<◌, Lift, length
+from RattleFloats.Ieee use Float
+from Rattle.controller.types use Stopping
+from Rattle.joint_loop.specs use
+    Arrived, Controller, Each, Limited, Output, Recycled, Sound, Stopped, Updates, Within, released
+from Rattle.joint_loop.specs.Places use Broken, Left, Starts, nows
+from Rattle.joint_loop.types use several-Head
+from Rattle.joint_modes.types use Time, joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion.types use input-Input, input-Limits
+from Rattle.motion_ffi.specs.Joints use joint-code
+from Rattle.motion_ffi.specs.JointsOnline use Spot, decoded, fresh-place, standing, stored
+from Rattle.motion_ffi.specs.Online use Read, Same, given, meant, timing-meant
+from Rattle.motion_ffi.types use Request, joints_online-Head, online-Cycle, online-Memory, online-Settings
+
+-- The one joint of the loop.
+abbrev pub alone : input-Input → List joints-Joint
+alone i = [ record { mode = Time; input = i; } ]
+
+-- The memory with the head c, as a controller.
+abbrev pub in-memory : several-Head → online-Memory → Controller
+in-memory c m = standing c (nows m.place)
+
+-- The head and the motion held are as they were.
+abbrev pub Kept-as : online-Memory → online-Memory → Type 0
+Kept-as old after = (after.head ≡ old.head) × (nows after.place ≡ nows old.place)
+
+abbrev pub status-of : Result ⊤ joints-Fault → ℕ
+status-of (Ok x) = 0
+status-of (Err f) = joint-code f.error
+
+abbrev pub Made : Result several-Head joints-Fault → Option online-Memory → Option online-Memory → ℕ → Type 0
+Made (Ok c) old new status = (status ≡ 0) × (new ≡ Some (record { head = stored c; place = [ fresh-place ]; }))
+Made (Err f) old new status = (status ≡ joint-code f.error) × (new ≡ old)
+
+abbrev pub InitCall : Option (Option online-Memory × Option online-Memory) → Float → ℕ → Type 0
+InitCall None cycle status = status ≡ 1
+InitCall (Some (old, new)) cycle status = (r : Result several-Head joints-Fault) × Starts cycle r × Made r old new status
+
+-- The status and the output after a call that the loop answered with r.
+abbrev pub Put : Result Output joints-Fault → Option online-Cycle → Option online-Cycle → ℕ → Type 0
+Put (Ok o) old new status = (status ≡ 0) × ((a : _) × (o.joints ≡ [ a ]) × (new ≡ Some (given a)))
+Put (Err f) old new status = (status ≡ joint-code f.error) × (new ≡ old)
+
+-- What holds for the controller that a cycle leaves: it stays sound, and the answer keeps to the limits and ends at the target.
+abbrev pub Well : Controller → Controller → Result Output joints-Fault → Type 0
+Well c new r =
+    (Sound c → Sound new) × Each new r (Within new.cycle new.timing.whole) × (Sound c → Each new r (Limited new)) × (Sound c → Each new r (Arrived new))
+
+-- The head speaks of more places than one, or the place holds nothing that a call wrote.
+abbrev pub Strange : several-Head → online-Memory → Type 0
+Strange c m = (length m.place < c.size) ⊎ Broken decoded c.size (nows m.place)
+
+-- A call that is refused before the loop.
+abbrev pub Refused : online-Memory → online-Memory → Option online-Cycle → Option online-Cycle → ℕ → Type 0
+Refused old after out-old out-new status = (status ≡ 1) × Kept-as old after × (out-new ≡ out-old)
+
+-- During a stop there may be any joints and any timing: all get the same answer.
+abbrev pub Goes-on : Controller → List joints-Joint → timing-Timing → Controller → Result Output joints-Fault → Type 1
+Goes-on c js w new r =
+    ◌⊎◌ {1, 1} ((c.mode ≢ Stopping) × Updates c js w new r)
+        ((c.mode ≡ Stopping) × ((js' : List joints-Joint) (w' : timing-Timing) → Updates c js' w' new r))
+
+-- One cycle for the head c and at most one joint.
+abbrev pub Turned : online-Memory → several-Head → List joints-Joint → timing-Timing → Option online-Cycle → online-Memory → Option online-Cycle → ℕ → Type 1
+Turned old c js w out-old after out-new status =
+    ◌⊎◌ {0, 1} (Strange c old × Refused old after out-old out-new status)
+        ((c' : several-Head) × (r : Result Output joints-Fault) × (after.head ≡ stored c')
+         × Left decoded c (nows old.place) c' (nows after.place) r × Goes-on (in-memory c old) js w (in-memory c' after) r
+         × Well (in-memory c old) (in-memory c' after) r × Put r out-old out-new status)
+
+-- What the controller c does with a request and settings: `update` for the joint and the timing that they ask for. During a stop
+-- all of them, null or without a meaning too, get the one answer that every joint gets.
+abbrev pub Served : Controller → Option Request → Option online-Settings → Controller → Result Output joints-Fault → Type 1
+Served c q s new r =
+    ◌⊎◌ {1, 1}
+        ((c.mode ≢ Stopping)
+         × ((i : input-Input) × (w : timing-Timing) × (q ≡ meant i) × (timing-meant s ≡ Some w) × Updates c (alone i) w new r))
+        ((c.mode ≡ Stopping) × ((js : List joints-Joint) (w : timing-Timing) → Updates c js w new r))
+
+-- One cycle: refused when the memory stands for no controller, or for one that is not stopping while the request asks for no input or
+-- the settings for no timing. Else the controller that it stands for serves the request, and the next one is left there.
+abbrev pub Update : online-Memory → online-Memory → Option Request → Option online-Settings → Option online-Cycle → Option online-Cycle → ℕ → Type 1
+Update old after q s out-old out-new status =
+    ◌⊎◌ {0, 1}
+        ((Read stored old.head None
+          ⊎ ((c : several-Head) × (old.head ≡ stored c)
+             × (Strange c old ⊎ ((c.mode ≢ Stopping) × (Read meant q None ⊎ (timing-meant s ≡ None))))))
+         × Refused old after out-old out-new status)
+        ((c c' : several-Head) × (r : Result Output joints-Fault) × (old.head ≡ stored c) × (after.head ≡ stored c')
+         × Left decoded c (nows old.place) c' (nows after.place) r × Served (in-memory c old) q s (in-memory c' after) r
+         × Well (in-memory c old) (in-memory c' after) r × Put r out-old out-new status)
+
+abbrev pub TimedCall : Option (online-Memory × online-Memory) → Option Request → Option online-Settings
+    → Option (Option online-Cycle × Option online-Cycle) → ℕ → Type 1
+TimedCall None q s out status = Lift ((status ≡ 1) × Same out)
+TimedCall (Some m) q s None status = Lift ((status ≡ 1) × Same (Some m))
+TimedCall (Some (old, new)) q s (Some (out-old, out-new)) status = Update old new q s out-old out-new status
+
+-- The call without settings.
+abbrev pub UpdateCall : Option (online-Memory × online-Memory) → Option Request → Option (Option online-Cycle × Option online-Cycle)
+    → ℕ → Type 1
+UpdateCall m q out status = TimedCall m q None out status
+
+-- A call that takes no motion on: memory that stands for no controller is refused.
+abbrev pub Unread : online-Memory → online-Memory → ℕ → Type 0
+Unread old after status =
+    (Read stored old.head None ⊎ ((c : several-Head) × (old.head ≡ stored c) × Strange c old)) × (status ≡ 1) × Kept-as old after
+
+-- Another cycle time for the controller that the memory stands for.
+abbrev pub CycleCall : Option (online-Memory × online-Memory) → Float → ℕ → Type 0
+CycleCall None cycle status = status ≡ 1
+CycleCall (Some (old, after)) cycle status =
+    Unread old after status
+    ⊎ ((c c' : several-Head) × (r : Result ⊤ joints-Fault) × (old.head ≡ stored c) × (after.head ≡ stored c')
+       × Left decoded c (nows old.place) c' (nows after.place) r × Recycled (in-memory c old) cycle (in-memory c' after) r
+       × (Sound (in-memory c old) → Sound (in-memory c' after)) × (status ≡ status-of r))
+
+abbrev pub StopCall : Option (online-Memory × online-Memory) → Option input-Limits → ℕ → Type 1
+StopCall None l status = Lift (status ≡ 1)
+StopCall (Some (old, after)) None status = Lift ((status ≡ 1) × (after ≡ old))
+StopCall (Some (old, after)) (Some l) status =
+    ◌⊎◌ {0, 1} (Unread old after status)
+        ((c c' : several-Head) × (r : Result ⊤ joints-Fault) × (old.head ≡ stored c) × (after.head ≡ stored c')
+         × Left decoded c (nows old.place) c' (nows after.place) r × Stopped (in-memory c old) [ l ] (in-memory c' after) r
+         × (Sound (in-memory c old) → Sound (in-memory c' after)) × (status ≡ status-of r))
+
+-- The end of a stop. The place is neither read nor written.
+abbrev pub ReleaseCall : Option (online-Memory × online-Memory) → ℕ → Type 0
+ReleaseCall None status = status ≡ 1
+ReleaseCall (Some (old, after)) status =
+    (Read stored old.head None × (status ≡ 1) × (after ≡ old))
+    ⊎ ((c c' : several-Head) × (old.head ≡ stored c) × (after.head ≡ stored c') × (after.place ≡ old.place)
+       × (in-memory c' after ≡ released (in-memory c old)) × (status ≡ 0))
