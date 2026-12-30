@@ -2,16 +2,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod OwnEnds ⦃this_target : ThisTarget⦄ where
 
-from Rattle.fast.crate.proofs.PlainBase use bits
-from Rattle.fast.specs use Beyond, Drives, Drives-own, Lands-own, Needs, Own, Sound
+from Rattle.fast.crate.proofs.PlainBase use bits, sizes
+from Rattle.fast.crate.proofs.GroupBase use same_size
+use Rattle.ramps.specs as R
+from Rattle.fast.specs use Beyond, Drives, Drives-own, Lands-own, Needs, Own, Own-by, Sound
 from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.Group use Drives-with, Lands, Lands-wide, Rides, State
+from Rattle.fast.specs.Group use Drives-with, Lands, Lands-wide, own-speeds, Rides, State
 from Rattle.fast.specs.LeastTime.Contract use real, slack
 from Rattle.fast.specs.FixedTime.Contract use Small
 from Rattle.fast.types use group_check-Move
 from Rattle.pairs.specs use part
 from RattleFloats.Ieee use Float
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 use RattleFloats.Solve.Real as RL
 from RattleFloats.Proofs.Real use rat_mono
 from RattleFloats.Value use val
@@ -20,8 +22,8 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
 use reals.Solver.Order as O
-from reals.Rational.Rat use computes, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
-from reals.Rational.RatLaws use ℚ_algebra
+from reals.Rational.Rat use computes, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use mul-inv, ℚ_algebra
 from std.Logic use inl, ◌⊎◌
 from std.Path use refl, ◌≡◌
 
@@ -46,8 +48,19 @@ none_own q sound T own P T0 none x u (P', (_, more), (s1, s2, w1, w2)) =
 pub to_row : (t own : Float) (q : Ask) (m : group_check-Move) → Sound q → 𝟘 ≤ val t → val own ≡ 𝟘 → Drives-own own t q m → Drives t q m
 to_row t own q m sound T0 none = with_end {E = Lands-own (val own)} {E' = Lands} t q m (λ P _ x u lands. none_own q sound (val t) (val own) P T0 none x u lands)
 
-pub to_wide : (t own : Float) (q : Ask) (m : group_check-Move) → Drives-own own t q m → Drives-with Lands-wide t q m
-to_wide t own q m = with_end {E = Lands-own (val own)} {E' = Lands-wide} t q m (λ P _ x u (_, _, (_, s2, _, w2)). (s2, w2))
+pub to_wide : (t own : Float) (q : Ask) (m : group_check-Move) → Sound q → 𝟘 ≤ val t → Own-by q own → Drives-own own t q m → Drives-with Lands-wide t q m
+to_wide t own q m sound T0 share = with_end {E = Lands-own (val own)} {E' = Lands-wide} t q m (λ P _ x u (P', (_, more), (s1, s2, w1, w2)).
+    let T = val t in
+    let S = own-speeds q in
+    let turn = q.b * q.b + q.f * q.f in
+    let positive : 𝟘 < q.j = lin sound.2.0 (reify atom) unfold follows in tt in
+    let over : (turn / q.j) * q.j ≡ turn = lin (multiple turn (mul-inv q.j (λ is. positive (lin is (reify atom) unfold follows in tt)))) (reify atom) unfold follows in tt in
+    let turn0 : 𝟘 ≤ turn / q.j = O.mul_cancel ℚ_algebra 𝟘 (turn / q.j) q.j positive (lin (over & O.square_nonneg ℚ_algebra q.b & O.square_nonneg ℚ_algebra q.f) (reify atom) unfold follows in tt) in
+    let S0 : 𝟘 ≤ S = lin (turn0 & same_size q.u & same_size q.w & sizes q.u & sizes q.w) (reify atom) unfold follows in tt in
+    let less : P' * T ≤ P * T + (257 // 256) * S = O.mul_cancel ℚ_algebra (P' * T) (P * T + (257 // 256) * S) q.j positive (lin (more & share) (reify atom) unfold follows in tt) in
+    let gap : 𝟘 ≤ P * T + (257 // 256) * S - P' * T = lin less (reify atom) unfold follows in tt in
+    let rest : 𝟘 ≤ S - (R.size q.u + R.size q.w) = lin turn0 (reify atom) unfold follows in tt in
+    (further _ _ s1 (lin (less & S0) (reify atom) unfold follows in tt), s2, further _ _ w1 (lin (gap ✕ T0 & rest ✕ T0) (reify atom) unfold follows in tt), w2))
 
 pub from_row : (t own : Float) (q : Ask) (m : group_check-Move) → 𝟘 ≤ val own → Drives t q m → Drives-own own t q m
 from_row t own q m own0 = with_end {E = Lands} {E' = Lands-own (val own)} t q m (λ P _ x u lands. (P, (O.≤_refl ℚ_algebra P, lin own0 (reify atom) unfold follows in tt), lands))
