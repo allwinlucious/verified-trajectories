@@ -445,6 +445,16 @@ class CInterface(unittest.TestCase):
                         slight = motion.plan_joints(joints, **pace)[2]
                         self.assertAlmostEqual(slight.sample(slight.duration)[0], size, delta=1e-3*size)
 
+    def test_a_group_so_slight_that_its_two_limits_become_one(self):
+        """In the units of so short a time the limits of both directions are the same number, and are written out twice: that is no wrong request."""
+        speed = motion.Joint((0., 0., 0.), (0., 1e-21, 0.), 10., 100., 1., a_min=-50., control="velocity")
+        place = motion.Joint((0., 0., 0.), (1e-21, 0., 0.), 10., 1., 1., v_min=-5., a_min=-1.)
+        for name, joint, seconds in (("speed", speed, 2*1e-21**.5), ("place", place, 32e-21**(1/3))):
+            for pace, least in (({}, seconds), ({"min_duration": .25}, .25)):
+                with self.subTest(control=name, pace=pace):
+                    for one in motion.plan_joints([joint, joint], **pace):
+                        self.assertAlmostEqual(one.duration/least, 1, delta=1e-9)
+
     def test_every_state_next_to_the_largest_limit_is_a_start(self):
         """Raised, the first motion had states whose speed without the acceleration is over 1e9, so that `plan` refused any new target. The second is
         the short motion to a target next to a jump, under the largest speed limit that allows a raise."""
