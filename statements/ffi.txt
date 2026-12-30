@@ -195,7 +195,7 @@ ghost { from Rattle.joint_modes.specs.Settle use arriving };
 ghost { from Rattle.joint_loop.specs.Places use mapped, nows, replies };
 ghost
   { from Rattle.motion_ffi.specs.JointsOnline use CycleCall, Halts, InitCall, ReleaseCall, Serves, StopCall,
-  UpdateCall, cell, decoded, entry, fresh-place as fresh_place, picked, stored, timed }
+  UpdateCall, cell, decoded, entry, fresh-place as fresh_place, last-state as last_state, picked, stored, timed }
   ;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Cell { pub joint: Entry, pub motion: Move, pub count: u64,
   pub passed_low: u64, pub passed_high: u64, }
@@ -210,10 +210,13 @@ ghost
 impl Keep for Cell {
   ghost kept =
      { decoded };
+  ghost last =
+     { last_state };
   #[total] fn held(&self) -> Option<Held>
   #[total] fn request(&self) -> Option<Joint>
   #[total] fn keep(held: &Held) -> Cell
   #[total] fn go(&mut self, state: &State, clock: &Clock)
+  #[total] fn went(&self) ->(State, Clock)
 }
 impl Tell for Cycle {
   ghost told =
@@ -1045,9 +1048,9 @@ from Rattle.joint_loop.specs use Arrived, Built, Controller, Each, Limited, Outp
   Updates, Within, released, vacant-place
 from Rattle.joint_loop.specs.Places use Broken, Left, Starts, mapped, no-answer, nows, seen, shown
 from Rattle.joint_modes.specs.Settle use chosen
-from Rattle.joint_modes.types use timing-Timing, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary,
-  Line, Independent, Off
-from Rattle.motion.types use input-Limits
+from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Fault, joints-Joint, joints-Mode, Time,
+  IfNecessary, Line, Independent, Off
+from Rattle.motion.types use input-Limits, input-State
 from Rattle.motion_ffi.specs.Joints use Asked-for, Places, Unasked, asked-joint, joint-code, motion-in, none,
   pack, place, settings-meant
 from Rattle.motion_ffi.specs.Online use Read, Same, high-word, low-word, control-code, flag-code, given,
@@ -1099,6 +1102,12 @@ abbrev pub decoded : joints_online-Cell → Option several-Held
 decoded x =
   cond (eqb x.joint.mode 5) None (decoded-as (asked-joint x.joint) (motion-in x.motion) x.count (x.passed_high
   * 18446744073709551616 + x.passed_low))
+abbrev pub last-state : joints_online-Cell → input-State
+  × clock-Clock
+last-state x =
+  (x.joint.current, record { count =
+  x.count; passed =
+  x.passed_high * 18446744073709551616 + x.passed_low; })
 abbrev pub Spot : Type 0
 Spot =
   places-Place joints_online-Cell online-Cycle

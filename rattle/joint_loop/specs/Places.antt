@@ -5,12 +5,12 @@ from RattleGenerated.Prelude use
     Bool, Err, false, List, None, Ok, Option, Result, Some, [], drop, length, take, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.controller.types use control-Output, Stopping
 from Rattle.joint_loop.specs use
-    Arrived, Built, Calculated, Controller, Each, Halted, Limited, Output, Recycled, Sound, Stopped, Uncalculated, Updates, Within, all-finished, unnamed,
+    Arrived, Built, Calculated, Controller, Each, Halted, gone, Limited, Output, Recycled, Sound, Stopped, Uncalculated, Updates, Within, all-finished, unnamed,
     vacant-place
 from Rattle.joint_loop.specs.Cycle use Did-at
 from Rattle.joint_loop.types use places-Place, several-Done, several-Head, several-Held
-from Rattle.joint_modes.types use InvalidInput, joints-Fault, joints-Joint, timing-Timing
-from Rattle.motion.types use input-Limits
+from Rattle.joint_modes.types use InvalidInput, clock-Clock, joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion.types use input-Limits, input-State
 from Rattle.controller.specs use Paced
 from Rattle.motion.specs.Stop use still
 from native.List use get_elem?, replicate
@@ -89,6 +89,32 @@ Turns kept told δ whole fresh n src next out (Err f) =
     (f.error ≡ InvalidInput)
     × (((f.joint ≡ None) × ((¬ (Paced δ × (0 < n))) ⊎ Broken kept n src))
        ⊎ ((i : ℕ) × (h : several-Held) × (f.joint ≡ Some i) × (i < n) × (get_elem? (shown kept src) i ≡ Some h) × Halted δ whole h))
+
+-- The motion of a at the state and the clock that `last` says of b.
+abbrev pub gone-to : Option several-Held → input-State × clock-Clock → Option several-Held
+gone-to (Some h) at = Some (gone h at.0 at.1)
+gone-to None at = None
+
+abbrev pub beyond : {S : Type 0} → (S → Option several-Held) → (S → input-State × clock-Clock) → Option S → Option S → Option several-Held
+beyond kept last (Some x) (Some y) = gone-to (kept x) (last y)
+beyond kept last (Some x) None = None
+beyond kept last None b = None
+
+-- The first n of xs keep the motions of `src` gone on to the marks in `next`.
+abbrev pub Onto : {S : Type 0} → (S → Option several-Held) → (S → input-State × clock-Clock) → ℕ → List S → List S → List S → Type 0
+Onto {S} kept last n src next xs =
+    (i : ℕ) (h : several-Held) → i < n → beyond kept last (get_elem? src i) (get_elem? next i) ≡ Some h
+    → (x : S) × (get_elem? xs i ≡ Some x) × (kept x ≡ Some h)
+
+-- One cycle of the first n motions in `src`: the state and the clock of each into `next`, and its answer into `out`.
+abbrev pub Runs : {S A : Type 0} → (S → Option several-Held) → (S → input-State × clock-Clock) → (control-Output → A) → Float → Bool → Bool → ℕ
+    → List S → List S → List A → Result Bool joints-Fault → Type 0
+Runs kept last told δ whole fresh n src next out (Ok fin) =
+    Paced δ × (0 < n) × Legible kept n src
+    × ((os : List control-Output) × (length os ≡ n) × (take n out ≡ mapped told os) × (fin ≡ all-finished os)
+       × ((i : ℕ) → i < n
+          → Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? os i) (beyond kept last (get_elem? src i) (get_elem? next i))))
+Runs kept last told δ whole fresh n src next out (Err f) = Turns kept told δ whole fresh n src next out (Err f)
 
 -- One cycle of the first n motions that are held, and what is held from then on, `new`. The places `mid` have the next motions beside those held.
 abbrev pub Turned : {S A : Type 0} → (S → Option several-Held) → (control-Output → A) → Float → Bool → ℕ → List (places-Place S A)
