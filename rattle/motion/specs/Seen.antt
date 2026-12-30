@@ -2,7 +2,7 @@
 -- limit that is missing.
 from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from RattleTriples.Tests use T
-from RattleFloats.Ieee use Float, binary64, fits, inf, lt, of_bits, with_sign
+from RattleFloats.Ieee use Float, binary64, fits, inf, lt, neg, of_bits, with_sign
 from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
@@ -125,6 +125,9 @@ Speed-close u w b f j t Rate y =
 abbrev pub Modest : Float → Type 0
 Modest x = IsFinite x × (𝟘 ≤ val x) × (val x ≤ nat (2 ^ 100))
 
+abbrev pub Fair : Float → Type 0
+Fair x = IsFinite x × (size (val x) ≤ nat (2 ^ 200))
+
 -- One of either sign.
 abbrev pub Ordinary : Float → Type 0
 Ordinary x = IsFinite x × (size (val x) ≤ nat (2 ^ 31))
@@ -210,10 +213,16 @@ Speed-raised l u b j m =
 abbrev pub Rate-raised : (l b m : ℚ) → Type 0
 Rate-raised l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ size b))
 
--- As `Speed-raised` and `Rate-raised` for the limit of one direction, that of the positive numbers: the start counts only with its sign.
-abbrev pub Speed-raised-up : (l u b : ℚ) → (j : Float) → ℚ → Type 0
-Speed-raised-up l u b j m =
-    (l ≤ m) × (A-little m l ⊎ (A-little m u ⊎ (IsFinite j × A-little (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
+-- y is x or above it by the rounding of numbers up to R.
+abbrev pub A-bit : (R y x : ℚ) → Type 0
+A-bit R y x = y ≤ x + (1 // (2 ^ 46)) * R
+
+-- As `Speed-raised` and `Rate-raised` for the limit l of one direction, that of the positive numbers: the start counts only with its sign. What is
+-- rounded can be as large as the limit `other` of the other direction.
+abbrev pub Speed-raised-up : (l other u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised-up l other u b j m =
+    let R = l + other + size u + m in
+    (l ≤ m) × (A-bit R m l ⊎ (A-bit R m u ⊎ (IsFinite j × A-bit (nat 2 * (val j * R)) (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
 
 abbrev pub Rate-raised-up : (l b m : ℚ) → Type 0
 Rate-raised-up l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ b))
@@ -221,9 +230,27 @@ Rate-raised-up l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ b))
 -- The limits m of a request whose limits differ by direction are l, or those that its start needs.
 abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Limits → Type 0
 Sided-raised s l m =
-    Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
+    let up = val l.v_max in
+    let down = 𝟘 - val l.v_min in
+    Speed-raised-up up down (val s.v) (val s.a) l.j_max (val m.v_max) × Speed-raised-up down up (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
     × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max) × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
     × (m.j_max ≡ l.j_max)
+
+-- What the program takes for the limit l: that, the speed x of the start or the speed y that is left, with what y is off by.
+abbrev pub Lifted-to : (x y l lost r : ℚ) → Type 0
+Lifted-to x y l lost r =
+    let e = (34 // (2 ^ 52)) * r in
+    (r ≤ l + e) ⊎ ((r ≤ x + e) ⊎ ((r ≤ y + lost + e) × (y ≤ r + e)))
+
+-- The planner serves the limits of both directions.
+abbrev pub Serves-both : one_check-Limits → Type 0
+Serves-both l = Limit l.v_max × Limit (neg l.v_min) × Limit l.a_max × Limit (neg l.a_min) × Allowed l.j_max
+
+-- Limits that the planner has taken are no larger than it serves.
+abbrev pub Taken-both : one_check-Limits → Type 0
+Taken-both l =
+    (IsFinite l.v_max × IsFinite l.v_min × IsFinite l.a_max × IsFinite l.a_min)
+    × (val l.v_max ≤ nat 1000000000) × (𝟘 - val l.v_min ≤ nat 1000000000) × (val l.a_max ≤ nat 1000000000) × (𝟘 - val l.a_min ≤ nat 1000000000)
 
 -- They are l, or for a request that keeps the rules those that its start needs.
 abbrev pub Holding : input-Input → one_check-State → one_check-Limits → one_check-Limits → Type 0
