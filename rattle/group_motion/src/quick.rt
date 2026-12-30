@@ -19,7 +19,7 @@ use fast::plain_sided::equal;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
-use motion::checked::{self, Units, about, brief, brought, faint, given, most, over, peak, serves, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides, given_sides, serves_sides};
+use motion::checked::{self, Units, about, brief, brought, faint, given, most, over_all, over, peak, serves, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides, given_sides, serves_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
 use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
@@ -30,7 +30,8 @@ use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from Rattle.motion.specs.Seen use Allowed, Halved, Instead };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits as word };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
 
@@ -261,25 +262,33 @@ fn nothing() -> Answers {
 
 // Whether a limit is missing in the units of the planner.
 #[total]
-fn without(l: &Given) -> bool {
+fn without(l: &Given) -> bool
+    ensures { result ≡ false → (¬ (to_bits l.now.v_max ≡ 9218868437227405312)) × (¬ (to_bits l.now.a_max ≡ 9218868437227405312)) }
+{
     !(l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && l.v_min > -f64::INFINITY && l.a_min > -f64::INFINITY)
 }
 
 // Whether the limits of the directions are two, as `seen` and `asked` give them.
 #[total]
-fn apart(l: &Given) -> bool {
+fn apart(l: &Given) -> bool
+    ensures { specs.Same-both l.now → result ≡ false }
+{
     l.v_min != 0.0 || l.a_min != 0.0
 }
 
 // The limits of the joint, with a finite one that no motion of the time t reaches for each that is missing.
 #[total]
-fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits {
+fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
+    ensures { specs.Same-both l.now → Allowed l.now.v_max → Allowed l.now.a_max → ((result.v_min ≡ word 0) × (result.a_min ≡ word 0)) × Instead l.now result }
+{
     if apart(l) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
 }
 
 // Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
 #[total]
-fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool) {
+fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool)
+    ensures { result.1 ≡ true → specs.Serves result.0 q.now l.now t }
+{
     if apart(l) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { serves(&q.current, &q.target, l, &q.limits, t) }
 }
 
@@ -503,7 +512,7 @@ fn filled(asked_by: &[Asking], plain: &[Asked], limits: &[Given], t: f64) -> (Ve
         let q = &plain[i];
         let used = stand_ins(q, &limits[i], t);
         top = top || topped(&limits[i], &used);
-        if endless.is_none() && topped(&asked_by[i].input.limits, &used) {
+        if endless.is_none() && over_all(&asked_by[i].input.limits, &used) {
             endless = Some(asked_by[i].place);
         }
         joints.push(Asked { mode: q.mode, control: q.control, current: q.current, target: q.target, limits: used });

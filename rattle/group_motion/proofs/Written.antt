@@ -12,10 +12,10 @@ from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Drives, Mixed-Wants
 from Rattle.fast.specs.Clause use table
 from Rattle.fast.types use group_check-Move, Jerk, Plain, plain_joint-Turn
 from Rattle.group_motion.crate.needs use quick-write-returns-goal
-from Rattle.group_motion.crate.proofs.Pace use and-false
+from Rattle.group_motion.crate.proofs.Pace use and-false, ruled-of
 from Rattle.group_motion.specs use inert, is-placed, level, Middling, Coasts, placed, plainly, planned, ramps, Said-as, Sound, speed-from, Taken
 from Rattle.group_motion.specs.Asked use Of-kind
-from Rattle.motion.specs use Finite, infinity, mag
+from Rattle.motion.specs use extended, Finite, infinity, mag
 from Rattle.motion.specs.Lemmas.Facts use not_true
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.specs.Lemmas.Kinds use none-of
@@ -40,24 +40,35 @@ from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 -- ---- The numbers of a planned joint are finite, as far as its kind reads them.
 
-rules : (i : input-Input) → Taken i → planned i ≡ true → (s : reason-Rule) → HoldsEven i s
-rules i (fits, even) p s =
-    let still : inert i ≡ false = (none-of _ _ (not_true _ p)).0 in
-    let it : Sound i × (ramps i ≡ true → level i ≢ infinity) =
-      subst (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not (sided i) && b) still ∙ and-false (not (sided i))) fits in
-    subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even (it.0 s)
+abbrev Holds : input-Input → Bool → reason-Rule → Type 0
+Holds i b s = cond b (HoldsSided i.control i s) (HoldsEven i s)
 
-speed-word : (e : Bool) (i : input-Input) → HoldsFor e i CurrentVelocity → Finite (to_bits i.current.v)
+rules : (i : input-Input) → Taken i → planned i ≡ true → (s : reason-Rule) → Holds i (sided i) s
+rules i taken p s = (ruled-of i taken (none-of _ _ (not_true _ p)).0).0 s
+
+speed-word : (b : Bool) (i : input-Input) → Holds i b CurrentVelocity → Finite (to_bits i.current.v)
 speed-word true i h = h
-speed-word false i h = h
+speed-word false i h = go (extended i) h
+  where
+    go : (e : Bool) → HoldsFor e i CurrentVelocity → Finite (to_bits i.current.v)
+    go true h = h
+    go false h = h
 
-last-word : (e : Bool) (i : input-Input) → HoldsFor e i TargetAcceleration → Finite (to_bits i.target.a)
+last-word : (b : Bool) (i : input-Input) → Holds i b TargetAcceleration → Finite (to_bits i.target.a)
 last-word true i h = h
-last-word false i h = h
+last-word false i h = go (extended i) h
+  where
+    go : (e : Bool) → HoldsFor e i TargetAcceleration → Finite (to_bits i.target.a)
+    go true h = h
+    go false h = h
 
-first-word : (e : Bool) (i : input-Input) → unlimited i ≡ false → HoldsFor e i CurrentAcceleration → Finite (to_bits i.current.a)
-first-word true i jerk h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
-first-word false i jerk h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
+first-word : (b : Bool) (i : input-Input) → unlimited i ≡ false → Holds i b CurrentAcceleration → Finite (to_bits i.current.a)
+first-word true i jerk h = h
+first-word false i jerk h = go (extended i) h
+  where
+    go : (e : Bool) → HoldsFor e i CurrentAcceleration → Finite (to_bits i.current.a)
+    go true h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
+    go false h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
 
 -- By velocity there is a jerk limit, or the joint would go at one rate.
 by-velocity : (i : input-Input) → planned i ≡ true → placed i ≡ false → unlimited i ≡ false
@@ -112,13 +123,13 @@ quick-write-returns known r _ =
     let (kinds, (r, q, d, (k, halved, r-is), wants, drives, sees)) = known.requires.answer in
     let hold = rules i known.requires.taken known.requires.moves in
     let r1 : nat 1 ≤ r = lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is) (reify atom) unfold follows in tt in
-    let after : Finite (to_bits i.target.a) = last-word _ i (hold TargetAcceleration) in
+    let after : Finite (to_bits i.target.a) = last-word (sided i) i (hold TargetAcceleration) in
     elim known.match-motion.branch [
       | inl w ↦
         let m = w.in-Jerk.field-0 in
         let plain-not : plainly i ≡ false = subst (Of-kind i) w.in-Jerk.is kinds in
         let (on, jerk) = none-of _ _ plain-not in
-        let before : Finite (to_bits i.current.a) = first-word _ i jerk (hold CurrentAcceleration) in
+        let before : Finite (to_bits i.current.a) = first-word (sided i) i jerk (hold CurrentAcceleration) in
         let rows = jerky q m (subst (Mixed-Drives table d q) w.in-Jerk.is drives) in
         subst₂ (λ m out. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Jerk.is) (sym w.value-is)
           (plain-not, w.smooth.ensures.value k halved (finite-is _ known.ranges.input-current-a.0 before) (finite-is _ known.ranges.input-target-a.0 after) rows)
@@ -145,12 +156,12 @@ quick-write-returns known r _ =
         let hold = rules i known.requires.taken known.requires.moves in
         subst (λ c. IsFinite (cond (is-placed c) i.current.v i.current.a)) (sym is) (at c is hold)
       where
-        at : (c : input-Control) → known.args.input.now.control ≡ c → ((s : reason-Rule) → HoldsEven known.args.input.now s)
+        at : (c : input-Control) → known.args.input.now.control ≡ c → ((s : reason-Rule) → Holds known.args.input.now (sided known.args.input.now) s)
             → IsFinite (cond (is-placed c) known.args.input.now.current.v known.args.input.now.current.a)
-        at Position is hold = finite-is _ known.ranges.input-current-v.0 (speed-word _ known.args.input.now (hold CurrentVelocity))
+        at Position is hold = finite-is _ known.ranges.input-current-v.0 (speed-word (sided known.args.input.now) known.args.input.now (hold CurrentVelocity))
         at Velocity is hold =
             finite-is _ known.ranges.input-current-a.0
-              (first-word _ known.args.input.now (by-velocity known.args.input.now known.requires.moves (ap is-placed is)) (hold CurrentAcceleration))
+              (first-word (sided known.args.input.now) known.args.input.now (by-velocity known.args.input.now known.requires.moves (ap is-placed is)) (hold CurrentAcceleration))
     jerky : {d : Float} (q : Kind) (m : group_check-Move) → Mixed-Drives table d q (Jerk m)
         → IsFinite m.mix × (val m.mix < nat 1 → Finite-row m.low) × (𝟘 < val m.mix → Finite-row m.high)
     jerky (Jerky q) m h =

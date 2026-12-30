@@ -4,7 +4,8 @@ mod Solving ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Paced use Jerky, Kind, Mixed-Wants, Smooth
+from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Wants, Smooth, Uneven
+from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.fast.types use one_check-Limits, plain-Joint
 from Rattle.fast.specs.Clause use Limit
 from Rattle.group_motion.crate.needs use quick-alone-returns-goal, quick-solved-loop-i-init-goal, quick-solved-loop-i-preserved-goal, quick-solved-returns-clause-held-goal
@@ -37,6 +38,9 @@ set-at (x ∷ xs) (suc i) (suc n) v y h = elim (set-at xs i n v y h) [
     | inr (e, is) ↦ inr (λ s. e (omega only (s)), is)
   ]
 
+even : (l m : one_check-Limits) → m.v_min ≡ l.v_min → m.a_min ≡ l.a_min → l.v_min ≡ from_bits 0 → l.a_min ≡ from_bits 0 → Equal-limits m
+even l m v a low fall = (inl (ap (λ x. F.eq x (F.of_bits binary64 0)) (v ∙ low)), inl (ap (λ x. F.eq x (F.of_bits binary64 0)) (a ∙ fall)))
+
 -- The limits of `wider` are those that the start needs.
 held : (x : plain-Joint) (m : one_check-Limits)
     → (IsFinite x.current.v → IsFinite x.current.a → Limit m.v_max → Limit m.a_max → Limit x.limits.j_max
@@ -44,12 +48,15 @@ held : (x : plain-Joint) (m : one_check-Limits)
     → (IsFinite x.current.v → Limit m.v_max → x.limits.j_max ≡ inf false
        → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × (m.a_max ≡ x.limits.a_max))
     → (m.j_max ≡ x.limits.j_max) × (m.v_min ≡ x.limits.v_min) × (m.a_min ≡ x.limits.a_min)
-    → (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Held x.current x.limits m
-held x m raised free (j, v, a) (Jerky q) (_, wants) =
+    → (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q
+    → x.limits.v_min ≡ from_bits 0 → x.limits.a_min ≡ from_bits 0 → Held false x.current x.limits m
+held x m raised free (j, v, a) (Uneven q l) wants low fall = absurd (wants.4 (even x.limits m v a low fall))
+held x m raised free (j, v, a) (Leaning q) wants low fall = absurd (wants.5 (even x.limits m v a low fall))
+held x m raised free (j, v, a) (Jerky q) (_, wants) low fall =
     let asks = wants.2 in
     let (speed, rate) = raised asks.0.1 asks.0.2 asks.2 asks.3 (subst Limit j asks.4) in
     inr (speed, rate, j, v, a)
-held x m raised free (j, v, a) (Smooth q) (none, wants) =
+held x m raised free (j, v, a) (Smooth q) (none, wants) low fall =
     let asks = wants.2 in
     let (speed, same) = free asks.0.1 asks.1.0 (sym j ∙ none) in
     inr (speed, (lin (ap val same) (reify atom) unfold follows in tt, inl (ap val same)), j, v, a)
@@ -66,8 +73,13 @@ quick-solved-loop-i-preserved k =
       elim (set-at k.loop-i.joints i n _ y at-y) [
         | inl (n-is, y-is) ↦
           let e-is : e ≡ x = (before n x e at-x (ap (λ i. get_elem? k.loop-i.joints i) n-is ∙ k.element-joints.is)).1 (omega only (n-is)) in
-          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.wider-limits.result; })) e-is
-             (refl, refl, refl, refl, λ q wants. held e k.wider-limits.result k.wider-limits.ensures.raised k.wider-limits.ensures.free k.wider-limits.ensures.others q wants)), λ late. absurd (omega only (late, n-is, k.i.is)))
+          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.if-v_min-eq0.value; })) e-is
+             (refl, refl, refl, refl, λ low fall q. elim k.if-v_min-eq0.branch [
+               | inl w ↦ λ wants. subst (Held false e.current e.limits) (sym w.value-is)
+                   (held e w.wider-limits.result w.wider-limits.ensures.raised w.wider-limits.ensures.free w.wider-limits.ensures.others q
+                     (subst (λ m. Mixed-Wants (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; }) q) w.value-is wants) low fall)
+               | inr w ↦ absurd (true≢false (sym (ap (λ x. F.eq x (F.of_bits binary64 0)) low) ∙ w.if-v_min-eq0.is))
+             ])), λ late. absurd (omega only (late, n-is, k.i.is)))
         | inr (n-not, old) ↦
           let (done, same) = before n x y at-x old in
           (λ early. done (elim (last-or n i (omega only (early, k.i.is))) [ | inl b ↦ b | inr s ↦ absurd (n-not s) ]), λ late. same (omega only (late, k.i.is)))
@@ -87,7 +99,7 @@ quick-solved-returns-clause-held k = elim k.after-match-tried.branch [
       (ap length done,
        λ n x y at-x at-y.
          let same : x ≡ y = some-injective _ _ (sym at-x ∙ ap (λ xs. get_elem? xs n) (sym done) ∙ at-y) in
-         subst (Held-as x) same (refl, refl, refl, refl, λ _ _. inl refl))
+         subst (Held-as x) same (refl, refl, refl, refl, λ _ _ _ _. inl refl))
   ]
 
 up-to : (x y : Float) → IsFinite y → 𝟘 ≤ val y → F.le x y ≡ true → val x ≤ val y

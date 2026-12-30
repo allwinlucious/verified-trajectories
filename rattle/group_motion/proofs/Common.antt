@@ -97,7 +97,28 @@ seen-by-speed i moving some full r t x h =
         cond b (Given-plain-sided full (top c g) (lower-of c g) (rate c g) (fall-of c g) r x.current x.target t l)
           (Given-plain full (top c g) (val (rate c g)) r x.current x.target t l)
     as-asked : i.control ≡ Velocity → (b : Bool) → sided i ≡ b → (l : one_check-Limits) → Sides l b → Limits-as full i r x.current x.target t l
-    as-asked control-is b differ l h = ?
+    as-asked control-is b differ l h =
+        subst (λ d. cond d
+            (cond (plainly i) (Given-plain-sided full (top i.control i.limits) (lower-of i.control i.limits) (rate i.control i.limits) (fall-of i.control i.limits) r x.current x.target t l)
+              (Given-jerk-sided full i.limits r x.current x.target t l))
+            (cond (plainly i) (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l)))
+          (sym differ) (at b differ h)
+      where
+        free : plainly i ≡ true
+        free = ap (λ p. not p || eqb (to_bits i.limits.j_max) infinity) moving
+        at : (d : Bool) → sided i ≡ d → Sides l d → cond d
+            (cond (plainly i) (Given-plain-sided full (top i.control i.limits) (lower-of i.control i.limits) (rate i.control i.limits) (fall-of i.control i.limits) r x.current x.target t l)
+              (Given-jerk-sided full i.limits r x.current x.target t l))
+            (cond (plainly i) (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l))
+        at true e (none, up, down, most, least) =
+            subst (λ p. cond p (Given-plain-sided full (top i.control i.limits) (lower-of i.control i.limits) (rate i.control i.limits) (fall-of i.control i.limits) r x.current x.target t l)
+                (Given-jerk-sided full i.limits r x.current x.target t l)) (sym free)
+              (subst (λ low. Given-plain-sided full (top i.control i.limits) low (rate i.control i.limits) (fall-of i.control i.limits) r x.current x.target t l) (lower-speed i control-is e)
+                (subst (λ c. Given-plain-sided full (top c i.limits) (lower-of Position (by-speed i).limits) (rate c i.limits) (fall-of c i.limits) r x.current x.target t l) (sym control-is)
+                  (none, up, down, most, least)))
+        at false e h =
+            subst (λ p. cond p (Given-plain full (top i.control i.limits) (val (rate i.control i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l)) (sym free)
+              (rw control-is h)
     pick : (c : input-Control) → is-placed c ≡ false → c ≡ Velocity
     pick Position e = absurd (false≢true (sym e))
     pick Velocity e = refl
@@ -138,6 +159,8 @@ jerk-seen i full r t x (_, _, (l, held, _, limits)) =
     kept : (b : Bool) → Held b x.current l x.limits → x.limits.j_max ≡ l.j_max
     kept true h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.4 ]
     kept false h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.2 ]
+    no-end : plainly i ≡ false → i.limits.j_max ≡ inf false → ⊥
+    no-end p j = false≢true (sym p ∙ ap (λ j. not (placed i) || eqb (to_bits j) infinity) j ∙ or-yes-too (not (placed i)))
     pick : x.limits.j_max ≡ l.j_max → (b d : Bool) → plainly i ≡ b
         → cond d
             (cond b (Given-plain-sided full (top i.control i.limits) (lower-of i.control i.limits) (rate i.control i.limits) (fall-of i.control i.limits) r x.current x.target t l)
@@ -146,10 +169,8 @@ jerk-seen i full r t x (_, _, (l, held, _, limits)) =
         → (b ≡ true → x.limits.j_max ≡ inf false) × (b ≡ false → x.limits.j_max ≡ inf false → ⊥)
     pick same true true p h = (λ _. same ∙ h.0, λ e. absurd (false≢true (sym e)))
     pick same true false p h = (λ _. same ∙ h.0, λ e. absurd (false≢true (sym e)))
-    pick same false true p h = (λ e. absurd (false≢true e), λ _ top. finite p (sym h.0 ∙ sym same ∙ top))
-    pick same false false p h = (λ e. absurd (false≢true e), λ _ top. finite p (sym h.0 ∙ sym same ∙ top))
-    finite : plainly i ≡ false → i.limits.j_max ≡ inf false → ⊥
-    finite p j = false≢true (sym p ∙ ap (λ j. not (placed i) || eqb (to_bits j) infinity) j ∙ or-yes-too (not (placed i)))
+    pick same false true p h = (λ e. absurd (false≢true e), λ _ top. no-end p (sym h.0 ∙ sym same ∙ top))
+    pick same false false p h = (λ e. absurd (false≢true e), λ _ top. no-end p (sym h.0 ∙ sym same ∙ top))
 
 -- Raising the limits by a hair changes neither the states nor whether there is a jerk limit.
 no-more : (m : ℕ) → cond (leb m TOP) m TOP ≤ₙ TOP
@@ -185,7 +206,6 @@ kind-of i (Plain m) (Jerky q) y d wants drives h = absurd drives.lower
 kind-of i (Plain m) (Uneven q l) y d wants drives h = absurd drives.lower
 kind-of i (Plain m) (Leaning q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ p | inr p ↦ absurd (some p wants.0) ]
 kind-of i (Plain m) (Smooth q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ p | inr p ↦ absurd (some p wants.0) ]
-kind-of i (Plain m) (Leaning q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ p | inr p ↦ absurd (some p wants.0) ]
 
 first-at : (fs : List quick-Found) (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → get_elem? (firsts-of fs) n ≡ Some f.asked
 first-at [] n f h = absurd (none-ne-some _ h)
@@ -211,8 +231,8 @@ used-as : (raised : Bool) (beat : pace-Pace) (ws : List Pair) (xs used : List pl
 used-as false beat ws xs used T n x y h at-x at-y =
     subst (Alike x) (some-injective _ _ (sym at-x ∙ sym (ap (λ l. get_elem? l n) h.lower) ∙ at-y)) (refl, refl, λ e. e, λ e. e)
 used-as true beat ws xs used T n x y h at-x at-y = elim (h.3 n x y at-x at-y) [
-    | inl (inl w) ↦ subst (Alike x) (sym w.2) (refl, refl, (wide-jerk x).0, (wide-jerk x).1)
-    | inl (inr w) ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
+    | inl (_, inl w) ↦ subst (Alike x) (sym w.2) (refl, refl, (wide-jerk x).0, (wide-jerk x).1)
+    | inl (_, inr w) ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
     | inr w ↦ subst (Alike x) (sym w.1) (refl, refl, λ e. e, λ e. e)
   ]
 

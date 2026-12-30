@@ -15,7 +15,12 @@ from Rattle.group_motion.specs.Pace use cycle-of
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from reals.Rational.Rat use 𝟘, ◌≤◌
 from Rattle.motion.specs use extended, Finite, frozen, frozen-at, infinity, served, zero?
-from Rattle.motion.specs.Lemmas.Allowing use endless-is, taken-limit
+from Rattle.motion.specs.Lemmas.Allowing use as-limit, endless-is, taken-limit
+from Rattle.motion.specs use Limit as Word-limit
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Raise use limit-range
+from Rattle.motion.specs.Sides use HoldsSided, sided, v-low
+from Rattle.group_motion.crate.proofs.Pace use sided-of
 from Rattle.motion.specs.Lemmas.Facts use not_true, which
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.specs.Lemmas.Kinds use none-of, word-is
@@ -23,7 +28,7 @@ from Rattle.motion.specs.Rules use HoldsFor, Jerking, Placed, unlimited
 from Rattle.motion.specs.Seen use Allowed
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use
-    AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, input-Control, input-Input, JerkLimit, Position, SpeedLimit, TargetAcceleration, TargetPosition, TargetVelocity,
+    AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, input-Control, input-Input, JerkLimit, Position, reason-Rule, SpeedLimit, TargetAcceleration, TargetPosition, TargetVelocity,
     Velocity
 from Rattle.pairs.specs use Pair
 from RattleFloats.Ieee use binary64, Float, inf
@@ -103,6 +108,25 @@ ready-moving i rules on still flat (cp, cv, ca, tp, tv, ta, v, a, j) =
      inr (refl, there i.limits.j_max J jerk),
      finite-is i.current.a ca (at-a i (extended i) jerk (rules CurrentAcceleration)), finite-is i.target.a ta (to-a i (extended i) (rules TargetAcceleration)), λ none. absurd (true≢false none))
 
+-- Limits that differ by direction are all there.
+apart-placed : (i : input-Input) → ((s : reason-Rule) → HoldsSided i.control i s) → i.control ≡ Position → In-range i → Ready i
+apart-placed i rules on (cp, cv, ca, tp, tv, ta, v, a, j) =
+    let J = as-limit i.limits.j_max j (rules JerkLimit) in
+    (ap is-placed on, finite-is i.current.p cp (rules CurrentPosition), finite-is i.target.p tp (subst (λ c. Placed c (Finite (to_bits i.target.p))) on (rules TargetPosition)),
+     inl (as-limit i.limits.v_max v (subst (λ c. Placed c (Word-limit (to_bits i.limits.v_max) × Word-limit (v-low i.limits))) on (rules SpeedLimit)).0),
+     inl (as-limit i.limits.a_max a (rules AccelerationLimit).0), inl (there-so (to_bits i.limits.j_max) (rules JerkLimit), J),
+     finite-is i.current.v cv (rules CurrentVelocity), finite-is i.target.v tv (rules TargetVelocity),
+     λ _. (finite-is i.current.a ca (rules CurrentAcceleration), finite-is i.target.a ta (rules TargetAcceleration)))
+  where
+    there-so : (l : ℕ) → Word-limit l → eqb l infinity ≡ false
+    there-so l h = let r = limit-range l h in differ _ _ (λ e. omega only (e, r))
+
+apart-moving : (i : input-Input) → ((s : reason-Rule) → HoldsSided i.control i s) → i.control ≡ Velocity → In-range i → Ready (by-speed i)
+apart-moving i rules on (cp, cv, ca, tp, tv, ta, v, a, j) =
+    (refl, finite-is i.current.v cv (rules CurrentVelocity), finite-is i.target.v tv (rules TargetVelocity), inl (as-limit i.limits.a_max a (rules AccelerationLimit).0),
+     inl (as-limit i.limits.j_max j (rules JerkLimit)), inr (refl, as-limit i.limits.j_max j (rules JerkLimit)),
+     finite-is i.current.a ca (rules CurrentAcceleration), finite-is i.target.a ta (rules TargetAcceleration), λ none. absurd (true≢false none))
+
 pub group-together-plan-time-requires-clause-ready {𝓁} : group-together-plan-time-requires-clause-ready-goal {𝓁}
 group-together-plan-time-requires-clause-ready k n a at =
     let is = k.args.inputs.now in
@@ -111,15 +135,25 @@ group-together-plan-time-requires-clause-ready k n a at =
           k.deref.ensures.value ∙ all-asked k.loop-i.asked is ws k.loop-i.i (omega (k.loop-i-test.is, k.len-3.ensures.value)) k.loop-i.invariant.lower.1 in
     let (m, i, place, get, p, same) = asked-at 0 is ws n a (ap (λ xs. get_elem? xs n) (sym asked) ∙ at) in
     let (still, flat) = none-of (inert i) (ramps i) (not_true _ p) in
-    let rules = ruled i (k.refused.ensures.value k.in-None.is m i get) p in
+    let taken = k.refused.ensures.value k.in-None.is m i get in
     let r = k.ranges in
     let in-range : In-range i =
           ((r.inputs-items-current-p m i get).0, (r.inputs-items-current-v m i get).0, (r.inputs-items-current-a m i get).0,
            (r.inputs-items-target-p m i get).0, (r.inputs-items-target-v m i get).0, (r.inputs-items-target-a m i get).0,
            (r.inputs-items-limits-v_max m i get).0, (r.inputs-items-limits-a_max m i get).0, (r.inputs-items-limits-j_max m i get).0) in
-    subst Ready (sym same) (elim (which (placed i)) [
-      | inl y ↦ subst Ready (sym (seen-placed i y)) (ready-placed i rules (position-of i.control y) still flat in-range)
-      | inr y ↦ subst Ready (sym (seen-moving i y)) (ready-moving i rules (velocity-of i.control y) still flat in-range)
+    subst Ready (sym same) (elim (which (sided i)) [
+      | inl differ ↦
+        let (_, _, rules) = sided-of i taken differ in
+        elim (which (placed i)) [
+          | inl y ↦ subst Ready (sym (seen-placed i y)) (apart-placed i rules (position-of i.control y) in-range)
+          | inr y ↦ subst Ready (sym (seen-moving i y)) (apart-moving i rules (velocity-of i.control y) in-range)
+        ]
+      | inr even ↦
+        let rules = ruled i taken p even in
+        elim (which (placed i)) [
+          | inl y ↦ subst Ready (sym (seen-placed i y)) (ready-placed i rules (position-of i.control y) still flat in-range)
+          | inr y ↦ subst Ready (sym (seen-moving i y)) (ready-moving i rules (velocity-of i.control y) still flat in-range)
+        ]
     ])
   where
     position-of : (c : input-Control) → is-placed c ≡ true → c ≡ Position
