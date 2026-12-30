@@ -387,12 +387,19 @@ MOST = Q(10**9)                   # stands in for a limit that is not there
 
 
 def shed(v, a, limit, j):
-    """The time in which an acceleration past its limit is back at it, and the speed and the acceleration then, for a joint that is pushed up from there."""
+    """The time in which an acceleration past its limit is back at it, and the speed and the acceleration then."""
     v, size, limit, j = Q(v), abs(Q(a)), Q(limit), Q(j)
     v += (size*size - limit*limit)/(2*j)*(1 if a > 0 else -1)
-    turned = 2*j*v + limit*limit*(1 if a > 0 else -1) > 0
-    side = limit if a > 0 else -limit
-    return (size - limit)/j, ((-v, -side) if turned else (v, side))
+    return (size - limit)/j, (v, limit if a > 0 else -limit)
+
+
+def too_long(v, a, limit, j):
+    """Whether every stop from this end of a way back takes more than 7000 s. A speed that is no binary64 number has been rounded, to one of the two beside it."""
+    near = float(v)
+    speeds = [near] if Q(near) == v else [near, math.nextafter(near, -math.inf), math.nextafter(near, math.inf)]
+    pushed = lambda v: (-v, -a) if 2*j*v + a*abs(a) > 0 else (v, a)
+    exactly = lambda v: not longer_than(*pushed(v), limit, j, Q(7000)) and sum(least_stop(*pushed(v), limit, limit, j)) > 7000
+    return any(exactly(Q(v)) for v in speeds)
 
 
 def led(got, v, a, limit, j, lead, then, case):
@@ -403,8 +410,8 @@ def led(got, v, a, limit, j, lead, then, case):
     require(lead <= Q(got.recovery) + 4*u*lead and Q(got.recovery) <= lead*(1 + 8*u) + Q(1, 2**1070), "the way back takes another time", case, got.recovery, float(lead))
     least = lead + sum(map(Q, words[2:]))
     require(abs(Q(got.duration) - least) <= 8*u*least, "the parts do not add up", case, got.duration, float(least))
-    require(abs(abs(Q(words[1])) - Q(limit)) <= 8*u*size, "the stop starts from another acceleration", case, words)
-    require(abs(abs(Q(words[0])) - abs(then[0])) <= 8*u*(abs(Q(v)) + size*lead) + Q(1, 2**1070), "the stop starts from another speed", case, words)
+    require(abs(Q(words[1]) - then[1]) <= 8*u*size, "the stop starts from another acceleration", case, words)
+    require(abs(Q(words[0]) - then[0]) <= 8*u*(abs(Q(v)) + size*lead) + Q(1, 2**1070), "the stop starts from another speed", case, words)
     for k in (1, 2, 3):
         t = got.recovery*k/4
         require(abs(Q(got.sample(t).a) - Q(a) + Q(j)*Q(t)*(1 if a > 0 else -1)) <= 8*u*size, "the way back is not at the full jerk", case, t)
@@ -417,10 +424,10 @@ def exact_stops(rng, count):
     seen = Counter()
     limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, VAST, 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
     # Below: the least stop of the first takes just 7000 s, and the rounding of its first ramp must not make it longer.
-    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last has a way back of one second.
+    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last two have a way back of one second, the second of them with a stop of just 7000 s after it.
     given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0)), ("free", (-VAST, 0.0, 1e9 - 1, 1e9 - 1, INF, INF, VAST)),
              ("free", (-math.nextafter(VAST, 0), 0.0, 1e9 - 1, 1e9 - 1, INF, INF, math.nextafter(VAST, 0))), ("free", (-2e9, 0.0, 1.0, 1.0, INF, INF, 5e8)),
-             ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0))]
+             ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0, 1e4, 1e4, 1.0, 1.0, 1.0))]
     while seen.total() < count:
         kind, case = given.pop() if given else (rng.choice(("within", "within", "within", "past", "far", "free")), None)
         if case is None:
@@ -458,7 +465,7 @@ def exact_stops(rng, count):
             lead, then = shed(v, a, hi, j)
             if not isinstance(got, motion.Trajectory):
                 require(type(got) is motion.TrajectoryDuration, case, got)
-                require(max(lead, 0 if longer_than(*then, Q(hi), Q(j), Q(7000)*(1 - Q(1, 2**40))) else 7001) > Q(7000)*(1 - Q(1, 2**40)), "a stop after a way back is refused, but one takes at most 7000 s", case)
+                require(lead > 7000 or too_long(*then, Q(hi), Q(j)), "a stop after a way back is refused, but one takes at most 7000 s", case)
                 seen["too long"] += 1
                 continue
             # The words of the stop start where the way back has ended.
