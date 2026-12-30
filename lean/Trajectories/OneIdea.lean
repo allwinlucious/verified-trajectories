@@ -6,7 +6,7 @@ docs/math.md, chapter 1: the least time without a jerk limit is what is left of 
 - `average`: the moving average of a motion of `Ramp` over a window `δ` has a jerk of at most `2 K / δ`, with `K` the
   larger acceleration limit. It takes `δ` longer and gets `(b + c) / 2 * δ` farther.
 - `least_near`, `least_near_rest`, `tends`: so the least times under a growing jerk limit go to that without one,
-  wherever that one does not jump. `alone`: where it jumps they need not.
+  wherever that one does not jump. `alone`, `alone_tends`: where it jumps they need not.
 - `way_held`, `way_free`: the way with both accelerations held is a parabola in the speed between them.
 -/
 import Trajectories.Ramp
@@ -333,6 +333,48 @@ theorem alone {J : ℝ} (hJ : 0 < J) :
       simp only [Ramp.area, Ramp.Limits.mirror, Recovery.Limits.free, Recovery.Limits.symmetric] at k2
       norm_num at k2
       nlinarith
+
+/-- **To 5 s and not to 1 s:** the least times of this example under a growing jerk limit. -/
+theorem alone_tends {S : ℝ → ℝ} (hS : ∀ J, ∀ hJ : 0 < J, IsLeast (Recovery.durations
+    (.symmetric 3 1 J (by norm_num) (by norm_num) hJ) (3 / 2) 1 0 2 0) (S J)) :
+    Filter.Tendsto S Filter.atTop (nhds 5) := by
+  have zero (c : ℝ) : Filter.Tendsto (fun J : ℝ => c / J) Filter.atTop (nhds 0) :=
+    Filter.Tendsto.const_div_atTop Filter.tendsto_id _
+  have root : Filter.Tendsto (fun J : ℝ => √(1 + 3 / J)) Filter.atTop (nhds 1) := by
+    simpa using ((zero 3).const_add 1).sqrt
+  have high : Filter.Tendsto (fun J : ℝ => 2 * √(1 + 3 / J) + 3 + 2 / J) Filter.atTop (nhds 5) := by
+    have := ((root.const_mul 2).add_const 3).add (zero 2)
+    norm_num at this
+    exact this
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds high ?_ ?_
+  · filter_upwards [Filter.eventually_gt_atTop 0] with J hJ using (alone hJ).2 _ (hS J hJ).1
+  · filter_upwards [Filter.eventually_ge_atTop 1] with J h1
+    have hJ : 0 < J := by linarith
+    have q0 : 0 < 3 / J := by positivity
+    have q3 : 3 / J ≤ 3 := by rw [div_le_iff₀ hJ]; linarith
+    have near := (least_near (.symmetric 3 1 J (by norm_num) (by norm_num) hJ) (δ := 2 / J)
+      (by simp [Recovery.Limits.symmetric]) (hS J hJ)
+      (by rw [Recovery.Limits.free_symmetric]
+          exact Ramp.fastest_isLeast (by norm_num [Ramp.Limits.symmetric]) (by norm_num [Ramp.Limits.symmetric]))
+      (by rw [Recovery.Limits.free_symmetric]
+          exact Ramp.fastest_isLeast (by norm_num [Ramp.Limits.symmetric]) (by norm_num [Ramp.Limits.symmetric]))).2
+    refine near.trans_eq ?_
+    congr 1
+    -- The way is `3 / J` shorter than the ramp, so the joint goes down to the speed `-√(1 + 3 / J)` and up again.
+    have way : (3 / 2 : ℝ) - (1 + 2) / 2 * (2 / J) = 3 / 2 - 3 / J := by ring
+    have direct : Ramp.direct (.symmetric 3 1 (by norm_num) (by norm_num)) 1 2 = 3 / 2 := by
+      norm_num [Ramp.direct, Ramp.tMin, Ramp.Limits.symmetric]
+    have level : Ramp.level (Ramp.Limits.symmetric 3 1 (by norm_num) (by norm_num)).mirror (-(3 / 2 - 3 / J))
+        (-1) (-2) =
+        1 + 3 / J := by
+      simp only [Ramp.level, Ramp.Limits.mirror, Ramp.Limits.symmetric]; ring
+    have r0 : 0 < √(1 + 3 / J) := Real.sqrt_pos.mpr (by linarith)
+    have r3 : √(1 + 3 / J) ≤ 3 := Real.sqrt_le_iff.mpr ⟨by norm_num, by linarith⟩
+    have sq := Real.sq_sqrt (show 0 ≤ 1 + 3 / J by linarith)
+    rw [way, Ramp.tStar, direct, ite_eq_right (by linarith), ite_eq_right (by linarith), Ramp.reach, level]
+    simp only [Ramp.Limits.mirror, Ramp.Limits.symmetric, neg_neg, min_eq_right r3]
+    rw [div_eq_iff r0.ne']
+    nlinarith
 
 /-! ### The phases -/
 

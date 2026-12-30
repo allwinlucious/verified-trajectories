@@ -710,6 +710,7 @@ def listedTheorems : List Name := [
   `Trajectories.OneIdea.least_near_rest,
   `Trajectories.OneIdea.tends,
   `Trajectories.OneIdea.alone,
+  `Trajectories.OneIdea.alone_tends,
   `Trajectories.OneIdea.way_held,
   `Trajectories.OneIdea.way_free,
   `Trajectories.Openings.two_pieces,

@@ -51,14 +51,16 @@ There is a hold only at a speed limit, `w = V` or `w = −V`; otherwise `w` come
 farther than the direct change from `v0` to `vf` gets, `w` is above both speeds, and if it is nearer, below both. With
 limits that differ by direction the two changes have different `A`.
 
-**Every other case is what is left** when a limit is not there or not reached:
+**Every other case is what is left** when a limit is not there or not reached. The first four rows are from rest to rest
+over a way of the size `D ≥ 0`; for a target behind the start take the mirror image:
 
 | Case | What is left |
 |---|---|
-| from rest to rest, every limit reached | `T = D/V + V/A + A/J` |
-| no jerk limit | `T = D/V + V/A`: the trapezoid |
-| no acceleration limit either | `T = D/V` |
-| `V` not reached | no hold; without a jerk limit the triangle |
+| every limit reached: `V ≥ A²/J` and `D ≥ V · τ(V)` | `T = D/V + V/A + A/J` |
+| no jerk limit, `V` reached: `D ≥ V²/A` | `T = D/V + V/A`: the trapezoid |
+| no jerk limit, `V` not reached: `D ≤ V²/A` | `T = 2 √(D/A)`: the triangle |
+| a speed limit alone | `T = D/V` |
+| `V` not reached, with any speeds at the ends | no hold |
 | `A` not there or not reached | `τ(x) = 2 √(x/J)`; without a jerk limit `A` is always reached |
 | control of the speed, a stop | one `τ` alone |
 
@@ -117,8 +119,10 @@ The jump is at the end of the direct ramp, and moves to 1.5 m as `J` grows. At e
 
 **A start outside the limits.** There a motion first gets back within them [as fast as it can](#the-way-back), and
 only then goes on in the fastest way. A slower way back covers more ground, so a *smaller* jerk limit can give the
-shorter whole. From 3 m/s to rest over 10 m, with `V = A = 1`, it takes 8.5 s without a jerk limit and 8.432 s with `J
-= 2`. In tests with the library the time grew with `J` in this way by up to 9 %.
+shorter whole. From 3 m/s to rest over 10 m, with `V = A = 1` in both directions, it takes 8.5 s without a jerk limit
+and 8.432 s with `J = 2`. In tests with the library, all with equal limits in both directions, the time grew with `J` in
+this way by up to 9 %. With limits that differ by direction the library [refuses such a
+start](../spec/motion.md#what-is-refused-with-limits-per-direction).
 
 **Proved**, for motions without acceleration at their ends unless another is named:
 `PositionJerkState1D.fastest_isLeast` (the fastest motion, equal limits), `PositionJerk1D.fastest_isLeast` and
@@ -127,8 +131,8 @@ speed), `OneIdea.way_held` and `OneIdea.way_free` (the parabola, and that it is 
 0`), `Directional.Fits.motion` (the shifted ends, for any end accelerations and limits per direction),
 `Recovery.Motion.mono` and `Recovery.Motion.moves` (more limit, less time, for any ends), `OneIdea.average` (the
 moving average), `OneIdea.least_near` and `OneIdea.least_near_rest` (the line above, for limits per direction with the
-larger of the two for `A`), `OneIdea.tends` (the limit, for equal limits in both directions), `OneIdea.alone` (the 1 s
-and the 5 s of the tie).
+larger of the two for `A`), `OneIdea.tends` (the limit, for equal limits in both directions), `OneIdea.alone` (the 1 s of
+the tie, and never less than 5 s), `OneIdea.alone_tends` (its least times go to 5 s).
 
 **Only computed or tested:** the times of the tie for the four jerk limits, the limit for moves with accelerations at
 the ends, and everything about a start outside the limits. The line `T = D/V` has no theorem.

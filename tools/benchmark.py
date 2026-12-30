@@ -1237,7 +1237,7 @@ def ramps_png(theme_name, theme):
 
 
 def tie_times(e, d):
-    """The least times from 1 m/s to 2 m/s over the ways d, with V = 3 and A = 1."""
+    """The least times from 1 m/s to 2 m/s over the ways d, with V = 3 and A = 1, for ways that need no hold at V."""
     v0, vf, v_max, a_max = 1., 2., 3., 1.
     def way(w):
         return (v0 + w) / 2 * change_time(abs(w - v0), a_max, e) + (w + vf) / 2 * change_time(abs(w - vf), a_max, e)
@@ -1251,6 +1251,8 @@ def tie_times(e, d):
     crest = int(np.argmax(ways))
     highs = np.linspace(vf, v_max, 6001)
     tops = np.array([way(w) for w in highs])
+    if any(not ways[-1] <= x <= tops[-1] for x in d):
+        raise ValueError(f"only for ways from {ways[-1]:g} to {tops[-1]:g} m: beyond them the motion holds its speed")
     return [time(np.interp(x, tops, highs)) if x >= direct
             else time(np.interp(-x, -ways[crest:], lows[crest:])) for x in d], direct
 
