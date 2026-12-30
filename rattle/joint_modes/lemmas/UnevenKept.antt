@@ -5,15 +5,20 @@ from Rattle.fast.specs.Clause use Ask, Asks, Counts, Limit, settled, Settles
 from Rattle.fast.specs.Group use course, Drives-with, Finite-row, Leaves, Rides, Wants
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes
-from Rattle.fast.types use group_check-Move, one_check-Limits, one_check-State, plain-Joint
-from Rattle.group_motion.specs.Seen use All-limits, Limits-jerk, Limits-plain, plainly, Sees, Smooth-said
+from Rattle.fast.types use group_check-Move, one_check-Limits, one_check-State, plain-Joint, plain_joint-Turn
+from Rattle.group_motion.specs.Seen use All-limits, Limits-jerk, Limits-plain, plainly, lower-of, Plain-said, Sees, Smooth-said, speed-from
 from Rattle.fast.specs.Paced use Sided-Keeps-mix
 from Rattle.fast.specs.Sided use Bounds, Raised-top, Sided-Asks-jerk
+from Rattle.fast.specs.PlainSided use Sided-Ask, Sided-Asks
 use Rattle.fast.specs.Directed as Directed
 from Rattle.joint_modes.specs use Accelerates, Rates-shared, Speeds, Speeds-shared
 from Rattle.joint_modes.specs.Lemmas.Jerky use less-one, small, some-weight
 from Rattle.joint_modes.specs.Lemmas.Costing use astray
 from Rattle.joint_modes.specs.Lemmas.Mingled use Course, smooth-in
+from Rattle.joint_modes.specs.Lemmas.OneLevel use level-within
+from Rattle.joint_modes.specs.Lemmas.PlainKept use is-down-of
+from Rattle.joint_modes.specs.Lemmas.Turning use near-within
+from Rattle.group_motion.specs.Lines use is-placed, placed
 from Rattle.joint_modes.specs.Lemmas.Riding use Both
 from Rattle.joint_modes.specs.Lemmas.Rode use M
 from Rattle.joint_modes.specs.Lemmas.RowKept use loss
@@ -31,16 +36,16 @@ from Rattle.motion.specs.Lemmas.Floats use from-abs, word
 from Rattle.motion.specs.Lemmas.Nearby use same
 from Rattle.fast.specs.LeastTime.Motion use Follows
 from Rattle.motion.specs.Lemmas.Reals use radd, rmul, rneg
-from Rattle.motion.specs.Seen use larger-of, Sided-raised, Given-jerk, Given-jerk-sides, If, Sees-plain, Holding, Rate-close, Rate-free, Sees-jerk, Speed-close, Speed-free, Limited, Unit
+from Rattle.motion.specs.Seen use Given-plain, Given-plain-sides, larger-of, Reads, Sided-raised, speed, Given-jerk, Given-jerk-sides, If, Sees-plain, Holding, Rate-close, Rate-free, Sees-jerk, Speed-close, Speed-free, Limited, Unit
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.specs.Rules use unlimited
 from Rattle.motion.specs.Sides use a-low, a-most, a-room, a-sides, HoldsSided, Inside, more, Positive, sided, v-low, v-most, v-room, v-sides
 from Rattle.motion.specs.Apart use Keeps-sided, low-rate, low-speed
-from Rattle.motion.specs.Lemmas.Levels use unit-pos
+from Rattle.motion.specs.Lemmas.Levels use times-size, unit-pos
 from Rattle.motion.specs.Lemmas.Limits use limit-finite
 from Rattle.motion.specs.Lemmas.Raise use limit-range
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
-from Rattle.motion.specs.Lemmas.Uneven use asked-each, asked-tops, counted-sides, each-top, low-limit, Lows, reads-sides
+from Rattle.motion.specs.Lemmas.Uneven use above, below-is, Counted, counted-top, neg-finite, positive-low, rated-each, read-top, reads-rates, room, speeds-held, stood-for, turned-read, asked-each, asked-tops, counted-sides, each-top, low-limit, Lows, reads-sides
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from Rattle.motion.specs.Lemmas.Settling use size_is
 from Rattle.pairs.specs use size
@@ -48,11 +53,12 @@ from RattleFloats.Proofs.Real use rat_reflects
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as R
 from std.Bool use true≢false
-from Rattle.motion.types use AccelerationLimit, CurrentVelocity, input-Input, JerkLimit, Position, SpeedLimit, TargetVelocity
+from Rattle.motion.types use AccelerationLimit, CurrentAcceleration, CurrentVelocity, input-Input, JerkLimit, Position, SpeedLimit, TargetAcceleration, TargetVelocity, Velocity
 from Rattle.pairs.specs use part, power
 use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
-from RattleFloats.Ieee use binary64, fits, Float, sub
+from RattleFloats.Ieee use binary64, fits, Float, neg as fneg
+from RattleFloats.Proofs.FloatOps use neg_val
 from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, of_≡
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, square, ◌&◌, ◌✕◌
 from RattleFloats.Value use val
@@ -69,6 +75,16 @@ from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 gap : {x y : ℚ} → x ≤ y → 𝟘 ≤ y - x
 gap h = lin h (reify atom) unfold follows in tt
+
+-- The limit down, whose word is its size.
+read-low : (w : ℕ) → Limit-word w → (y : Float) → val y ≡ value w → IsFinite (from_bits w) × (val (from_bits w) ≡ val y)
+read-low w L y e =
+    let bits : to_bits (from_bits w) ≡ w = word-bits w (omega only (limit-range w L)) in
+    let number : IsFinite (from_bits w) = finite-is _ (of_bits-fits binary64 w) (subst Finite (sym bits) (limit-finite w L)) in
+    (number, sym (word _ (number, of_bits-fits binary64 w)) ∙ ap value bits ∙ sym e)
+
+abbrev of-kind : ℕ → sample-Shared → ℚ → S.State3
+of-kind k m s = cond (eqb k 0) (S.blended m s) (cond (eqb k 1) (S.levelled m s) (cond (eqb k 2) (S.sped m s) (cond (eqb k 3) (S.pulled m s) (S.gliding m s))))
 
 -- What each direction keeps, both keep up to the larger limit.
 pub rates-both : (i : input-Input) (m : sample-Shared) → sided i ≡ true → 𝟘 ≤ value m.den → Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1 → Accelerates (Shared m) (a-room i)
@@ -231,15 +247,103 @@ uneven-keeps whole i d x ask lim q m u r t P T End fit lows rules is uneven jerk
   where
     no-room : part 20 ≤ 𝟘 → ⊥
     no-room h = lin h (reify atom) unfold follows in tt
-    read-low : (w : ℕ) → Limit-word w → (y : Float) → val y ≡ value w → IsFinite (from_bits w) × (val (from_bits w) ≡ val y)
-    read-low w L y e =
-        let bits : to_bits (from_bits w) ≡ w = word-bits w (omega only (limit-range w L)) in
-        let number : IsFinite (from_bits w) = finite-is _ (of_bits-fits binary64 w) (subst Finite (sym bits) (limit-finite w L)) in
-        (number, sym (word _ (number, of_bits-fits binary64 w)) ∙ ap value bits ∙ sym e)
     raised-low : (u b j given top : ℚ) → Raised-top u b j given top → 𝟘 ≤ given → 𝟘 ≤ top
     raised-low u b j given top (c, counts, c-top, _, _, _) g0 = elim counts [
         | inl (_, e) ↦ lin (e & c-top & g0) (reify atom) unfold follows in tt
         | inr ((past, _), e) ↦ lin (e & c-top & g0 & total _ _ past) (reify atom) unfold follows in tt
       ]
-    of-kind : ℕ → sample-Shared → ℚ → S.State3
-    of-kind k m s = cond (eqb k 0) (S.blended m s) (cond (eqb k 1) (S.levelled m s) (cond (eqb k 2) (S.sped m s) (cond (eqb k 3) (S.pulled m s) (S.gliding m s))))
+
+-- ---- Under velocity control
+
+-- The acceleration goes to a level, at the jerk limit.
+pub leaning-keeps : (whole : Bool) (i : input-Input) (d : ℕ) (x : plain-Joint) (ask : Sided-Ask) (q : plain_joint-Turn) (m : sample-Shared) (u r t : ℚ)
+    → Fit i → Lows i → Keeps-sided i → i.control ≡ Velocity → sided i ≡ true → plainly i ≡ true → Unit u r → u ≤ nat 1 → Sees whole i r t x → Sided-Asks x.current x.target x.limits ask
+    → (neg ask.down ≤ val q.w) × (val q.w ≤ ask.up) → Plain-said u i d x q m → S.Formed m
+    → Positive (a-sides i.limits) × Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1
+leaning-keeps whole i d x ask q m u r t fit lows rules is uneven plain unit u1 sees asks (w-low, w-high) ((down, x0), said, level) formed =
+    let (LA, LAd, LJ) = reads-rates i rules fit.7 lows.1 fit.8 in
+    let g = i.limits in
+    let M1 = a-most g in
+    let ((ba, ba'), (ta, ta'), (aM, aM')) = rated-each i fit lows rules in
+    let AS = rules AccelerationLimit in
+    let (Lr, lr-is) = low-limit _ _ lows.1 fit.7 AS.0 AS.1 in
+    let h-is = word g.a_max (LA.0, fit.7) in
+    let (_, _, (l, held, kinds)) = sees in
+    let (serves, held') = subst (λ b. cond b (All-limits l × ((x.limits ≡ l) ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)) uneven held in
+    let (seen, given) = subst (λ b. cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain whole i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk whole i r x.current x.target t l))
+          plain kinds in
+    let lr = from_bits (a-low g) in
+    let rate = val (Rattle.motion.specs.Seen.rate i.control g) in
+    let (j-is, _, _, stands-u, stands-d) = subst (λ c. Given-plain-sides whole (Rattle.motion.specs.Seen.top c g) (lower-of c g) rate r x.current x.target t l) is
+          (subst (λ b. cond b (Given-plain-sides whole (Rattle.motion.specs.Seen.top i.control g) (lower-of i.control g) rate r x.current x.target t l)
+             (Given-plain whole (Rattle.motion.specs.Seen.top i.control g) rate r x.current x.target t l)) uneven given) in
+    let X = val g.a_max in
+    let Y = val (low-rate g) in
+    let x' = val i.current.a in
+    let s' = val x.current.v in
+    let u0 : 𝟘 ≤ u = total _ _ (unit-pos u r unit).0 in
+    let u2 : u ≤ nat 2 = lin u1 (reify atom) unfold follows in tt in
+    let ur : u * r ≡ nat 1 = unit.0 in
+    let ur' : u * (r * nat 1) ≡ nat 1 = lin ur (reify atom) unfold follows in tt in
+    let X0 : 𝟘 ≤ X = lin LA.1 (reify atom) unfold follows in tt in
+    let Y0 : 𝟘 ≤ Y = lin LAd.1 (reify atom) unfold follows in tt in
+    let M-low : part 20 ≤ M1 = lin (LA.1 & aM) (reify atom) unfold follows in tt in
+    let M0 : 𝟘 ≤ M1 = lin M-low (reify atom) unfold follows in tt in
+    let free = If whole (Speed-free s' (val x.target.v) t (λ g. g ≡ rate)) in
+    let close = Speed-close s' (val x.target.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ rate) in
+    let (N-low, low-is) = read-low (a-low g) AS.1 (low-rate g) lr-is in
+    let lX = stood-for g.a_max u r (val l.v_max) {Free = free} {Close = λ y. (y ≤ 1 // 1000000) ⊎ close y} LA.0 ur u0 (total _ _ serves.0.2) stands-u in
+    let lY' = stood-for lr u r (val (fneg l.v_min)) {Free = free} {Close = λ y. (y ≤ 1 // 1000000) ⊎ close y} N-low ur u0 (total _ _ serves.1.2) stands-d in
+    let lY : u * (𝟘 - val l.v_min) ≤ Y = lin (lY' & low-is & multiple u (neg_val l.v_min (neg-finite l.v_min serves.1.0)).1) (reify atom) unfold follows in tt in
+    let Ra = read-as u (r * nat 1) x' x.current.v ur' u0 u2 (subst (λ c. Reads (r * nat 1 * val (speed c i.current)) x.current.v) is seen.2) in
+    let uX = read-top u _ _ _ (lin (X0 & M0) (reify atom) unfold follows in tt) ba Ra in
+    let uY = read-top u (neg x') (𝟘 - s') _ (lin (Y0 & M0) (reify atom) unfold follows in tt) (lin ba' (reify atom) unfold follows in tt) (turned-read _ _ _ Ra) in
+    let uM : u * size s' ≤ nat 2 * M1 = times-size u s' (nat 2 * M1) u0 (lin (uY & aM' & M0) (reify atom) unfold follows in tt, lin (uX & aM & M0) (reify atom) unfold follows in tt) in
+    let flat : size (𝟘 - s') ≡ size s' = ap size (ring (reify atom) (unfold alike in tt)) ∙ O.abs-neg ℚ_algebra s' in
+    let none : IsFinite l.j_max → ⊥ = λ some. subst IsFinite j-is some in
+    let (hu, hd) = speeds-held {s = x.current} {l = l} {m = x.limits} held' in
+    let ((V-up, Vd-up, _, _), _, _) = room x.current l x.limits held' in
+    let (dn, below, _, counts-d) = asks.5 in
+    let dn-is = below-is _ _ _ below (above (positive-low l.v_min serves.1) Vd-up) in
+    let (_, u-is, _) = asks.4 in
+    let cu : Counted s' (val x.limits.v_max) ask.up = inl (subst (λ z. Counts z (val x.limits.v_max) ask.up) u-is asks.7) in
+    let cd : Counted (𝟘 - s') (𝟘 - val x.limits.v_min) ask.down =
+          inl (subst₂ (λ z r. Counts z r ask.down) (ap neg u-is ∙ ring (reify atom) (unfold alike in tt)) dn-is counts-d) in
+    let U = counted-top u M1 X Y _ _ s' (val x.current.a) _ ask.up l.j_max u0 M-low aM aM' lX lY uX uM none X0 Y0 hu cu in
+    let V = counted-top u M1 Y X _ _ (𝟘 - s') (𝟘 - val x.current.a) _ ask.down l.j_max u0 M-low aM' aM lY lX uY (lin (uM & multiple u flat) (reify atom) unfold follows in tt) none Y0 X0 hd cd in
+    let lo = Y + part 39 * M1 in
+    let hi = X + part 39 * M1 in
+    let (al, ah) = a-sides g in
+    let there : placed i ≡ false = ap is-placed is in
+    let from-is : speed-from i ≡ i.current.a = ap (λ b. cond b i.current.v i.current.a) there in
+    let a-is : value (to_bits i.current.a) ≡ x' = word i.current.a (finite-is _ fit.2 (rules CurrentAcceleration), fit.2) in
+    let af-is : value (to_bits i.target.a) ≡ val i.target.a = word i.target.a (finite-is _ fit.5 (rules TargetAcceleration), fit.5) in
+    let ((kind-is, down-is, _, _, l0-is, itself, _), ends) = subst (λ b. cond b
+              (S.Levelled 2 d (to_bits x.limits.a_max) (down, x0) m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0)
+              (S.Levelled 1 d (to_bits x.limits.a_max) (down, x0) m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a))) there level in
+    let fills = subst (λ k. S.Rows-fill k m) kind-is formed.11 in
+    let ra-is : m.ra ≡ to_bits i.current.a = itself.2 ∙ ends.2 in
+    let raf-is : m.raf ≡ to_bits i.target.a = itself.4 ∙ ends.5 in
+    let x-low : 𝟘 ≤ value x0 = subst (λ w. 𝟘 ≤ value w) l0-is fills.0.0 in
+    let B = value (to_bits i.current.a) in
+    let start : Inside B lo hi = (lin (a-is & ba' & M0) (reify atom) unfold follows in tt, lin (a-is & ba & M0) (reify atom) unfold follows in tt) in
+    let goal : Inside (value (to_bits i.target.a)) lo hi = (lin (af-is & ta' & M0) (reify atom) unfold follows in tt, lin (af-is & ta & M0) (reify atom) unfold follows in tt) in
+    let reach = near-within u (speed-from i) q down x0 B lo hi (a-is ∙ sym (ap val from-is)) (subst Finite l0-is formed.3.1) x-low said start
+          (lin (V & u0 ✕ gap w-low & M0) (reify atom) unfold follows in tt, lin (U & u0 ✕ gap w-high & M0) (reify atom) unfold follows in tt) in
+    let lo' = lo + part 51 * (lo + hi) + part 1000 in
+    let hi' = hi + part 51 * (lo + hi) + part 1000 in
+    let lo0 : 𝟘 ≤ lo = lin (Y0 & M0) (reify atom) unfold follows in tt in
+    let hi0 : 𝟘 ≤ hi = lin (X0 & M0) (reify atom) unfold follows in tt in
+    let wide : (z : ℚ) → Inside z lo hi → Inside z lo' hi' = λ z h. (lin (h.0 & lo0 & hi0) (reify atom) unfold follows in tt, lin (h.1 & lo0 & hi0) (reify atom) unfold follows in tt) in
+    let down-is' = is-down-of m down down-is in
+    let kept : (z : ℚ) → Inside z lo' hi' → Inside z al ah = λ z h.
+          (lin (h.0 & lr-is & aM & aM' & M-low) (reify atom) unfold follows in tt, lin (h.1 & h-is & aM & aM' & M-low) (reify atom) unfold follows in tt) in
+    let rates : (σ : ℚ) → 𝟘 ≤ σ → σ ≤ S.whole m → Inside (S.levelled m σ).0 lo' hi' = λ σ σ0 σs.
+          subst (λ (w : Bool × ℕ × ℕ × ℕ). Inside (S.at (S.level w.0 (value w.1) (value w.2) (value w.3) (S.whole m)) σ (value w.2, value m.j * value m.rv, (6 // (2 ^ 0)) * (value m.j * value m.j * value m.rp))).0.0 lo' hi')
+            (sym (λ n. (down-is' n, l0-is n, ra-is n, raf-is n)))
+            (level-within down (value x0) B (value (to_bits i.target.a)) (S.whole m) lo' hi' σ (value m.j * value m.rv, (6 // (2 ^ 0)) * (value m.j * value m.j * value m.rp))
+              (subst (λ (w : Bool × ℕ × ℕ × ℕ). S.Fills (S.whole m) (S.level w.0 (value w.1) (value w.2) (value w.3) (S.whole m))) (λ n. (down-is' n, l0-is n, ra-is n, raf-is n)) fills)
+              (wide _ start) reach (wide _ goal) σ0 σs) in
+    ((lin (lr-is & Y0 & M0) (reify atom) unfold follows in tt, lin (h-is & X0 & M0) (reify atom) unfold follows in tt),
+     rates-within m al ah formed itself (subst (λ w. Inside (value w) al ah) (sym ends.5) (kept _ (wide _ goal)))
+       (λ σ s0 s1. subst (λ x. Inside x.0 al ah) (sym (ap (λ k. of-kind k m σ) kind-is)) (kept _ (rates σ (total _ _ s0) s1))))
