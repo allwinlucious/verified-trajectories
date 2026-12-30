@@ -26,8 +26,8 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 |---|---|
 | Proved | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. |
 | Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
-| Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. **One goal is open,** in `rattle/outside`: that a stop from outside its limits has only one answer. |
-| Proved | A stop from an acceleration within finite limits is always given, unless it takes more than 7000 s, and for limits that are equal in both directions no stop is shorter. |
+| Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. **One goal is open,** in `rattle/outside`: that a stop has only one answer also without a jerk limit, with an infinite or a zero `a_max`, or from an acceleration past its limit by a rounding. |
+| Proved | A stop from an acceleration within limits that are finite and above 0 is always given, unless it takes more than 7000 s, and for limits that are equal in both directions no stop is shorter. |
 | Proved | The same input gives the same bits in `sample`, `duration`, such a stop and a one-joint control cycle that follows its motion, among others. |
 | Proved | For one joint, such a stop and such a control cycle report a number of steps with a proved upper limit. No running time is proved. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
