@@ -187,6 +187,7 @@ def _load():
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
         "motion_move_recovery": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
+        "motion_moves_sample": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.c_double, ctypes.POINTER(_State), ctypes.c_size_t],
         "motion_moves_duration": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.POINTER(_Span)],
         "motion_move_jerk": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         # include/motion_queries.h: queries.py passes these structs by reference.
@@ -215,7 +216,9 @@ def _load():
         "motion_joints_controller_release": [ctypes.c_void_p],
     }
     for name, arguments in signatures.items():
-        function = getattr(library, name)
+        function = getattr(library, name, None)
+        if function is None:
+            raise ImportError(f"{library._name} is not the library of this package: it has no {name}. Both have to come from the same build")
         function.argtypes = arguments
         function.restype = ctypes.c_uint32
     return library
@@ -836,7 +839,8 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     Every joint can start and arrive moving. The joints with "time" or "line", and those with "time_if_necessary" that have
     to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
-    least time in which it can. One joint alone takes its own fastest motion. Several joints with "line" that
+    least time in which it can, up to a relative 2^-38 and 2^-40 s: for 4 s that is 15.5 ps. A longer time is found instead where a shorter one is
+    missed, which is rare (chapter 12 of spec/motion.md). One joint alone takes its own fastest motion. Several joints with "line" that
     start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to rounding.
     Otherwise NoLine is raised. Limits may be math.inf or 0 in a group too. A limit of 0 can leave a joint one duration only: the group takes it, or raises
     TrajectoryDuration without a joint if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in `plan`, but not
