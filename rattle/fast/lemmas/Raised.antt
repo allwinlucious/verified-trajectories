@@ -3,10 +3,11 @@ from Prim.Native.Nat use ◌+◌, ◌≤◌ as ◌≤ₙ◌, ℕ
 from RattleFloats.Ieee use binary64, Float, inf
 from RattleFloats.Value use IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs.Group use lift, lift-jerk, Told, TOP, wide, Widened
-from Rattle.fast.specs.Near use Planned-after, Planned-found, Planned-late, Planned-raised
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Group use lift, lift-jerk, Liftable, Told, TOP, wide, Widened
+from Rattle.fast.specs.Near use Planned, Planned-after, Planned-found, Planned-late, Planned-raised
 from Rattle.fast.specs.Paced use Raised-joint
-from Rattle.fast.specs.Plain use Plain-Planned-after, Plain-Planned-found, Plain-Planned-late, Plain-Planned-raised
+from Rattle.fast.specs.Plain use Plain-Planned, Plain-Planned-after, Plain-Planned-found, Plain-Planned-late, Plain-Planned-raised
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan
 from RattleGenerated.Prelude use Bool, cond, eqb, false, leb, true, ◌≡◌
 from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
@@ -84,3 +85,27 @@ any-plain-tries s t l n p done = at (eqb n 3) done
     at : (b : Bool) → cond b (Plain-Planned-late s t l p) (Plain-Planned-raised s t l p) → Plain-Planned-found s t l p
     at true late = inr late
     at false raised = inl raised
+
+-- However it was found, it is an answer under some limits.
+pub planned-under : (s t : one_check-State) (l : one_check-Limits) (p : one-Plan) → Planned-found s t l p → (m : one_check-Limits) × Planned s t m p
+planned-under s t l p (inl (inl planned)) = (l, planned)
+planned-under s t l p (inl (inr (_, wide, _, _, _, _, planned, _))) = (wide.limits, planned)
+planned-under s t l p (inr (wide, _, _, _, _, planned)) = (wide.limits, planned)
+
+pub plain-under : (s t : one_check-State) (l : one_check-Limits) (p : plain-Plan) → Plain-Planned-found s t l p → (m : one_check-Limits) × Plain-Planned s t m p
+plain-under s t l p (inl (inl planned)) = (l, planned)
+plain-under s t l p (inl (inr (_, wide, _, _, _, _, planned, _))) = (wide.limits, planned)
+plain-under s t l p (inr (wide, _, _, _, _, planned)) = (wide.limits, planned)
+
+never-finite : (x : Float) → x ≡ inf false → IsFinite x → ⊥
+never-finite x is X = subst IsFinite is X
+
+-- The raise gives no jerk limit and takes none away.
+pub still-jerky : (x y : plain-Joint) → Widened x y → Liftable x.limits → Limit y.limits.j_max → Limit x.limits.j_max
+still-jerky x y widened (_, _, inr some) L = some
+still-jerky x y (inl (_, _, is)) (_, _, inl none) L = absurd (never-finite _ (ap (λ x. x.limits.j_max) is ∙ (wide-jerk x).0 none) L.0)
+still-jerky x y (inr (_, is)) (_, _, inl none) L = absurd (never-finite _ (ap (λ x. x.limits.j_max) is ∙ none) L.0)
+
+pub never-jerky : (x y : plain-Joint) → Widened x y → Limit x.limits.j_max → y.limits.j_max ≡ inf false → ⊥
+never-jerky x y (inl (_, _, is)) L none = never-finite _ ((wide-jerk x).1 (sym (ap (λ x. x.limits.j_max) is) ∙ none)) L.0
+never-jerky x y (inr (_, is)) L none = never-finite _ (sym (ap (λ x. x.limits.j_max) is) ∙ none) L.0
