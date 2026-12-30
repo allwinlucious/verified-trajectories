@@ -213,8 +213,8 @@ pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need:
                 let mix = max(min(b / (a + b), 1.0), 0.0);
                 let off = |x: f64, y: f64| (mix * x - (1.0 - mix) * y).abs() - 1e-15 * (x.abs() + y.abs());
                 if (mix >= 0.0) & (off(v, w) <= most) & (off(a, b) <= far) {
-                    let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
-                    if strays_closely(s, &t, time, span, &q) == 0 {
+                    let q = Move { time, cap, mix, low, high, kinds: 0 };
+                    if strays_closely(s, &t, time, span, &q, 0.0) == 0 {
                         return Some(q);
                     }
                 }
@@ -223,8 +223,8 @@ pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need:
             for (down, fit, row, off) in [(false, fits, high, a), (true, down_fits, low, b)] {
                 if fit & (off.abs() <= twice) {
                     let cap = max(max(row.p, row.z), max(s.a0.abs(), s.af.abs()));
-                    let q = Move { time, cap, mix: if down { 0.0 } else { 1.0 }, low: row, high: row, apart: 0, kinds: 2 };
-                    if strays_alone(s, &view(s, down), time, span, &q) == 0 {
+                    let q = Move { time, cap, mix: if down { 0.0 } else { 1.0 }, low: row, high: row, kinds: 2 };
+                    if strays_alone(s, &view(s, down), time, span, &q, 0.0) == 0 {
                         return Some(q);
                     }
                 }
@@ -232,60 +232,6 @@ pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need:
         }
     }
     None
-}
-
-/// The mix of the two motions with one peak, between which all others are: next to the shortest time of all, where the speeds of both are the same
-/// but for the errors.
-#[total]
-pub(crate) fn waved(s: &Sums, sides: &Sides, time: f64, span: f64) -> Option<Move>
-    requires { specs.Paced-at s.now time span }
-{
-    let all = two_prod(time, s.jerk);
-    let long = around(s, span);
-    let one = |sign: f64| {
-        let (b, f) = (sign * s.a0, sign * s.af);
-        let p = 0.5 * (span + (b + f));
-        let cap = if sign > 0.0 { sides.rise } else { sides.fall };
-        let (p, h) = if p > cap { (cap, 2.0 * (p - cap)) } else { (p, 0.0) };
-        let (p, h) = held_below(p, h, 2e-15 * long, max(b, f));
-        settle(&Row { p, z: -f, h, k: 0.0, c: 0.0 }, sum_of(all, b, f), long, b, f)
-    };
-    let (high, low) = (one(1.0), one(-1.0));
-    if !(fitting(&high, s.a0, s.af, s.cap) & fitting(&low, -s.a0, -s.af, s.cap)) {
-        return None;
-    }
-    let (a, b) = (run(s, false, &high, all).way.high, run(s, true, &low, all).way.high);
-    let mix = max(min(b / (a + b), 1.0), 0.0);
-    let cap = max(max(s.a0.abs(), s.af.abs()), max(max(high.p.abs(), low.p.abs()), 0.0));
-    let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
-    if (mix >= 0.0) && strays_closely(s, &whole(s, span), time, span, &q) == 0 { Some(q) } else { None }
-}
-
-/// The time with both ramps in full.
-#[total]
-fn sum_of(all: Pair, b: f64, f: f64) -> f64 {
-    together(all, joined(b, -f)).high
-}
-
-/// Whether the joint surely has no motion to its target in the time `span`, by more than rounding: also none to a speed that is allowed.
-#[inline(never)]
-#[total]
-pub fn never(s: &Sums, span: f64) -> bool
-    requires { specs.Held s.now × specs.Amount 210 span }
-{
-    let (may, _) = errors(s, 0.0, span, true);
-    unreached(s, 0.0, span) && unreached(s, 0.9 * may, span) && unreached(s, -0.9 * may, span)
-}
-
-/// The same for a target whose speed is moved by `by`.
-#[total]
-fn unreached(s: &Sums, by: f64, span: f64) -> bool
-    requires { specs.Held s.now × specs.Amount 210 span }
-{
-    match near_to(s, by, 0.0) {
-        Some(near) => gentle(&whole(&near, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0,
-        None => false,
-    }
 }
 
 /// A motion of the joint in this time, without a list of its arrivals.

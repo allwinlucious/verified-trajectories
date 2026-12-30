@@ -1,0 +1,423 @@
+-- The contract of `together` refuses the answer of `capped` in src/wrong.rt, a slower motion for joints without a speed limit. Two joints go from 0 to
+-- 1 m at 1 m/s² or less. They can arrive after 2 s, so 4 s or more is no answer.
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.fast.specs.Clause use Close, Counts, later, table
+from Rattle.fast.specs.Group use Binary64, even, Is-time, lift-jerk, Widened
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use profileIn
+from Rattle.fast.specs.Paced use Jerky, Kind, Last-until, Leaning, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, Raised-joint, Smooth, Uneven
+from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
+from Rattle.fast.types use mixed-Either, pace-Pace, one_check-Limits, one_check-State, plain-Joint
+from Rattle.group_motion.specs use Together, Together-as
+from Rattle.group_motion.specs.Seen use asking, Beats, Evens, lag, ramps, Wait-in, Sees, Solved, Unsolved
+from Rattle.group_motion.specs.Steady use Frozen-at, inert
+from Rattle.group_motion.types use Fastest, group-Plan
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Facts use leb_yes
+from Rattle.motion.specs.Lemmas.Rounding use cancel
+from Rattle.motion.specs.Lemmas.Words use either, high, mono, value-of_bits, value-to_bits
+from Rattle.motion.specs.Lemmas.Caps use lift-least
+from Rattle.motion.specs.Seen use Holding, Reads, Unit, Way, Worded
+from Rattle.motion.types use input-Input, Position
+from Rattle.pairs.specs use exact, Pair, part, size
+from RattleFloats.Ieee use binary64, fits, Float, inf
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_nonneg, rat_reflects, ≤_refl, ≤_trans
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Solve.Real use of_≡, to_≡, ℝ_algebra
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Lift, List, None, Ok, Option, Some, [], cond, eqb, false, length, true, inl, inr, ℕ, ◌%◌, ◌*◌, ◌-◌ as ◌∸◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use computes, max, nat, neg, ℚ, 𝟘, leb, ◌/◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.RatLaws use mul-inv, nat_mono, ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The request
+
+abbrev pub ask : input-Input
+ask = record {
+  control = Position;
+  current = record { p = from_bits 0; v = from_bits 0; a = from_bits 0 };
+  target = record { p = from_bits 4607182418800017408; v = from_bits 0; a = from_bits 0 };
+  limits = record { v_max = from_bits 9218868437227405312; a_max = from_bits 4607182418800017408; j_max = from_bits 9218868437227405312; v_min = from_bits 0; a_min = from_bits 0 };
+}
+
+abbrev pub at-once : Pair
+at-once = (from_bits 0, from_bits 0)
+
+-- ---- A motion of the time t over the way d, slower than its limits
+
+zero-real : real 𝟘 ≡ C.𝟘
+zero-real = to_≡ (RL.lin tt (reify RL.atom) unfold RL.follows in tt)
+
+-- Limits that are not used up may be larger.
+steeper : (d b c n a j j' t : ℝ) → C.◌≤◌ j j' → ChangesIn d b c n a j t → ChangesIn d b c n a j' t
+steeper d b c n a j j' t more (f, v, t0, start, finish, end, path) =
+    (f, v, t0, start, finish, end, λ x y lx xy yh. let s = path x y lx xy yh in
+      (s.0, s.1, RL.lin (RL.◌&◌ s.2 (RL.◌✕◌ more xy)) (reify RL.atom) unfold RL.follows in tt, RL.lin (RL.◌&◌ s.3 (RL.◌✕◌ more xy)) (reify RL.atom) unfold RL.follows in tt, s.4))
+
+ends : (s t d h : ℝ) → h ≡ C.◌*◌ (real (1 // 2)) t → C.◌*◌ s (C.◌*◌ t t) ≡ C.◌*◌ (real (nat 4)) d
+    → C.◌+◌ d C.𝟘 ≡ C.◌+◌ (C.◌*◌ (real 𝟘) t) (C.◌*◌ (C.◌*◌ C.½ s) (C.◌-◌ (C.◌-◌ (C.◌*◌ t t) (C.◌*◌ (C.◌-◌ t h) (C.◌-◌ t h))) (C.◌*◌ (C.◌-◌ t h) (C.◌-◌ t h))))
+ends s t d h h-is whole = subst (λ h. C.◌+◌ d C.𝟘 ≡ C.◌+◌ (C.◌*◌ (real 𝟘) t) (C.◌*◌ (C.◌*◌ C.½ s) (C.◌-◌ (C.◌-◌ (C.◌*◌ t t) (C.◌*◌ (C.◌-◌ t h) (C.◌-◌ t h))) (C.◌*◌ (C.◌-◌ t h) (C.◌-◌ t h)))))
+    (sym h-is) (to_≡ (RL.lin (of_≡ whole) (reify RL.atom) unfold RL.follows in tt))
+
+mod _ (d t a up down : ℚ) (d0 : 𝟘 ≼ d) (t0 : 𝟘 ≺ t) (fits-a : nat 4 ⊠ d ≼ a ⊠ (t ⊠ t)) (fits-up : nat 2 ⊠ d ≼ up ⊠ t) (down0 : 𝟘 ≼ down) where
+  square : 𝟘 ≺ t ⊠ t
+  square = lin (t0 ✕ t0) (reify atom) unfold follows in tt
+
+  -- The acceleration that needs all of the time.
+  slope : ℚ
+  slope = (nat 4 ⊠ d) / (t ⊠ t)
+
+  whole : slope ⊠ (t ⊠ t) ≡ nat 4 ⊠ d
+  unfolding slope
+  whole = lin (multiple (nat 4 ⊠ d) (mul-inv (t ⊠ t) (λ none. absurd (lin (square & none) (reify atom) unfold follows in tt)))) (reify atom) unfold follows in tt
+
+  slope0 : 𝟘 ≼ slope
+  slope0 = cancel 𝟘 slope (t ⊠ t) square (lin (whole & d0) (reify atom) unfold follows in tt)
+
+  slope-low : slope ≼ a
+  slope-low = cancel slope a (t ⊠ t) square (lin (whole & fits-a) (reify atom) unfold follows in tt)
+
+  peak-low : (1 // 2) ⊠ (slope ⊠ t) ≼ up
+  peak-low = cancel ((1 // 2) ⊠ (slope ⊠ t)) up t t0 (lin (whole & fits-up) (reify atom) unfold follows in tt)
+
+  abbrev half : ℝ
+  half = real ((1 // 2) ⊠ t)
+
+  half-is : half ≡ C.◌*◌ (real (1 // 2)) (real t)
+  half-is = rat-mul (1 // 2) t
+
+  peak-real : C.◌≤◌ (C.◌*◌ (real (1 // 2)) (C.◌*◌ (real slope) (real t))) (real up)
+  peak-real = RL.lin (RL.◌&◌ (rat_mono _ _ peak-low) (RL.◌&◌ (of_≡ (rat-mul (1 // 2) (slope ⊠ t))) (RL.multiple (real (1 // 2)) (of_≡ (rat-mul slope t))))) (reify RL.atom) unfold RL.follows in tt
+
+  whole-real : C.◌*◌ (real slope) (C.◌*◌ (real t) (real t)) ≡ C.◌*◌ (real (nat 4)) (real d)
+  whole-real = to_≡ (RL.lin (RL.◌&◌ (of_≡ (sym (rat-mul slope (t ⊠ t)) ∙ ap real whole ∙ rat-mul (nat 4) d)) (RL.multiple (real slope) (of_≡ (rat-mul t t)))) (reify RL.atom) unfold RL.follows in tt)
+
+  path : ChangesIn (C.◌+◌ (real d) C.𝟘) (real 𝟘) (real 𝟘) (real down) (real up) (real a) (real t)
+  path =
+      let time = rat_mono 𝟘 t (lin t0 (reify atom) unfold follows in tt) in
+      let h = of_≡ half-is in
+      let low = rat_mono 𝟘 down down0 in
+      steeper _ _ _ _ _ (real slope) (real a) (real t) (rat_mono _ _ slope-low)
+        (profileIn (C.◌+◌ (real d) C.𝟘) (real 𝟘) (real 𝟘) (real down) (real up) (real slope) (real t) half half
+          (RL.lin (rat_mono _ _ slope0) (reify RL.atom) unfold RL.follows in tt)
+          (RL.lin low (reify RL.atom) unfold RL.follows in tt) (RL.lin low (reify RL.atom) unfold RL.follows in tt)
+          (RL.lin (RL.◌&◌ peak-real (RL.multiple (real slope) h)) (reify RL.atom) unfold RL.follows in tt)
+          (RL.lin (RL.◌&◌ h time) (reify RL.atom) unfold RL.follows in tt)
+          (≤_refl half)
+          (RL.lin (RL.◌&◌ h time) (reify RL.atom) unfold RL.follows in tt)
+          (to_≡ (RL.lin (RL.multiple (real slope) h) (reify RL.atom) unfold RL.follows in tt))
+          (ends (real slope) (real t) (real d) half half-is whole-real))
+
+-- ---- What a planned joint reaches in that time
+
+still-row : (t : ℚ) → 𝟘 ≼ t → C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size 𝟘) (size 𝟘)))) (real t))
+still-row t t0 =
+    let none = rat_nonneg ((3 // 4) ⊠ part 53) (unfold computes in tt) in
+    let row = rat_nonneg (nat 8 ⊠ max (size 𝟘) (size 𝟘)) (unfold computes in tt) in
+    let low = RL.lin (RL.◌✕◌ (RL.◌✕◌ none row) (rat_nonneg t t0)) (reify RL.atom) unfold RL.follows in tt in
+    O.max-≤ ℝ_algebra C.𝟘 (C.neg C.𝟘) _ low (RL.lin low (reify RL.atom) unfold RL.follows in tt)
+
+-- The larger limit of a request is that of its joint, for a joint that starts at rest.
+counted : (x v c : ℚ) → x ≡ 𝟘 → 𝟘 ≼ v → Counts x v c → c ≡ v
+counted x v c none v0 it = elim it [ inl (_, is) ↦ is | inr ((over, _), _) ↦ absurd (lin (over & none & v0) (reify atom) unfold follows in tt) ]
+
+size-none : (x : ℚ) → x ≡ 𝟘 → size x ≡ 𝟘
+size-none x is = ap (λ x. size x) is ∙ (unfold computes in refl)
+
+plain : (x : ℚ) → 𝟘 ≼ x → size x ≡ x
+plain = O.abs_of_nonneg ℚ_algebra
+
+limit0 : (x : ℚ) → 4722366482869645 // 4722366482869645213696 ≼ x → 𝟘 ≼ x
+limit0 x low = lin (low & (let some : 𝟘 ≼ 4722366482869645 // 4722366482869645213696 = unfold computes in tt in some)) (reify atom) unfold follows in tt
+
+reach : (q : Kind) (x : plain-Joint) (t : ℚ) → Mixed-Wants x q → x.limits.j_max ≡ inf false → val x.current.v ≡ 𝟘 → val x.target.v ≡ 𝟘 → nat 1 ≼ val x.limits.a_max
+    → (let d = val x.target.p ⊟ val x.current.p in (𝟘 ≼ d) × (nat 4 ⊠ d ≼ t ⊠ t) × (nat 2 ⊠ d ≼ val x.limits.v_max ⊠ t)) → 𝟘 ≺ t → Mixed-Reaches table (real t) q
+reach (Jerky q) x t (jerk, _, _) none _ _ _ _ _ = absurd (jerk none)
+reach (Uneven q l) x t (jerk, _, _, _, _) none _ _ _ _ _ = absurd (jerk none)
+reach (Smooth q) x t (_, (_, _, asks), _) none u0 w0 a1 (d0, square, top) t0 =
+    let (_, ((_, low, _), _, _), _, _, (d-is, u-is, w-is, a-is), v) = asks in
+    let v0 = limit0 (val x.limits.v_max) low in
+    let v-is : q.v ≡ val x.limits.v_max = counted (size q.u) (val x.limits.v_max) q.v (size-none q.u (u-is ∙ u0)) v0 v in
+    let t2 : 𝟘 ≼ t ⊠ t = lin (t0 ✕ t0) (reify atom) unfold follows in tt in
+    let less : 𝟘 ≼ q.a ⊟ nat 1 = lin (a-is & a1) (reify atom) unfold follows in tt in
+    (C.𝟘,
+     subst (λ u. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real u) (real q.w) (real q.v) (real q.v) (real q.a) (real t)) (sym (u-is ∙ u0))
+       (subst (λ w. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real 𝟘) (real w) (real q.v) (real q.v) (real q.a) (real t)) (sym (w-is ∙ w0))
+         (path q.d t q.a q.v q.v (lin (d-is & d0) (reify atom) unfold follows in tt) t0 (lin (d-is & square & less ✕ t2) (reify atom) unfold follows in tt) (lin (d-is & top & multiple t v-is) (reify atom) unfold follows in tt) (lin (v-is & v0) (reify atom) unfold follows in tt))),
+     inl (subst (λ u. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size u) (size q.w)))) (real t))) (sym (u-is ∙ u0))
+       (subst (λ w. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size 𝟘) (size w)))) (real t))) (sym (w-is ∙ w0)) (still-row t (lin t0 (reify atom) unfold follows in tt)))))
+reach (Leaning q) x t (_, _, _, asks, _, _) none u0 w0 a1 (d0, square, top) t0 =
+    let (_, ((_, low, _), _, _, _), _, a-is, (d-is, u-is, w-is), (down, _, w-low, down-is), _, up) = asks in
+    let v0 = limit0 (val x.limits.v_max) low in
+    let v-is : q.up ≡ val x.limits.v_max = counted q.u (val x.limits.v_max) q.up (u-is ∙ u0) v0 up in
+    let down0 : 𝟘 ≼ down = lin (w-low & w-is & w0) (reify atom) unfold follows in tt in
+    let n-is : q.down ≡ down = counted (neg q.u) down q.down (lin (u-is & u0) (reify atom) unfold follows in tt) down0 down-is in
+    let t2 : 𝟘 ≼ t ⊠ t = lin (t0 ✕ t0) (reify atom) unfold follows in tt in
+    let less : 𝟘 ≼ q.rise ⊟ nat 1 = lin (a-is & a1) (reify atom) unfold follows in tt in
+    (C.𝟘,
+     subst (λ u. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real u) (real q.w) (real q.down) (real q.up) (real q.rise) (real t)) (sym (u-is ∙ u0))
+       (subst (λ w. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real 𝟘) (real w) (real q.down) (real q.up) (real q.rise) (real t)) (sym (w-is ∙ w0))
+         (path q.d t q.rise q.up q.down (lin (d-is & d0) (reify atom) unfold follows in tt) t0 (lin (d-is & square & less ✕ t2) (reify atom) unfold follows in tt) (lin (d-is & top & multiple t v-is) (reify atom) unfold follows in tt) (lin (n-is & down0) (reify atom) unfold follows in tt))),
+     inl (subst (λ u. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size u) (size q.w)))) (real t))) (sym (u-is ∙ u0))
+       (subst (λ w. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size 𝟘) (size w)))) (real t))) (sym (w-is ∙ w0)) (still-row t (lin t0 (reify atom) unfold follows in tt)))))
+
+-- ---- The times
+
+-- 3 s in units: a float, and the one before it, as words.
+abbrev Three : ℕ → Type 0
+Three p =
+    (n m : ℕ) × (m ≡ n + 1) × (m < 2 ^ 63)
+    × (T (fits binary64 (from_bits m)) × IsFinite (from_bits m) × (val (from_bits m) ≡ nat 3 ⊠ nat p))
+    × (T (fits binary64 (from_bits n)) × IsFinite (from_bits n) × ((29 // 10) ⊠ nat p ≼ val (from_bits n)) × (val (from_bits n) ⊞ part 100 ≼ nat 3 ⊠ nat p))
+    × ((value m ≡ val (from_bits m)) × (value n ≡ val (from_bits n)))
+
+worded : (n : ℕ) → n < 2 ^ 63 → IsFinite (from_bits n) → value n ≡ val (from_bits n)
+worded n less fin = sym (value-of_bits n (omega only (less)) fin)
+
+threes : (n m p : ℕ) → m ≡ n + 1 → m < 2 ^ 63 → IsFinite (from_bits m) → val (from_bits m) ≼ nat 3 ⊠ nat p → nat 3 ⊠ nat p ≼ val (from_bits m) → IsFinite (from_bits n) → (29 // 10) ⊠ nat p ≼ val (from_bits n)
+    → val (from_bits n) ⊞ part 100 ≼ nat 3 ⊠ nat p → Three p
+threes n m p next less M most least N low under =
+    (n, m, next, less, (of_bits-fits binary64 m, M, ≤_antisymm _ _ most least), (of_bits-fits binary64 n, N, low, under), (worded m less M, worded n (omega only (next, less)) N))
+
+three-1 : Three 1
+three-1 = threes 4613937818241073151 4613937818241073152 1 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-2 : Three 2
+three-2 = threes 4618441417868443647 4618441417868443648 2 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-4 : Three 4
+three-4 = threes 4622945017495814143 4622945017495814144 4 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-8 : Three 8
+three-8 = threes 4627448617123184639 4627448617123184640 8 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-16 : Three 16
+three-16 = threes 4631952216750555135 4631952216750555136 16 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-32 : Three 32
+three-32 = threes 4636455816377925631 4636455816377925632 32 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-64 : Three 64
+three-64 = threes 4640959416005296127 4640959416005296128 64 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-128 : Three 128
+three-128 = threes 4645463015632666623 4645463015632666624 128 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-256 : Three 256
+three-256 = threes 4649966615260037119 4649966615260037120 256 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-512 : Three 512
+three-512 = threes 4654470214887407615 4654470214887407616 512 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three-1024 : Three 1024
+three-1024 = threes 4658973814514778111 4658973814514778112 1024 refl omega tt (unfold val computes in tt) (unfold val computes in tt) tt (unfold val computes in tt) (unfold val computes in tt)
+
+three : (k : ℕ) → k ≤ 10 → Three (2 ^ k)
+three zero _ = subst Three (let same : 1 ≡ 2 ^ zero = omega in same) three-1
+three (suc zero) _ = subst Three (let same : 2 ≡ 2 ^ (suc zero) = omega in same) three-2
+three (suc (suc zero)) _ = subst Three (let same : 4 ≡ 2 ^ (suc (suc zero)) = omega in same) three-4
+three (suc (suc (suc zero))) _ = subst Three (let same : 8 ≡ 2 ^ (suc (suc (suc zero))) = omega in same) three-8
+three (suc (suc (suc (suc zero)))) _ = subst Three (let same : 16 ≡ 2 ^ (suc (suc (suc (suc zero)))) = omega in same) three-16
+three (suc (suc (suc (suc (suc zero))))) _ = subst Three (let same : 32 ≡ 2 ^ (suc (suc (suc (suc (suc zero))))) = omega in same) three-32
+three (suc (suc (suc (suc (suc (suc zero)))))) _ = subst Three (let same : 64 ≡ 2 ^ (suc (suc (suc (suc (suc (suc zero)))))) = omega in same) three-64
+three (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = subst Three (let same : 128 ≡ 2 ^ (suc (suc (suc (suc (suc (suc (suc zero))))))) = omega in same) three-128
+three (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = subst Three (let same : 256 ≡ 2 ^ (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) = omega in same) three-256
+three (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = subst Three (let same : 512 ≡ 2 ^ (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) = omega in same) three-512
+three (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = subst Three (let same : 1024 ≡ 2 ^ (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) = omega in same) three-1024
+three (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc m))))))))))) few = absurd (omega only (few))
+
+-- The unit is no more than a second, and four seconds in units are no more than 7000.
+powers : (k : ℕ) → 1 ≤ 2 ^ k
+powers zero = omega
+powers (suc k) = let more = powers k in omega only (more)
+
+big : (k : ℕ) → 10 < k → 2048 ≤ 2 ^ k
+big k many = let more = powers (k ∸ 11) in subst (λ k. 2048 ≤ 2 ^ k) (let same : 11 + (k ∸ 11) ≡ k = omega in same) (let split : 2 ^ (11 + (k ∸ 11)) ≡ 2048 * 2 ^ (k ∸ 11) = grind in omega only (more, split))
+
+units : (u r : ℚ) → Unit u r → u ≼ 1 // 1 → nat 4 ⊠ r ≼ nat 7000 → (k : ℕ) × (k ≤ 10) × (r ≡ nat (2 ^ k))
+units u r (one, (k, inr r-is)) _ long = elim (either k 10) [
+    | inl few ↦ (k, few, r-is)
+    | inr many ↦ absurd (lin (long & r-is & nat_mono 2048 (2 ^ k) (big k many)) (reify atom) unfold follows in tt)
+  ]
+units u r (one, (zero, inl u-is)) _ _ = (0, omega, lin (one & multiple r u-is) (reify atom) unfold follows in tt)
+units u r (one, (suc k, inl u-is)) small _ = absurd (lin (small & u-is & nat_mono 2 (2 ^ suc k) (let more = powers k in omega only (more))) (reify atom) unfold follows in tt)
+
+-- ---- What the planner is asked
+
+three-is : val (from_bits 4613937818241073152) ≡ nat 3
+three-is = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+zero-is : val (from_bits 0) ≡ 𝟘
+zero-is = unfold val computes in refl
+
+one-is : val (from_bits 4607182418800017408) ≡ nat 1
+one-is = unfold val computes in refl
+
+-- The request as the planner sees it, with all that `reach` needs.
+abbrev Good : plain-Joint → (r t : ℚ) → Type 0
+Good x r t =
+    (x.limits.j_max ≡ inf false) × (val x.current.v ≡ 𝟘) × (val x.target.v ≡ 𝟘) × (nat 1 ≼ val x.limits.a_max)
+    × (let d = val x.target.p ⊟ val x.current.p in (𝟘 ≼ d) × (d ≼ (1025 // 1024) ⊠ (r ⊠ r))) × ((1 // 2) ⊠ t ≼ val x.limits.v_max)
+
+still : (r : ℚ) (y : Float) → Reads (r ⊠ nat 1 ⊠ val (from_bits 0)) y → val y ≡ 𝟘
+still r y it = elim it.1 [ inl is ↦ is ∙ lin (multiple (r ⊠ nat 1) zero-is) (reify atom) unfold follows in tt | inr (_, is) ↦ is ]
+
+way-near : (r X Y d : ℚ) → nat 1 ≼ r → X ≡ 𝟘 → Y ≡ r ⊠ r → Way X Y d → (𝟘 ≼ d) × (d ≼ (1025 // 1024) ⊠ (r ⊠ r))
+way-near r X Y d r1 X-is Y-is way =
+    let some : 𝟘 ≼ r ⊟ nat 1 = lin r1 (reify atom) unfold follows in tt in
+    let r2 : nat 1 ≼ r ⊠ r = lin (some ✕ some & r1) (reify atom) unfold follows in tt in
+    let long : size (Y ⊟ X) ≡ r ⊠ r = ap (λ x. size x) (let e : Y ⊟ X ≡ r ⊠ r = lin (X-is & Y-is) (reify atom) unfold follows in tt in e) ∙ plain (r ⊠ r) (lin r2 (reify atom) unfold follows in tt) in
+    let long1 : cond (leb 𝟘 (Y ⊟ X)) (Y ⊟ X) (neg (Y ⊟ X)) ≡ r ⊠ r = ap (λ b. cond b (Y ⊟ X) (neg (Y ⊟ X))) (leb_yes 𝟘 (Y ⊟ X) (lin (X-is & Y-is & r2) (reify atom) unfold follows in tt)) ∙ lin (X-is & Y-is) (reify atom) unfold follows in tt in
+    elim way [
+      | inl is ↦ (lin (is & X-is & Y-is & r2) (reify atom) unfold follows in tt, lin (is & X-is & Y-is & r2) (reify atom) unfold follows in tt)
+      | inr (inl (_, (over, under))) ↦ (lin (over & under & long1 & X-is & Y-is & r2) (reify atom) unfold follows in tt, lin (over & under & long1 & X-is & Y-is & r2) (reify atom) unfold follows in tt)
+      | inr (inr (small, _)) ↦ absurd (lin (small & long & r2 & (let c : 1000001 // (10 ^ 66) ≼ nat 1 = unfold computes in tt in c)) (reify atom) unfold follows in tt)
+    ]
+
+good : (x : plain-Joint) (r t : ℚ) → nat 1 ≼ r → Sees true ask r t x → Good x r t
+good x r t r1 (_, _, (l, held, ((_, way, v0, e0, a0), (lj, _, _, la, stands)))) =
+    let u0 = still r x.current.v v0 in
+    let w0 = still r x.target.v e0 in
+    let near = way-near r _ _ _ r1 (lin (multiple (r ⊠ r ⊠ nat 1) zero-is) (reify atom) unfold follows in tt) (lin (multiple (r ⊠ r ⊠ nat 1) one-is) (reify atom) unfold follows in tt) way in
+    let top : (1 // 2) ⊠ t ≼ val l.v_max = elim stands [
+        | inl (fin, _) ↦ absurd fin
+        | inr (free, _) ↦ let (g, g-is, most) = free refl in
+            lin (most & size-none _ u0 & size-none _ w0 & multiple t (g-is ∙ one-is)) (reify atom) unfold follows in tt
+      ] in
+    elim held [
+      | inl is ↦ (ap (λ m. m.j_max) is ∙ lj, u0, w0, lin (ap (λ m. val m.a_max) is & la & one-is) (reify atom) unfold follows in tt, near, lin (ap (λ m. val m.v_max) is & top) (reify atom) unfold follows in tt)
+      | inr (_, (v-low, _), (a-low, _), j-is, _, _) ↦ (j-is ∙ lj, u0, w0, lin (a-low & la & one-is) (reify atom) unfold follows in tt, near, lin (v-low & top) (reify atom) unfold follows in tt)
+    ]
+
+-- A raise of the limits takes nothing from that.
+raised-good : (x y : plain-Joint) (r t : ℚ) → Worded x.limits → (y ≡ x) ⊎ Raised-joint x y → Good x r t → Good y r t
+raised-good x y r t worded beside g = elim beside [
+    | inl is ↦ subst (λ x. Good x r t) (sym is) g
+    | inr (inl (inl (wider, _))) ↦ lifted-good (even x) worded wider g
+    | inr (inl (inr (wider, _, _))) ↦ lifted-good x worded wider g
+    | inr (inr (_, is)) ↦ subst (λ x. Good x r t) (sym is) g
+  ]
+  where
+    lifted-good : (x : plain-Joint) → Worded x.limits → Widened x y → Good x r t → Good y r t
+    lifted-good x worded (inr (_, is)) g = subst (λ x. Good x r t) (sym is) g
+    lifted-good x worded (inl (_, ((V, A, _), _), is)) (j-is, u0, w0, a1, near, top) =
+        subst (λ x. Good x r t) (sym is)
+          (ap lift-jerk j-is, u0, w0, lin (a1 & lift-least x.limits.a_max worded.1 A) (reify atom) unfold follows in tt, near, lin (top & lift-least x.limits.v_max worded.0 V) (reify atom) unfold follows in tt)
+
+-- What is left of 3 s after a wait that is as good as none.
+left : (p : ℕ) → 1 ≤ p → p ≤ 1024 → (th : Three p) (w : Pair) → Wait-in (nat p) at-once w
+    → (d : Float) × Last-until (val (from_bits (th.1)) ⊟ exact w) d × ((29 // 10) ⊠ nat p ≼ val d)
+left p p1 p2 (n, m, next, less, (Mf, M, m-is), (Nf, N, low, under), (vm, vn)) w (above, below) =
+    let none : exact at-once ≡ 𝟘 = lin zero-is (reify atom) unfold follows in tt in
+    let few = nat_mono p 1024 p2 in
+    let one = nat_mono 1 p p1 in
+    let lag0 : 𝟘 ≼ lag = unfold computes in tt in
+    let small : nat 1024 ⊠ lag ≼ part 100 = unfold computes in tt in
+    let few0 : 𝟘 ≼ nat 1024 ⊟ nat p = lin few (reify atom) unfold follows in tt in
+    let w0 : 𝟘 ≼ exact w = lin (above & multiple (nat p) none) (reify atom) unfold follows in tt in
+    let w1 : exact w ≼ nat p ⊠ lag = lin (below & multiple (nat p) none) (reify atom) unfold follows in tt in
+    elim (≤_dec (exact w) 𝟘) [
+      | inl no-wait ↦ (from_bits m, ((M, Mf), lin (m-is & one) (reify atom) unfold follows in tt, lin no-wait (reify atom) unfold follows in tt, λ y _ it. lin (it & w0) (reify atom) unfold follows in tt), lin (m-is & one) (reify atom) unfold follows in tt)
+      | inr some ↦ (from_bits n, ((N, Nf), lin (low & one) (reify atom) unfold follows in tt, lin (under & m-is & w1 & few0 ✕ lag0 & small) (reify atom) unfold follows in tt, λ y Y it. before y Y (lin (it & some) (reify atom) unfold follows in tt)), low)
+    ]
+  where
+    before : (y : Float) → Binary64 y → val y ≺ val (from_bits m) → val y ≼ val (from_bits n)
+    before y (Y, Yf) early =
+        let is = value-to_bits y Y Yf in
+        elim (either (2 ^ 63) (to_bits y)) [
+          | inl down ↦ lin (is & high (to_bits y) down & low & nat_mono 1 p p1) (reify atom) unfold follows in tt
+          | inr up ↦ elim (either (to_bits y) n) [
+              | inl no-more ↦ lin (is & mono (to_bits y) n no-more (omega only (next, less)) & vn) (reify atom) unfold follows in tt
+              | inr more ↦ absurd (lin (is & mono m (to_bits y) (omega only (next, more)) up & vm & early) (reify atom) unfold follows in tt)
+            ]
+        ]
+
+-- ---- The two joints
+
+abbrev is : List input-Input
+is = ask ∷ ask ∷ []
+
+abbrev ws : List Pair
+ws = at-once ∷ at-once ∷ []
+
+two : {A : Type 0} (x : A) (n : ℕ) (a : A) → get_elem? (x ∷ x ∷ []) n ≡ Some a → a ≡ x
+two x zero a at = sym (some-injective _ _ at)
+two x (suc zero) a at = sym (some-injective _ _ at)
+two x (suc (suc n)) a at = absurd (grind_qf only (at))
+
+pub slower-refused : (plan : group-Plan) → nat 4 ≼ value plan.duration → ¬ (Together (ask ∷ ask ∷ []) (at-once ∷ at-once ∷ []) Fastest (Ok plan))
+slower-refused plan four (raised, (_, _, _, _, (u, r, found, (unit, u1), _, solved))) =
+    let (whole, beat, xs, ws', T, c, beats, asks, _, (_, _, _, (T_, T0, T1), _, _), soonest, worded, spoken) = solved in
+    let r0 : 𝟘 ≼ r = one-more u r unit in
+    let four0 : 𝟘 ≼ value plan.duration ⊟ nat 4 = lin four (reify atom) unfold follows in tt in
+    let told : value plan.duration ≡ u ⊠ val T = elim spoken [
+        | inl is ↦ is
+        | inr (tiny, _) ↦ absurd (lin (four & tiny & (let c : part 1022 ≼ nat 1 = unfold computes in tt in c)) (reify atom) unfold follows in tt)
+      ] in
+    let long : nat 4 ⊠ r ≼ val T = lin (four0 ✕ r0 & multiple r told & multiple (val T) unit.0) (reify atom) unfold follows in tt in
+    let (k, few, r-is) = units u r unit u1 (lin (long & T1) (reify atom) unfold follows in tt) in
+    let p = 2 ^ k in
+    let p1 = powers k in
+    let p2 : p ≤ 1024 = small k few in
+    let one = nat_mono 1 p p1 in
+    let r1 : nat 1 ≼ r = lin (r-is & one) (reify atom) unfold follows in tt in
+    let th = three k few in
+    let (n, m, _, _, (Mf, M, m-is), _, _) = th in
+    let S = from_bits m in
+    let time : Is-time S = (M, lin (m-is & one) (reify atom) unfold follows in tt, lin (m-is & long & r-is & T1 & one) (reify atom) unfold follows in tt) in
+    let on : On-pace beat 0 S = pace-on beats r1 S (M, Mf) (lin (m-is & r-is) (reify atom) unfold follows in tt) in
+    let (q, wants, last-one) = soonest in
+    let all : (i : ℕ) → i < length xs → whole i ≡ true → (d : Float) × Lift {0, 1} (Left-for ws' i S d) × Mixed-Reaches table (real (val d)) (q i) = λ i below full.
+        let (a, at-a) = has_some (asking is ws) i (subst (λ n. i < n) asks.0 below) in
+        let (x, at-x) = has_some xs i below in
+        let (w, at-w) = has_some ws' i (subst (λ n. i < n) (asks.0 ∙ sym asks.1) below) in
+        let (sees, wait) = asks.2 i a x w at-a at-x at-w in
+        let a-is = two (ask, at-once) i a at-a in
+        let (y, beside, asked) = wants i x at-x in
+        let g = raised-good x y r (val T) (worded i x at-x) beside (good x r (val T) r1 (subst (λ a. Sees true a.0 r (val T) x) a-is (subst (λ b. Sees b a.0 r (val T) x) full sees))) in
+        let (j-is, u0, w0, a1, (d0, d1), top) = g in
+        let (d, until, enough) = left p p1 p2 th w (subst (λ r. Wait-in r at-once w) r-is (subst (λ a. Wait-in r a.1 w) a-is wait)) in
+        let e : (29 // 10) ⊠ r ≼ val d = lin (enough & r-is) (reify atom) unfold follows in tt in
+        let e0 : 𝟘 ≼ val d ⊟ (29 // 10) ⊠ r = lin e (reify atom) unfold follows in tt in
+        let v0 : 𝟘 ≼ val y.limits.v_max ⊟ nat 2 ⊠ r = lin (top & long) (reify atom) unfold follows in tt in
+        let d-pos : 𝟘 ≺ val d = lin (e & r1) (reify atom) unfold follows in tt in
+        (d, record { lower = (w, at-w, until) }, reach (q i) y (val d) asked j-is u0 w0 a1
+          (d0, lin (d1 & e0 ✕ e0 & e0 ✕ r0 & r0 ✕ r0) (reify atom) unfold follows in tt, lin (d1 & v0 ✕ e0 & v0 ✕ r0 & e0 ✕ r0 & r0 ✕ r0) (reify atom) unfold follows in tt) d-pos) in
+    let end = last-one S 0 time on all in
+    absurd (lin (rat_reflects (val T) (val S ⊞ part 38 ⊠ val S ⊞ part 40) (RL.lin (RL.◌&◌ end (RL.◌&◌ (of_≡ (rat-add (val S ⊞ part 38 ⊠ val S) (part 40))) (RL.◌&◌ (of_≡ (rat-add (val S) (part 38 ⊠ val S))) (of_≡ (rat-mul (part 38) (val S)))))) (reify RL.atom) unfold RL.follows in tt) & long & m-is & r-is & r1) (reify atom) unfold follows in tt)
+  where
+    one-more : (u r : ℚ) → Unit u r → 𝟘 ≼ r
+    one-more u r (one, (k, inl u-is)) = cancel 𝟘 r u (lin (u-is & nat_mono 1 (2 ^ k) (powers k)) (reify atom) unfold follows in tt) (lin one (reify atom) unfold follows in tt)
+    one-more u r (one, (k, inr r-is)) = lin (r-is & nat_mono 1 (2 ^ k) (powers k)) (reify atom) unfold follows in tt
+    small : (k : ℕ) → k ≤ 10 → 2 ^ k ≤ 1024
+    small k few = 
+        let more = powers (10 ∸ k) in
+        let split : 2 ^ (k + (10 ∸ k)) ≡ 2 ^ k * 2 ^ (10 ∸ k) = grind in
+        let same : 2 ^ (k + (10 ∸ k)) ≡ 1024 = ap (λ n. 2 ^ n) (let e : k + (10 ∸ k) ≡ 10 = omega in e) in
+        over (2 ^ k) (2 ^ (10 ∸ k)) more (sym split ∙ same)
+      where
+        over : (a b : ℕ) → 1 ≤ b → a * b ≡ 1024 → a ≤ 1024
+        over a zero none _ = absurd (omega only (none))
+        over a (suc b) _ is = let e : a * suc b ≡ a * b + a = grind in omega only (e, is)
+    moving : (n : ℕ) (i : input-Input) → Frozen-at is n i → ⊥
+    moving n i (at, stops) = absurd (false≢true (subst (λ i. inert i ≡ true) (two ask n i at) stops))
+    pace-on : {beat : pace-Pace} {r : ℚ} → Beats is ws Fastest r beat → nat 1 ≼ r → (S : Float) → Binary64 S → val S ≡ nat 3 ⊠ r → On-pace beat 0 S
+    pace-on (inl (t, (n, _, (i, frozen, _)), _, _)) r1 S B S-is = absurd (moving n i frozen)
+    pace-on (inr it) r1 S B S-is =
+        let (cycle, least) = it.lower in
+        inl (lin cycle (reify atom) unfold follows in tt, refl, B, elim least [
+          | inl low ↦ lin (low & S-is & r1 & (let c : 1 // (2 ^ 91) ≼ nat 1 = unfold computes in tt in c)) (reify atom) unfold follows in tt
+          | inr free ↦ lin (free 4613937818241073152 0 omega refl (λ n i w at _ _ even. absurd (false≢true (subst (λ i. ramps i ≡ true) (two ask n i at) even))) (inr (inl refl)) & value-of_bits 4613937818241073152 omega tt & three-is & S-is & r1) (reify atom) unfold follows in tt
+        ])

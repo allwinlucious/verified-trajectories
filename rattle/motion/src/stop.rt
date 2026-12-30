@@ -3,7 +3,7 @@
 // The protective stop: the fastest change to rest in velocity control. From a state within the limits it stays within all of them.
 
 use ramps::input::finite;
-use ramps::nat::{at_most_counted, decode_counted, minus_counted, plus_counted, D};
+use ramps::nat::{at_most_counted, constant_counted, decode_counted, minus_counted, plus_counted, D};
 
 use crate::braking::braked;
 use crate::extended::{ramp, usual_counted};
@@ -15,16 +15,16 @@ use crate::sides::{even, matches, rate_low, rates_counted, speed_allowed};
 // What a stop ends in.
 const REST: State = State { p: 0.0, v: 0.0, a: 0.0 };
 const SIGN: u64 = 9223372036854775808;
-// The largest number below 1e9.
-const TOP: u64 = 4741671816366391295;
+// 1e9, which no limit reaches.
+const TOP: u64 = 4741671816366391296;
 
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.motion.specs.Sides use even as even_as, Speed-allowed as Speed_allowed };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs.Answer use Planned, Safe };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from Rattle.motion.specs.Braking use Soonest };
-ghost { from Rattle.motion.specs.Stop use Boundless, Freely-soonest as Freely_soonest, Halts, Nearly-soonest as Nearly_soonest, Nearly-stoppable as Nearly_stoppable, Ordinary, Stoppable, Stops, halt as halted, nearby as nearby_as, still, vast as vast_as };
+ghost { from Rattle.motion.specs.Braking use Formed, Least, Served, Settles, Soonest };
+ghost { from Rattle.motion.specs.Stop use Boundless, Freely-soonest as Freely_soonest, Halts, Nearly-soonest as Nearly_soonest, Nearly-stoppable as Nearly_stoppable, Ordinary, Stoppable, Stops, halt as halted, nearby as nearby_as, still, vast as vast_as, Within-vast as Within_vast };
 ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌ };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
@@ -79,20 +79,37 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, work: &mut u64) -> 
     if !speed_allowed(limits) {
         return Err(Error::InvalidInput);
     }
-    if stoppable(state, limits, work) {
-        return braked(state, &REST, limits, false, work);
-    }
-    if boundless(state, limits, work) {
-        let open = vast(limits);
-        if !stoppable(state, &open, work) {
-            return Err(Error::LimitRange);
-        }
-        return braked(state, &REST, &open, true, work);
-    }
-    if let Some(near) = nearby(state, limits, work) {
-        return braked(state, &REST, &near, false, work);
+    if let Some(r) = formed(state, &REST, limits, work) {
+        return r;
     }
     slowed(state, limits, work)
+}
+
+/// The change to the speed of `end`, whose acceleration is 0, by the formula, or None if that does not serve the start under these limits.
+#[total]
+pub(crate) fn formed<level l>(state: &State, end: &State, limits: &Limits, work: &mut u64) -> Option<Result<Trajectory, Error>>
+    where l >= 1, logic l
+    requires { Settles end.now }
+    ensures { (r : _) → result ≡ Some r → Formed state.now end.now limits.now r }
+    ensures back { result ≡ None → ¬ (Served state.now limits.now) }
+    ensures least { (r : _) → result ≡ Some r → Least state.now end.now limits.now r }
+    ensures steps { work.new ≤ work.old + 1095000 }
+    ensures free { to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + 190 }
+    ensures grows { work.old ≤ work.new }
+{
+    if stoppable(state, limits, work) {
+        return Some(braked(state, end, limits, false, work));
+    }
+    if boundless(state, limits, work) {
+        if !below_vast(state.a, work) {
+            return Some(Err(Error::LimitRange));
+        }
+        return Some(braked(state, end, &vast(limits), true, work));
+    }
+    match nearby(state, limits, work) {
+        Some(near) => Some(braked(state, end, &near, false, work)),
+        None => None,
+    }
 }
 
 // Whether the acceleration has no limit, but the jerk has one.
@@ -116,6 +133,18 @@ fn vast(limits: &Limits) -> Limits
     ensures { result ≡ vast_as limits.now }
 {
     Limits { a_max: f64::from_bits(TOP), a_min: f64::from_bits(TOP + SIGN), ..*limits }
+}
+
+// Whether the acceleration is within 10⁹.
+#[total]
+fn below_vast(a0: f64, work: &mut u64) -> bool
+    ensures { result ≡ true → Within_vast (to_bits a0) }
+    ensures back { result ≡ false → ¬ (Within_vast (to_bits a0)) }
+    ensures steps { work.new ≤ work.old + 4000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let (a, top) = (decode_counted(a0.to_bits(), work), constant_counted(1000000000, 0, work));
+    at_most_counted(&a, &top, work) && at_most_counted(&minus_counted(a, work), &top, work)
 }
 
 // The limits for a start that may be past one of them by a rounding, if the formula serves it then.
@@ -145,7 +174,7 @@ fn nearby(state: &State, limits: &Limits, work: &mut u64) -> Option<Limits>
 #[total]
 fn slowed<level l>(state: &State, limits: &Limits, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires { ¬ (Nearly_stoppable state.now limits.now) }
+    requires { ¬ (Served state.now limits.now) }
     ensures planned { Planned (halted state.now limits.now) result }
     ensures safe { Safe (halted state.now limits.now) result }
     ensures steps { Ordinary limits.now → work.new ≤ work.old + 200 }
@@ -184,8 +213,7 @@ fn stoppable(state: &State, limits: &Limits, work: &mut u64) -> bool
     if !usual_counted(limits.j_max.to_bits(), work) || !usual_counted(low, work) || !usual_counted(high, work) || !finite(state.p.to_bits()) || !finite(state.v.to_bits()) || !finite(a0) {
         return false;
     }
-    let a = decode_counted(a0, work);
-    at_most_counted(&a, &decode_counted(high, work), work) && at_most_counted(&minus_counted(a, work), &decode_counted(low, work), work)
+    if a0 < SIGN { a0 <= high } else { a0 - SIGN <= low }
 }
 
 // The sum of the three lengths.

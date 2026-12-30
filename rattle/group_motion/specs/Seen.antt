@@ -170,24 +170,22 @@ abbrev pub Read-row : level-Row → Type 0
 Read-row row = In-bits row.p × In-bits row.z × In-bits row.h × In-bits row.k × In-bits row.c
 
 -- The peaks and lengths of a row in seconds, and its number, which says what the others leave of the duration: the cruise 1, or the hold at the first
--- peak 0, or at the second 2, whose own word is then 0. 3 more where both accelerations are taken away first and last.
-abbrev pub Row-said : (u : ℚ) → (apart down : Bool) → (b f : ℚ) → level-Row → ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
-Row-said u apart down b f row (n, p, z, h, k) =
-    let beside : ℚ → ℚ = λ x. cond apart Q0 (facing down x) in
-    (n ≡ cond apart (kind row + 3) (kind row))
-    × Peak-word u row.p (beside b) p × Peak-word u row.z (Q0 ⊟ beside f) z
+-- peak 0, or at the second 2, whose own word is then 0.
+abbrev pub Row-said : (u : ℚ) → (down : Bool) → (b f : ℚ) → level-Row → ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
+Row-said u down b f row (n, p, z, h, k) =
+    (n ≡ kind row)
+    × Peak-word u row.p (facing down b) p × Peak-word u row.z (Q0 ⊟ facing down f) z
     × cond (eqb (kind row) 0) (h ≡ 0) (Said-whole u row.h h) × cond (eqb (kind row) 2) (k ≡ 0) (Said-whole u row.k k) × Read-row row
 
 abbrev pub Smooth-said : (u : ℚ) → input-Input → ℕ → plain-Joint → group_check-Move → sample-Shared → Type 0
 Smooth-said u i d x q m =
     let b = val i.current.a in
     let f = val i.target.a in
-    let apart = not (eqb q.apart 0) in
     (m.kind ≡ 0) × (m.down ≡ 0) × (m.t ≡ d) × (m.j ≡ to_bits x.limits.j_max) × Itself m
     × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a)
     × ((m.weight ≡ to_bits q.mix) × In-bits q.mix)
-    × (val q.mix ≺ nat 1 → Row-said u apart true b f q.low (m.l0, m.l1, m.l2, m.l3, m.l4))
-    × (Q0 ≺ val q.mix → Row-said u apart false b f q.high (m.h0, m.h1, m.h2, m.h3, m.h4))
+    × (val q.mix ≺ nat 1 → Row-said u true b f q.low (m.l0, m.l1, m.l2, m.l3, m.l4))
+    × (Q0 ≺ val q.mix → Row-said u false b f q.high (m.h0, m.h1, m.h2, m.h3, m.h4))
 
 -- The word is the change of the speed in the first ramp, or up to a few words less, where the two ramps fill the duration.
 abbrev pub Turned-said : (u : ℚ) → (from : Float) → plain_joint-Turn → Bool × ℕ → Type 0
@@ -241,20 +239,23 @@ abbrev pub seconds : List (plain-Joint × mixed-Either) → List mixed-Either
 seconds [] = []
 seconds (q ∷ qs) = q.1 ∷ seconds qs
 
--- The requests `used` are xs, or, where `raised`, those with limits raised by a hair, which make the group shorter by a 2⁻¹⁰th. Only a group that starts and arrives
--- in motion, and in which no joint waits, gets such an answer.
-abbrev pub Used : (raised : Bool) → pace-Pace → List Pair → (xs used : List plain-Joint) → Float → Type 1
-Used false beat ws xs used T = Lift (used ≡ xs)
+-- The requests `used` are xs, or, where `raised`, those with limits raised by a hair. Only a group that starts and arrives in motion, and in which no joint waits,
+-- gets such an answer.
+abbrev pub Used : (raised : Bool) → pace-Pace → List Pair → (xs used : List plain-Joint) → Float → Type 0
+Used false beat ws xs used T = used ≡ xs
 Used true beat ws xs used T =
     At-once ws (length ws) × Under-way xs × (length used ≡ length xs)
     × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Raised-joint x y)
-    × ((first : List mixed-Either) × (t c : Float) × Mixed-on table beat ws xs first t c × Saves t T)
+
+-- What the joint asks under its limits, or under those limits raised by a hair.
+abbrev pub Wants-either : plain-Joint → Kind → Type 0
+Wants-either x q = (y : plain-Joint) × ((y ≡ x) ⊎ Raised-joint x y) × Mixed-Wants y q
 
 -- No arrival s that the pace allows and that leaves each joint in `whole` time for a motion that ends within three quarters of its errors is earlier, by more than
 -- a 2⁻³⁸th and a 2⁻⁴⁰th of the unit. With no joint in it, the pace allows nothing earlier.
 abbrev pub Soonest : (whole : ℕ → Bool) → pace-Pace → List Pair → List plain-Joint → Float → Type 1
 Soonest whole beat ws xs T =
-    (q : ℕ → Kind) × Read Mixed-Wants xs q
+    (q : ℕ → Kind) × Read Wants-either xs q
     × ((s : Float) (k : ℕ) → Is-time s → On-pace beat k s
        → ((n : ℕ) → n < length xs → whole n ≡ true → (d : Float) × Lift {0, 1} (Left-for ws n s d) × Mixed-Reaches table (real (val d)) (q n))
        → real (val T) ≤ℝ later (real (val s)))

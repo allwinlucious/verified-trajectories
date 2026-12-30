@@ -90,8 +90,12 @@ Contained x =
     let l = x.limits in
     IsFinite x.current.v × (size u ≼ val l.v_max) × Unless-jumps l (IsFinite x.current.a × (size b ≼ val l.a_max) × (settled u b (val l.j_max) ≼ nat 2 ⊠ val l.j_max ⊠ val l.v_max))
 
+-- The limits are in the range that the planner serves.
+abbrev pub Liftable : one_check-Limits → Type 0
+Liftable l = Limit l.v_max × Limit l.a_max × ((l.j_max ≡ inf false) ⊎ Limit l.j_max)
+
 abbrev pub Roomy : plain-Joint → Type 0
-Roomy x = val x.limits.v_max ≼ nat 999999999
+Roomy x = Liftable x.limits × (val x.limits.v_max ≼ nat 999999999)
 
 -- One raise for all joints. Who starts outside the raised limits, or has no room for a raise, keeps its own.
 abbrev pub Widened : plain-Joint → plain-Joint → Type 0
@@ -130,6 +134,10 @@ Lands q T P x u =
     (abs (u - real q.w) ≤ real (part 43 ⊠ (P ⊠ T))) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
     × (abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
     × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
+
+-- The row for limits that differ by direction.
+abbrev pub Lands-wide : Ask → (T P : ℚ) → (x u : ℝ) → Type 0
+Lands-wide q T P x u = (abs (u - real q.w) ≤ real (part 43 ⊠ q.v)) × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
 
 -- The same, or within the windows.
 abbrev pub Lands-window : Window → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
@@ -184,20 +192,9 @@ Finite-row r = IsFinite r.p × IsFinite r.z × IsFinite r.h × IsFinite r.k × I
 abbrev pub sign : ℚ → ℝ → ℝ
 sign b j = signed (not (leb Q.𝟘 b)) j
 
-abbrev pub opening : ℚ → (j i : ℝ) → List (ℝ × ℝ)
-opening b j i = (neg (sign b j), i * abs (real b)) ∷ []
-
-abbrev pub closing : ℚ → (j i : ℝ) → List (ℝ × ℝ)
-closing f j i = (sign f j, i * abs (real f)) ∷ []
-
--- The phases of a row in the time T, `down` for one that first goes down. Apart, the accelerations at the ends are taken away first and
--- built up last, and the row is what lies between.
-abbrev pub course : Ask → (T : ℚ) → (apart down : Bool) → level-Row → ℝ → List (ℝ × ℝ)
-course q T apart down r i =
-    let j = real q.j in
-    cond apart
-      (opening q.b j i ++ (phases down (words r) 𝟘 𝟘 j i (real T - i * (abs (real q.b) + abs (real q.f))) ++ closing q.f j i))
-      (phases down (words r) (real q.b) (real q.f) j i (real T))
+-- The phases of a row in the time T, `down` for one that first goes down.
+abbrev pub course : Ask → (T : ℚ) → (down : Bool) → level-Row → ℝ → List (ℝ × ℝ)
+course q T down r i = phases down (words r) (real q.b) (real q.f) (real q.j) i (real T)
 
 -- The holds that the row names itself: that one of the three lengths which is left has no part in it.
 abbrev pub named : level-Row → ℕ → ℚ
@@ -209,13 +206,13 @@ taken r n = nat 2 ⊠ (val r.p ⊞ val r.z) ⊞ named r n
 
 -- Of the two holds the longer one is what the others leave of the time, up to what rounding hides: so a duration that is off by little is so in a phase that
 -- changes the speed by no more than twice its limit.
-abbrev pub Leaves : Ask → (T : ℚ) → (apart down : Bool) → level-Row → Type 0
-Leaves q T apart down r =
+abbrev pub Leaves : Ask → (T : ℚ) → (down : Bool) → level-Row → Type 0
+Leaves q T down r =
     let s = T ⊠ q.j in
     let b = size q.b in
     let f = size q.f in
     (kind r ≡ 1)
-    ⊎ (named r (kind r) ≼ cond apart (s ⊟ b ⊟ f) (s ⊞ turned down q.b ⊟ turned down q.f) ⊟ taken r (kind r) ⊞ part 44 ⊠ (s ⊞ b ⊞ f) ⊞ part 800)
+    ⊎ (named r (kind r) ≼ s ⊞ turned down q.b ⊟ turned down q.f ⊟ taken r (kind r) ⊞ part 44 ⊠ (s ⊞ b ⊞ f) ⊞ part 800)
 
 -- The phases last exactly the time T, none is negative, they keep the limits at every instant, the speed up to 2⁻⁴³ of its limit, and they end
 -- at the target's acceleration.
@@ -238,13 +235,12 @@ Drives-with End t q m =
     let T = val t in
     let M = real (val m.mix) in
     let v = real q.v in
-    let apart = not (eqb m.apart 0) in
     (m.time ≡ t) × (IsFinite m.mix × (Q.𝟘 ≼ val m.mix) × (val m.mix ≼ nat 1))
-    × ((M ≡ 𝟙) ⊎ Lift {0, 1} (Finite-row m.low × Leaves q T apart true m.low)) × ((M ≡ 𝟘) ⊎ Lift {0, 1} (Finite-row m.high × Leaves q T apart false m.high))
+    × ((M ≡ 𝟙) ⊎ Lift {0, 1} (Finite-row m.low × Leaves q T true m.low)) × ((M ≡ 𝟘) ⊎ Lift {0, 1} (Finite-row m.high × Leaves q T false m.high))
     × ((P : ℚ) × Needs q T P
        × ((i : ℝ) → real q.j * i ≡ 𝟙
-          → let ps = course q T apart true m.low i in
-            let qs = course q T apart false m.high i in
+          → let ps = course q T true m.low i in
+            let qs = course q T false m.high i in
             ((M ≡ 𝟙) ⊎ Rides q T ps) × ((M ≡ 𝟘) ⊎ Rides q T qs)
             × ((s x u b : ℝ) → State M ps qs q s x u b → Small (real q.a) b × Small (v + slack * v) u)
             × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × End q T P x u)))
@@ -254,9 +250,6 @@ abbrev pub Drives : Float → Ask → group_check-Move → Type 1
 Drives = Drives-with Lands
 
 -- ---- What the steps of the raise promise
-
-abbrev pub Liftable : one_check-Limits → Type 0
-Liftable l = Limit l.v_max × Limit l.a_max × ((l.j_max ≡ inf false) ⊎ Limit l.j_max)
 
 -- The numbers that say whether a state is in motion are numbers. Without a jerk limit the acceleration does not count.
 abbrev pub Told : one_check-Limits → (v a : Float) → Type 0

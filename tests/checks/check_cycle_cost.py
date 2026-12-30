@@ -95,7 +95,7 @@ PINNED = {
     ("led-top", "led"): 706,
     ("share-145", "share"): 3328,
     ("share-434", "share"): 3316,
-    ("share-costliest", "share"): 7834,
+    ("share-costliest", "share"): 15160,
 }
 # The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
 # enclosures it is 4.7, 0.68 and 7.6 times as long. On a motion with a way back pairs of floats answer, in 0.2 to 0.45 of that time; without
@@ -111,8 +111,8 @@ QUICK_STATE = 10
 QUICK_STATE_ANY = 40
 QUICK_JERK = 5
 QUICK_JERK_CASE = {"share-costliest": 1}
-# The jerk of this case takes 0.02 of its long `share`, and 0.056 on exact numbers.
-QUICK_CASE = {("share-costliest", "share_jerk"): 0.04}
+# The jerk of this case takes 0.01 of its long `share`.
+QUICK_CASE = {("share-costliest", "share_jerk"): 0.02}
 # One joint and a group with a way back, which have to be answered.
 LED = "way-back-fixed"
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
@@ -152,11 +152,11 @@ STARTS = 40
 STARTED = "share-start-"
 # The `share` case with the most steps that is known: a kind, `down`, 26 words, a count, a cycle and the repetitions.
 COSTLIEST = (
-    "1 0 4614609282426933601 4732583917914259963 13665047741516297698 4442798810888038945 4776949548402945838 "
-    "13705297405915722988 4578496240251961029 13787584889757160342 4601458189367757116 4686971365532912981 "
-    "9224085102420425185 0 10440039480489589326 4677253130168704492 4 4495777034480001569 13824341572712795013 "
-    "13730286008913102854 6737930747146456455 4527218976541070340 4512516250243927787 9223485153889936677 774617184433321 "
-    "13917995943713611310 4744307069216983501 4507793204945988730 8755 4558351176455326235 5"
+    "1 0 4624422147737923249 8704014225721504989 4479060575174331199 1897871607738717 0 13973799260935699472 "
+    "4674900627319002882 13942820088353876975 4593688506983332860 862686468982463 0 4475640664828838587 "
+    "13676262563607627308 13987248336186349874 2 13703702150561111854 4616813031968451422 4480187354370769262 "
+    "13959590069998294052 4487436882844831358 4660193562582473779 13965343327926621654 13523717506832399941 "
+    "16153492485989375853 13756004318158692257 4526853025454309907 5689 4571037380932599112 5"
 )
 # Loops from a start outside the limits, whose first cycles are on the way back: each needs a cycle on exact numbers somewhere.
 OUTSIDE = 300
@@ -196,7 +196,7 @@ def share(rng, i):
     kind = i % 4
     duration = rng.uniform(0.01, 20.0)
     words[0], words[1] = bits(duration), words[1] % 2**63 or bits(1.0)  # the duration, and a rate above 0
-    words[9], words[14] = rng.randrange(6) if kind == 0 else words[9], rng.randrange(6)  # the rows
+    words[9], words[14] = rng.randrange(3) if kind == 0 else words[9], rng.randrange(3)  # the rows
     words[8] = bits(rng.random())  # the weight
     words[25] = words[25] % 2**63 or bits(1.0)  # a denominator above 0
     if i % 16 >= 4:

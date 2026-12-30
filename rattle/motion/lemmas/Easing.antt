@@ -9,7 +9,7 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from reals.Rational.Rat use ◌<◌ as ◌≺◌
 from Rattle.motion.specs use Finite, Limit, Relaxed, Tolerated, value, Within, infinity, sign-bit, zero?
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, which
-from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos, limit-rate
 from Rattle.motion.specs.Lemmas.Halting use halt-starts
 from Rattle.motion.specs.Lemmas.Raise use matches-low
 from Rattle.motion.specs.Lemmas.Served use endless-not, limit-mod
@@ -19,7 +19,8 @@ from RattleFloats.Support.Numbers use pow_pos
 from Rattle.motion.specs.Lemmas.Words use mag-of, mono, nonneg
 from Rattle.motion.specs.Sides use a-low, Among, eased, larger, low, lower, matches, Nearly, rates, upper
 from Rattle.motion.specs.Special use Keeps-rules
-from Rattle.motion.specs.Stop use Boundless, halt, nearby, Nearly-stoppable, Stoppable, vast
+from Rattle.motion.specs.Stop use Boundless, halt, nearby, Nearly-stoppable, Stoppable, vast, Within-vast
+from Rattle.motion.specs.Braking use Rate, Slowable
 from Rattle.motion.types use input-Limits, input-State
 from native.Rat use total
 from reals.Rational.Rat use leb as leq, neg, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
@@ -46,18 +47,30 @@ nearby-high s l h = word-up _ h
 
 -- The number that stands in for no limit.
 abbrev pub top : ℕ
-top = 4741671816366391295
+top = 4741671816366391296
 
-pub top-limit : Limit top
-top-limit =
-    let is : value top ≡ 8388607999999999 // (2 ^ 23) = mag-of top omega ∙ //_same _ _ _ _ (pow_pos 23) (pow_pos 23) omega in
-    (lin is (reify atom) unfold follows in tt, λ no'. lin (no' & is) (reify atom) unfold follows in tt)
+pub top-is : value top ≡ 1000000000 // 1
+top-is = mag-of top omega ∙ //_same _ _ _ _ (pow_pos 23) omega omega
 
 pub vast-low : (l : input-Limits) → a-low (vast l) ≡ top
-vast-low l = ap (low (to_bits (vast l).a_max)) (word-down top top-limit) ∙ low-word (to_bits (vast l).a_max) top top-limit
+vast-low l = grind_qf only (ap (low (to_bits (vast l).a_max)) (to_bits-of_bits binary64 (top + sign-bit) omega))
 
 pub vast-high : (l : input-Limits) → to_bits (vast l).a_max ≡ top
-vast-high l = word-up top top-limit
+vast-high l = to_bits-of_bits binary64 top omega
+
+top-rate : Rate top
+top-rate = (lin top-is (reify atom) unfold follows in tt, lin top-is (reify atom) unfold follows in tt)
+
+pub vast-slows : (s : input-State) (l : input-Limits) → Boundless s l → Within-vast (to_bits s.a) → Slowable s (vast l)
+vast-slows s l (_, _, lj, _, fv, fa) (below, above) =
+    ((fv, fa), (subst Rate (sym (vast-low l)) top-rate, subst Rate (sym (vast-high l)) top-rate, lj),
+     (subst (λ w. neg (value w) ≼ value (to_bits s.a)) (sym (vast-low l)) (lin (below & top-is) (reify atom) unfold follows in tt),
+      subst (λ w. value (to_bits s.a) ≼ value w) (sym (vast-high l)) (lin (above & top-is) (reify atom) unfold follows in tt)))
+
+pub vast-within : (s : input-State) (l : input-Limits) → Slowable s (vast l) → Within-vast (to_bits s.a)
+vast-within s l (_, _, (below, above)) =
+    (lin (subst (λ w. neg (value w) ≼ value (to_bits s.a)) (vast-low l) below & top-is) (reify atom) unfold follows in tt,
+     lin (subst (λ w. value (to_bits s.a) ≼ value w) (vast-high l) above & top-is) (reify atom) unfold follows in tt)
 
 -- The eased limits are not below the given ones, and past them by at most 10⁻¹² of the larger one.
 eased-from : (x a m : ℕ) → a ≤ eased x a m
@@ -91,7 +104,8 @@ eased-room x l h least most =
 
 pub nearly-stops : (s : input-State) (l : input-Limits) → Nearly-stoppable s l → Stoppable s (nearby s l)
 nearly-stops s l (fp, fv, (_, _, lj), (least, most, (above, under, fa))) =
-    (fp, ((fv, fa), (subst Limit (sym (nearby-low s l least)) least, subst Limit (sym (nearby-high s l most)) most, lj),
+    ((fp, subst Limit (sym (nearby-low s l least)) least, subst Limit (sym (nearby-high s l most)) most),
+     ((fv, fa), (subst Rate (sym (nearby-low s l least)) (limit-rate _ least), subst Rate (sym (nearby-high s l most)) (limit-rate _ most), lj),
       (subst (λ w. neg (value w) ≼ value (to_bits s.a)) (sym (nearby-low s l least)) above, subst (λ w. value (to_bits s.a) ≼ value w) (sym (nearby-high s l most)) under)))
 
 own-max : (h : ℕ) → max h h ≡ h

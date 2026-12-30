@@ -130,20 +130,19 @@ fn unit_of(joints: &[Asking], named: f64) -> f64
 }
 
 // The row r of the planner in seconds, with its number, which says what the others leave of the duration: the cruise 1, or the longer hold, 0 at the
-// first peak and 2 at the second, whose own word is then 0; 3 more where both accelerations are taken away first and last (`apart`). It goes from the
-// acceleration b to f. One that the planner took for 0 can be past a peak: then it is that peak.
+// first peak and 2 at the second, whose own word is then 0. It goes from the acceleration b to f. One that the planner took for 0 can be past a peak: then it is that peak.
 #[total]
-fn row(r: &Lengths, apart: bool, b: f64, f: f64, down: bool, unit: f64) -> Row
+fn row(r: &Lengths, b: f64, f: f64, down: bool, unit: f64) -> Row
     ensures {
         (k : ℕ) → Halved unit k → IsFinite b → IsFinite f → specs.Finite-row r.now
-            → specs.Row-said (val unit) apart down (val b) (val f) r.now result
+            → specs.Row-said (val unit) down (val b) (val f) r.now result
     }
 {
-    let (b, f) = if apart { (0.0, 0.0) } else if down { (-b, -f) } else { (b, f) };
+    let (b, f) = if down { (-b, -f) } else { (b, f) };
     let n: u64 = if r.c > 0.0 || (r.h <= 0.0 && r.k <= 0.0 && r.p >= 0.0 && r.z >= 0.0) { 1 } else if r.k <= r.h { 0 } else { 2 };
     let h = if n == 0 { 0 } else { brought(r.h, unit).to_bits() };
     let k = if n == 2 { 0 } else { brought(r.k, unit).to_bits() };
-    (if apart { n + 3 } else { n }, peak(r.p, unit, b).to_bits(), peak(r.z, unit, -f).to_bits(), h, k)
+    (n, peak(r.p, unit, b).to_bits(), peak(r.z, unit, -f).to_bits(), h, k)
 }
 
 // A row for the direction that has no part in the motion: the single ramp from b to f, and then nothing.
@@ -173,9 +172,9 @@ fn smooth(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Shared
             → specs.Smooth-said (val unit) input.now (to_bits time) q.now m.now result
     }
 {
-    let (s, e, apart) = (&input.current, &input.target, m.apart != 0);
-    let low = if m.mix < 1.0 { row(&m.low, apart, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
-    let high = if m.mix > 0.0 { row(&m.high, apart, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
+    let (s, e) = (&input.current, &input.target);
+    let low = if m.mix < 1.0 { row(&m.low, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
+    let high = if m.mix > 0.0 { row(&m.high, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
     blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e))
 }
 
@@ -255,7 +254,7 @@ struct Answers {
     any: Vec<Either>,
 }
 
-const STILL: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
+const STILL: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, kinds: 0 };
 
 #[total]
 fn nothing() -> Answers {
@@ -295,12 +294,12 @@ fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
     if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
 }
 
-// Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
+// Whether those of q do for a motion of the time t, and with limits that differ by direction whether they are none past all that it reaches in 8 times that.
 #[total]
 fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool)
     ensures { result.1 ≡ true → specs.Serves result.0 q.now l.now t }
 {
-    if apart(l.v_min) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { serves(&q.current, &q.target, l, &q.limits, t) }
+    if apart(l.v_min) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { (serves(&q.current, &q.target, l, &q.limits, t), true) }
 }
 
 // The time of the joint's own motion.
@@ -422,7 +421,7 @@ fn tried<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) 
     if when.beat.cycle > 0.0 {
         return match whole(out.cycles) {
             Some(k) => match passed(k, when.beat.cycle) {
-                Some(t) => Ok((tries == 2, t)),
+                Some(t) => Ok(((tries == 2) | (tries == 3), t)),
                 None => Err(why::INPUT),
             },
             None => Err(why::INPUT),
@@ -442,7 +441,7 @@ fn tried<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) 
             _ => return Err(why::INPUT),
         }
     }
-    Ok((tries == 2, last))
+    Ok(((tries == 2) | (tries == 3), last))
 }
 
 // The motion of joint i.

@@ -12,8 +12,7 @@ use crate::one_check::{Stretch, broken, gap, past, turned};
 use crate::plain_joint::{cover, not_less};
 use crate::twice::{max, neg, over, plus, scale, times};
 
-/// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest. `apart`: the accelerations
-/// at both ends are taken away first and last, and the two motions are what lies between.
+/// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Move {
@@ -22,7 +21,6 @@ pub struct Move {
     pub mix: f64,
     pub low: Row,
     pub high: Row,
-    pub apart: u32,
     pub kinds: u32,
 }
 
@@ -45,7 +43,7 @@ pub struct Task {
 #[total]
 pub fn whole(s: &Sums, span: f64) -> Task
     requires { specs.Held s.now }
-    ensures task { (time : _) → specs.Task-of s.now time span false result }
+    ensures task { (time : _) → specs.Task-of s.now time span result }
 {
     let (u, w, q0, q1, d2) = (s.u.high, s.w.high, s.q0.high, s.q1.high, s.d2.high);
     let g0 = halve(q0);
@@ -63,26 +61,6 @@ pub fn whole(s: &Sums, span: f64) -> Task
         y: minus(even, odd),
         span,
     }
-}
-
-/// What is left once the accelerations at both ends are gone.
-#[inline(always)]
-#[total]
-pub fn middle(s: &Sums, span: f64) -> Task
-    requires { specs.Paced-by s.now span }
-    ensures task { (time : _) → specs.Task-of s.now time span true result }
-{
-    let (u, w, q0, q1, d2) = (s.u.high, s.w.high, s.q0.high, s.q1.high, s.d2.high);
-    let (b, f) = (size(s.a0), size(s.af));
-    let g0 = halve(q0);
-    let g1 = halve(q1);
-    let l = if s.a0 > 0.0 { sum(u, g0) } else { minus(u, g0) };
-    let r = if s.af > 0.0 { minus(w, g1) } else { sum(w, g1) };
-    let third = 0.3333333333333333;
-    let first = double(sum(by(u, b), by(by(s.a0, q0), third)));
-    let last = double(minus(by(w, f), by(by(s.af, q1), third)));
-    let x = minus(minus(d2, first), last);
-    Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: minus(minus(span, b), f) }
 }
 
 #[inline(always)]
@@ -300,23 +278,34 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, whole: f64, cap: f
 const SPEED: f64 = 1.0658141036401503e-13; // 15/16 of 2^-43
 const WAY: f64 = 2.2737367544323206e-13; // 2^-42
 
-/// The errors that the table allows: of the speed, and of twice the way. `lost`: how long the end's speed error goes on.
+/// The slack with that of the joint itself, if there is any time.
 #[inline(always)]
 #[total]
-pub fn room(s: &Sums, all: Pair, span: f64, lost: f64) -> (f64, f64)
-    requires { (time : _) × specs.Paced-at s.now time span × specs.Lasts-exactly s.now time all × specs.Lost lost }
+fn loosened(slack: f64, span: f64, own: f64) -> f64
+    requires { specs.IsFinite slack × specs.IsFinite span × specs.IsFinite own × specs.Upto 100 slack × specs.Upto 100 own }
+    ensures loosened { (result ≡ slack) ⊎ (specs.Above-0 span × specs.Above-0 own × specs.Once-of slack own result) }
+{
+    if (own > 0.0) & (span > 0.0) { sum(slack, own) } else { slack }
+}
+
+/// The errors that the table allows: of the speed, and of twice the way. `own`: what counts besides
+/// the slack of the group, a speed times the jerk limit.
+#[inline(always)]
+#[total]
+pub fn room(s: &Sums, all: Pair, span: f64, own: f64) -> (f64, f64)
+    requires { (time : _) × specs.Paced-at s.now time span × specs.Lasts-exactly s.now time all × specs.Own own }
     ensures allows {
         (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span → specs.Lasts-exactly s.now t all
-        → specs.Allows q (specs.val t) (specs.val lost) result
+        → specs.Allows q (specs.val t) (specs.val own) result
     }
 {
     let (u, w, speed) = (s.u.high, s.w.high, s.speed.high);
-    let slack = clear(by(needed(s, all, span), span));
+    let slack = loosened(clear(by(needed(s, all, span), span)), span, own);
     let may = by(SPEED, smaller(slack, speed));
     let ends = by(8.881784197001252e-16, sum(size(u), size(w)));
     let rate = smaller(sum(by(WAY, slack), ends), by(WAY, speed));
     let far = by(by(1.875, span), rate);
-    (may, minus(far, by(double(may), lost)))
+    (may, far)
 }
 
 #[inline(always)]
@@ -357,19 +346,19 @@ fn hits(mix: f64, a: &Path, x: f64, c: &Path, y: f64, bulk: f64, far: f64) -> bo
 }
 
 /// Which of the four clauses the mix of the two rows breaks: it lasts the span, the halves of each row join at one speed,
-/// it lands on the target, and it keeps the limits. For what is left between the ends if `q.apart`.
+/// it lands on the target, and it keeps the limits.
 #[inline(always)]
 #[total]
-pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
+pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move, own: f64) -> u32
     where l >= 1, logic l
-    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span (specs.apart-of q.now) t.now) }
-    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
+    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) × specs.Own own }
+    ensures drives { result ≡ 0 → specs.Rides-own s.now time span own q.now }
 {
     let speed = s.speed.high;
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, speed);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, speed);
-    let (may, far) = room(s, two_prod(time, s.jerk), span, if q.apart != 0 { size(s.af) } else { 0.0 });
+    let (may, far) = room(s, two_prod(time, s.jerk), span, own);
     let shares = mixes(q);
     let mix = if shares { q.mix } else { 0.0 };
     broken(
@@ -391,7 +380,7 @@ pub fn lasting(s: &Sums, time: f64, b: f64, f: f64) -> Pair
 }
 
 pub const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
-pub const NO_MOVE: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
+pub const NO_MOVE: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, kinds: 0 };
 const ZERO: Pair = Pair { high: 0.0, low: 0.0 };
 
 /// A row that is run from its start in twice the digits, beside a joint that goes on at the start's speed: so every number is as small as the motion.
@@ -505,10 +494,10 @@ fn peaked(q: &Row) -> f64
 /// short ramp at speed may miss less than the speeds round.
 #[inline(never)]
 #[total]
-pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move) -> u32
+pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move, own: f64) -> u32
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Paced-at s.now time span }
-    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
+    requires { specs.Seen s.now v.now × specs.Paced-at s.now time span × specs.Own own }
+    ensures drives { result ≡ 0 → specs.Rides-own s.now time span own q.now }
 {
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
     let fine = fitting(&row, v.b, v.f, s.cap);
@@ -517,13 +506,13 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     let x = run(s, v.down, &turned(v.back, &row), all);
     let (speed, way) = (x.off, x.way);
     let top = add(x.top, if v.down { neg(s.u) } else { s.u });
-    let (may, far) = room(s, all, span, 0.0);
+    let (may, far) = room(s, all, span, own);
     let whole = around(s, span);
     let a = follow(&row, v.l, v.r, v.b, v.f, span, whole, s.cap, s.speed.high);
     let alone = single(s, v.b, v.f, v.cap, time, whole, &row) & (max(v.l, v.r) <= s.speed.high);
     let below = (top.high <= by(s.speed.high, 1.0000000000000284)) | (row.p <= 0.0) | (row.z <= 0.0);
     broken(
-        (a.lasts | alone) & (q.time == time) & (q.apart == 0),
+        (a.lasts | alone) & (q.time == time),
         (speed.high.abs() <= may) & (TINY <= may),
         (way.high.abs() <= far) & enough(s, peaked(&row), span, may, far),
         fine & ((a.keeps & below) | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
@@ -571,17 +560,17 @@ pub fn onwards(s: &Sums, down: bool) -> Exact
 /// `strays` for a whole motion, in twice the digits.
 #[inline(never)]
 #[total]
-pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
+pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move, own: f64) -> u32
     where l >= 1, logic l
-    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span false t.now) }
-    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
+    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) × specs.Own own }
+    ensures drives { result ≡ 0 → specs.Rides-own s.now time span own q.now }
 {
     let fine = fitting(&q.high, s.a0, s.af, s.cap) & fitting(&q.low, -s.a0, -s.af, s.cap) & mixes(q);
     let (high, low, mix) = if fine { (q.high, q.low, q.mix) } else { (NO_ROW, NO_ROW, 0.0) };
     let all = two_prod(time, s.jerk);
     let Run { off: v, way: x, .. } = run(s, false, &high, all);
     let Run { off: w, way: y, .. } = run(s, true, &low, all);
-    let (may, far) = room(s, all, span, 0.0);
+    let (may, far) = room(s, all, span, own);
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, s.speed.high);
@@ -590,7 +579,7 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
     // Alone each row only has to keep the limit of the speed until its end.
     let most = by(SPEED, s.speed.high);
     broken(
-        a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
+        a.lasts & c.lasts & (q.time == time),
         (off.high.abs() <= may) & (v.high.abs() <= most) & (w.high.abs() <= most) & (TINY <= may),
         (miss.high.abs() <= far) & enough(s, sum(peaked(&high), peaked(&low)), span, may, far),
         a.keeps & c.keeps & fine,
@@ -647,7 +636,7 @@ pub fn stays<level l>(s: &Sums, time: f64, span: f64) -> Move
     }
 {
     let still = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
-    Move { time, cap: 0.0, mix: 0.0, low: still, high: still, apart: 0, kinds: 0 }
+    Move { time, cap: 0.0, mix: 0.0, low: still, high: still, kinds: 0 }
 }
 
 /// The time of one ramp with itself in full once more.
@@ -695,101 +684,6 @@ pub fn one_ramp<level l>(s: &Sums, v: &View) -> Option<f64>
         return None;
     }
     if not_less(two_prod(x.high, s.jerk), z) { Some(x.high) } else { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) }
-}
-
-/// A direction in which r is surely not below l.
-#[inline(always)]
-#[total]
-pub fn direction<level l>(s: &Sums, down: bool) -> Option<View>
-    where l >= 1, logic l
-    requires { specs.Held s.now }
-    ensures sees {
-        (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v × specs.Ordered (specs.Side-of q v)
-    }
-    ensures tied { (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Tied (specs.Side-of q v) }
-{
-    let v = view(s, down);
-    let same = (s.a0 == -s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low);
-    if same | (v.e > by(2e-15, s.mass)) { Some(v) } else { None }
-}
-
-/// Whether the level y surely has room for the first ramp: its first peak is not below b.
-#[inline(always)]
-#[total]
-fn roomy<level l>(s: &Sums, v: &View, y: f64) -> bool
-    where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 100 y }
-    ensures roomy { result ≡ true → specs.Leaves-room s.now v.now y }
-{
-    let square = by(v.b, v.b);
-    let loss = by(sum(square, s.mass), 3.552713678800501e-15); // 2^-48
-    (v.b <= 0.0) | (sum(square, loss) <= sum(by(y, y), v.e))
-}
-
-/// Whether the motion of the level y is surely over before `span`. A level takes at most 2 y + p + (y^2 + e) / p for its
-/// peaks, for any p up to the limit, and that is exact at its own first peak.
-#[inline(always)]
-#[total]
-fn outlasts<level l>(s: &Sums, v: &View, y: f64, p: f64, span: f64) -> bool
-    where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 100 y × specs.Upto 60 span }
-    ensures over { result ≡ true → specs.Over s.now v.now y span }
-{
-    if !((p >= 1e-60) & (p <= v.cap)) {
-        return false;
-    }
-    let square = sum(by(p, p), sum(by(y, y), v.e));
-    let left = minus(sum(span, v.b), sum(double(y), v.f));
-    let sizes = sum(sum(span, size(v.b)), sum(double(y), size(v.f)));
-    let loss = by(sum(sum(square, by(p, sizes)), s.mass), 3.552713678800501e-15); // 2^-48
-    sum(square, loss) <= by(p, left)
-}
-
-/// The levels from `from` on. They begin at 0 or above.
-#[inline(always)]
-#[total]
-fn levels_from(v: &View, from: f64) -> Stretch
-    ensures from { result ≡ specs.levels-from (specs.lesser from v.now.cap) }
-{
-    let from = if from <= v.cap { from } else { v.cap };
-    Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false }
-}
-
-/// Whether the joint, which cannot arrive at the level y, still cannot at any time from that level's up to those of the
-/// answer. The answer says in which direction and between which levels it arrives next. Below 0 the way of the levels may
-/// turn, and nothing is said.
-#[inline(always)]
-#[total]
-pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)>
-    where l >= 1, logic l
-    requires { specs.Seen s.now v }
-    ensures awaits {
-        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1
-    }
-    ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q r.0 }
-{
-    if !((y >= 0.0) & (y <= v.cap) & (y >= -v.f) & (span > 0.0) & (span <= 1e15)) {
-        return None;
-    }
-    let (p, _) = crate::level::peak(&v, y);
-    if !roomy(s, &v, y) || !outlasts(s, &v, y, if p <= v.cap { p } else { v.cap }, span) {
-        return None;
-    }
-    let (x, sure, _) = past(s, &v, y, false);
-    if sure & (x >= 0.0) { Some((v, levels_from(&v, y))) } else { None }
-}
-
-/// No motion that takes the time `span`, or less by one float, has more than this for its levels, times the limit of the
-/// acceleration.
-#[inline(always)]
-#[total]
-fn begins(v: &View, span: f64) -> f64
-    requires { specs.Upto 100 v.now.b × specs.Upto 100 v.now.f × specs.Amount 40 v.now.cap × specs.Upto 60 span }
-    ensures begins { specs.Begins v.now.cap v.now.b v.now.f span result }
-{
-    let ends = sum(size(v.b), size(v.f));
-    minus(by(v.cap, minus(sum(span, v.b), v.f)), by(v.cap, by(sum(span, ends), 3.552713678800501e-15))) // 2^-48
 }
 
 /// At least the time of a ramp to a speed that is higher by d, times the limit a of the acceleration.
@@ -846,93 +740,3 @@ pub fn holding(s: &Sums, v: &View, begin: f64, short: f64) -> bool
     (sum(double(sum(m, square)), hair) <= sum(begin, ends)) & (minus(m, v.r) >= sum(square, hair)) & (minus(minus(by(v.cap, v.x2), way), by(v.cap, short)) >= lost)
 }
 
-/// The same where both peaks are held, or the joint cruises: past the last level. The way is then a square of the speed
-/// between the peaks, and falls first if that is negative.
-#[inline(always)]
-#[total]
-pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)>
-    where l >= 1, logic l
-    requires { specs.Seen s.now v }
-    ensures awaits {
-        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1
-    }
-    ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q r.0 }
-{
-    if !(span.abs() <= 1e15) {
-        return None;
-    }
-    let begin = begins(&v, span);
-    if cruising(s, &v, begin) | holding(s, &v, begin, 0.0) {
-        let after = Stretch { from: v.cap, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false };
-        Some((v, after))
-    } else {
-        None
-    }
-}
-
-/// Whether there surely is a gap, and the levels before it are over before `span`: they take at most b + f - 2 t, where -t is the last.
-#[inline(always)]
-#[total]
-fn outlasts_gap<level l>(s: &Sums, v: &View, span: f64) -> bool
-    where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 60 span }
-    ensures over { result ≡ true → specs.Over-gap s.now v.now span }
-{
-    let sizes = sum(sum(size(v.b), size(v.f)), span);
-    let c = sum(minus(sum(v.b, v.f), span), by(sizes, 3.552713678800501e-15)); // 2^-48
-    let c = if c > 0.0 { c } else { 0.0 };
-    let square = by(v.b, v.b);
-    let loss = by(sum(sum(square, v.e), s.mass), 3.552713678800501e-15);
-    sum(sum(by(0.25, by(c, c)), v.e), loss) <= square
-}
-
-/// The levels of one direction for a joint that has no motion at the time `span`, if they begin at 0 or above.
-#[inline(always)]
-#[total]
-pub fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View, Stretch)>
-    where l >= 1, logic l
-    requires { specs.Held s.now × specs.Upto 60 span × specs.Moves-on span }
-    ensures awaits {
-        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1
-    }
-    ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
-{
-    let Some(v) = direction(s, down) else {
-        return None;
-    };
-    let g = gap(&v);
-    if g > 0.0 {
-        if !outlasts_gap(s, &v, span) {
-            return None;
-        }
-        let (x, sure, _) = past(s, &v, g, true);
-        return if sure & (x >= 0.0) { Some((v, levels_from(&v, g))) } else { None };
-    }
-    let first = -v.f;
-    if !(first >= 0.0) {
-        return None;
-    }
-    let (x, sure, _) = past(s, &v, first, false);
-    if sure & (x >= 0.0) { Some((v, levels_from(&v, first))) } else { None }
-}
-
-/// The same for a time at which the joint has no motion at all, between the levels -g and g.
-#[inline(always)]
-#[total]
-pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
-    where l >= 1, logic l
-    requires { specs.Held s.now }
-    ensures awaits {
-        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1
-    }
-    ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
-{
-    if !((span > 0.0) & (span <= 1e15)) {
-        return None;
-    }
-    if let Some(found) = waits_behind(s, s.a0 < 0.0, span) {
-        return Some(found);
-    }
-    waits_behind(s, s.a0 >= 0.0, span)
-}

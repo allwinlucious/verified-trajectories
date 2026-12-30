@@ -111,7 +111,7 @@ class FastChecker(unittest.TestCase):
         for long, said in ((7000, "right"), (7001, "wrong")):
             given = (0.0, 1.0, 0.0, float(long), 1.0, 0.0, 2.0, 1.0, 1.0)
             row = check_fast_group.Row(0, 0, 0, 0, long)
-            move = check_fast_group.Move(long, 1, 1, row, row, 0, 2)
+            move = check_fast_group.Move(long, 1, 1, row, row, 2)
             with patch.object(check_fast, "planned", lambda planner, asked: (0, [(check_fast.joint(given), move)] * 2)):
                 self.assertEqual(judged(None, [given] * 2, F(long))[0], said)
             with patch.object(check_fast, "planned", lambda planner, asked: (0, [(None, words(0, 0, 0, 0, long, given=given))])):
@@ -119,7 +119,7 @@ class FastChecker(unittest.TestCase):
 
     def test_both_motions_of_a_mix_keep_the_limits(self):
         row = check_fast_group.Row(1, 1, 0, 0, 0)
-        still = check_fast_group.Move(4, 1, .5, row, row, 0, 2)
+        still = check_fast_group.Move(4, 1, .5, row, row, 2)
         for a, wrong in ((.5, True), (1.0, False)):
             given = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, a, 1.0)
             self.assertEqual(faulty(given, check_fast.joint(given), still, True), wrong)
@@ -408,6 +408,7 @@ class FastChecker(unittest.TestCase):
         class Never:
             class library:
                 fast_plan = fast_plain = staticmethod(lambda q, r: 9)
+                fast_raised_plan = fast_raised_plain = staticmethod(lambda q, r, tries: 9)
 
             def plan(self, joints, jerk, raised):
                 return 9, []
@@ -417,6 +418,27 @@ class FastChecker(unittest.TestCase):
                 counts, _ = check_fast.block("1", "never", kind, True, n, 5)
                 self.assertEqual(counts["right"], 0)
                 self.assertEqual(counts["unknown"] + counts["refused"], 5)
+
+    def test_what_a_planner_says_of_raised_limits(self):
+        """A joint without a jerk limit from 0 to 1 m at 1 m/s and 1 m/s², under limits as given and under raised ones."""
+        x = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, INF)
+
+        def answer(code):
+            def call(q, r, *_):
+                r._obj.time, r._obj.w, r._obj.t1, r._obj.t2, r._obj.t3 = 2.0, 1.0, 1.0, 0.0, 1.0
+                return code
+            return call
+
+        def raised(tries):
+            def call(q, r, word):
+                word._obj.value = tries
+                return answer(0)(q, r)
+            return call
+        for code, tries, said in ((0, 0, ("right", False)), (0, 1, ("right", False)), (9, 3, ("right", True)),
+                                  (0, 3, ("wrong", False)), (9, 0, ("wrong", False)), (0, 2, ("wrong", False))):
+            planner = SimpleNamespace(library=SimpleNamespace(fast_plain=answer(code), fast_raised_plain=raised(tries)))
+            with self.subTest(code=code, tries=tries), patch.object(check_fast, "faulty", lambda *_: 0):
+                self.assertEqual(check_fast.once_more(planner, x), said)
 
     def test_rows_next_to_the_longest_time(self):
         for given, row, short in LAST:

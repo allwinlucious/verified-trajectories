@@ -1,6 +1,6 @@
 """Checks joints of the fast planner that arrive together, with and without a jerk limit.
 
-    python3 tests/checks/check_fast_group.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
+    python3 tests/checks/check_fast_group.py build/fast_any_shared [REQUESTS] [SEED]
 
 The proof says that no answer is wrong, but not of the lengths of the phases that the C interface writes: each answer is also followed to its end.
 No proof says that there is an answer: a planner that never has one keeps the contract. So at most
@@ -20,7 +20,7 @@ INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
-FEWEST = 161  # kept wrong answers
+FEWEST = 154  # kept wrong answers
 # How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
 JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
 # Joints with a jerk limit that took detours or had no answer, and the time in s in which they can arrive:
@@ -43,6 +43,8 @@ MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .
             (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0001, (False, True, 7): .0001}
 # The same share where no joint's short motion ends within twice the table's row.
 ALONE = {(True, 2): .0008, (True, 7): .0018, (False, 2): .0001, (False, 7): .0001}
+# The share that has an answer only under limits raised by a hair.
+RESCUED = .0001
 
 
 def most_refused(measured, count):
@@ -68,7 +70,7 @@ class Row(ctypes.Structure):
 
 class Move(ctypes.Structure):
     _fields_ = [("time", ctypes.c_double), ("cap", ctypes.c_double), ("mix", ctypes.c_double), ("low", Row), ("high", Row),
-                ("apart", ctypes.c_uint32), ("kinds", ctypes.c_uint32)]
+                ("kinds", ctypes.c_uint32)]
 
 
 class Ramps(ctypes.Structure):
@@ -80,7 +82,7 @@ def joint(x):
 
 
 def move(x):
-    return Move(*x[:3], Row(*x[5:10]), Row(*x[10:15]), int(x[3]), int(x[4]))
+    return Move(*x[:3], Row(*x[4:9]), Row(*x[9:14]), int(x[3]))
 
 
 class Planner:
@@ -91,13 +93,14 @@ class Planner:
         return getattr(self.library, name)(joints, ctypes.c_size_t(len(joints)), answers, ctypes.c_size_t(len(answers)), *more)
 
     def plan(self, joints, jerk, raised=True):
-        """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these."""
+        """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these, and `self.only_raised`
+        whether none was found under the limits as given."""
         answers = ((Move if jerk else Ramps) * len(joints))()
         if not raised:
             return self.call("fast_group" if jerk else "fast_plain_group", joints, answers), answers
         tries = ctypes.c_uint32()
         code = self.call("fast_raised_group" if jerk else "fast_raised_plain_group", joints, answers, ctypes.byref(tries))
-        self.raised = tries.value == 2
+        self.raised, self.only_raised = tries.value in (2, 3), tries.value == 3
         return code, answers
 
     def judge(self, joints, answers, jerk):
@@ -144,8 +147,8 @@ def phases_of(q, m, row, down):
     s, j = (-1 if down else 1), F(q.limits.j_max)
     b, f = F(q.current.a), F(q.target.a)
     p, z, h, k, c = [F(getattr(row, n)) for n, _ in Row._fields_]
-    inner = (F(0), F(0)) if m.apart else (s * b, s * f)
-    left = F(m.time) * j - (abs(b) + abs(f) if m.apart else 0) - (2 * p - inner[0] + 2 * z + inner[1] + h + k + c)
+    inner = (s * b, s * f)
+    left = F(m.time) * j - (2 * p - inner[0] + 2 * z + inner[1] + h + k + c)
     if c > 0 or (h <= 0 and k <= 0 and p >= 0 and z >= 0):
         c += left
     elif h >= k:
@@ -154,8 +157,6 @@ def phases_of(q, m, row, down):
         k += left
     fall = [(p, -s), (c, 0), (z, -s)] if c else [(p + z, -s)]
     found = [(p - inner[0], s), (h, 0), *fall, (k, 0), (z + inner[1], s)]
-    if m.apart:
-        found = [(abs(b), -1 if b > 0 else 1), *found, (abs(f), 1 if f > 0 else -1)]
     return [(length / j, sign * j, None) for length, sign in found]
 
 
@@ -273,7 +274,7 @@ def mixed(planner, joints):
     moves, ramps, waits, cycles, tries = (Move * n)(), (Ramps * n)(), (ctypes.c_double * (2 * n))(), ctypes.c_double(), ctypes.c_uint32()
     code = planner.call("fast_mixed_group", joints, moves, ramps, ctypes.c_size_t(n), waits, ctypes.c_size_t(2 * n), ctypes.c_double(0), ctypes.c_double(0),
                         ctypes.byref(cycles), ctypes.byref(tries))
-    return code, moves, ramps, tries.value == 2
+    return code, moves, ramps, tries.value in (2, 3)
 
 
 def written_twice(planner, rng, count):
@@ -347,7 +348,7 @@ def main():
             if kind == "target accelerates" and not jerk:
                 continue
             for n in (2, 7):
-                asked = refused = alone = wrong = unstarted = 0
+                asked = refused = alone = wrong = unstarted = rescued = 0
                 while asked < count:
                     joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
@@ -363,13 +364,15 @@ def main():
                     asked += 1
                     code, answers = planner.plan(joints, jerk)
                     refused += code != 0
+                    rescued += code == 0 and planner.only_raised
                     alone += code != 0 and min(map(nearest, joints)) > 2
                     wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
                 few = most_refused(ALONE[jerk, n], count)
-                bad = refused > most or alone > few or wrong > 0 or asked < count
+                # Limits are raised to save a detour. That they are the only ones with an answer has to stay an exception.
+                bad = refused > most or alone > few or wrong > 0 or asked < count or rescued > most_refused(RESCUED, count)
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {rescued} only under raised limits, at most {int(most_refused(RESCUED, count))}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
     return failed
 
 

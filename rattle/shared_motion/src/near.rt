@@ -151,15 +151,15 @@ fn pass(k: &mut Walk, len: &N, code: u32) -> bool
     true
 }
 
-// The phases of `specs.ramps`, for the lengths `first`, `both`, `rest` and `last` that are not among its words: together they
+// The phases of `specs.row`, for the lengths `first`, `both`, `rest` and `last` that are not among its words: together they
 // last s.
 #[total]
 fn ramps(k: &mut Walk, down: bool, n: u64, p: &N, z: &N, h: &N, l: &N, first: &N, both: &N, rest: &N, last: &N) -> bool
     requires { k.old.code ≤ 2 }
     ensures {
         result ≡ true → (b f s : _) → Lengths down p.now z.now h.now l.now b f s first.now both.now rest.now last.now
-            → Passes k.old k.new (specs.ramps down n p.now z.now h.now l.now b f s)
-                × (specs.lengths (specs.ramps down n p.now z.now h.now l.now b f s) ≡ s)
+            → Passes k.old k.new (specs.row down n p.now z.now h.now l.now b f s)
+                × (specs.lengths (specs.row down n p.now z.now h.now l.now b f s) ≡ s)
     }
     ensures codes { k.new.code ≤ 2 }
 {
@@ -194,23 +194,6 @@ fn turn(down: bool, x: &N) -> N
     if down { minus(copy(x)) } else { copy(x) }
 }
 
-// What a row between two ramps that remove b and build up f has at its ends: whether b and f are negative, the lengths of the two
-// ramps, and what they leave of s.
-#[total]
-fn edges(b: &N, f: &N, s: &N) -> Option<(bool, bool, N, N, N)>
-    ensures {
-        Each result λ r. (r.0 ≡ specs.negative b.now) × (r.1 ≡ specs.negative f.now) × (r.2 ≡ specs.height b.now)
-            × (r.3 ≡ specs.height f.now) × (r.4 ≡ s.now ⊟ (specs.height b.now ⊞ specs.height f.now))
-    }
-{
-    let low = negative(b)?;
-    let falls = negative(f)?;
-    let open = turn(low, b);
-    let close = turn(falls, f);
-    let inner = sub(s, &plus(&open, &close));
-    Some((low, falls, open, close, inner))
-}
-
 // The phases of `specs.row` for the words of its lengths.
 #[total]
 fn row(k: &mut Walk, down: bool, n: u64, p: u64, z: u64, h: u64, l: u64, b: &N, f: &N, s: &N) -> Option<()>
@@ -220,39 +203,15 @@ fn row(k: &mut Walk, down: bool, n: u64, p: u64, z: u64, h: u64, l: u64, b: &N, 
             × (specs.lengths (specs.row down n (specs.value p) (specs.value z) (specs.value h) (specs.value l) b.now f.now s.now) ≡ s.now)
     }
 {
-    if n < 3 {
-        let p = decode(p);
-        let z = decode(z);
-        let h = decode(h);
-        let l = decode(l);
-        let first = if down { plus(&p, b) } else { sub(&p, b) };
-        let last = if down { sub(&z, f) } else { plus(&z, f) };
-        let both = plus(&p, &z);
-        let rest = sub(s, &plus(&plus(&plus(&plus(&first, &h), &both), &l), &last));
-        return if ramps(k, down, n, &p, &z, &h, &l, &first, &both, &rest, &last) { Some(()) } else { None };
-    }
-    let e = edges(b, f, s)?;
-    if pass(k, &e.2, if e.0 { 1 } else { 2 }) && inside(k, down, n - 3, p, z, h, l, &e.4, e.1, &e.3) { Some(()) } else { None }
-}
-
-// The phases of `specs.apart` after its first one.
-#[total]
-fn inside(k: &mut Walk, down: bool, n: u64, p: u64, z: u64, h: u64, l: u64, inner: &N, falls: bool, close: &N) -> bool
-    requires { k.old.code ≤ 2 }
-    ensures {
-        result ≡ true → Passes k.old k.new (specs.ramps down n (specs.value p) (specs.value z) (specs.value h) (specs.value l) qzero qzero inner.now
-                ++ ((close.now, specs.up falls) ∷ []))
-            × (specs.lengths (specs.ramps down n (specs.value p) (specs.value z) (specs.value h) (specs.value l) qzero qzero inner.now) ≡ inner.now)
-    }
-{
     let p = decode(p);
     let z = decode(z);
     let h = decode(h);
     let l = decode(l);
-    // Without b and f the ramps at the ends take p and z.
+    let first = if down { plus(&p, b) } else { sub(&p, b) };
+    let last = if down { sub(&z, f) } else { plus(&z, f) };
     let both = plus(&p, &z);
-    let rest = sub(inner, &plus(&plus(&times(&constant(2, 0), &both), &h), &l));
-    ramps(k, down, n, &p, &z, &h, &l, &p, &both, &rest, &z) && pass(k, close, if falls { 2 } else { 1 })
+    let rest = sub(s, &plus(&plus(&plus(&plus(&first, &h), &both), &l), &last));
+    if ramps(k, down, n, &p, &z, &h, &l, &first, &both, &rest, &last) { Some(()) } else { None }
 }
 
 #[total]
@@ -263,8 +222,7 @@ fn again(k: &Walk) -> Walk
     Walk { done: k.done, code: k.code, told: k.told, rate: k.rate, a: copy(&k.a), w: copy(&k.w), d: copy(&k.d), left: copy(&k.left) }
 }
 
-// Passes the low row, and returns the walk from the same start that has passed the high one. Where both begin with the ramp that
-// removes the same acceleration, they pass it together.
+// Passes the low row, and returns the walk from the same start that has passed the high one.
 #[total]
 fn rows(k: &mut Walk, m: &Shared, b: &N, f: &N, all: &N) -> Option<Walk>
     requires { (b.now ≡ specs.value m.now.ra) × (f.now ≡ specs.value m.now.raf) × (all.now ≡ specs.whole m.now) × (k.old.code ≤ 2) }
@@ -273,19 +231,10 @@ fn rows(k: &mut Walk, m: &Shared, b: &N, f: &N, all: &N) -> Option<Walk>
             × (specs.lengths (specs.low m.now) ≡ specs.whole m.now) × (specs.lengths (specs.high m.now) ≡ specs.whole m.now)
     }
 {
-    if m.l0 < 3 || m.h0 < 3 {
-        let mut y = again(k);
-        row(k, true, m.l0, m.l1, m.l2, m.l3, m.l4, b, f, all)?;
-        row(&mut y, false, m.h0, m.h1, m.h2, m.h3, m.h4, b, f, all)?;
-        return Some(y);
-    }
-    let e = edges(b, f, all)?;
-    if !pass(k, &e.2, if e.0 { 1 } else { 2 }) {
-        return None;
-    }
     let mut y = again(k);
-    if inside(k, true, m.l0 - 3, m.l1, m.l2, m.l3, m.l4, &e.4, e.1, &e.3)
-        && inside(&mut y, false, m.h0 - 3, m.h1, m.h2, m.h3, m.h4, &e.4, e.1, &e.3) { Some(y) } else { None }
+    row(k, true, m.l0, m.l1, m.l2, m.l3, m.l4, b, f, all)?;
+    row(&mut y, false, m.h0, m.h1, m.h2, m.h3, m.h4, b, f, all)?;
+    Some(y)
 }
 
 // The phases of `specs.level`: together they last s.

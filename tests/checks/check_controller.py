@@ -22,13 +22,19 @@ ROOM = 1 + 2e-12
 PER_KIND = 25  # loops for each kind of check_library's cases
 
 
+def one_of(controller):
+    """What the controller holds of its joint."""
+    return controller._raw.place[0].now
+
+
 def memory(controller):
-    return ctypes.string_at(ctypes.byref(controller._raw), ctypes.sizeof(controller._raw))
+    """The head and what is held. The rest of the memory is room for the cycle that is being computed."""
+    return bytes(controller._raw.head) + bytes(one_of(controller))
 
 
 def own(controller):
     """The words of a motion that `plan` gives, in the memory of a controller."""
-    return motion._Trajectory.from_buffer(controller._raw.motion, motion._Move.words.offset)
+    return motion._Trajectory.from_buffer(one_of(controller).motion, motion._Move.words.offset)
 
 
 def expect(condition, message):
@@ -187,14 +193,14 @@ def long_ago():
     def after(count, cycle):
         controller = motion.Controller(cycle)
         controller.update(**c)
-        controller._raw.count = count
+        one_of(controller).count = count
         return controller
 
     for k in range(3000):
         cycle = 999.9 if k == 0 else rng.uniform(1e-6, 1e-2) if k % 2 else rng.uniform(1, 1000)
         count = 17181587 if k == 0 else rng.randrange(1, 2 ** rng.randrange(1, 46))
         controller, time = after(count, cycle), count * Fraction(cycle)
-        before = controller._raw.cycle * count
+        before = controller._raw.head.cycle * count
         for _ in range(4):
             output = controller.update(**c)
             time += Fraction(cycle)
@@ -203,7 +209,7 @@ def long_ago():
             before = output.time
             cycle = 1e-6 if k == 0 else max(1e-6, cycle * rng.uniform(0.001, 1))
             controller.set_cycle(cycle)
-            expect(controller._raw.count == count, "another cycle time counts the cycles anew")
+            expect(one_of(controller).count == count, "another cycle time counts the cycles anew")
     controller = after(2 ** 53 - 1, 1.0)
     controller.set_cycle(0.5)
     expect(controller.update(**c).time == 2.0 ** 53, "the last cycle has another time")  # 2^53 - 1/2, a tie
@@ -225,7 +231,7 @@ def long_ago():
 
 
 def same_state(controller):
-    state = controller._raw.current
+    state = one_of(controller).joint.current
     return (state.p, state.v, state.a)
 
 
@@ -365,7 +371,7 @@ def brake(name, c, rng):
     limits = limits_of(c)
     within = inside(c, state)
     cycle = 2.0 ** -10
-    controller._raw.cycle = cycle
+    controller._raw.head.cycle = cycle
     controller.stop(**limits)
     stop = motion.stop(state, **limits)
     expect((stop.recovery > 0) <= (abs(state.a) > c["a_max"]), f"{name}: a way back of {stop.recovery} s without need")
@@ -373,7 +379,7 @@ def brake(name, c, rng):
     if within:
         expect(stop.duration <= (v / a + 2 * a / j) * (1 + 1e-15), f"{name}: a stop of {stop.duration} s")
     steps = 40
-    cycle = controller._raw.cycle = cycle_for(stop.duration, steps)
+    cycle = controller._raw.head.cycle = cycle_for(stop.duration, steps)
     k, finished = 0, False
     while not finished:
         k += 1
@@ -406,7 +412,7 @@ def stopping():
     controller, twin = motion.Controller(0.01), motion.Controller(0.01)
     controller.update((0.0, 0.5, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 8.0)
     controller.stop(1.0, 1.0, 8.0)
-    ctypes.memmove(ctypes.byref(twin._raw), memory(controller), ctypes.sizeof(twin._raw))
+    ctypes.memmove(ctypes.byref(twin._raw), bytes(controller._raw), ctypes.sizeof(twin._raw))
     return controller, twin
 
 
@@ -499,7 +505,7 @@ def refusals():
     expect(memory(controller) == before, "a refused call changes the memory")
     controller.update(**c)
     before = memory(controller)
-    state = controller._raw.current
+    state = one_of(controller).joint.current
     for place in range(3):
         for wrong in (math.nan, -math.inf, -1.0, 5e-324, math.nextafter(1e-6, 0), 1e9):
             limits = [1.0, 1.0, 1.0]
@@ -518,8 +524,8 @@ def refusals():
     controller.release()
     expect(memory(controller) == before, "release changes a controller that is not stopping")
     # The count ends at 2^53, long before it could wrap.
-    state = controller._raw.current
-    controller._raw.count = 2 ** 53 - 1
+    state = one_of(controller).joint.current
+    one_of(controller).count = 2 ** 53 - 1
     controller.update(**dict(c, current=(state.p, state.v, state.a)))
     before = memory(controller)
     expect(refused(lambda: controller.update(**dict(c, current=(state.p, state.v, state.a)))),
@@ -559,16 +565,17 @@ def bits(rng, count):
     special = [0.0, -0.0, 1.0, 1e-3, 5e-324, 1e308, math.inf, math.nan]
     for _ in range(count):
         ctypes.memmove(ctypes.byref(controller._raw), rng.randbytes(size), size)
-        controller._raw.mode, controller._raw.control = rng.randrange(5), rng.randrange(3)
+        head, one = controller._raw.head, one_of(controller)
+        head.mode, head.size, one.joint.mode, one.joint.control = rng.randrange(5), rng.choice((1, 1, 1, 0, 2)), rng.choice((0, 0, 0, 5)), rng.randrange(3)
         own(controller).row = rng.randrange(8)
         if rng.random() < 0.7:  # a motion of its own, whose other words are zeros
-            controller._raw.motion.shared, controller._raw.motion.spare = 0, 0
-            for n in range(14, len(controller._raw.motion.words)):
-                controller._raw.motion.words[n] = 0
-        controller._raw.whole = rng.randrange(3)
-        controller._raw.passed_low, controller._raw.passed_high = rng.choice(((0, 0), (0, 0), (5, 2 ** 64 - 1), (rng.getrandbits(64), 0)))
-        controller._raw.count = rng.choice((0, 5, 2 ** 53 - 1, 2 ** 64 - 1))
-        controller._raw.cycle = rng.choice((*special, 0.01))
+            one.motion.shared, one.motion.spare = 0, 0
+            for n in range(14, len(one.motion.words)):
+                one.motion.words[n] = 0
+        head.whole = rng.randrange(3)
+        one.passed_low, one.passed_high = rng.choice(((0, 0), (0, 0), (5, 2 ** 64 - 1), (rng.getrandbits(64), 0)))
+        one.count = rng.choice((0, 5, 2 ** 53 - 1, 2 ** 64 - 1))
+        head.cycle = rng.choice((*special, 0.01))
         before = memory(controller)
 
         def value():
@@ -606,9 +613,9 @@ def held(words, cycle, count, state, spare=0):
     controller = motion.Controller(cycle)
     given = dict(target=(1.0, 0.0, 0.0), v_max=1.0, a_max=1.0, j_max=1.0)
     controller.update(state, **given)
-    controller._raw.motion = moved(words, spare)
-    controller._raw.count = count
-    controller._raw.current = motion._State(*state)
+    one_of(controller).motion = moved(words, spare)
+    one_of(controller).count = count
+    one_of(controller).joint.current = motion._State(*state)
     return controller, lambda: controller.update(state, **given)
 
 
@@ -629,7 +636,7 @@ def spare_words():
                     state = motion._State()
                     code = motion._function("motion_move_sample")(ctypes.byref(move), t, ctypes.byref(state))
                     controller, call = held(words, cycle, count, (0.5, 0.0, 0.0))
-                    controller._raw.motion = move
+                    one_of(controller).motion = move
                     before = memory(controller)
                     if code or any(bad[14:] if any(words[:14]) else bad[:14]):
                         expect(refused(call), f"damaged word {place // 2}: a cycle answers")
@@ -638,7 +645,7 @@ def spare_words():
                         continue
                     output, turn = call(), ctypes.c_double()
                     expect(not output.new_calculation, "a cycle that should follow plans")
-                    expect(bytes(controller._raw.current) == bytes(state), f"damaged word {place // 2}: a cycle is not the sample")
+                    expect(bytes(one_of(controller).joint.current) == bytes(state), f"damaged word {place // 2}: a cycle is not the sample")
                     code = motion._function("motion_move_jerk")(ctypes.byref(move), t, ctypes.byref(turn))
                     expect(code == 0, f"damaged word {place // 2}: a cycle has a jerk and the motion has none")
                     expect(bytes(turn) == bytes(ctypes.c_double(output.jerk)), f"damaged word {place // 2}: another jerk")

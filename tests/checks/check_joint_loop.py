@@ -626,8 +626,9 @@ def follows_group():
     controller, joints = motion.JointController(cycle), PAIR
     for n in range(8):
         joints = [joints[0]._replace(target=(0.8 - 0.1 * n, 0.0, 0.0)), joints[1]]
-        end = {one.duration for one in motion.plan_joints(joints)}
-        expect(len(end) == 1, f"a group has the durations {end}")
+        end = [one.duration for one in motion.plan_joints(joints)]
+        # From rest to rest a joint may take a share of 2^-40 more or less; in motion all take one time, to the bit.
+        expect(max(end) - min(end) <= (0 if n else max(end) / 2 ** 39), f"a group has the durations {end}")
         for k in range(1, 51):
             output = controller.update(joints)
             expect(output.new_calculation == (k == 1), "a new target is not planned once")

@@ -213,6 +213,13 @@ A program returns it as four numbers: ramps of length `r`, holds `h`, a cruise `
 last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak acceleration is `k r`, the peak speed
 `k r (r + h)`, the distance `k r (r + h)(2r + h + c)`, and the time `4r + 2h + c`.
 
+[`rest.rt`](../rattle/fast/src/rest.rt) of `fast` calculates the peak acceleration `p = k r` and the times multiplied by
+`J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
+that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
+far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`. A limit that is
+missing gets a number that no motion as short as the answer reaches, from a guess of its time that is never too short.
+
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../examples/media/fastest-dark.gif">
@@ -632,7 +639,8 @@ Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
 [specification](../spec/motion.md#promise-a-start-next-to-a-jump). The planner tries once more under raised limits only where its search met such a jump, and keeps that
-answer if it is shorter by a factor of `1 + 2⁻¹⁰`.
+answer if it is shorter by a factor of `1 + 2⁻¹⁰`, or where it found nothing under the limits as given: there a rounded state on the way can leave
+no motion that ends within the errors.
 
 That the short motion is found wherever it is allowed is tested.
 
@@ -666,6 +674,16 @@ a little of the change of speed, which is less than the end may miss.
 
 The hold is computed as if the first ramp had reached `p` exactly. So its rounding cannot make the stop longer, and it costs the end no more than
 the other roundings do, also where that ramp starts far on the other side of 0.
+
+**Any other change of the speed to one that is held is the same formula** with `v0 − vf` for `v0`: `D = vf − v0` and still `c = 0`. The program for the
+stop answers it too, so no search is left there. Rounding down has a price where the acceleration alone nearly gives the change: with `w` next to 0
+the peak is `√(j·|w|)`, so a rounding `δ` of the speed can cost the time `2·√(δ/j)`. With `δ = 16u·|a0|²/j` that is `8·√u` of `|a0|/j`, less than
+`10⁻⁷`. It counts only against motions that end beside the target.
+
+**A guess and two signs give each of these numbers.** Division and square root in floating point give a word that is at most a step beside the one asked
+for. The word `w` is the right one for a length `m/d` if `m − w·d ≥ 0` and `m − w'·d < 0` for the next word `w'`, and for `√q` if `q − w² ≥ 0` and
+`q − w'² < 0`. Pairs of floats tell these signs with a bound of their error, and where the bound does not suffice, as at most ties, the exact numbers do.
+Both give the same words, since there is only one that fits.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`.
@@ -881,8 +899,8 @@ it off again changes the speed by `g²/J`, less what the ends already have, and 
     g² ≤ 2 V J + (a0² + af²)/2.
 
 These bounds, for a guess of the time, are the numbers that stand in. The answer counts only if they also hold for its own time, with room for rounding; else its time is the next guess.
-The errors at the end are measured against the limits, so a number that stands in may not be far above what the motion needs either: it has to be below these bounds for eight times the
-time. A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
+How large such a number is says nothing about the errors at the end: for a missing limit only those next to the size of the motion itself count
+([chapter 11](../spec/motion.md#11-all-tolerances)). A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
 
 ## 7. From real numbers to binary64
 
@@ -931,7 +949,7 @@ close to 0 that its last digit is finer than the bound.
 before the walk, and a sample from its end on or at its start looks at them too. Under position control without a jerk limit
 the first phase may last longer than the motion. Then the joint has one acceleration, and no other length is looked at. Every
 word is read, also those that the kind of the motion does not use: a motion that is not well formed has no answer here, and
-is refused as before. The walk is the one above, over one level, or over two rows with up to nine phases whose results are mixed by the
+is refused as before. The walk is the one above, over one level, or over two rows with up to seven phases whose results are mixed by the
 weight. Position control without a jerk limit walks with the speed in the place of the acceleration. A joint without
 a jerk limit under velocity control, and one whose speed jumps, have one phase. What the walk adds is multiplied by the joint's
 scale `num/den`, and its start is added last. Next to a switch, within the error of the lengths, there is no answer. The
@@ -991,6 +1009,30 @@ if the bound does not tell one of its comparisons, or if its guess is not the wo
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it.
+
+### One joint by a formula, without a test of its own
+
+A test of an answer costs more than the answer. Three kinds of requests by position need none.
+
+- **From rest to rest,** in plain floats ([`one.rt`](../rattle/fast/src/one.rt), [`plain.rt`](../rattle/fast/src/plain.rt)). The words are those of
+  chapter 3: a cube root or a square root, a quotient, and what is left of the way for the cruise. Every step adds terms of one sign or takes away less
+  than it keeps, so the end is off by a few units of `2⁻⁵³` of the way. With a jerk limit the table allows a share of `2⁻⁴³`, and
+  without one 8 units, of which 1 to 2 are used. Nothing jumps between two states at rest, and only motions to the very target count as shorter.
+- **Without a jerk limit, far from the one ramp.** Pairs of floats give the speed `w` between the ramps, and each word is rounded once: the first
+  ramp, then the last one from the first, then the hold from both, and the duration as their sum. So no two roundings add up.
+- **Back to a target behind the start, at the same speed at both ends.** Until the time `T = 4v/a` of the turn, a motion of the time `s` ends at least
+  `s·v·(1 − s/T)` ahead, and the errors are some units of `2⁻⁵³` of `s·v`. So nothing shorter counts, however near the target is.
+
+**When the second kind may be used.** Another motion may end beside the target, by `3m` in the speed and `12mT` in the place, in units of `2⁻⁵³` and with `m` the
+larger speed at the ends. That changes `w²` by at most `m(3m + 12aT)`, and so the time by twice that over `w·a`. If `w` is small, a hair at
+the end is worth a lot of time: a joint that overshoots its target a little turns there almost at rest. The time may be off by `2⁻³⁸` of it and `2⁻⁴⁰` s,
+which gives the condition `m(6m + 24aT + 3w) ≤ w(2¹⁵aT + 2¹³a)`. Where it fails, and next to the end of the one ramp, an answer is tested as before.
+So is one that reaches the speed limit and has a hold of 0: the rounding may have hidden that the target asks for a little less than that speed.
+
+**Proved** without a jerk limit, for all three: `right` in [`PlainRest.antt`](../rattle/fast/proofs/PlainRest.antt), and
+`plain-sure-returns-clause-good` in [`PlainSureRight.antt`](../rattle/fast/proofs/PlainSureRight.antt) from the time (`PlainSureTime.no_later`) and the end
+(`PlainSureLands.lands`). From rest to rest with a jerk limit it is proved too
+([how](#from-rest-to-rest)).
 
 ### An error is a share of the motion
 
