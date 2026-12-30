@@ -1,26 +1,30 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Exact ⦃this_target : ThisTarget⦄ where
+from Rattle.outside_joints.specs use Bounded, Kept, Planned, Went
+from Rattle.outside_joints.crate.proofs.Waits use waits-all
+from Rattle.outside_joints.crate.needs use
+    joints-gone-known-6, joints-gone-returns-goal, joints-gone-returns-clause-kept-goal, joints-gone-returns-clause-exact-goal, joints-plan_joints_at-known-6, joints-plan_joints_at-returns-clause-planned-goal, joints-plan_joints_at-returns-clause-bounded-goal, joints-plan_joints_at-returns-clause-kept-goal, joints-plan_joints_at-returns-clause-exact-goal
+from Rattle.outside_joints.specs use whole
 
 -- The jerk limit without room, through the ways back.
-from Prim.Native.Nat use suc
-from Rattle.group_motion.specs use woven
 from Rattle.group_motion.types use group-Pace
 use Rattle.joint_modes.specs as J
-from Rattle.joint_modes.specs.Lemmas.Exact use dealt-exact, motions-exact
-from Rattle.joint_modes.specs.Lemmas.Speed use small-all, Stored-all, stored-all
-from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as Main, Own, Shared
+from Rattle.joint_modes.specs.Lemmas.Eased use Fit-joints, motions-exact
+from Rattle.joint_modes.specs.Lemmas.Lengths use motions-length
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Plan, motion-Motion as Main, Own, Shared
 from Rattle.motion.types use input-State
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.crate.proofs.Lists use off-kept, on-kept, onward-length, readies-length
 from Rattle.outside_joints.crate.needs use
-    joints-gone-returns-clause-exact-goal, joints-recovered-returns-clause-exact-goal, joints-plan_joints_at-returns-clause-exact-goal
-from Rattle.outside_joints.specs use Exact, Exact-after, Exact-of, from-state, Some-strays, joined, led-by, mains, Onward, other-leads, Readied, Readies, Resumed, Started, Starts, unled
+    joints-parted-returns-clause-exact-goal, joints-plan_parts-returns-clause-exact-goal
+from Rattle.outside_joints.specs use All-readied, Exact, Exact-after, Exact-of, from-state, Some-strays, joined, mains, Readied, Readies, Resumed, Started, Starts
+from Rattle.outside_joints.specs.Lemmas.Lengths use readies-length
 from Rattle.outside_joints.types use joints-Plan as Whole, line-Drawn
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.pairs.specs use Pair
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
-mains-unled : (ms : List Main) → mains (unled ms) ≡ ms
+mains-unled : (ms : List Main) → mains (joined ms []) ≡ ms
 mains-unled [] = refl
 mains-unled (m ∷ ms) = ap (λ xs. m ∷ xs) (mains-unled ms)
 
@@ -63,71 +67,103 @@ back (j ∷ js) (r ∷ rs) (m ∷ ms) h k =
        | inr (s, is) ↦ moved j s m (subst (λ x. J.Exact-one x.input m) is k.0)
      ], back js rs ms h.1 k.1)
 
--- A group that waits for a way back is planned without a raise.
-onward-exact : (js : List joints-Joint) (ls : List parts-Lead) (pace : group-Pace) (p : ℕ × List Main) → Stored-all js → Onward js ls pace (Ok p) → J.Exact js pace p.1
-onward-exact js ls pace p fits (inl h) = motions-exact js pace _ fits h.1
-onward-exact js ls pace p fits (inr (_, (_, (own, alone, inl (gs, _, (qs, k, t, ps, said, _, writes, on, _), is))))) =
-    inl (subst (J.All-exact js) (sym is.lower)
-      (dealt-exact js own gs alone (off-kept (J.crowd js) qs (led-by js ls) ps gs (small-all js fits) said.lower.0 on writes.lower)))
-onward-exact js ls pace p fits (inr (_, (_, (own, alone, inr (r, l, g, gs, ref, _, met, is))))) =
-    let ms = J.crowd js in
-    inl (subst (J.All-exact js) (sym is.lower)
-      (dealt-exact js own (woven r.c r.own g ms gs) alone (on-kept ms r l (other-leads ms (led-by js ls)) pace p.0 g gs (small-all js fits) ref met).1))
-
-gone-exact : (js rs : List joints-Joint) (ls : List parts-Lead) (pace : group-Pace) (p : ℕ × List Main) → Stored-all rs → Readies js rs ls → Onward rs ls pace (Ok p)
-    → Exact-after js pace (Ok (record { cycles = 0; motions = joined p.1 ls }))
-gone-exact js rs ls pace p fits ready on =
+gone-exact : (js rs : List joints-Joint) (ls : List parts-Lead) (ws : List Pair) (pace : group-Pace) (p : joints-Plan) → Fit-joints rs → Readies js rs ls → J.Moved-at rs ws pace (Ok p)
+    → Exact-after js pace (Ok (record { cycles = p.cycles; motions = joined p.motions ls }))
+gone-exact js rs ls ws pace p fit ready on =
     let sizes = readies-length js rs ls ready in
-    let is = mains-joined p.1 ls (onward-length rs ls pace p on ∙ sizes.0 ∙ sym sizes.1) in
+    let is = mains-joined p.motions ls (motions-length rs ws pace p on ∙ sizes.0 ∙ sym sizes.1) in
     let same = resumed ready.0 js rs ls ready.2 in
-    elim (onward-exact rs ls pace p fits on) [
-      | inl all ↦ inl (subst (J.All-exact js) (sym is) (back js rs p.1 same all))
-      | inr raised ↦ inr (rs, record { lower = same }, subst (J.By-raise rs pace) (sym is) raised)
+    elim (motions-exact rs ws pace p fit on) [
+      | inl all ↦ inl (subst (J.All-exact js) (sym is) (back js rs p.motions same all))
+      | inr (own, g, raised, eq) ↦ inr (rs, ws, own, g, same, raised, is ∙ eq)
     ]
 
-pub joints-gone-returns-clause-exact {𝓁} : joints-gone-returns-clause-exact-goal {𝓁}
-joints-gone-returns-clause-exact k =
+pub joints-parted-returns-clause-exact {𝓁} : joints-parted-returns-clause-exact-goal {𝓁}
+joints-parted-returns-clause-exact k =
     let js = k.args.joints.now in
-    let ls = k.in-Ok.field-0.1 in
-    let rs-is : k.deref.result.now ≡ k.in-Ok.field-0.0 = grind (k.deref.ensures.value) in
-    let ls-is : k.deref-4.result.now ≡ ls = grind (k.deref-4.ensures.value) in
-    let ms-is : k.deref-3.result.now ≡ k.in-Ok-onward.field-0.1 = grind (k.deref-3.ensures.value) in
-    let fits = stored-all k.deref.result.now (λ i j at.
-        ((k.deref.range-items-input-target-a i j at).0, (k.deref.range-items-input-target-v i j at).0,
-         (k.deref.range-items-input-current-v i j at).0, (k.deref.range-items-input-current-a i j at).0)) in
-    let on : Onward k.in-Ok.field-0.0 ls k.args.pace (Ok k.in-Ok-onward.field-0) =
-        subst₂ (λ x y. Onward x y k.args.pace (Ok k.in-Ok-onward.field-0)) rs-is (grind (k.deref-2.ensures.value)) (rw k.in-Ok-onward.is at k.onward.ensures.value) in
-    subst (λ ms. Exact-after js k.args.pace (Ok (record { cycles = 0; motions = ms }))) (sym (k.joined.ensures.value ∙ subst₂ (λ x y. joined k.deref-3.result.now k.deref-4.result.now ≡ joined x y) ms-is ls-is refl))
-      (gone-exact js k.in-Ok.field-0.0 ls k.args.pace k.in-Ok-onward.field-0 (subst Stored-all rs-is fits) (rw k.in-Ok.is at k.all_ready.ensures.value) on)
-
-pub joints-recovered-returns-clause-exact {𝓁} : joints-recovered-returns-clause-exact-goal {𝓁}
-joints-recovered-returns-clause-exact k =
-    let keep : Exact-after k.args.joints.now k.args.pace (Ok k.in-Ok.field-0) = rw k.in-Ok.is at k.gone.ensures.exact in
-    elim k.match-first_leaves.branch [ | inl w ↦ rw w.value-is keep | inr w ↦ rw w.value-is (record { lower = tt }) ]
+    let pace = k.args.pace in
+    elim k.match-motions.branch [
+      | inr w ↦ rw w.value-is (record { lower = tt })
+      | inl w ↦
+        let rs = k.in-Ok.field-0.0 in
+        let ls = k.in-Ok.field-0.1 in
+        let p = w.in-Ok-motions.field-0 in
+        let rs-is : k.deref.result.now ≡ rs = grind (k.deref.ensures.value) in
+        let ls-is : k.deref-2.result.now ≡ ls = grind (k.deref-2.ensures.value) in
+        let fit : Fit-joints rs = subst Fit-joints rs-is (λ i j at.
+              let d = k.deref in
+              ((d.range-items-input-current-p i j at).0, (d.range-items-input-current-v i j at).0, (d.range-items-input-current-a i j at).0,
+               (d.range-items-input-target-p i j at).0, (d.range-items-input-target-v i j at).0, (d.range-items-input-target-a i j at).0,
+               (d.range-items-input-limits-v_max i j at).0, (d.range-items-input-limits-a_max i j at).0, (d.range-items-input-limits-j_max i j at).0)) in
+        let ready : Readies js rs ls = subst (All-readied js) k.in-Ok.is k.all_ready.ensures.value in
+        let moved : J.Moved-at rs k.deref-3.result.now pace (Ok p) =
+              subst₂ (λ x r. J.Moved-at x k.deref-3.result.now pace r) rs-is w.in-Ok-motions.is (subst (λ ws. J.Moved-at k.deref.result.now ws k.args.pace k.motions.result) (waits-all js _ _ _ _ _ _ k.deref.ensures.value k.deref-2.ensures.value k.deref-3.ensures.value (subst (All-readied js) k.in-Ok.is k.all_ready.ensures.value) k.lasting.ensures.value) k.motions.ensures.value) in
+        rw w.value-is (gone-exact js rs ls k.deref-3.result.now pace p fit ready moved)
+    ]
 
 after : (js : List joints-Joint) (pace : group-Pace) (r : Result Whole joints-Fault) → Some-strays js → Exact-after js pace r → Exact js pace r
 after js pace (Ok p) out (inl h) = inl h
 after js pace (Ok p) out (inr h) = inr (inr (record { lower = out }, h))
 after js pace (Err f) out h = h
 
-pub joints-plan_joints_at-returns-clause-exact {𝓁} : joints-plan_joints_at-returns-clause-exact-goal {𝓁}
-joints-plan_joints_at-returns-clause-exact k =
+pub joints-plan_parts-returns-clause-exact {𝓁} : joints-plan_parts-returns-clause-exact-goal {𝓁}
+joints-plan_parts-returns-clause-exact k =
     let js = k.args.joints.now in
-    let fits = stored-all js (λ i j at.
-        ((k.ranges.joints-items-input-target-a i j at).0, (k.ranges.joints-items-input-target-v i j at).0,
-         (k.ranges.joints-items-input-current-v i j at).0, (k.ranges.joints-items-input-current-a i j at).0)) in
+    let pace = k.args.pace in
+    let g = k.ranges in
+    let fit : Fit-joints js = λ i j at.
+          ((g.joints-items-input-current-p i j at).0, (g.joints-items-input-current-v i j at).0, (g.joints-items-input-current-a i j at).0,
+           (g.joints-items-input-target-p i j at).0, (g.joints-items-input-target-v i j at).0, (g.joints-items-input-target-a i j at).0,
+           (g.joints-items-input-limits-v_max i j at).0, (g.joints-items-input-limits-a_max i j at).0, (g.joints-items-input-limits-j_max i j at).0) in
     elim k.match-plan_joints_at.branch [
       | inl w ↦
         let ms = w.in-Ok.field-0.motions in
-        let same : w.deref.result.now ≡ ms = grind (w.deref.ensures.value) in
-        let planned : J.Planned js k.args.pace (Ok w.in-Ok.field-0) = rw w.in-Ok.is at k.plan_joints_at.ensures.planned in
-        rw w.value-is (subst (Exact-of js k.args.pace) (sym (w.unled.ensures.value ∙ ap unled same))
-          (elim (motions-exact js k.args.pace w.in-Ok.field-0 fits planned.0) [
+        let planned : J.Planned js pace (Ok w.in-Ok.field-0) = rw w.in-Ok.is at k.plan_joints_at.ensures.planned in
+        rw w.value-is (rw w.new.ensures.value (elim (motions-exact js _ pace w.in-Ok.field-0 fit planned.0) [
             | inl all ↦ inl (subst (J.All-exact js) (sym (mains-unled ms)) all)
-            | inr raised ↦ inr (inl (subst (J.By-raise js k.args.pace) (sym (mains-unled ms)) raised))
+            | inr raised ↦ inr (inl (subst (J.By-raise js pace) (sym (mains-unled ms)) raised))
           ]))
       | inr w ↦ elim w.if-some_strays.branch [
-          | inl b ↦ rw (w.value-is, b.value-is) (after js k.args.pace b.recovered.result (w.some_strays.ensures.value b.if-some_strays.is) b.recovered.ensures.exact)
+          | inl b ↦ rw (w.value-is, b.value-is) (after js pace (whole b.recovered-then-some_strays.result) (w.some_strays.ensures.value b.if-some_strays.is) b.recovered-then-some_strays.ensures.exact)
           | inr b ↦ rw (w.value-is, b.value-is) (record { lower = tt })
         ]
     ]
+
+-- ---- The parts as whole motions
+
+joints-gone-same {𝓁} : (k : joints-gone-known-6 {𝓁}) → k.match-parted.value ≡ whole k.parted.result
+joints-gone-same k = elim k.match-parted.branch [
+  | inl w ↦ w.value-is
+      ∙ ap (λ ms. Ok (record { cycles = w.in-Ok.field-0.cycles; motions = ms })) (w.joined.ensures.value ∙ subst₂ (λ x y. joined w.deref.result.now w.deref-in-Ok.result.now ≡ joined x y) w.deref.ensures.value w.deref-in-Ok.ensures.value refl)
+      ∙ sym (ap whole w.in-Ok.is)
+  | inr w ↦ w.value-is ∙ sym (ap whole w.in-Err.is)
+]
+
+pub joints-gone-returns {𝓁} : joints-gone-returns-goal {𝓁}
+joints-gone-returns k = subst (Went k.args.joints.now k.args.pace) (sym (joints-gone-same {𝓁} k)) k.parted.ensures.value
+
+pub joints-gone-returns-clause-kept {𝓁} : joints-gone-returns-clause-kept-goal {𝓁}
+joints-gone-returns-clause-kept k = subst (Kept k.args.joints.now) (sym (joints-gone-same {𝓁} k)) k.parted.ensures.kept
+
+pub joints-gone-returns-clause-exact {𝓁} : joints-gone-returns-clause-exact-goal {𝓁}
+joints-gone-returns-clause-exact k = subst (Exact-after k.args.joints.now k.args.pace) (sym (joints-gone-same {𝓁} k)) k.parted.ensures.exact
+
+joints-plan_joints_at-same {𝓁} : (k : joints-plan_joints_at-known-6 {𝓁}) → k.match-plan_parts.value ≡ whole k.plan_parts.result
+joints-plan_joints_at-same k = elim k.match-plan_parts.branch [
+  | inl w ↦ w.value-is
+      ∙ ap (λ ms. Ok (record { cycles = w.in-Ok.field-0.cycles; motions = ms })) (w.joined.ensures.value ∙ subst₂ (λ x y. joined w.deref.result.now w.deref-in-Ok.result.now ≡ joined x y) w.deref.ensures.value w.deref-in-Ok.ensures.value refl)
+      ∙ sym (ap whole w.in-Ok.is)
+  | inr w ↦ w.value-is ∙ sym (ap whole w.in-Err.is)
+]
+
+pub joints-plan_joints_at-returns-clause-planned {𝓁} : joints-plan_joints_at-returns-clause-planned-goal {𝓁}
+joints-plan_joints_at-returns-clause-planned k = subst (Planned k.args.joints.now k.args.pace) (sym (joints-plan_joints_at-same {𝓁} k)) k.plan_parts.ensures.planned
+
+pub joints-plan_joints_at-returns-clause-bounded {𝓁} : joints-plan_joints_at-returns-clause-bounded-goal {𝓁}
+joints-plan_joints_at-returns-clause-bounded k = subst (Bounded k.args.joints.now) (sym (joints-plan_joints_at-same {𝓁} k)) k.plan_parts.ensures.bounded
+
+pub joints-plan_joints_at-returns-clause-kept {𝓁} : joints-plan_joints_at-returns-clause-kept-goal {𝓁}
+joints-plan_joints_at-returns-clause-kept k = subst (Kept k.args.joints.now) (sym (joints-plan_joints_at-same {𝓁} k)) k.plan_parts.ensures.kept
+
+pub joints-plan_joints_at-returns-clause-exact {𝓁} : joints-plan_joints_at-returns-clause-exact-goal {𝓁}
+joints-plan_joints_at-returns-clause-exact k = subst (Exact k.args.joints.now k.args.pace) (sym (joints-plan_joints_at-same {𝓁} k)) k.plan_parts.ensures.exact

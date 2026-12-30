@@ -1,0 +1,151 @@
+-- The planner is asked once more under the limits that the starts need.
+from RattleGenerated.Prelude use ThisTarget
+mod Solving ⦃this_target : ThisTarget⦄ where
+from Rattle.group_motion.crate.proofs.Founds use set-at
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.specs.Paced use One-number, Leaning, Uneven, Jerky, Kind, Mixed-Wants, Smooth
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
+from Rattle.fast.specs.Clause use Limit
+from Rattle.group_motion.crate.needs use quick-alone-returns-goal, quick-solved-loop-i-init-goal, quick-solved-loop-i-preserved-goal, quick-solved-returns-clause-held-goal
+from Rattle.group_motion.crate.proofs.Pace use below
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.crate.proofs.Times use last-or, same-val
+from Rattle.group_motion.specs use Held-as
+from Rattle.group_motion.specs.Asked use Held, Readable, two
+from Rattle.group_motion.specs.Seen use All-limits
+from Rattle.group_motion.crate.proofs.Standing use no-inf, ordinary
+from Rattle.motion.specs.Lemmas.Allowing use opposite
+from Rattle.motion.specs.Seen use Ordinary, Serves-both, Taken-both, Rate-raised, Sided-raised, Speed-raised
+from RattleFloats.Ieee use binary64, Float, fin, inf, nan
+use RattleFloats.Ieee as F
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, None, Some, [], false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, set
+from native.Rat use total
+from Rattle.fast.specs.PlainSided use Below
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌-◌, ◌≤◌
+from std.Bool use false≢true, true≢false
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- What starts and ends the motions, whatever kind the planner takes the joint for.
+start-in : (x : plain-Joint) (m : one_check-Limits) (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q
+    → (Ordinary x.current.v × (Limit m.j_max → Ordinary x.current.a)) × (Limit m.j_max ⊎ (m.j_max ≡ inf false))
+start-in x m q wants =
+    let ((V, _), more) = ordinary (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q wants in
+    ((V, λ J. (more (no-inf m.j_max J.0)).2), jerk q wants)
+  where
+    jerk : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.j_max ⊎ (m.j_max ≡ inf false)
+    jerk (Jerky q) (_, wants, _) = inl wants.2.4
+    jerk (Uneven q l) (_, _, _, asks, _) = inl asks.2.4
+    jerk (Smooth q) (none, _, _) = inr none
+    jerk (Leaning q) (none, _, _, _, _, _) = inr none
+
+-- The limits of `wider` are those that the start needs, in one direction or in both.
+held : (x : plain-Joint) (m : one_check-Limits)
+    → (IsFinite x.current.v → IsFinite x.current.a → Limit m.v_max → Limit m.a_max → Limit x.limits.j_max
+       → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × Rate-raised (val x.limits.a_max) (val x.current.a) (val m.a_max))
+    → (IsFinite x.current.v → Limit m.v_max → x.limits.j_max ≡ inf false
+       → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × (m.a_max ≡ x.limits.a_max))
+    → (m.j_max ≡ x.limits.j_max) × (m.v_min ≡ x.limits.v_min) × (m.a_min ≡ x.limits.a_min)
+    → Readable (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) → Held false x.current x.limits m
+held x m raised free (j, v, a) read =
+    let ((LV, LA, jerk), _, _, (V, _), ends) = read in
+    elim jerk [
+      | inr J ↦
+        let (_, ((_, _, rate), _)) = ends (no-inf m.j_max J.0) in
+        let (speed, more) = raised V.0 rate LV LA (subst Limit j J) in
+        inr (speed, more, j, v, a)
+      | inl none ↦
+        let (speed, same) = free V.0 LV (sym j ∙ none) in
+        inr (speed, (lin (ap val same) (reify atom) unfold follows in tt, inl (ap val same)), j, v, a)
+    ]
+
+abbrev with-limits : plain-Joint → one_check-Limits → plain-Joint
+with-limits e m = record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; }
+
+held-sides : (x : plain-Joint) (m : one_check-Limits)
+    → (Serves-both x.limits → Ordinary x.current.v → (Limit x.limits.j_max → Ordinary x.current.a) → IsFinite m.v_max × IsFinite m.v_min × IsFinite m.a_max × IsFinite m.a_min)
+    → m.j_max ≡ x.limits.j_max
+    → (Serves-both x.limits → Taken-both m → IsFinite x.current.v → (Limit x.limits.j_max → IsFinite x.current.a) → Sided-raised x.current x.limits m)
+    → Readable (with-limits x m) → All-limits x.limits → Held true x.current x.limits m
+held-sides x m finite j raised read (V, V', A, A') =
+    let ((LV, LA, jerk), (v, a), _, (S, _), ends) = read in
+    let serves : Serves-both x.limits = (V, V', A, A', elim jerk [ | inl none ↦ inr (sym j ∙ none) | inr J ↦ inl (subst Limit j J) ]) in
+    let rate : Limit x.limits.j_max → Ordinary x.current.a = λ J. (ends (no-inf m.j_max (subst Limit (sym j) J).0)).0.2 in
+    ((V, V', A, A'), inr (raised serves (finite serves S rate, total _ _ LV.2, v, total _ _ LA.2, a) S.0 (λ J. (rate J).0)))
+
+pub quick-solved-loop-i-init {𝓁} : quick-solved-loop-i-init-goal {𝓁}
+quick-solved-loop-i-init k = (omega, λ n x y at-x at-y. (λ bad. absurd (omega only (bad)), λ _. some-injective _ _ (sym at-y ∙ at-x)))
+
+pub quick-solved-loop-i-preserved {𝓁} : quick-solved-loop-i-preserved-goal {𝓁}
+quick-solved-loop-i-preserved k =
+    let (few, before) = k.loop-i.invariant in
+    let i = k.loop-i.i in
+    let e = k.element-joints.value in
+    (omega only (k.i.is, k.loop-i-test.is, k.len.ensures.value, k.loop-i.joints-keeps_length), λ n x y at-x at-y.
+      elim (set-at k.loop-i.joints i n _ y at-y) [
+        | inl (n-is, y-is) ↦
+          let e-is : e ≡ x = (before n x e at-x (ap (λ i. get_elem? k.loop-i.joints i) n-is ∙ k.element-joints.is)).1 (omega only (n-is)) in
+          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.if-apart.value; })) e-is
+             (refl, refl, refl, refl, λ read. elim k.if-apart.branch [
+                | inl w ↦ λ all.
+                  let apart : two e.limits.v_min ≡ true = sym k.apart.ensures.value ∙ w.if-apart.is in
+                  let asks = subst (λ m. Readable (with-limits e m)) w.value-is read in
+                  subst₂ (λ b m. Held b e.current e.limits m) (sym apart) (sym w.value-is)
+                    (held-sides e w.wider_sides-limits.result w.wider_sides-limits.ensures.finite w.wider_sides-limits.ensures.others w.wider_sides-limits.ensures.raised asks (all apart))
+                | inr w ↦ λ _.
+                  let apart : two e.limits.v_min ≡ false = sym k.apart.ensures.value ∙ w.if-apart.is in
+                  let asks = subst (λ m. Readable (with-limits e m)) w.value-is read in
+                  subst₂ (λ b m. Held b e.current e.limits m) (sym apart) (sym w.value-is)
+                    (held e w.wider-limits.result w.wider-limits.ensures.raised w.wider-limits.ensures.free w.wider-limits.ensures.others asks)
+              ])), λ late. absurd (omega only (late, n-is, k.i.is)))
+        | inr (n-not, old) ↦
+          let (done, same) = before n x y at-x old in
+          (λ early. done (elim (last-or n i (omega only (early, k.i.is))) [ | inl b ↦ b | inr s ↦ absurd (n-not s) ]), λ late. same (omega only (late, k.i.is)))
+      ])
+
+pub quick-solved-returns-clause-held {𝓁} : quick-solved-returns-clause-held-goal {𝓁}
+quick-solved-returns-clause-held k = elim k.after-match-tried.branch [
+    | inl w ↦
+      let done : k.args.joints.new ≡ w.loop-i.joints = k.end-joints ∙ w.joints-is in
+      (ap length done ∙ w.loop-i.joints-keeps_length,
+       λ n x y at-x at-y.
+         let at' = ap (λ xs. get_elem? xs n) (sym done) ∙ at-y in
+         let short = within w.loop-i.joints n y at' in
+         (w.loop-i.invariant.1 n x y at-x at').0 (omega only (short, w.loop-i-test.is, w.len.ensures.value)))
+    | inr w ↦
+      let done : k.args.joints.new ≡ k.args.joints.old = k.end-joints ∙ w.joints-is in
+      (ap length done,
+       λ n x y at-x at-y.
+         let same : x ≡ y = some-injective _ _ (sym at-x ∙ ap (λ xs. get_elem? xs n) (sym done) ∙ at-y) in
+         subst (Held-as x) same (refl, refl, refl, refl, λ _ all. as-it-is (two x.limits.v_min) x.current x.limits all))
+  ]
+  where
+    as-it-is : (b : Bool) (s : one_check-State) (l : one_check-Limits) → (b ≡ true → All-limits l) → Held b s l l
+    as-it-is true s l all = (all refl, inl refl)
+    as-it-is false s l all = inl refl
+
+up-to : (x y : Float) → IsFinite y → 𝟘 ≤ val y → F.le x y ≡ true → val x ≤ val y
+up-to (fin a b c) y Y low h = below (fin a b c) y tt Y h
+up-to (inf s) y Y low h = lin (low & no-size s) (reify atom) unfold follows in tt
+  where
+    no-size : (s : Bool) → val (inf s) ≡ 𝟘
+    no-size s = unfold val computes in refl
+up-to (nan _ _ _) y Y low h = absurd (false≢true h)
+
+pub quick-alone-returns {𝓁} : quick-alone-returns-goal {𝓁}
+quick-alone-returns k is = elim k.match-tried.branch [
+    | inl w ↦
+      let r = w.in-Ok.field-0 in
+      let found = k.tried.ensures.value r w.in-Ok.is in
+      let (_, _, (_, _, _, _, good)) = found in
+      let (_, _, _, (T_, low, _), _, _) = good in
+      (k.borrow-tried.new, r.0, r.1, found, up-to k.args.time r.1 T_ low (sym w.value-is ∙ is))
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ is))
+  ]

@@ -1,0 +1,498 @@
+-- The request as the planner in floating point sees it: in units of its own, without what is too small to count, and with a number for each
+-- limit that is missing.
+from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
+from RattleTriples.Tests use T
+from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg, of_bits, with_sign
+from RattleFloats.Value use fl, IsFinite, val
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.PlainSided use other-limit
+from Rattle.fast.specs use Plain-Planned-found, Planned-found
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.PlainClause use lasted
+from Rattle.fast.specs.Near use forwards
+from Rattle.fast.types use level-Row, one-Plan, one_check-Limits, one_check-State, plain-Plan
+from Rattle.motion.specs use value, flag, one, Holds
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, Position, Velocity, sample-Trajectory
+from RattleGenerated.Prelude use Bool, Lift, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌⊎◌
+from Rattle.pairs.specs use size
+from std.Bool use cond
+from Rattle.ramps.specs use Rounding
+from reals.Rational.Rat use ℚ, 𝟘, nat, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+
+-- ---- Units
+
+-- A power of 2, and what 1 is in units of it.
+abbrev pub Unit : (u r : ℚ) → Type 0
+Unit u r = (u * r ≡ nat 1) × ((k : ℕ) × ((u ≡ nat (2 ^ k)) ⊎ (r ≡ nat (2 ^ k))))
+
+-- A unit of the program: 2⁻ᵏ, with k up to 1000.
+abbrev pub Halved : Float → ℕ → Type 0
+Halved u k = (k ≤ℕ 1000) × IsFinite u × (val u * nat (2 ^ k) ≡ nat 1)
+
+-- 1 is r in units of u: one of those, or 2.
+abbrev pub In-units : Float → ℚ → Type 0
+In-units u r = ((k : ℕ) × Halved u k × (r ≡ nat (2 ^ k))) ⊎ (IsFinite u × (val u ≡ nat 2) × (r ≡ 1 // 2))
+
+abbrev pub scaled : ℚ → ℕ → ℚ → ℚ
+scaled r zero z = z
+scaled r (suc n) z = r * scaled r n z
+
+-- y is x in units of u to the power n, if it is not past the largest number. In units of 2 a number that is as good as 0 can lose a digit.
+abbrev pub Exactly-or-tiny : (r z : ℚ) → Float → Type 0
+Exactly-or-tiny r z y = (val y ≡ z) ⊎ ((r ≡ 1 // 2) × (size z ≤ 1 // (2 ^ 800)) × (size (val y) ≤ 1 // (2 ^ 800)))
+
+abbrev pub Scales : (x unit : Float) → ℕ → Float → Type 0
+Scales x unit n y = (r : ℚ) → In-units unit r → IsFinite y → IsFinite x × Exactly-or-tiny r (scaled r n (val x)) y
+
+-- ---- Small numbers
+
+-- A number below 10⁻⁶⁰ counts as 0.
+abbrev pub Dropped : ℚ → Type 0
+Dropped x = size x < 1 // (10 ^ 60)
+
+-- The planner reads y for the number x.
+abbrev pub Reads : ℚ → Float → Type 0
+Reads x y = IsFinite y × ((val y ≡ x) ⊎ (Dropped x × (val y ≡ 𝟘)))
+
+abbrev pub Read : Float → Float → Type 0
+Read x y = IsFinite y × ((y ≡ x) ⊎ (Dropped (val x) × (val y ≡ 𝟘)))
+
+-- The same by the constant of the program, the binary64 number below 10⁻⁶⁰.
+abbrev pub Read-in : Float → Float → Type 0
+Read-in x y = (y ≡ x) ⊎ ((size (val x) < val (of_bits binary64 3709195899275879974)) × (y ≡ of_bits binary64 0))
+
+-- What it reads is 0 or not smaller than that.
+abbrev pub Clear : Float → Type 0
+Clear y = (val y ≡ 𝟘) ⊎ (val (of_bits binary64 3709195899275879974) ≤ size (val y))
+
+-- d stands for the way between the positions x and y: it is that way, or off by the rounding of the positions, or 0 for a way below 10⁻⁶⁰, up to
+-- a millionth of that.
+abbrev pub Way : (x y d : ℚ) → Type 0
+Way x y d = (d ≡ y - x) ⊎ (Rounding (y - x) d (size x + size y) ⊎ ((size (y - x) < 1000001 // (10 ^ 66)) × (d ≡ 𝟘)))
+
+-- The planner sees the positions r and q in place of x and y.
+abbrev pub Placed : (x y r q : Float) → Type 0
+Placed x y r q = IsFinite r × Way (val x) (val y) (val q - val r)
+
+-- The same for positions in units.
+abbrev pub Placed-at : (x y : ℚ) → (r q : Float) → Type 0
+Placed-at x y r q = IsFinite r × Way x y (val q - val r)
+
+-- ---- Missing limits
+
+-- A number y takes the place of a limit that no motion of the time in question comes to: by `Free` its size is at least what such a motion reaches.
+-- For a limit that is missing it is not far above what motions of 8 times that time reach either (`Close`), since the errors of the table are measured
+-- by it. In units in which a limit is 10⁹ or more it counts as missing.
+abbrev pub Stands : (x : Float) (c : ℚ) (y : Float) (Free Close : ℚ → Type 0) → Type 0
+Stands x c y Free Close =
+    (IsFinite x × (val y ≡ c * val x))
+    ⊎ (Free (val y)
+       × ((IsFinite x × (val y ≤ c * val x))
+          ⊎ (((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x)))
+             × ((val y ≤ 1 // 1000000) ⊎ Close (val y)))))
+
+-- The same for a limit of both directions: nothing is asked of how large a number stands in for a missing one.
+abbrev pub Stands-even : (x : Float) (c : ℚ) (y : Float) (Free : ℚ → Type 0) → Type 0
+Stands-even x c y Free =
+    (IsFinite x × (val y ≡ c * val x))
+    ⊎ (Free (val y) × ((IsFinite x × (val y ≤ c * val x)) ⊎ ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x)))))
+
+abbrev pub share : ℚ
+share = 1000003 // 1000000
+
+-- What a rate reaches at most between b and f in the time t, if it changes at most at the rate j; and where what it adds up to stays within v: from
+-- there on it has to come back in time.
+abbrev pub most-in : (b f j t : ℚ) → ℚ
+most-in b f j t = (1 // 2) * (size b + size f + j * t)
+
+abbrev pub Top-squared : (b f j v : ℚ) → ℚ
+Top-squared b f j v = nat 2 * (j * v) + (b * b + f * f)
+
+-- The accelerations of motions of the time t under the jerk limit j, with the speed limit v if there is one.
+abbrev pub Rate-free : (b f j t : ℚ) → (v : Float) → (c : ℚ) → ℚ → Type 0
+Rate-free b f j t v c y = (most-in b f j t ≤ y) ⊎ (IsFinite v × (𝟘 ≤ y) × (Top-squared b f j (c * val v) ≤ y * y))
+
+abbrev pub Rate-close : (b f j t : ℚ) → (v : Float) → (c : ℚ) → ℚ → Type 0
+Rate-close b f j t v c y =
+    (y ≤ share * most-in b f j (nat 8 * t)) × (IsFinite v → (nat 1000000000 ≤ c * val v) ⊎ (y * y ≤ share * share * Top-squared b f j (c * val v)))
+
+-- Their speeds: the acceleration is at most the limit, or a number as above.
+abbrev pub Speed-free : (u w t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
+Speed-free u w t Rate y = (g : ℚ) × Rate g × (most-in u w g t ≤ y)
+
+abbrev pub Speed-close : (u w b f j t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
+Speed-close u w b f j t Rate y =
+    ((g : ℚ) × Rate g × (y ≤ share * most-in u w g (nat 8 * t)))
+    ⊎ ((s g : ℚ) × ((s ≡ size u) ⊎ (s ≡ size w)) × ((g ≡ size b) ⊎ (g ≡ size f)) × (nat 2 * j * y ≤ share * (nat 2 * j * s + g * g)))
+
+-- ---- What the program computes of these
+
+-- A number from 0 on, up to 2¹⁰⁰.
+abbrev pub Modest : Float → Type 0
+Modest x = IsFinite x × (𝟘 ≤ val x) × (val x ≤ nat (2 ^ 100))
+
+-- One of either sign.
+abbrev pub Ordinary : Float → Type 0
+Ordinary x = IsFinite x × (size (val x) ≤ nat (2 ^ 31))
+
+-- x is at most y, up to rounding.
+abbrev pub Up-to : ℚ → ℚ → Type 0
+Up-to x y = x ≤ y + (1 // (2 ^ 45)) * y + 1 // (2 ^ 900)
+
+-- A limit that is missing, or one as the planner takes it.
+abbrev pub Allowed : Float → Type 0
+Allowed x = Limit x ⊎ (x ≡ inf false)
+
+abbrev pub Reaches : (x y most t r : Float) → Type 0
+Reaches x y most t r =
+    let z = most-in (val x) (val y) (val most) (val t) in
+    IsFinite r × (𝟘 ≤ val r) × Up-to z (val r) × Up-to (val r) z
+
+abbrev pub Climbs : (x y j v t r : Float) → Type 0
+Climbs x y j v t r =
+    let z = most-in (val x) (val y) (val j) (val t) in
+    let s = Top-squared (val x) (val y) (val j) (val v) in
+    IsFinite r × (𝟘 ≤ val r) × (Up-to z (val r) ⊎ (Limit v × (s ≤ val r * val r)))
+    × Up-to (val r) z × (Limit v → val r * val r ≤ (1000003 // 1000000) * s)
+
+abbrev pub Turning-up : (u w b f j r : Float) → Type 0
+Turning-up u w b f j r =
+    IsFinite r × (𝟘 ≤ val r)
+    × ((s g : ℚ) × ((s ≡ size (val u)) ⊎ (s ≡ size (val w))) × ((g ≡ size (val b)) ⊎ (g ≡ size (val f)))
+       × Up-to (nat 2 * val j * val r) (nat 2 * val j * s + g * g))
+
+-- y does for a motion that stays below `need`.
+abbrev pub Does : (x y need : Float) → Type 0
+Does x y need = (IsFinite x × (val y ≡ val x)) ⊎ (val need + (1 // (2 ^ 31)) * val need ≤ val y + 1 // (2 ^ 900))
+
+-- y is not far above what a motion reaches.
+abbrev pub Tight : (y far : Float) → Type 0
+Tight y far = (val y ≤ 1 // 1000000) ⊎ (val y ≤ (10000011 // 10000000) * val far + 1 // (2 ^ 900))
+
+-- y is no more than the limit x.
+abbrev pub Under : (x y : Float) → Type 0
+Under x y = (x ≡ inf false) ⊎ (IsFinite x × (val y ≤ val x))
+
+-- y is the limit x times c, or it counts as missing.
+abbrev pub Shrinks : (c : ℚ) → (x y : Float) → Type 0
+Shrinks c x y =
+    (IsFinite x × Limit y × (val y ≡ c * val x))
+    ⊎ ((y ≡ inf false) × ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))))
+
+-- A limit as the planner takes it, up to 10⁹, and from there on as good as missing.
+abbrev pub counted : Float → Float
+counted x = cond (lt (with_sign false x) (of_bits binary64 4741671816366391296)) x (inf false)
+
+-- A number from 10⁹ on, or none: past every limit.
+abbrev pub Vast : Float → Type 0
+Vast x = lt (with_sign false x) (of_bits binary64 4741671816366391296) ≡ false
+
+-- The limits l in units of which 1 is r, with a jerk limit and without one.
+abbrev pub Shrunk-jerk : (r : ℚ) → (l m : input-Limits) → Type 0
+Shrunk-jerk r l m = Shrinks (r * r) l.v_max m.v_max × Shrinks r l.a_max m.a_max × (m.j_max ≡ l.j_max)
+
+abbrev pub Shrunk-plain : (r : ℚ) → (l m : input-Limits) → Type 0
+Shrunk-plain r l m = Shrinks r l.v_max m.v_max × Shrinks (nat 1) l.a_max m.a_max × (m.j_max ≡ l.j_max)
+
+abbrev pub Limited : Float → ℚ → ℚ → Type 0
+Limited x c g = IsFinite x × (g ≡ c * val x)
+
+-- ---- The limits that count for the start
+
+-- y is x or above it by the rounding of a sum.
+abbrev pub A-little : ℚ → ℚ → Type 0
+A-little y x = y ≤ x + (1 // (2 ^ 46)) * x
+
+-- The float y is x, or above it by the rounding of a sum.
+abbrev pub Lifted : Float → Float → Type 0
+Lifted x y = (y ≡ x) ⊎ ((1 // (2 ^ 30) ≤ val x) × (val x ≤ val y) × (val y ≤ val x + (1 // (2 ^ 47)) * val x))
+
+-- The speed limit m is l, or as large as the start at the speed u and the acceleration b needs it: for its own speed, or under the jerk limit j for
+-- the one that is left without its acceleration.
+abbrev pub Speed-raised : (l u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised l u b j m =
+    (l ≤ m) × (A-little m l ⊎ (A-little m (size u) ⊎ (IsFinite j × A-little (nat 2 * (val j * m)) (size (nat 2 * (val j * u) + b * size b)))))
+
+abbrev pub Rate-raised : (l b m : ℚ) → Type 0
+Rate-raised l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ size b))
+
+-- Twice the jerk limit j times the speed u that is left when the acceleration b is taken away.
+abbrev pub settled-speed : (u b j : ℚ) → ℚ
+settled-speed u b j = nat 2 * (j * u) + b * size b
+
+-- As `Speed-raised` and `Rate-raised` for the limit l of one direction, that of the positive numbers: the start counts only with its sign, and a
+-- limit that it is within stays as it is. A raised one is what the start needs and a 2⁻⁴⁶th of that, however large the limit of the other direction is.
+abbrev pub Speed-raised-up : (l u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised-up l u b j m =
+    let left = settled-speed u b (val j) in
+    (l ≤ m) × ((m ≡ l) ⊎ ((m ≡ u) ⊎ (IsFinite j × (nat 2 * (val j * l) < left) × (nat 2 * (val j * m) ≤ left + (1 // (2 ^ 46)) * left))))
+
+abbrev pub Rate-raised-up : (l b m : ℚ) → Type 0
+Rate-raised-up l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ b))
+
+-- The start is within the limits m: its speed, and what is left of it without its acceleration.
+abbrev pub Holds-start : one_check-State → one_check-Limits → Type 0
+Holds-start s m =
+    let up = val m.v_max in
+    let down = 𝟘 - val m.v_min in
+    let j = val m.j_max in
+    let left = settled-speed (val s.v) (val s.a) j in
+    (val s.v ≤ up) × (𝟘 - val s.v ≤ down) × (IsFinite m.j_max → (left ≤ nat 2 * (j * up)) × (𝟘 - left ≤ nat 2 * (j * down)))
+
+-- The limits m of a request whose limits differ by direction are l, or those that its start needs.
+abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Limits → Type 0
+Sided-raised s l m =
+    Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
+    × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max) × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
+    × (m.j_max ≡ l.j_max) × Holds-start s m
+
+-- What the program takes for the limit l and a start at the speed u and the acceleration b, under the jerk limit j: what that needs, up to a share.
+abbrev pub Lifted-to : (share u b l j r : ℚ) → Type 0
+Lifted-to share u b l j r =
+    let left = settled-speed u b j in
+    (l ≤ r) × (u ≤ r) × (left ≤ nat 2 * (j * r))
+    × ((r ≡ l) ⊎ ((r ≡ u) ⊎ ((nat 2 * (j * l) < left) × (nat 2 * (j * r) ≤ left + share * left))))
+
+-- The planner serves the limits of both directions.
+abbrev pub Serves-both : one_check-Limits → Type 0
+Serves-both l = Limit l.v_max × Limit (neg l.v_min) × Limit l.a_max × Limit (neg l.a_min) × Allowed l.j_max
+
+-- Limits that the planner has taken are no larger than it serves.
+abbrev pub Taken-both : one_check-Limits → Type 0
+Taken-both l =
+    (IsFinite l.v_max × IsFinite l.v_min × IsFinite l.a_max × IsFinite l.a_min)
+    × (val l.v_max ≤ nat 1000000000) × (𝟘 - val l.v_min ≤ nat 1000000000) × (val l.a_max ≤ nat 1000000000) × (𝟘 - val l.a_min ≤ nat 1000000000)
+
+-- They are l, or for a request that keeps the rules those that its start needs.
+abbrev pub Holding : input-Input → one_check-State → one_check-Limits → one_check-Limits → Type 0
+Holding i s l m =
+    (m ≡ l)
+    ⊎ (Keeps-rules i × Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
+       × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
+
+-- They are numbers of binary64. Float also has those of other formats.
+abbrev pub Worded : one_check-Limits → Type 0
+Worded m = T (fits binary64 m.v_max) × T (fits binary64 m.a_max) × T (fits binary64 m.j_max)
+
+-- ---- With a jerk limit
+
+abbrev pub Sees-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → Type 0
+Sees-jerk i r s e =
+    IsFinite s.p × Way (r * r * r * val i.current.p) (r * r * r * val i.target.p) (val e.p - val s.p)
+    × Reads (r * r * val i.current.v) s.v × Reads (r * r * val i.target.v) e.v
+    × Reads (r * val i.current.a) s.a × Reads (r * val i.target.a) e.a
+
+-- What a number that stands in for a missing limit has to be is asked only if it holds in full.
+abbrev pub If : Bool → (ℚ → Type 0) → ℚ → Type 0
+If full P y = full ≡ true → P y
+
+-- The limits l for motions of the time t under the limits g, in units. If `full`, no motion of that time comes to a number that stands in for a limit.
+abbrev pub Given-jerk : Bool → input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-jerk full g r s e t l =
+    let j = val g.j_max in
+    let free = Rate-free (val s.a) (val e.a) j t g.v_max (r * r) in
+    (l.j_max ≡ g.j_max) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
+    × Stands-even g.a_max r l.a_max (If full free)
+    × Stands-even g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g' ⊎ free g')))
+
+-- Without a jerk limit, at the rate a and with the speed limit v, which may be missing.
+abbrev pub Given-plain : Bool → (v : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-plain full v a r s e t l =
+    (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
+    × Stands-even v r l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)))
+
+-- With limits that differ by direction each stands for itself, and what a motion comes to is counted with the larger one of the two.
+abbrev pub larger-of : Float → Float → Float
+larger-of x y = cond (lt x y) y x
+
+-- `low` and `fall` are the sizes of the lower limits of the speed and of the acceleration.
+abbrev pub Given-jerk-sides : Bool → input-Limits → (low fall : Float) → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-jerk-sides full g low fall r s e t l =
+    let j = val g.j_max in
+    let v = larger-of g.v_max low in
+    let a = larger-of g.a_max fall in
+    let free = Rate-free (val s.a) (val e.a) j t v (r * r) in
+    let close = Rate-close (val s.a) (val e.a) j t v (r * r) in
+    let free-speed = Speed-free (val s.v) (val e.v) t (λ g'. Limited a r g' ⊎ free g') in
+    let close-speed = Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited a r g' ⊎ close g') in
+    (l.j_max ≡ g.j_max)
+    × Stands g.a_max r l.a_max (If full free) close × Stands fall r (neg l.a_min) (If full free) close
+    × Stands g.v_max (r * r) l.v_max (If full free-speed) close-speed × Stands low (r * r) (neg l.v_min) (If full free-speed) close-speed
+
+abbrev pub Given-plain-sides : Bool → (v low : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-plain-sides full v low a r s e t l =
+    let free = If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) in
+    let close = Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
+    (l.j_max ≡ inf false) × (val (neg l.a_min) ≡ val l.a_max) × (val l.a_max ≡ a) × Stands v r l.v_max free close × Stands low r (neg l.v_min) free close
+
+-- The numbers y for limits x that may be missing.
+abbrev pub Instead : input-Limits → one_check-Limits → Type 0
+Instead x y =
+    ((IsFinite x.v_max × (y.v_max ≡ x.v_max)) ⊎ (x.v_max ≡ inf false)) × ((IsFinite x.a_max × (y.a_max ≡ x.a_max)) ⊎ (x.a_max ≡ inf false))
+    × (y.j_max ≡ x.j_max) × (val y.v_min ≡ 𝟘) × (val y.a_min ≡ 𝟘) × Limit y.v_max × Limit y.a_max
+
+-- The sizes of the limits down, as limits: 0 stands for the one up.
+abbrev pub downs : input-Limits → input-Limits
+downs l = record { v_max = other-limit l.v_min l.v_max; a_max = other-limit l.a_min l.a_max; j_max = l.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0; }
+
+-- What a motion comes to is counted with the larger one of the two limits.
+abbrev pub wide : input-Limits → input-Limits
+wide l = record { v_max = larger-of l.v_max (downs l).v_max; a_max = larger-of l.a_max (downs l).a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; }
+
+abbrev pub Instead-one : (x y : Float) → Type 0
+Instead-one x y = ((IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false)) × Limit y
+
+-- The numbers y for limits x of two directions that may be missing.
+abbrev pub Instead-sides : input-Limits → one_check-Limits → Type 0
+Instead-sides x y =
+    Instead-one x.v_max y.v_max × Instead-one x.a_max y.a_max × Instead-one (downs x).v_max (neg y.v_min) × Instead-one (downs x).a_max (neg y.a_min)
+    × (y.j_max ≡ x.j_max)
+
+-- Each limit of each direction is allowed.
+abbrev pub Allowed-sides : input-Limits → Type 0
+Allowed-sides l = (Allowed l.v_max × Allowed l.a_max) × (Allowed (downs l).v_max × Allowed (downs l).a_max)
+
+abbrev pub Ordinary-ends : one_check-State → one_check-State → Type 0
+Ordinary-ends s e = Ordinary s.v × Ordinary e.v × Ordinary s.a × Ordinary e.a
+
+-- The larger one v of a `turn` and of the speed that the rate a leads to in the time t.
+abbrev pub Reached-speed : one_check-State → one_check-State → (a turn t v : Float) → Type 0
+Reached-speed s e a turn t v = (r : Float) × Reaches s.v e.v a t r × (val r ≤ val v) × ((v ≡ turn) ⊎ (v ≡ r)) × Modest v
+
+-- The largest rate a and the largest speed v of motions of the time t.
+abbrev pub Reached-jerk : one_check-State → one_check-State → input-Limits → Float → Float × Float → Type 0
+Reached-jerk s e l t (a, v) =
+    (n turn : Float) × Climbs s.a e.a l.j_max l.v_max t n × ((a ≡ n) ⊎ ((a ≡ l.a_max) × IsFinite l.a_max)) × Modest a
+    × Turning-up s.v e.v s.a e.a l.j_max turn × Reached-speed s e a turn t v
+
+abbrev pub Reached-plain : one_check-State → one_check-State → input-Limits → Float → Float × Float → Type 0
+Reached-plain s e l t (a, v) =
+    (a ≡ l.a_max) × ((turn : Float) × ((val turn ≡ size (val s.v)) ⊎ (val turn ≡ size (val e.v))) × Reached-speed s e a turn t v)
+
+-- The limits l for a motion of the time t, in units.
+abbrev pub Limits-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-jerk i r s e t l =
+    let given = i.limits in
+    let j = val given.j_max in
+    let free = Rate-free (val s.a) (val e.a) j t given.v_max (r * r) in
+    (l.j_max ≡ given.j_max) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
+    × Stands-even given.a_max r l.a_max free
+    × Stands-even given.v_max (r * r) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
+
+-- The word w says u times x, up to the smallest binary64 number.
+abbrev pub Said : (u : ℚ) → Float → ℕ → Type 0
+Said u x w = size (value w - u * val x) ≤ 1 // (2 ^ 1074)
+
+-- The same for a peak of the acceleration, next to the acceleration of the end beside it. If the planner took that for 0, it can be the larger one.
+abbrev pub Said-peak : (u r : ℚ) → Float → (beside : ℚ) → ℕ → Type 0
+Said-peak u r x beside w = Said u x w ⊎ (Dropped (r * beside) × (value w ≡ beside) × (u * val x ≤ beside))
+
+-- What the program takes for it: the larger one of the two.
+abbrev pub Peak-word : (u : ℚ) → Float → (beside : ℚ) → ℕ → Type 0
+Peak-word u x beside w =
+    (beside ≤ value w) × (fl binary64 (val x * u) ≤ value w) × (Said u x w ⊎ ((value w ≡ beside) × (u * val x ≤ beside)))
+
+abbrev pub facing : Bool → ℚ → ℚ
+facing true x = 𝟘 - x
+facing false x = x
+
+-- No phase of the row runs backward, from the acceleration b to f as the row sees them. c is the cruise of the planner: with one the words tell both peaks.
+abbrev pub Onward : (b f c : ℚ) → (w0 w1 w2 w3 w4 : ℕ) → Type 0
+Onward b f c w0 w1 w2 w3 w4 =
+    let P = value w0 in
+    let Z = value w1 in
+    (b ≤ P) × (𝟘 ≤ P + Z) × (𝟘 - f ≤ Z) × (𝟘 ≤ value w2) × (𝟘 ≤ value w3) × (𝟘 ≤ value w4) × (((value w4 ≤ 𝟘) × (c ≤ 𝟘)) ⊎ ((𝟘 < c) × (𝟘 ≤ P) × (𝟘 ≤ Z)))
+
+abbrev pub Row-worded : level-Row → Type 0
+Row-worded r = T (fits binary64 r.p) × T (fits binary64 r.z) × T (fits binary64 r.h) × T (fits binary64 r.k) × T (fits binary64 r.c)
+
+abbrev pub Answer-worded : one-Plan → Type 0
+Answer-worded q = T (fits binary64 q.jerk) × Row-worded (forwards q)
+
+abbrev pub Words-jerk : input-Input → (u r : ℚ) → one-Plan → sample-Trajectory → Type 0
+Words-jerk i u r q tr =
+    let row = forwards q in
+    (w0 w1 w2 w3 w4 : ℕ)
+    × Said-peak u r row.p (facing q.down (val i.current.a)) w0 × Said-peak u r row.z (𝟘 - facing q.down (val i.target.a)) w1
+    × Said u row.h w2 × Said u row.k w3 × Said u row.c w4 × Onward (facing q.down (val i.current.a)) (facing q.down (val i.target.a)) (val row.c) w0 w1 w2 w3 w4 × Answer-worded q
+    × Holds tr 3 (flag q.down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+        (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits q.jerk) 0 w0 w1 w2 w3 w4
+
+-- The planner's answer to the request, in units and under limits as above.
+abbrev pub Smooth-by : input-Input → one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Smooth-by i start target l q = (m : one_check-Limits) × Worded m × Holding i start l m × Planned-found start target m q
+
+abbrev pub Smooth : input-Input → sample-Trajectory → Type 1
+Smooth i tr =
+    (u r : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : one-Plan)
+    × (Unit u r × (u ≤ nat 1)) × Sees-jerk i r s e × Limits-jerk i r s e (val q.time) l × Smooth-by i s e l q × Words-jerk i u r q tr
+
+-- ---- Without a jerk limit, or by velocity with one, which is the same problem one derivative lower
+
+abbrev pub place : input-Control → input-State → Float
+place Position s = s.p
+place Velocity s = s.v
+
+abbrev pub speed : input-Control → input-State → Float
+speed Position s = s.v
+speed Velocity s = s.a
+
+abbrev pub top : input-Control → input-Limits → Float
+top Position l = l.v_max
+top Velocity l = l.a_max
+
+abbrev pub rate : input-Control → input-Limits → Float
+rate Position l = l.a_max
+rate Velocity l = l.j_max
+
+-- The states a and b in units of the time and with all lengths times c.
+abbrev pub Told : (r c : ℚ) → (a b s e : one_check-State) → Type 0
+Told r c a b s e =
+    IsFinite s.p × Way (r * r * c * val a.p) (r * r * c * val b.p) (val e.p - val s.p) × Reads (r * c * val a.v) s.v × Reads (r * c * val b.v) e.v × (val s.a ≡ 𝟘)
+
+-- a and b are the request, v and x its limits.
+abbrev pub Asks-plain : input-Input → (a b : one_check-State) → (v x : Float) → Type 0
+Asks-plain i a b v x =
+    (a.p ≡ place i.control i.current) × (b.p ≡ place i.control i.target) × (a.v ≡ speed i.control i.current) × (b.v ≡ speed i.control i.target)
+    × (v ≡ top i.control i.limits) × (x ≡ rate i.control i.limits)
+
+-- Units for a request without a jerk limit in which its limits v and x are still some for the planner: `time`, and 1 / `length` for the lengths.
+abbrev pub Suits : (time length v x : Float) → (r : ℚ) → ℕ → Type 0
+Suits time length v x r k =
+    let c = nat (2 ^ k) in
+    In-units time r × Halved length k × (c * val x < nat 1000000000) × (IsFinite v → (nat 1 ≤ r * c) ⊎ (4722366482869645 // (2 ^ 72) ≤ r * c * val v))
+
+-- The acceleration of the start may jump, so it counts for nothing.
+abbrev pub Sees-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → Type 0
+Sees-plain i r c s e =
+    IsFinite s.p × Way (r * r * c * val (place i.control i.current)) (r * r * c * val (place i.control i.target)) (val e.p - val s.p)
+    × Reads (r * c * val (speed i.control i.current)) s.v × Reads (r * c * val (speed i.control i.target)) e.v × (val s.a ≡ 𝟘)
+
+abbrev pub Limits-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-plain i r c s e t l =
+    let a = c * val (rate i.control i.limits) in
+    (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
+    × Stands-even (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a))
+
+abbrev pub Ramp-words : input-Control → input-Input → (w w0 w1 w2 : ℕ) → sample-Trajectory → Bool → Type 0
+Ramp-words Position i w w0 w1 w2 tr down =
+    Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 0 0
+Ramp-words Velocity i w w0 w1 w2 tr down =
+    Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a) w 0 w0 w1 w2 0 0
+
+abbrev pub Words-plain : input-Input → (u c : ℚ) → plain-Plan → sample-Trajectory → Type 0
+Words-plain i u c q tr =
+    (w0 w1 w2 w : ℕ) × Said u q.ramps.t1 w0 × Said u q.ramps.t2 w1 × Said u q.ramps.t3 w2 × (c * value w ≡ val q.rate)
+    × ((𝟘 ≤ value w0) × (𝟘 ≤ value w1) × (𝟘 ≤ value w2))
+    × Ramp-words i.control i w w0 w1 w2 tr q.down
+
+-- The planner's answer in units of the time u and with all lengths times c, as the words of a motion. In units of 2 s it could last too long.
+abbrev pub Ramped-by : input-Input → (u c : ℚ) → one_check-State → one_check-State → one_check-Limits → plain-Plan → sample-Trajectory → Type 1
+Ramped-by i u c s e l q tr =
+    (m : one_check-Limits) × Worded m × Holding i s l m × Plain-Planned-found s e m q × (u * lasted q.ramps ≤ nat 7000) × Words-plain i u c q tr
+
+abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
+Plainly i tr =
+    (u r c d : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : plain-Plan)
+    × (Unit u r × (u ≤ nat 2)) × (Unit c d × (nat 1 ≤ c)) × Sees-plain i r c s e × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l q tr

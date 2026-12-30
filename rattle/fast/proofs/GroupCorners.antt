@@ -1,0 +1,107 @@
+-- The corners of the window of a joint in a group: the request that a motion to one of them answers, seen by someone who moves along.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupCorners ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.fast.crate.needs use
+    
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.GroupPairs use In, sum_near
+from Rattle.fast.crate.proofs.NearCheck use high_bound
+from Rattle.fast.crate.proofs.GroupTasks use size_bound
+from Rattle.fast.crate.proofs.NearCorners use corner_after, fine_upto, jerk_float, limit_in, loosen, lossless_top, more_one, near_bound, near_one, product_fine, same_ends, seen, speed_bound, speed_top, top_word, two_float, way_top
+from Rattle.fast.crate.proofs.PlainBase use bits, both, parts, plain, sizes, triangle, u, Word
+from Rattle.fast.crate.proofs.PlainWords use Bound
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.GroupNear use Edge, Nearly
+from Rattle.fast.specs.GroupSteps use speeds-of
+from Rattle.fast.specs.Lemmas.Floats use product, times
+from Rattle.fast.specs.Near use Alike, Asks-as, Limits-hold, seen-from, wider
+from Rattle.fast.specs.One use Held, Holds, Is, Sound, Unmet
+from Rattle.fast.types use level-Sums
+use Rattle.ramps.specs as R
+from Rattle.pairs.specs use exact, IsProduct, Normal, Once, Pair, part, power, Rounds, size, SumNear, Upto, Within
+from Rattle.fast.specs.LeastTime.Contract use real, signed
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RL
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from RattleFloats.Value use IsFinite, val
+use reals.Solver.Order as O
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌, computes
+from reals.Rational.RatLaws use mul-inv, ℚ_algebra
+from std.Bool use Bool, false, true, true≢false
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none-ne-some
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- ---- Sizes
+
+-- The limit of the speed and the speeds, times the jerk limit.
+pub limit_low : (q : Ask) → Sound q → (part 40 ≤ q.v * q.j) × (q.v * q.j ≤ power 60)
+limit_low q sound =
+    let v1 : 𝟘 ≤ q.v - part 20 = lin sound.0.0 (reify atom) unfold follows in tt in
+    let j1 : 𝟘 ≤ q.j - part 20 = lin sound.2.0 (reify atom) unfold follows in tt in
+    let v2 : 𝟘 ≤ power 30 - q.v = lin sound.0.1 (reify atom) unfold follows in tt in
+    (lin (v1 ✕ j1 & v1 & j1) (reify atom) unfold follows in tt, lin (v2 ✕ j1 & sound.2.1 & v2) (reify atom) unfold follows in tt)
+
+pub speeds_in : (q : Ask) → Sound q → (size (q.u * q.j) ≤ q.v * q.j) × (size (q.w * q.j) ≤ q.v * q.j)
+speeds_in q sound = (in_v q.u sound.8, in_v q.w sound.9) where
+  in_v : (a : ℚ) → R.size a ≤ q.v → size (a * q.j) ≤ q.v * q.j
+  in_v a le =
+      let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
+      let gap : 𝟘 ≤ q.v - size a = lin (le & same_size a) (reify atom) unfold follows in tt in
+      lin (product a q.j & multiple (size a) (plain q.j j0) & gap ✕ j0) (reify atom) unfold follows in tt
+
+pub speeds_is : (q : Ask) → speeds-of q ≡ size (q.u * q.j) + size (q.w * q.j)
+speeds_is q = ap₂ (λ x y. x + y) (same_size (q.u * q.j)) (same_size (q.w * q.j))
+
+pub edge_top : (q : Ask) (speed pace : Float) → Sound q → Edge q speed pace → Upto 40 speed × Upto 40 pace
+edge_top q speed pace sound (F, G, s1, p1, _) =
+    let V = (limit_low q sound).1 in
+    ((F, lin (s1 & V) (reify atom) unfold follows in tt), (G, lin (p1 & V) (reify atom) unfold follows in tt))
+
+more_room : {x : Float} (n m : ℕ) → power n ≤ power m → Upto n x → Upto m x
+more_room n m up (F, top) = (F, lin (top & up) (reify atom) unfold follows in tt)
+
+once_bound : {x y r : Float} {a b : ℚ} → Bound a x → Bound b y → Once (val x + val y) r → Bound (nat 2 * (a + b)) r
+once_bound {x} {y} {r} (_, A) (_, B) (F, near) =
+    let Y = val x + val y in
+    let facts = near & sizes (val r - Y) & triangle (val x) (val y) & sizes Y & A & B in
+    (F, both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt))
+
+-- ---- The corner
+
+both_top : {x y r : Float} → Upto 40 x → Upto 40 y → Once (val x + val y) r → Upto 42 r
+both_top A B by_ = let (F, top) = once_bound A B by_ in (F, lin top (reify atom) unfold follows in tt)
+
+-- ---- The limit of the speed
+
+-- The first float of the limit is it up to a rounding.
+pub limit_near : (o : ℚ) (q : Ask) → Sound q → (s : level-Sums) → Holds o q s → (h l : Float) → s.speed ≡ (h, l) → Word h → Word l
+    → ((nat 1 - u) * (q.v * q.j) ≤ val h) × (val h ≤ (nat 1 + u) * (q.v * q.j))
+limit_near o q sound s holds h l is H L =
+    let V = q.v * q.j in
+    let h_near : size (val h - V) ≤ u * size V = subst (λ x. size (val h - x) ≤ u * size x) holds.4.1 (parts s.speed h l is H L holds.4.0).near in
+    let facts = h_near & plain V (lin (limit_low q sound).0 (reify atom) unfold follows in tt) & sizes (val h - V) in
+    (lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
+
+-- ---- Without the limit of the request: the highest limit that a request can have, where it is well above
+
+top_in : (s : level-Sums) → Held s → (top : Pair) → IsProduct (bits 4742290407612743680) s.jerk top → Within 300 top × (exact top ≡ val (bits 4742290407612743680) * val s.jerk)
+top_in s held top by_ =
+    let (N, is) = by_.4 (lossless_top s held) in
+    let (_, J, _) = top_word s held in
+    let c : size (val (bits 4742290407612743680)) ≤ power 30 = unfold val computes in tt in
+    let (_, j_top) = jerk_float s held in
+    ((N, lin (ap size is & times _ _ _ _ c j_top) (reify atom) unfold follows in tt), is)
+
+-- ---- The time of a corner
+
+-- ---- From a later time on
+
+past_same : (down : Bool) (z : ℝ) → C.◌≤◌ (signed down z) (signed down z)
+past_same down z = RL.lin tt (reify RL.atom) unfold RL.follows in tt
+

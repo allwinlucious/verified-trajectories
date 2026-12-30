@@ -1,0 +1,257 @@
+-- The positions as the planner reads them.
+from RattleGenerated.Prelude use ThisTarget
+mod Places ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from RattleFloats.Ieee use Float, binary64, canonicalize, eq, fin, inf, lt, nan, of_bits, rounded
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good
+from RattleFloats.Proofs.FloatOps use lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes, triangle, u
+from Rattle.motion.crate.needs use checked-placed_in-returns-clause-way-goal, checked-placed_in-returns-clause-ends-goal, checked-seen-returns-goal
+from Rattle.motion.crate.proofs.Seen use LEAST, least, less_by, near_by, no-more, none
+from Rattle.motion.crate.proofs.Wider use is-true
+from Rattle.motion.specs.Seen use Clear, Exactly-or-tiny, Halved, In-units, Dropped, Placed-at, Read-in, Reads, scaled, Way
+from Rattle.pairs.specs use part, power, size
+from Rattle.ramps.specs use Rounding, size as size'
+from RattleFloats.Support.Numbers use pow_pos
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from native.Rat use mul_nonneg, nat_mono, stable, total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- Units are above 0 and scale as a factor does.
+units-pos : (unit : Float) (r : ℚ) → In-units unit r → 1 // 2 ≤ r
+units-pos unit r (inl (k, _, is)) = lin (nat_mono 1 (2 ^ k) (pow_pos k) & is) (reify atom) unfold follows in tt
+units-pos unit r (inr (_, _, is)) = lin is (reify atom) unfold follows in tt
+
+pub factor : ℚ → ℕ → ℚ
+factor r zero = nat 1
+factor r (suc n) = r * factor r n
+
+pub by-factor : (r : ℚ) (n : ℕ) (z : ℚ) → scaled r n z ≡ factor r n * z
+unfolding factor
+by-factor r zero z = ring (reify atom) (unfold alike in tt)
+by-factor r (suc n) z = ap (λ q. r * q) (by-factor r n z) ∙ ring (reify atom) (unfold alike in tt)
+
+pub factor-pos : (r : ℚ) (n : ℕ) → 𝟘 ≤ r → 𝟘 ≤ factor r n
+unfolding factor
+factor-pos r zero r0 = lin tt (reify atom) unfold follows in tt
+factor-pos r (suc n) r0 = mul_nonneg _ _ r0 (factor-pos r n r0)
+
+-- A difference d, rounded, in units with the factor c, read as e.
+differs : (c x w d y e : ℚ) → 𝟘 ≤ c → abs (d - (w - x)) ≤ u * abs (w - x)
+    → ((y ≡ c * d) ⊎ ((abs (c * d) ≤ part 800) × (abs y ≤ part 800)))
+    → ((e ≡ y) × ((e ≡ 𝟘) ⊎ (val LEAST ≤ abs e))) ⊎ ((abs y < val LEAST) × (e ≡ 𝟘))
+    → Way (c * x) (c * w) (e - 𝟘)
+differs c x w d y e c0 near made read = elim read [
+    | inl (e-is, clear) ↦ elim made [
+      | inl y-is ↦ inr (inl (close' (e-is ∙ y-is)))
+      | inr (cd, y-small) ↦ elim clear [
+        | inl e0 ↦ nought (lin (cd & tiny-least) (reify atom) unfold follows in tt) e0
+        | inr large ↦ absurd (not-tiny (lin (large & ap abs e-is & y-small) (reify atom) unfold follows in tt))
+      ]
+    ]
+    | inr (y-small, e0) ↦ nought (elim made [
+        | inl y-is ↦ lin (total _ _ y-small & ap abs y-is) (reify atom) unfold follows in tt
+        | inr (cd, _) ↦ lin (cd & tiny-least) (reify atom) unfold follows in tt
+      ]) e0
+  ]
+  where
+    z : ℚ
+    z = w - x
+    tiny-least : part 800 ≤ val LEAST
+    tiny-least = unfold val computes in tt
+    not-tiny : val LEAST ≤ part 800 → ⊥
+    not-tiny = unfold val computes in (λ h. h)
+    c-is : (q : ℚ) → abs (c * q) ≡ c * abs q
+    c-is q = product c q ∙ ap (λ b. b * abs q) (plain c c0)
+    way-is : c * w - c * x ≡ c * z
+    way-is = ring (reify atom) (unfold alike in tt)
+    off-is : c * d - c * z ≡ c * (d - z)
+    off-is = ring (reify atom) (unfold alike in tt)
+    -- |c d - c z| ≤ u |c z|
+    off' : abs (c * d - c * z) ≤ u * abs (c * z)
+    off' = lin (near ✕ c0 & ap abs off-is & c-is (d - z) & c-is z) (reify atom) unfold follows in tt
+    whole : abs (c * z) ≤ abs (c * d - c * z) + abs (c * d)
+    whole = lin (triangle (c * z - c * d) (c * d) & turned & back) (reify atom) unfold follows in tt
+      where
+        turned : abs (c * z - c * d) ≡ abs (c * d - c * z)
+        turned = ap abs (let e : c * z - c * d ≡ neg (c * d - c * z) = ring (reify atom) (unfold alike in tt) in e) ∙ O.abs-neg ℚ_algebra _
+        back : abs (c * z - c * d + c * d) ≡ abs (c * z)
+        back = ap abs (ring (reify atom) (unfold alike in tt))
+    nought : abs (c * d) ≤ val LEAST → e ≡ 𝟘 → Way (c * x) (c * w) (e - 𝟘)
+    nought small e0 =
+        inr (inr (λ far. below (lin (far & ap abs way-is & whole & off' & small) (reify atom) unfold follows in tt),
+                  lin e0 (reify atom) unfold follows in tt))
+      where
+        below : 1000001 // (10 ^ 66) ≤ (nat 1 + part 50) * val LEAST → ⊥
+        below = unfold val computes in (λ h. h)
+    close' : e ≡ c * d → Rounding (c * w - c * x) (e - 𝟘) (abs (c * x) + abs (c * w))
+    close' e-is =
+        let (hi, lo, _) = sizes (c * d - c * z) in
+        let (z-hi, z-lo, z0) = sizes (c * z) in
+        let (x-hi, x-lo, x0) = sizes (c * x) in
+        let (w-hi, w-lo, w0) = sizes (c * w) in
+        let most : abs (c * z) ≤ abs (c * x) + abs (c * w) =
+              both _ _ (lin (sym way-is & w-hi & x-lo) (reify atom) unfold follows in tt) (lin (sym way-is & w-lo & x-hi) (reify atom) unfold follows in tt) in
+        let rel : abs (c * z) ≤ size' (c * w - c * x) = subst (λ q. abs q ≤ size' (c * w - c * x)) way-is (no-more (c * w - c * x)) in
+        ((lin (e-is & way-is & off' & hi & most & z0) (reify atom) unfold follows in tt, lin (e-is & way-is & off' & lo & most & z0) (reify atom) unfold follows in tt),
+         (lin (e-is & way-is & off' & hi & rel & z0) (reify atom) unfold follows in tt, lin (e-is & way-is & off' & lo & rel & z0) (reify atom) unfold follows in tt))
+
+abbrev HUGE : Float
+HUGE = of_bits binary64 5504500338876674884
+
+pub small-finite' : (x : Float) → lt (F.with_sign false x) HUGE ≡ true → IsFinite x
+small-finite' (F.fin _ _ _) _ = tt
+small-finite' (F.inf _) h = absurd (false≢true h)
+small-finite' (F.nan _ _ _) h = absurd (false≢true h)
+
+no-less : nat 1 ≤ 1 // 2 → ⊥
+no-less h = lin h (reify atom) unfold follows in tt
+
+small-unit : {unit : Float} {r : ℚ} → In-units unit r
+    → (eq unit (of_bits binary64 4607182418800017408) ≡ true) ⊎ (lt unit (of_bits binary64 4607182418800017408) ≡ true)
+    → (k : ℕ) × Halved unit k × (r ≡ nat (2 ^ k))
+small-unit (inl halved) _ = halved
+small-unit {unit} (inr (U, two, _)) low =
+    let one-is : val (of_bits binary64 4607182418800017408) ≡ 1 // 1 = unfold val computes in refl in
+    absurd (no-less (lin (elim low [
+      | inl h ↦ (let e = (eq_iff unit _ U tt).0 (is-true h) in let it : nat 2 ≤ nat 1 = lin (e & two & one-is) (reify atom) unfold follows in tt in it)
+      | inr h ↦ (let l = total _ _ ((lt_iff unit _ U tt).0 (is-true h)) in let it : nat 2 ≤ nat 1 = lin (l & two & one-is) (reify atom) unfold follows in tt in it)
+    ]) (reify atom) unfold follows in tt))
+
+pub is-exact : (k : ℕ) (r z : ℚ) (y : Float) → r ≡ nat (2 ^ k) → Exactly-or-tiny r z y → val y ≡ z
+is-exact k r z y r-is (inl e) = e
+is-exact k r z y r-is (inr (half, _, _)) =
+    absurd (no-less (lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is & half) (reify atom) unfold follows in tt))
+
+pub checked-placed_in-returns-clause-way {𝓁} : checked-placed_in-returns-clause-way-goal {𝓁}
+checked-placed_in-returns-clause-way k r units X W R =
+    let a = k.args in
+    let n = a.n in
+    let c0 = factor-pos r n (lin (units-pos a.unit r units) (reify atom) unfold follows in tt) in
+    elim k.after-if-unit-eq.branch [
+      | inl w ↦
+        let (k', halved, r-is) = small-unit units (elim w.after-if-unit-eq-2.branch [
+            | inl v ↦ inl v.if-unit-eq.is
+            | inr v ↦ inr v.if-unit-lt.is
+          ]) in
+        let P = small-finite' k.over.result (subst (λ z. lt z HUGE ≡ true) w.abs.ensures.value w.if-abs-lt.is) in
+        let Q = small-finite' k.over-2.result (subst (λ z. lt z HUGE ≡ true) w.abs-then-abs-lt.ensures.value w.if-abs-lt-then-abs-lt.is) in
+        let (first, way) = w.placed.ensures.way P Q (subst (λ v. IsFinite v.1) w.value-is R) in
+        subst (λ v. Placed-at (scaled r n (val a.from)) (scaled r n (val a.to)) v.0 v.1) (sym w.value-is)
+          (first, subst₂ (λ x z. Way x z (val w.placed.result.1 - val w.placed.result.0))
+            (is-exact k' r _ _ r-is (k.over.ensures.value r units P).1) (is-exact k' r _ _ r-is (k.over-2.ensures.value r units Q).1) way)
+      | inr w ↦
+        let e = w.sized.result in
+        let E = subst (λ v. IsFinite v.1) w.value-is R in
+        let y = w.over-else-unit-lt.result in
+        let d = w.sub-else-unit-lt.result in
+        let Y = w.sized.ensures.past E in
+        let (D, scaled-is) = w.over-else-unit-lt.ensures.value r units Y in
+        let d-is = less_by a.to a.from d (W, k.ranges.to.0) (X, k.ranges.from.0) w.sub-else-unit-lt.ensures.value D in
+        let near = subst (λ q. size (q - (val a.to - val a.from)) ≤ (1 // (2 ^ 53)) * size (val a.to - val a.from)) (sym d-is)
+              (near_by a.to a.from (W, k.ranges.to.0) (X, k.ranges.from.0)) in
+        let c-of = by-factor r n in
+        subst (λ v. Placed-at (scaled r n (val a.from)) (scaled r n (val a.to)) v.0 v.1) (sym w.value-is)
+          (tt, subst₂ (λ x z. Way x z (val e - val (of_bits binary64 0))) (sym (c-of (val a.from))) (sym (c-of (val a.to)))
+            (subst (λ o. Way (factor r n * val a.from) (factor r n * val a.to) (val e - o)) (sym none)
+              (differs (factor r n) (val a.from) (val a.to) (val d) (val y) (val e) c0 near
+                (elim scaled-is [
+                  | inl s ↦ inl (s ∙ c-of (val d))
+                  | inr (_, s, t) ↦ inr (lin (s & ap abs (c-of (val d))) (reify atom) unfold follows in tt, t)
+                ])
+                (elim (w.sized.ensures.faint Y) [
+                  | inl s ↦ inl (ap val s, w.sized.ensures.clear E)
+                  | inr (s, t) ↦ inr (s, ap val t ∙ none)
+                ]))))
+    ]
+
+-- What `sized` reads of a number in units.
+pub reads : {r z : ℚ} {m y : Float} → Exactly-or-tiny r z m → IsFinite m → IsFinite y → (IsFinite m → Read-in m y) → Clear y → Reads z y
+reads {z} {m} {y} made M Y read clear = (Y, elim (read M) [
+    | inl same ↦ elim made [
+      | inl e ↦ inl (ap val same ∙ e)
+      | inr (_, small, less) ↦ elim clear [
+        | inl y0 ↦ inr (tiny small, y0)
+        | inr large ↦ absurd (not-tiny (lin (large & ap (λ w. abs (val w)) same & less) (reify atom) unfold follows in tt))
+      ]
+    ]
+    | inr (small, zero') ↦ inr (elim made [
+        | inl e ↦ (λ far. small (lin (far & least & ap abs e) (reify atom) unfold follows in tt))
+        | inr (_, less, _) ↦ tiny less
+      ], ap val zero' ∙ none)
+  ])
+  where
+    not-tiny : val LEAST ≤ part 800 → ⊥
+    not-tiny = unfold val computes in (λ h. h)
+    tiny : abs z ≤ part 800 → Dropped z
+    tiny small far = not-tiny (lin (far & least & small) (reify atom) unfold follows in tt)
+
+pub checked-seen-returns {𝓁} : checked-seen-returns-goal {𝓁}
+checked-seen-returns k r units P Q S E =
+    let i = k.args.input.now in
+    let (first, way) = k.placed_in-from.ensures.way r units P Q E.0 in
+    (first,
+     subst₂ (λ x w. Way x w (val k.placed_in-from.result.1 - val k.placed_in-from.result.0)) (cubed (val i.current.p)) (cubed (val i.target.p)) way,
+     let M = k.sized.ensures.past S.1 in subst (λ z. Reads z k.sized.result) (squared (val i.current.v))
+       (reads ((k.over.ensures.value r units M).1) M S.1 k.sized.ensures.faint (k.sized.ensures.clear S.1)),
+     let M = k.sized-3.ensures.past E.1 in subst (λ z. Reads z k.sized-3.result) (squared (val i.target.v))
+       (reads ((k.over-3.ensures.value r units M).1) M E.1 k.sized-3.ensures.faint (k.sized-3.ensures.clear E.1)),
+     let M = k.sized-2.ensures.past S.2 in
+       reads ((k.over-2.ensures.value r units M).1) M S.2 k.sized-2.ensures.faint (k.sized-2.ensures.clear S.2),
+     let M = k.sized-4.ensures.past E.2 in
+       reads ((k.over-4.ensures.value r units M).1) M E.2 k.sized-4.ensures.faint (k.sized-4.ensures.clear E.2))
+  where
+    cubed : (z : ℚ) → r * (r * (r * z)) ≡ r * r * r * z
+    cubed z = ring (reify atom) (unfold alike in tt)
+    squared : (z : ℚ) → r * (r * z) ≡ r * r * z
+    squared z = ring (reify atom) (unfold alike in tt)
+
+no-less-inf : (x : Float) (t : Bool) → IsFinite (F.sub binary64 x (inf t)) → ⊥
+no-less-inf (fin _ _ _) true h = h
+no-less-inf (fin _ _ _) false h = h
+no-less-inf (inf true) true h = h
+no-less-inf (inf true) false h = h
+no-less-inf (inf false) true h = h
+no-less-inf (inf false) false h = h
+no-less-inf (nan _ _ _) true h = h
+no-less-inf (nan _ _ _) false h = h
+
+no-less-nan : (x : Float) → IsFinite (F.sub binary64 x F.canonical_nan) → ⊥
+no-less-nan (fin _ _ _) h = h
+no-less-nan (inf _) h = h
+no-less-nan (nan _ _ _) h = h
+
+inf-less : (s : Bool) (y : Float) → IsFinite (F.sub binary64 (inf s) y) → ⊥
+inf-less s (fin _ _ _) h = h
+inf-less s (inf t) h = no-less-inf (inf s) t h
+inf-less s (nan _ _ _) h = h
+
+-- A difference is a number only of two numbers.
+pub parts : (x y r : Float) → canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r → IsFinite x × IsFinite y
+parts (fin _ _ _) (fin _ _ _) r is R = (tt, tt)
+parts (fin s m e) (inf t) r is R = absurd (no-less-inf _ t (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R))
+parts (fin s m e) (nan a b c) r is R = absurd (no-less-nan _ (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R))
+parts (inf s) y r is R = absurd (inf-less s _ (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R))
+parts (nan a b c) y r is R = absurd (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R)
+
+pub checked-placed_in-returns-clause-ends {𝓁} : checked-placed_in-returns-clause-ends-goal {𝓁}
+checked-placed_in-returns-clause-ends k r units R = elim k.after-if-unit-eq.branch [
+    | inl w ↦
+      let P = small-finite' k.over.result (subst (λ z. lt z HUGE ≡ true) w.abs.ensures.value w.if-abs-lt.is) in
+      let Q = small-finite' k.over-2.result (subst (λ z. lt z HUGE ≡ true) w.abs-then-abs-lt.ensures.value w.if-abs-lt-then-abs-lt.is) in
+      ((k.over.ensures.value r units P).0, (k.over-2.ensures.value r units Q).0)
+    | inr w ↦
+      let M = w.sized.ensures.past (subst (λ v. IsFinite v.1) w.value-is R) in
+      let (D, _) = w.over-else-unit-lt.ensures.value r units M in
+      let (B, A) = parts _ _ _ w.sub-else-unit-lt.ensures.value D in (A, B)
+  ]

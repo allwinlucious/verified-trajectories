@@ -1,0 +1,149 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit: the answers, trusted for nothing.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{by, fused, minus, plus as sum};
+use pairs::pair::{add, multiply, sqrt, subtract};
+
+use crate::group_check::inverse;
+use crate::plain_check::{Peak, Plain, Ramps};
+use crate::twice::{max, min, neg, scale};
+
+/// The least time in doubles.
+#[inline(always)]
+#[total]
+pub fn guess(p: &Plain) -> f64 {
+    let up = p.ad.high >= 0.5 * (p.vf - p.v0).abs() * (p.vf + p.v0);
+    let (ad, sum) = if up { (p.ad.high, -(p.v0 + p.vf)) } else { (-p.ad.high, p.v0 + p.vf) };
+    let g = max(p.half.high + ad, 0.0);
+    let square = p.top * p.top;
+    let peaks = if g >= square { p.top + g / p.top } else { 2.0 * g.sqrt() };
+    (peaks + sum) / p.a
+}
+
+/// The time of a ramp for `change + more`, corrected once.
+#[inline(always)]
+#[total]
+fn first(change: Pair, more: f64, a: f64, each: f64) -> f64
+    requires { specs.Rated a × specs.Reciprocal a each × specs.Within 300 change × specs.Upto 300 more }
+    ensures near { specs.Plain-First change more a result }
+{
+    let guess = by(change.high, each);
+    let rest = sum(fused(-guess, a, change.high), sum(change.low, more));
+    max(fused(rest, each, guess), 0.0)
+}
+
+/// What the first ramp for `t1` leaves for the last one, if the speed is to change by `change`.
+#[inline(always)]
+#[total]
+fn last(t1: f64, change: Pair, a: f64, each: f64) -> f64
+    requires { specs.Rated a × specs.Reciprocal a each × specs.Within 300 change × specs.Upto 400 t1 }
+    ensures near { specs.Plain-Last t1 change a result }
+{
+    let least = by(change.high, each);
+    let rest = two_sum(t1, -least);
+    let miss = sum(fused(-least, a, change.high), change.low);
+    max(sum(fused(-miss, each, rest.low), rest.high), 0.0)
+}
+
+/// What the ramps leave of the time.
+#[inline(always)]
+#[total]
+fn hold(time: Pair, ramps: Pair) -> f64
+    requires { specs.Within 600 time × specs.Within 600 ramps }
+    ensures near { specs.Plain-Rest time ramps result }
+{
+    let left = two_sum(time.high, -ramps.high);
+    max(sum(left.high, sum(minus(left.low, ramps.low), time.low)), 0.0)
+}
+
+/// The words of the fastest motion past one ramp, each of them rounded once: the last ramp is what the first leaves of the change of the speed, the hold what both
+/// leave of the time, and the duration is their sum.
+#[inline(always)]
+#[total]
+pub fn words(p: &Plain, q: &Peak) -> Ramps
+    requires { specs.Sane p.now × specs.Plain-Pairs q.now }
+    ensures written { specs.Plain-Written p.now q.now result }
+{
+    let each = inverse(p.a);
+    let (w, v0, vf) = if q.down { (neg(q.w), -p.v0, -p.vf) } else { (q.w, p.v0, p.vf) };
+    let t1 = first(two_sum(w.high, -v0), w.low, p.a, each);
+    let t3 = last(t1, two_sum(vf, -v0), p.a, each);
+    let ramps = two_sum(t1, t3);
+    if w.high < p.top {
+        return Ramps { time: ramps.high, w: q.w.high, t1, t2: 0.0, t3 };
+    }
+    let t2 = hold(q.time, ramps);
+    let all = two_sum(ramps.high, t2);
+    Ramps { time: sum(all.high, sum(all.low, ramps.low)), w: q.w.high, t1, t2, t3 }
+}
+
+/// The speed between the ramps of a motion that takes `time`.
+#[inline(always)]
+#[total]
+fn between(p: &Plain, time: f64) -> f64
+    requires { specs.Sane p.now × specs.Lasts time }
+{
+    let low = min(p.v0, p.vf);
+    let high = max(p.v0, p.vf);
+    let mid = p.a * time - (high - low);
+    let line = p.ad.high - 0.5 * (high - low) * (high + low);
+    let c = if mid > 0.0 { line / mid } else { 0.0 };
+    if (mid > 0.0) & (c >= low) & (c <= high) {
+        return c;
+    }
+    let up = if mid <= 0.0 { line >= 0.0 } else { c > high };
+    let (s, ad) = if up { (1.0, p.ad) } else { (-1.0, neg(p.ad)) };
+    let sum = s * (p.v0 + p.vf);
+    let b = p.a * time + sum;
+    let g = p.half.high + ad.high;
+    let square = b * b - 4.0 * g;
+    if (square > 0.125 * b * b) & (b > 0.0) & (sum.abs() < 0.75 * p.a * time) & (g.abs() > 0.125 * (p.half.high + ad.high.abs())) {
+        return s * 2.0 * g / (b + square.sqrt());
+    }
+    let ends = two_sum(p.v0, p.vf);
+    let b = add(two_prod(p.a, time), if up { ends } else { neg(ends) });
+    let g = add(p.half, ad);
+    let r = sqrt(subtract(multiply(b, b), scale(g, 4.0)));
+    if b.high > 0.0 { s * 2.0 * g.high / add(b, r).high } else { s * 0.5 * subtract(b, r).high }
+}
+
+/// That speed within the limit, however near to those at the ends.
+#[inline(always)]
+#[total]
+pub fn speed_as_is(p: &Plain, time: f64) -> f64
+    requires { specs.Sane p.now × specs.Lasts time }
+{
+    max(min(between(p, time), p.top), -p.top)
+}
+
+/// That speed, kept between those at the ends if it is only a rounding error outside, and corrected once.
+#[inline(always)]
+#[total]
+pub fn speed_in(p: &Plain, time: f64) -> f64
+    requires { specs.Sane p.now × specs.Lasts time }
+{
+    let w = speed_as_is(p, time);
+    let low = min(p.v0, p.vf);
+    let high = max(p.v0, p.vf);
+    let hair = 1e-13 * p.a * time;
+    if (w > high) & (w <= high + hair) {
+        high
+    } else if (w < low) & (w >= low - hair) {
+        low
+    } else {
+        w
+    }
+}
+
+/// The same after one step towards the target, or out of two ramps that overlap by a rounding.
+#[inline(always)]
+#[total]
+pub fn nearer(p: &Plain, w: f64, left: &(Pair, Pair)) -> f64 {
+    if left.0.high > 0.0 {
+        return max(min(w + left.1.high / left.0.high, p.top), -p.top);
+    }
+    let step = 1.2e-16 * w.abs() - 0.5 * left.0.high;
+    if w > 0.5 * (p.v0 + p.vf) { w - step } else { w + step }
+}

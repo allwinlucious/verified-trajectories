@@ -1,0 +1,164 @@
+-- What a rule says of the numbers of a request, and lists of joints. Nothing here cites a goal.
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, ⊤, ℕ, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌, ◌<◌, Bool, Some, ◌+◌, List, [], length, ◌∷◌, ◌++◌, take, ◌≤◌ as ◌≤ₙ◌, ◌≤◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, extended, extended-at, frozen, frozen-at, infinity, served, special, zero?, Finite, Limit, Speeding, Settled
+from Rattle.motion.specs.Reason use Escapes, HoldsAt, HoldsEven, HoldsFor, Jerking, Placed, unlimited, Applies, SettlesAt, All-hold, Keeps
+from Rattle.motion.types use
+    input-Control, input-Error, input-Input, Position, Velocity, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, reason-Rule,
+    Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition,
+    TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration,
+    NoStop, TargetUnreachable, axes-Axis
+from Rattle.fast.specs.LeastTime.Contract use Turns
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Served use asked, limit-ends, none-of, one-of, one-speed, speeding
+from Prim.Native.Nat use ◌^◌, suc, zero
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from Rattle.motion.specs.Lemmas.Same use limit-finite, relaxed-one, relaxed-some, settled-one
+from RattleFloats.Solve.Rat use ◌&◌
+from native.List use get_elem?
+from std.Option use some-injective
+
+abbrev Three : input-Input → Type 0
+Three i = HoldsEven i SpeedLimit × HoldsEven i AccelerationLimit × HoldsEven i JerkLimit
+
+usual-of : (l : ℕ) → served l ≡ true → special l ≡ false → Limit l
+usual-of l s no' = elim (one-of _ _ s) [
+    | inl yes' ↦ absurd (false≢true (sym no' ∙ yes'))
+    | inr u ↦ Rattle.motion.specs.Lemmas.Served.usual-limit l u
+  ]
+
+-- With every limit served and none of them infinite or zero, but for the jerk limit that may be infinite.
+no-special : (a b : Bool) → (a && b) ≡ false → b ≡ true → a ≡ false
+no-special true b e s = absurd (false≢true (sym e ∙ s))
+no-special false b e s = refl
+
+and-true : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+and-true true b p q = q
+and-true false b p q = absurd (false≢true p)
+
+jerk-usual : (j : ℕ) → served j ≡ true → zero? j ≡ false → Jerking (eqb j infinity) (Limit j)
+jerk-usual j s z = elim (which (eqb j infinity)) [
+    | inl e ↦ subst (λ b. cond b ⊤ (Limit j)) (sym e) tt
+    | inr e ↦ subst (λ b. cond b ⊤ (Limit j)) (sym e) (usual-of j s (or-none _ _ e z))
+  ]
+  where
+    or-none : (a b : Bool) → a ≡ false → b ≡ false → (a || b) ≡ false
+    or-none true b p q = absurd (false≢true (sym p))
+    or-none false b p q = q
+
+pub usual-limits : (c : input-Control) (v a j : ℕ) → extended-at c v a j ≡ false → Placed c (served v ≡ true) → served a ≡ true
+    → served j ≡ true → Placed c (Limit v) × Limit a × Jerking (eqb j infinity) (Limit j)
+usual-limits Position v a j e sv sa sj =
+    let none = no-special _ _ e (and-true _ _ sv (and-true _ _ sa sj)) in
+    let (nv, rest) = none-of _ _ none in
+    let (na, nj) = none-of _ _ rest in
+    (usual-of v sv nv, usual-of a sa na, jerk-usual j sj nj)
+usual-limits Velocity v a j e sv sa sj =
+    let none = no-special _ _ e (and-true _ _ sa sj) in
+    let (na, nj) = none-of _ _ none in
+    (tt, usual-of a sa na, jerk-usual j sj nj)
+
+-- After the limits, the rules of an input that is not extended are those of `HoldsAt`.
+pub usual-rule : (i : input-Input) → extended i ≡ false → Three i → (s : reason-Rule) → HoldsEven i s → HoldsAt i.control (unlimited i) i s
+usual-rule i e (sv, sa, sj) =
+    let (lv, la, lj) = usual-limits i.control _ _ _ e sv sa sj in
+    let at : (s : reason-Rule) → HoldsEven i s → HoldsFor false i s = λ s. subst (λ b. HoldsFor b i s) e in
+    elim [
+    Control ↦ λ _. tt | Line ↦ λ _. tt | Joints ↦ λ _. tt | SpeedLimit ↦ λ _. lv | AccelerationLimit ↦ λ _. la |
+    JerkLimit ↦ λ _. lj | CurrentPosition ↦ at CurrentPosition | CurrentVelocity ↦ at CurrentVelocity |
+    CurrentAcceleration ↦ at CurrentAcceleration | TargetPosition ↦ at TargetPosition | TargetVelocity ↦ at TargetVelocity |
+    TargetAcceleration ↦ at TargetAcceleration | Distance ↦ at Distance | TargetNotHeld ↦ at TargetNotHeld |
+    TargetPastSpeed ↦ at TargetPastSpeed | TargetPastAcceleration ↦ at TargetPastAcceleration |
+    CurrentPastSpeed ↦ at CurrentPastSpeed | CurrentPastAcceleration ↦ at CurrentPastAcceleration | NoStop ↦ at NoStop |
+    TargetUnreachable ↦ at TargetUnreachable
+  ]
+
+pub frozen-is : (i : input-Input) (c : input-Control) → i.control ≡ c
+    → frozen i ≡ frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)
+frozen-is i c is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) is
+
+-- Under position control a request with no zero limit has a speed limit that is not zero.
+pub some-speed : (i : input-Input) → i.control ≡ Position → frozen i ≡ false → zero? (to_bits i.limits.v_max) ≡ false
+some-speed i is e = (none-of (zero? (to_bits i.limits.v_max)) _ (sym (frozen-is i Position is) ∙ e)).0
+
+-- The speed limit in a rule is the one that `plan` passes on.
+pub escaped : (i : input-Input) (r : ℕ) (s b : ℚ) → to_bits i.current.v < 2 ^ 64 → to_bits i.limits.v_max < 2 ^ 64
+    → Finite (to_bits i.current.v) → served (to_bits i.limits.v_max) ≡ true → zero? (to_bits i.limits.v_max) ≡ false
+    → Speeding i r → Escapes i s b → r ≢ infinity → Turns s b (value r) (value (to_bits i.limits.j_max))
+escaped i r s b fx fl fin sv some mine (r', yours, turns) ends =
+    let up = speeding i r fx fl fin sv mine in
+    let up' = speeding i r' fx fl fin sv yours in
+    elim up [
+      | inl e ↦ absurd (ends e.1)
+      | inr (inl z) ↦ absurd (false≢true (sym some ∙ grind_qf only (z.0)))
+      | inr (inr h) ↦ elim up' [
+        | inl e ↦ absurd (limit-ends _ h.0 e.0)
+        | inr (inl z) ↦ absurd (false≢true (sym some ∙ grind_qf only (z.0)))
+        | inr (inr h') ↦
+          let is = one-speed i r r' h.0 mine yours h'.1 in
+          let f = h'.1 in
+          subst (λ x. Turns s b x (value (to_bits i.limits.j_max))) (sym is)
+            (asked r' _ (λ e. absurd (omega only (f, e))) turns)
+      ]
+    ]
+
+-- The limit that applies has one value.
+one-limit : (i : input-Input) (r r' : ℕ) → Limit (to_bits i.limits.v_max) → Limit (to_bits i.limits.j_max)
+    → Applies false i r → Applies false i r' → Finite r' → value r ≡ value r'
+one-limit i r r' lv lj (cap, rel, set) (cap', rel', set') fin =
+    let same : cap' ≡ cap = relaxed-one _ _ cap' cap rel' rel in
+    settled-one _ _ _ _ cap r r' lj (relaxed-some _ _ cap lv rel) set
+      (subst (λ n. Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) n r') same set')
+      fin
+
+limit-same : (r r' : ℕ) → value r ≡ value r' → Limit r' → Limit r
+limit-same r r' is h = subst (λ x. (4722366482869645 // 4722366482869645213696 ≼ x) × (x ≺ 1000000000 // 1)) (sym is) h
+
+-- The limit r that `reason` found is the one that a rule speaks of.
+pub settles-at : (i : input-Input) (r : ℕ) (s b : ℚ) → Limit (to_bits i.limits.v_max)
+    → Limit (to_bits i.limits.j_max) → Applies false i r → SettlesAt false i s b
+    → Limit r × Turns s b (value r) (value (to_bits i.limits.j_max))
+settles-at i r s b lv lj mine (r', yours, lr, turned) =
+    let is : value r ≡ value r' = one-limit i r r' lv lj mine yours (limit-finite r' lr) in
+    (limit-same r r' is lr, subst (λ x. Turns s b x (value (to_bits i.limits.j_max))) (sym is) turned)
+
+pub ok-not : {A : Type 0} (x : A) (e : input-Error) → Ok x ≡ Err e → ⊥
+ok-not {A} x e same = subst (λ (r : Result A input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) same tt
+
+pub long-not : {A : Type 0} (r : Result A input-Error) → r ≡ Err TrajectoryDuration → r ≡ Err InvalidInput → ⊥
+long-not {A} r is e =
+    subst (λ (r : Result A input-Error). elim r [
+        | Ok _ ↦ ⊤
+        | Err x ↦ elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ | NoMotion ↦ ⊤ | Unbounded ↦ ⊤ | LimitRange ↦ ⊤ ]
+      ]) (sym is ∙ e) tt
+
+abbrev pub Fine : axes-Axis → Type 0
+Fine a = (s : reason-Rule) → Keeps a s
+
+pub all-snoc : (xs : List axes-Axis) (a : axes-Axis) → All-hold xs → Fine a → All-hold (xs ++ [ a ])
+all-snoc [] a _ one = (one, tt)
+all-snoc (x ∷ xs) a h one = (h.0, all-snoc xs a h.1 one)
+
+pub none-some : {A : Type 0} (x : A) (i : ℕ) (xs : List A) → xs ≡ [] → get_elem? xs i ≡ Some x → ⊥
+none-some x i xs none p = grind (p, none)
+
+-- The joint that breaks a rule is one of the list.
+pub found-breaks : (xs : List axes-Axis) (i : ℕ) (a : axes-Axis) → get_elem? xs i ≡ Some a → All-hold xs → Fine a
+found-breaks [] i a found _ = absurd (none-some a i [] refl found)
+found-breaks (x ∷ xs) zero a found h = subst Fine (some-injective _ _ found) h.0
+found-breaks (x ∷ xs) (suc i) a found h = found-breaks xs i a found h.1
+
+pub take-snoc : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x
+    → take (suc i) xs ≡ take i xs ++ [ x ]
+take-snoc [] i x found = absurd (none-some x i [] refl found)
+take-snoc (y ∷ ys) zero x found = ap (λ z. [ z ]) (some-injective _ _ found)
+take-snoc (y ∷ ys) (suc i) x found = ap (λ z. y ∷ z) (take-snoc ys i x found)
+
+pub take-all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ₙ i → take i xs ≡ xs
+take-all [] zero _ = refl
+take-all [] (suc i) _ = refl
+take-all (x ∷ xs) zero long = absurd (omega only (long))
+take-all (x ∷ xs) (suc i) long = ap (λ z. x ∷ z) (take-all xs i (omega only (long)))

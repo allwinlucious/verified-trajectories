@@ -212,7 +212,7 @@ def main():
         "Metadata-Version: 2.1",
         f"Name: {DISTRIBUTION.replace('_', '-')}",
         f"Version: {number}",
-        "Summary: Motion planning for one joint or several over proved solvers. x86-64 Linux; noncommercial use only",
+        "Summary: Motion planning for one joint or several over one proved planner. x86-64 Linux; noncommercial use only",
         "License: PolyForm-Noncommercial-1.0.0; the shared library includes Apache-2.0 and other code, see licenses/",
         "Project-URL: Source, https://github.com/allwinlucious/verified-trajectories",
         "Requires-Python: >=3.9",

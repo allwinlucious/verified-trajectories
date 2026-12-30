@@ -1,0 +1,197 @@
+-- One row in the units of the check: what the tests say of it, and what follows for the motion.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupShape ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.PlainBase use sizes
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Group use kind
+from Rattle.fast.specs.GroupRow use between, hold, hold-last, taken
+from Rattle.fast.specs.One use Sound, turned
+from Rattle.fast.types use level-Row
+from Rattle.pairs.specs use part, size
+use Rattle.ramps.specs as R
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, cond, false, true, ℕ, ◌&&◌
+from native.Rat use leb→≤, ≤→leb
+from native.Rat.Dec use T
+from reals.Rational.Rat use leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use not
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The speeds, the accelerations at the ends and the time of the row's direction.
+abbrev pub from-of : Ask → Bool → ℚ
+from-of q down = turned down (q.u * q.j)
+abbrev pub to-of : Ask → Bool → ℚ
+to-of q down = turned down (q.w * q.j)
+abbrev pub time-of : Ask → ℚ → Bool → ℚ
+time-of q t down = t * q.j + turned down q.b - turned down q.f
+
+-- The speed after the first half, and that at the end, of a row from the speed U and the acceleration b to f in the time t.
+abbrev pub top-at : (U b f t : ℚ) → level-Row → ℕ → ℚ
+top-at U b f t r n = U - (1 // 2) * (b * b) + val r.p * (val r.p + hold r n (t + b - f))
+
+abbrev pub end-at : (U b f t : ℚ) → level-Row → ℕ → ℚ
+end-at U b f t r n = top-at U b f t r n - val r.z * (val r.z + hold-last r n (t + b - f)) + (1 // 2) * (f * f)
+
+abbrev pub top-of : Ask → ℚ → Bool → level-Row → ℕ → ℚ
+top-of q t down = top-at (from-of q down) (turned down q.b) (turned down q.f) (t * q.j)
+
+abbrev pub end-of : Ask → ℚ → Bool → level-Row → ℕ → ℚ
+end-of q t down = end-at (from-of q down) (turned down q.b) (turned down q.f) (t * q.j)
+
+-- What makes a row a motion of the time t within the limits V and a, to the speed X.
+pub record Shape-at (U X b f t V a : ℚ) (r : level-Row) : Type 0 where
+  pub up : b ≤ val r.p
+  pub last : neg f ≤ val r.z
+  pub fall : 𝟘 ≤ val r.p + val r.z
+  pub top-p : val r.p ≤ a
+  pub top-z : val r.z ≤ a
+  pub hold0 : 𝟘 ≤ val r.h
+  pub last0 : 𝟘 ≤ val r.k
+  pub peaks : (val r.c ≤ 𝟘) ⊎ ((𝟘 ≤ val r.p) × (𝟘 ≤ val r.z))
+  pub rest : 𝟘 ≤ t + b - f - taken r (kind r)
+  pub near-low : X - part 43 * V ≤ end-at U b f t r (kind r)
+  pub near-high : end-at U b f t r (kind r) ≤ X + part 43 * V
+  pub slow : (top-at U b f t r (kind r) ≤ (nat 1 + part 43) * V) ⊎ ((val r.p ≤ 𝟘) ⊎ (val r.z ≤ 𝟘))
+
+abbrev pub Shaped : (q : Ask) (t : ℚ) (down : Bool) (r : level-Row) → Type 0
+Shaped q t down = Shape-at (from-of q down) (to-of q down) (turned down q.b) (turned down q.f) (t * q.j) (q.v * q.j) q.a
+
+-- The end of a motion keeps the limits, also with its acceleration taken away.
+pub record Calmed (u b m a : ℚ) : Type 0 where
+  pub low : neg a ≤ b
+  pub high : b ≤ a
+  pub slow : neg m ≤ u
+  pub fast : u ≤ m
+  pub foot : b ≤ 𝟘 → neg m ≤ u - (1 // 2) * (b * b)
+  pub head : 𝟘 ≤ b → u + (1 // 2) * (b * b) ≤ m
+
+calmed : (x b v a j : ℚ) → 𝟘 ≤ j → size x ≤ v → size b ≤ a → size (nat 2 * j * x + b * size b) ≤ nat 2 * j * v → (down : Bool) → Calmed (turned down (x * j)) (turned down b) (v * j) a
+calmed x b v a j j0 xv ba all down = go down
+  where
+    s : ℚ
+    s = nat 2 * j * x + b * size b
+    lows : neg v ≤ x
+    lows = lin (xv & sizes x) (reify atom) unfold follows in tt
+    highs : x ≤ v
+    highs = lin (xv & sizes x) (reify atom) unfold follows in tt
+    up : 𝟘 ≤ b → x * j + (1 // 2) * (b * b) ≤ v * j
+    up b0 = lin (all & sizes s & multiple b (plus b0)) (reify atom) unfold follows in tt
+      where
+        plus : 𝟘 ≤ b → size b ≡ b
+        plus = O.abs_of_nonneg ℚ_algebra b
+    dn : b ≤ 𝟘 → neg (v * j) ≤ x * j - (1 // 2) * (b * b)
+    dn b0 = lin (all & sizes s & multiple b (minus b0)) (reify atom) unfold follows in tt
+      where
+        minus : b ≤ 𝟘 → size b ≡ neg b
+        minus = O.abs_of_nonpos ℚ_algebra b
+    go : (down : Bool) → Calmed (turned down (x * j)) (turned down b) (v * j) a
+    go false = record {
+      low = lin (ba & sizes b) (reify atom) unfold follows in tt; high = lin (ba & sizes b) (reify atom) unfold follows in tt;
+      slow = lin (j0 ✕ lows) (reify atom) unfold follows in tt; fast = lin (j0 ✕ highs) (reify atom) unfold follows in tt; foot = dn; head = up }
+    go true = record {
+      low = lin (ba & sizes b) (reify atom) unfold follows in tt; high = lin (ba & sizes b) (reify atom) unfold follows in tt;
+      slow = lin (j0 ✕ highs) (reify atom) unfold follows in tt; fast = lin (j0 ✕ lows) (reify atom) unfold follows in tt;
+      foot = λ b0. lin (up (lin b0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt;
+      head = λ b0. lin (dn (lin b0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt }
+
+pub start_calm : (q : Ask) → Sound q → (down : Bool) → Calmed (from-of q down) (turned down q.b) (q.v * q.j) q.a
+start_calm q (_, _, (j0, _), _, _, _, _, _, uv, _, ba, _, all, _) =
+    calmed q.u q.b q.v q.a q.j (lin j0 (reify atom) unfold follows in tt) (lin (uv & same_size q.u) (reify atom) unfold follows in tt) (lin (ba & same_size q.b) (reify atom) unfold follows in tt)
+      (lin (all & same_size (nat 2 * q.j * q.u + q.b * R.size q.b) & ap (λ y. size (nat 2 * q.j * q.u + q.b * y)) (same_size q.b)) (reify atom) unfold follows in tt)
+
+turn_twice : (down : Bool) (x : ℚ) → turned down (neg x) ≡ neg (turned down x)
+turn_twice false x = refl
+turn_twice true x = refl
+
+pub end_calm : (q : Ask) → Sound q → (down : Bool) → Calmed (to-of q down) (neg (turned down q.f)) (q.v * q.j) q.a
+end_calm q (_, _, (j0, _), _, _, _, _, _, _, wv, _, fa, _, all) down =
+    let neg_f : size (neg q.f) ≡ size q.f = O.abs-neg ℚ_algebra q.f in
+    let same : nat 2 * q.j * q.w - q.f * size q.f ≡ nat 2 * q.j * q.w + neg q.f * size (neg q.f) = lin (multiple q.f neg_f) (reify atom) unfold follows in tt in
+    subst (λ y. Calmed (to-of q down) y (q.v * q.j) q.a) (turn_twice down q.f)
+      (calmed q.w (neg q.f) q.v q.a q.j (lin j0 (reify atom) unfold follows in tt) (lin (wv & same_size q.w) (reify atom) unfold follows in tt) (lin (fa & same_size q.f & neg_f) (reify atom) unfold follows in tt)
+        (lin (all & ap size same & same_size (nat 2 * q.j * q.w - q.f * R.size q.f) & ap (λ y. size (nat 2 * q.j * q.w - q.f * y)) (same_size q.f)) (reify atom) unfold follows in tt) down)
+
+-- What a course needs of a request: the ends, and limits that are not negative.
+pub record Calm-ends (q : Ask) : Type 0 where
+  pub v0 : 𝟘 ≤ q.v
+  pub j0 : 𝟘 ≤ q.j
+  pub start : (down : Bool) → Calmed (from-of q down) (turned down q.b) (q.v * q.j) q.a
+  pub target : (down : Bool) → Calmed (to-of q down) (neg (turned down q.f)) (q.v * q.j) q.a
+
+pub calm_ends : (q : Ask) → Sound q → Calm-ends q
+calm_ends q sound =
+    let ((v0, _), _, (j0, _), _, _, _, _, _, _, _, _, _, _, _) = sound in
+    record { v0 = lin v0 (reify atom) unfold follows in tt; j0 = lin j0 (reify atom) unfold follows in tt; start = start_calm q sound; target = end_calm q sound }
+
+-- ---- The kind of a row
+
+abbrev pub One : ℕ → Type 0
+One n = (n ≡ 0) ⊎ ((n ≡ 1) ⊎ (n ≡ 2))
+
+pub kinds : (r : level-Row) → (kind r ≡ 0) ⊎ ((kind r ≡ 1) ⊎ (kind r ≡ 2))
+kinds r = go (not (leb (val r.c) 𝟘)) (not (not (leb (val r.h) 𝟘)) && (not (not (leb (val r.k) 𝟘)) && (leb 𝟘 (val r.p) && leb 𝟘 (val r.z)))) (leb (val r.k) (val r.h))
+  where
+    go : (c p o : Bool) → One (cond c 1 (cond p 1 (cond o 0 2)))
+    go true _ _ = inr (inl refl)
+    go false true _ = inr (inl refl)
+    go false false true = inl refl
+    go false false false = inr (inr refl)
+
+zero_one : ◌≡◌ {A = ℕ} 0 1 → ⊥
+zero_one = grind_qf
+
+two_one : ◌≡◌ {A = ℕ} 2 1 → ⊥
+two_one = grind_qf
+
+-- With a cruise both peaks are at least 0.
+pub cruise_peaks : (r : level-Row) → (val r.c ≤ 𝟘) ⊎ ((𝟘 ≤ val r.p) × (𝟘 ≤ val r.z)) → kind r ≡ 1 → (𝟘 ≤ val r.p) × (𝟘 ≤ val r.z)
+cruise_peaks r (inr peaks) _ = peaks
+cruise_peaks r (inl none) one =
+    let is = go (leb (val r.c) 𝟘) (leb (val r.h) 𝟘) (leb (val r.k) 𝟘) (leb 𝟘 (val r.p)) (leb 𝟘 (val r.z)) (leb (val r.k) (val r.h)) (≤→leb _ _ none) one in
+    (leb→≤ _ _ is.0, leb→≤ _ _ is.1)
+  where
+    go : (c h k p z o : Bool) → T c → ◌≡◌ {A = ℕ} (cond (not c) 1 (cond (not (not h) && (not (not k) && (p && z))) 1 (cond o 0 2))) 1 → T p × T z
+    go false _ _ _ _ _ no' _ = absurd no'
+    go true true true true true _ _ _ = (tt, tt)
+    go true true true true false true _ is = absurd (zero_one is)
+    go true true true true false false _ is = absurd (two_one is)
+    go true true true false _ true _ is = absurd (zero_one is)
+    go true true true false _ false _ is = absurd (two_one is)
+    go true true false _ _ true _ is = absurd (zero_one is)
+    go true true false _ _ false _ is = absurd (two_one is)
+    go true false _ _ _ true _ is = absurd (zero_one is)
+    go true false _ _ _ false _ is = absurd (two_one is)
+
+-- None of the three lengths is negative.
+pub lengths_pos : (r : level-Row) (n : ℕ) (s : ℚ) → One n → 𝟘 ≤ val r.h → 𝟘 ≤ val r.k → 𝟘 ≤ s - taken r n → (𝟘 ≤ hold r n s) × (𝟘 ≤ hold-last r n s) × (𝟘 ≤ between r n s)
+lengths_pos r n s which h0 k0 left = elim which [
+    | inl is ↦ subst Good (sym is) (subst Left is left, k0, lin tt (reify atom) unfold follows in tt)
+    | inr other ↦ elim other [
+      | inl is ↦ subst Good (sym is) (h0, k0, subst Left is left)
+      | inr is ↦ subst Good (sym is) (h0, subst Left is left, lin tt (reify atom) unfold follows in tt)
+      ]
+    ]
+  where
+    Left : ℕ → Type 0
+    Left n = 𝟘 ≤ s - taken r n
+    Good : ℕ → Type 0
+    Good n = (𝟘 ≤ hold r n s) × (𝟘 ≤ hold-last r n s) × (𝟘 ≤ between r n s)
+
+-- Together they last what the peaks leave.
+pub lengths_all : (r : level-Row) (n : ℕ) (s : ℚ) → One n → nat 2 * (val r.p + val r.z) + hold r n s + hold-last r n s + between r n s ≡ s
+lengths_all r n s which = elim which [
+    | inl is ↦ subst All (sym is) (ring (reify atom) unfold alike in tt)
+    | inr other ↦ elim other [
+      | inl is ↦ subst All (sym is) (ring (reify atom) unfold alike in tt)
+      | inr is ↦ subst All (sym is) (ring (reify atom) unfold alike in tt)
+      ]
+    ]
+  where
+    All : ℕ → Type 0
+    All n = nat 2 * (val r.p + val r.z) + hold r n s + hold-last r n s + between r n s ≡ s

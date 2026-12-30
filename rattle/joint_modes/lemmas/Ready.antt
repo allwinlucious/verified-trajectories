@@ -1,0 +1,121 @@
+-- What a joint that the group takes gives to one on a line: finite numbers, limits that are not negative, and a target within them.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use inert, placed, start, Taken
+from Rattle.group_motion.specs.Lemmas.Taken use coasts-of, ruled-of, sided-of
+from Rattle.group_motion.specs.Lines use is-placed
+from Rattle.joint_modes.specs.Lemmas.Coast use coasting-ends
+from Rattle.joint_modes.specs.Lemmas.Kept use at-rest, coasting-even
+from Rattle.joint_modes.specs.Lemmas.Planned use control-of
+from Rattle.motion.specs use a-limit, a-target, Finite, frozen, infinity, over, Size, v-limit, v-target, value
+from Rattle.motion.specs.Lemmas.Calm use finite-acceleration, finite-target, served-low, target-in, v-low as v-low-of
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Formed use Fit, zero-finite
+from Rattle.motion.specs.Lemmas.Kinds use none-of
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.PlainSafe use goal-rate, number-a
+from Rattle.motion.specs.Lemmas.Raise use larger-left, matches-low
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.motion.specs.Rules use HoldsEven, unlimited
+from Rattle.motion.specs.Sides use a-low, a-most, a-sides, HoldsSided, Inside, matches, more, sided, sided-at, v-low, v-most
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.types use input-Control, input-Input, input-Limits, AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, Position, SpeedLimit, TargetAcceleration, TargetPastAcceleration, TargetPastSpeed, TargetVelocity, Velocity
+from RattleFloats.Ieee use binary64
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌≡◌, ◌&&◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌+◌, ◌//◌, ◌≤◌
+from std.Bool use not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The bounds of the speed in the two directions with the room that a follower has.
+abbrev pub v-near : input-Limits → ℚ × ℚ
+v-near l = (value (v-low l) + more 2 (10 ^ 12) (v-most l), value (to_bits l.v_max) + more 2 (10 ^ 12) (v-most l))
+
+abbrev pub Fine : input-Input → Type 0
+Fine i = Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (to_bits i.target.v) × Finite (start i) × Finite (to_bits i.target.a)
+
+abbrev pub Ready : input-Input → Type 0
+Ready i =
+    Fine i × ((𝟘 ≤ value (a-low i.limits)) × (𝟘 ≤ value (to_bits i.limits.a_max)) × Inside (a-target i) (a-sides i.limits).0 (a-sides i.limits).1)
+    × (placed i ≡ true → (𝟘 ≤ value (v-low i.limits)) × (𝟘 ≤ value (to_bits i.limits.v_max)) × Inside (v-target i) (v-near i.limits).0 (v-near i.limits).1)
+
+-- One limit for both directions.
+pub even-rates : (i : input-Input) → sided i ≡ false → a-low i.limits ≡ to_bits i.limits.a_max
+even-rates i even = matches-low _ _ (go i.control even)
+  where
+    go : (c : input-Control) → sided-at c i.limits ≡ false → matches (to_bits i.limits.a_max) (to_bits i.limits.a_min) ≡ true
+    go Position e = grind_qf only (e)
+    go Velocity e = grind_qf only (e)
+
+pub even-speeds : (i : input-Input) → i.control ≡ Position → sided i ≡ false → v-low i.limits ≡ to_bits i.limits.v_max
+even-speeds i is even = matches-low _ _ (go (subst (λ c. sided-at c i.limits ≡ false) is even))
+  where
+    go : sided-at Position i.limits ≡ false → matches (to_bits i.limits.v_max) (to_bits i.limits.v_min) ≡ true
+    go e = grind_qf only (e)
+
+both-ways : (x : ℚ) (l h : ℕ) (M : ℚ) → l ≡ h → value h ≤ M → Size x (over 2 (10 ^ 12) (value h)) → Inside x (value l + more 2 (10 ^ 12) M) (value h + more 2 (10 ^ 12) M)
+both-ways x l h M same up s =
+    let is = ap value same in
+    (lin (s.0 & up & is) (reify atom) unfold follows in tt, lin (s.1 & up) (reify atom) unfold follows in tt)
+
+pub ready-of : (i : input-Input) → Fit i → Taken i → Ready i
+ready-of i fit taken = elim (which (sided i)) [
+    | inl uneven ↦
+      let rules = (sided-of i taken uneven).2 in
+      let A = rules AccelerationLimit in
+      let aim = rules TargetPastAcceleration in
+      let a0 = limit-pos _ A.0 in
+      let W0 : 𝟘 ≤ a-most i.limits = lin (larger-left (value (to_bits i.limits.a_max)) (value (a-low i.limits)) & total _ _ a0) (reify atom) unfold follows in tt in
+      ((rules CurrentPosition, rules CurrentVelocity, rules TargetVelocity, started (rules CurrentAcceleration), rules TargetAcceleration),
+       (total _ _ (limit-pos _ A.1), total _ _ a0, (lin (aim.0 & W0) (reify atom) unfold follows in tt, lin (aim.1 & W0) (reify atom) unfold follows in tt)),
+       λ there.
+         let is = control-of i.control true there in
+         let V = subst (λ c. HoldsSided c i SpeedLimit) is (rules SpeedLimit) in
+         let aim = subst (λ c. HoldsSided c i TargetPastSpeed) is (rules TargetPastSpeed) in
+         let v0 = total _ _ (limit-pos _ V.0) in
+         let W0 : 𝟘 ≤ v-most i.limits = lin (larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits)) & v0) (reify atom) unfold follows in tt in
+         (total _ _ (limit-pos _ V.1), v0, (lin (aim.0 & W0) (reify atom) unfold follows in tt, lin (aim.1 & W0) (reify atom) unfold follows in tt)))
+    | inr even ↦
+      let (fine, (A0, af), speeds) = evenly even (inert i) refl in
+      let la = even-rates i even in
+      (fine, (subst (λ w. 𝟘 ≤ value w) (sym la) A0, A0, both-ways _ _ _ _ la (larger-left _ _) af),
+       λ there.
+         let lv = even-speeds i (control-of i.control true there) even in
+         let (V0, vf) = speeds there in
+         (subst (λ w. 𝟘 ≤ value w) (sym lv) V0, V0, both-ways _ _ _ _ lv (larger-left _ _) vf))
+  ]
+  where
+    started : Finite (to_bits i.current.a) → Finite (start i)
+    started a = pick (eqb (to_bits i.limits.j_max) infinity)
+      where
+        pick : (b : Bool) → Finite (cond b 0 (to_bits i.current.a))
+        pick true = zero-finite
+        pick false = a
+    evenly : sided i ≡ false → (b : Bool) → inert i ≡ b
+        → Fine i × ((𝟘 ≤ a-limit i) × Size (a-target i) (over 2 (10 ^ 12) (a-limit i))) × (placed i ≡ true → (𝟘 ≤ v-limit i) × Size (v-target i) (over 2 (10 ^ 12) (v-limit i)))
+    evenly even true still =
+        let r = (coasts-of i taken still).0 in
+        let ends = coasting-ends i r in
+        ((r.1, r.2, r.4, r.3, r.5), ends.0, ends.1)
+    evenly even false moves =
+        let all : Keeps-rules i = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken moves).0 s) in
+        let thawed : frozen i ≡ false = (none-of _ _ moves).0 in
+        let fine = finite-target i all in
+        let A0 : 𝟘 ≤ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
+        let (from, aim) : Finite (start i) × Size (a-target i) (over 2 (10 ^ 12) (a-limit i)) = elim (which (unlimited i)) [
+              | inl free ↦
+                let rest = at-rest i fit taken moves free in
+                (subst Finite (sym (ap (λ b. cond b 0 (to_bits i.current.a)) free)) zero-finite, (lin (rest & zero-word & A0) (reify atom) unfold follows in tt, lin (rest & zero-word & A0) (reify atom) unfold follows in tt))
+              | inr some ↦
+                let goal = goal-rate i fit all thawed some in
+                (started (number-a i all some), (lin (goal.0 & A0) (reify atom) unfold follows in tt, lin (goal.1 & A0) (reify atom) unfold follows in tt))
+            ] in
+        ((fine.1, fine.2, fine.0, from, finite-acceleration i all), (A0, aim),
+         λ there.
+           let is = control-of i.control true there in
+           let V0 = v-low-of i fit all is in
+           let goal = target-in i fit all thawed is in
+           (V0, (lin (goal.0 & V0) (reify atom) unfold follows in tt, lin (goal.1 & V0) (reify atom) unfold follows in tt)))

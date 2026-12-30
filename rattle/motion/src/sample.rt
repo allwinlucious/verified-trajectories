@@ -10,14 +10,17 @@
 //     a + k·l,    w + a·l + k·l²/2,    q + 6·w·l + 3·a·l² + k·l³.
 
 use ramps::input::finite;
-use ramps::fixed::{F, at_most, blank, heap, lead, negate, set_constant, set_copy, set_decode, set_plus, set_sub, set_times};
+use ramps::fixed::{F, at_most, blank, heap, lead, limbs, negate, set_constant, set_copy, set_decode, set_plus, set_sub, set_times};
 use ramps::nat::{self, D};
 
 use crate::input::{Error, State};
+use crate::quick::{Moment, stopped};
 
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probe as tried_word, probes, stride };
-ghost { from Rattle.motion.specs.Quick use Curved, Plain, Rests, Settled };
+ghost { from Rattle.motion.specs.Jerk use Later };
+ghost { from Rattle.motion.specs.Quick use Curved, Found, Plain, Rests, Settled, Stops, within };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits as word_of };
+ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌ };
 
 /// A planned motion: plain words, which `plan` fills in. Words that `plan` did not fill in may be
 /// passed too: `sample` and `duration` read them as the phases they spell, and refuse them where a
@@ -573,16 +576,46 @@ pub fn initial(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, s0: &mut
     set_times(q, s0, s2, work);
 }
 
+// The code of the first phase after which the walk has stopped.
+#[total]
+fn first(d: (bool, bool, bool, bool, bool, bool, bool), k: (u32, u32, u32, u32, u32, u32, u32)) -> Option<u32>
+    ensures {
+        result ≡ cond d.0 (Some k.0) (cond d.1 (Some k.1) (cond d.2 (Some k.2) (cond d.3 (Some k.3) (cond d.4 (Some k.4)
+            (cond d.5 (Some k.5) (cond d.6 (Some k.6) None))))))
+    }
+{
+    if d.0 {
+        Some(k.0)
+    } else if d.1 {
+        Some(k.1)
+    } else if d.2 {
+        Some(k.2)
+    } else if d.3 {
+        Some(k.3)
+    } else if d.4 {
+        Some(k.4)
+    } else if d.5 {
+        Some(k.5)
+    } else if d.6 {
+        Some(k.6)
+    } else {
+        None
+    }
+}
+
 // The walk of the seven phases towards the time t ≥ 0: the state reached, the σ that is left, and
-// whether the walk stopped within a phase. The state goes back and forth between the four numbers of
+// the sign of the jerk of the phase within which the walk stopped, `None` past all. The state goes back and forth between the four numbers of
 // the result and four of its own, so that no number is copied; the six numbers after `t` are scratch
 // space.
 #[total]
 fn walk(a: &mut F, w: &mut F, q: &mut F, left: &mut F, tr: &Trajectory, j: &F, t: &F,
-        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64) -> bool
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64) -> Option<u32>
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
     requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
-    ensures { specs.walk-is a.new.0 w.new.0 q.new.0 left.new.0 result (specs.walked tr.now t.now.0) }
+    requires later { Later tr.now t.now.0 }
+    ensures {
+        (specs.walk-is a.new.0 w.new.0 q.new.0 left.new.0 (within result) (specs.walked tr.now t.now.0)) × Stops tr.now t.now.0 result
+    }
     ensures size {
         (a.new.1 ≤ 2199023255552) × (w.new.1 ≤ 2199023255552) × (q.new.1 ≤ 2199023255552) × (left.new.1 ≤ 2199023255552)
     }
@@ -614,18 +647,21 @@ fn walk(a: &mut F, w: &mut F, q: &mut F, left: &mut F, tr: &Trajectory, j: &F, t
     let p5 = phase(&mut len, &mut acc, tr, 5, c, t0, t1, t2, work);
     let d5 = step(&mut ba, &mut bw, &mut bq, &mut bl, &len, p5.0, &acc, p5.1, a, w, q, left, d4, 8589934592, 5, k, ll, c, t0, t1, t2, work);
     let p6 = phase(&mut len, &mut acc, tr, 6, c, t0, t1, t2, work);
-    step(a, w, q, left, &len, p6.0, &acc, p6.1, &ba, &bw, &bq, &bl, d5, 137438953472, 6, k, ll, c, t0, t1, t2, work)
+    let d6 = step(a, w, q, left, &len, p6.0, &acc, p6.1, &ba, &bw, &bq, &bl, d5, 137438953472, 6, k, ll, c, t0, t1, t2, work);
+    first((d0, d1, d2, d3, d4, d5, d6), (p0.1, p1.1, p2.1, p3.1, p4.1, p5.1, p6.1))
 }
 
 // The exact state at the time t ≥ 0, written into a, w and q: within the motion, at its start, or on
 // the target that is held after it. All the scratch space of the walk is made here, once: seventeen
 // numbers with those of `walk`, on the stack, and none of them is copied. The time may have a limb more
-// than k · δ: a motion in two parts (the crate `outside`) takes the length of the first part off.
+// than k · δ: a motion in two parts (the crate `outside`) takes the length of the first part off. The result is that of `walk`.
 #[total]
-pub fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F, work: &mut u64)
+pub(crate) fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F, work: &mut u64) -> Option<u32>
     requires { (j.now.0 ≡ specs.value tr.now.j) × (j.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
     requires reach { (j.now.2 ≤ 17) × (j.now.3 ≤ 17) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
+    requires later { Later tr.now t.now.0 }
     ensures { specs.state-is a.new.0 w.new.0 q.new.0 (specs.exact tr.now t.now.0) }
+    ensures stops { Stops tr.now t.now.0 result }
     ensures size { (a.new.1 ≤ 1125899906842624) × (w.new.1 ≤ 1125899906842624) × (q.new.1 ≤ 1125899906842624) }
     ensures reach {
         (a.new.2 ≤ 34) × (a.new.3 ≤ 52) × (w.new.2 ≤ 69) × (w.new.3 ≤ 104)
@@ -641,14 +677,15 @@ pub fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F, work: 
     let mut t0 = blank();
     let mut t1 = blank();
     let mut t2 = blank();
-    if walk(a, w, q, &mut left, tr, j, t, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, work) {
-        return;
+    let stop = walk(a, w, q, &mut left, tr, j, t, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, work);
+    if stop.is_some() {
+        return stop;
     }
     set_times(&mut t0, j, t, work);
     set_constant(&mut t1, 0, 0, work);
     if at_most(&t0, &t1, work) {
         initial(a, w, q, tr, j, &mut t0, &mut t1, &mut t2, work);
-        return;
+        return None;
     }
     // After the motion the target is held: a position, or the position that was reached.
     let mut target_a = blank();
@@ -667,6 +704,7 @@ pub fn at(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory, j: &F, t: &F, work: 
         set_times(&mut target_q, &t0, &t2, work);
     }
     advance(a, w, q, &target_a, &target_w, &target_q, 0, &left, 2199023255552, 7, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, work);
+    None
 }
 
 // The magnitude of q. `zero` is scratch space.
@@ -802,13 +840,16 @@ pub fn toward(q: &F, y: &F, m: &mut F, s0: &mut F, s1: &mut F, s2: &mut F, work:
 
 // The magnitude of a number of the heap.
 #[total]
-fn heap_magnitude(q: &D) -> D
+fn heap_magnitude(q: &D, work: &mut u64) -> D
     requires { q.now.1 ≤ 2251799813685248 }
     ensures { result.0 ≡ specs.mag q.now.0 }
     ensures size { result.1 ≤ q.now.1 }
+    ensures limbs { result.2 ≤ max q.now.2 2 + 1 }
+    ensures steps { q.now.2 ≤ 40 → work.new ≤ work.old + 1000 }
+    ensures grows { work.old ≤ work.new }
 {
-    let zero = nat::constant(0, 0);
-    if nat::at_most(&zero, q) { nat::plus(q, &zero) } else { nat::sub(&zero, q) }
+    let zero = nat::constant_counted(0, 0, work);
+    if nat::at_most_counted(&zero, q, work) { nat::plus_counted(q, &zero, work) } else { nat::sub_counted(&zero, q, work) }
 }
 
 /// `toward` on numbers of the heap of any length, for `group_motion`, which plans: q / y rounded toward zero, as a word, or None where that is beyond the finite numbers. And the number of words tried.
@@ -819,15 +860,29 @@ pub fn rounded(q: &D, y: &D) -> (Option<u64>, u64)
     ensures { specs.Rounded y.now.0 q.now.0 result.0 }
     ensures most { result.1 ≤ 100 }
 {
-    let m = heap_magnitude(q);
+    let mut work = 0;
+    rounded_counted(q, y, &mut work)
+}
+
+/// `rounded`, and adds its steps to `work`.
+#[total]
+pub(crate) fn rounded_counted(q: &D, y: &D, work: &mut u64) -> (Option<u64>, u64)
+    requires { (q.now.1 ≤ 1125899906842624) × (y.now.1 ≤ 10000) }
+    requires positive { specs.Positive y.now.0 }
+    ensures { specs.Rounded y.now.0 q.now.0 result.0 }
+    ensures most { result.1 ≤ 100 }
+    ensures steps { q.now.2 ≤ 30 → y.now.2 ≤ 20 → work.new ≤ work.old + 178500 }
+    ensures grows { work.old ≤ work.new }
+{
+    let m = heap_magnitude(q, work);
     // As in `toward`.
-    let edge = nat::plus(&nat::decode(9218868437227405311), &nat::decode(8975249000899010560));
-    if nat::at_most(&nat::times(&edge, y), &m) {
+    let edge = nat::plus_counted(&nat::decode_counted(9218868437227405311, work), &nat::decode_counted(8975249000899010560, work), work);
+    if nat::at_most_counted(&nat::times_counted(&edge, y, work), &m, work) {
         return (None, 0);
     }
-    let found = crate::plan::below(&m, y, 0, INFINITY);
+    let found = crate::plan::below(&m, y, 0, INFINITY, work);
     let r = found.0;
-    let word = if !nat::at_most(&nat::constant(0, 0), q) && r != 0 { r + 9223372036854775808 } else { r };
+    let word = if !nat::at_most_counted(&nat::constant_counted(0, 0, work), q, work) && r != 0 { r + 9223372036854775808 } else { r };
     (Some(word), found.1)
 }
 
@@ -952,6 +1007,79 @@ pub fn wellformed(tr: &Trajectory) -> bool
     tr.j == 0 || tr.j >= SIGN || forward(tr)
 }
 
+// The longer of two lengths.
+#[total]
+fn longer(x: u64, y: u64) -> u64
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+/// The state at the exact time t ≥ 0, each value rounded toward zero, the sign of the jerk from there on, and whether the motion has ended, from exact numbers alone. It refuses words that are not a trajectory,
+/// as `sample` does. The second result is the number of words that its three searches tried. The third is the length in 64-bit limbs of the
+/// longest of the three exact numbers of the state (the acceleration, the speed times `j`, the position times `6 j²`), and 0 also where
+/// all three are 0; it does not measure the numbers on the way to them. `work` gets the steps: one for each pass of a loop or call of a
+/// recursion of the exact numbers, for each operation on them, and for each word tried.
+///
+/// The numbers are what the program reports. The clauses `least` and `passes` tie the steps to the words tried from below; that nothing
+/// else is lost is read from the bodies.
+#[total]
+pub fn read(tr: &Trajectory, t: &F, work: &mut u64) -> (Result<Moment, Error>, u64, u64)
+    requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
+    requires later { 𝟘 ≼ t.now.0 }
+    ensures { Found tr.now t.now.0 result.0 }
+    ensures most { result.1 ≤ 300 }
+    ensures limbs { result.2 ≤ 259 }
+    ensures steps { work.new ≤ work.old + 1102287 }
+    ensures least { specs.counted work.old result.1 ≤ work.new }
+    ensures passes { (out : _) → result.0 ≡ Ok out → specs.counted work.old (result.1 + 6) ≤ work.new }
+{
+    if !wellformed(tr) {
+        return (Err(Error::InvalidInput), 0, 0);
+    }
+    // Every buffer is made here or in `at`, once for the call, and lent to every operation.
+    let mut j = blank();
+    let mut s0 = blank();
+    set_decode(&mut j, tr.j, work);
+    set_constant(&mut s0, 0, 0, work);
+    if at_most(&j, &s0, work) {
+        return (Err(Error::InvalidInput), 0, 0);
+    }
+    let mut end_a = blank();
+    let mut end_w = blank();
+    let mut end_q = blank();
+    let stop = at(&mut end_a, &mut end_w, &mut end_q, tr, &j, t, work);
+    let longest = longer(longer(limbs(&end_a), limbs(&end_w)), limbs(&end_q));
+    let mut y = blank();
+    let mut m = blank();
+    let mut s1 = blank();
+    let mut s2 = blank();
+    set_constant(&mut y, 1, 0, work);
+    let got_a = toward(&end_a, &y, &mut m, &mut s0, &mut s1, &mut s2, work);
+    let got_v = toward(&end_w, &j, &mut m, &mut s0, &mut s1, &mut s2, work);
+    set_times(&mut s1, &j, &j, work);
+    set_constant(&mut s2, 6, 0, work);
+    set_times(&mut y, &s2, &s1, work);
+    let got_p = toward(&end_q, &y, &mut m, &mut s0, &mut s1, &mut s2, work);
+    let tried = got_a.1 + got_v.1 + got_p.1;
+    let steps = *work;
+    prove! { (steps ≤ args.work.old + 1102287) × (specs.counted args.work.old (tried + 6) ≤ steps) };
+    let a = match got_a.0 {
+        Some(x) => x,
+        None => return (Err(Error::InvalidInput), tried, longest),
+    };
+    let v = match got_v.0 {
+        Some(x) => x,
+        None => return (Err(Error::InvalidInput), tried, longest),
+    };
+    let p = match got_p.0 {
+        Some(x) => x,
+        None => return (Err(Error::InvalidInput), tried, longest),
+    };
+    let state = State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) };
+    (Ok(stopped(tr, state, stop)), tried, longest)
+}
+
 /// `sample`, and the number of words that its searches try: none where pairs of floats tell the state, else three searches on
 /// enclosures and, where those cannot tell, three on exact numbers.
 #[total]
@@ -977,49 +1105,19 @@ pub fn sample_counted(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     if let Some(state) = quick.0 {
         return (Ok(state), before);
     }
-    // The exact numbers, where an enclosure could not tell. Their buffers are made here and in `at`,
-    // once for the call, and lent to every operation.
+    // The exact numbers, where an enclosure could not tell.
     let mut time = blank();
-    let mut s0 = blank();
+    let mut zero = blank();
     set_decode(&mut time, bits, &mut work);
-    set_constant(&mut s0, 0, 0, &mut work);
-    if !at_most(&s0, &time, &mut work) {
+    set_constant(&mut zero, 0, 0, &mut work);
+    if !at_most(&zero, &time, &mut work) {
         return (Err(Error::InvalidInput), before);
     }
-    let mut j = blank();
-    set_decode(&mut j, tr.j, &mut work);
-    if at_most(&j, &s0, &mut work) {
-        return (Err(Error::InvalidInput), before);
+    let found = read(tr, &time, &mut work);
+    match found.0 {
+        Ok(moment) => (Ok(moment.state), before + found.1),
+        Err(error) => (Err(error), before + found.1),
     }
-    let mut end_a = blank();
-    let mut end_w = blank();
-    let mut end_q = blank();
-    at(&mut end_a, &mut end_w, &mut end_q, tr, &j, &time, &mut work);
-    let mut y = blank();
-    let mut m = blank();
-    let mut s1 = blank();
-    let mut s2 = blank();
-    set_constant(&mut y, 1, 0, &mut work);
-    let got_a = toward(&end_a, &y, &mut m, &mut s0, &mut s1, &mut s2, &mut work);
-    let got_v = toward(&end_w, &j, &mut m, &mut s0, &mut s1, &mut s2, &mut work);
-    set_times(&mut s1, &j, &j, &mut work);
-    set_constant(&mut s2, 6, 0, &mut work);
-    set_times(&mut y, &s2, &s1, &mut work);
-    let got_p = toward(&end_q, &y, &mut m, &mut s0, &mut s1, &mut s2, &mut work);
-    let tried = before + got_a.1 + got_v.1 + got_p.1;
-    let a = match got_a.0 {
-        Some(x) => x,
-        None => return (Err(Error::InvalidInput), tried),
-    };
-    let v = match got_v.0 {
-        Some(x) => x,
-        None => return (Err(Error::InvalidInput), tried),
-    };
-    let p = match got_p.0 {
-        Some(x) => x,
-        None => return (Err(Error::InvalidInput), tried),
-    };
-    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried)
 }
 
 /// The position, velocity and acceleration at the time t ≥ 0, each rounded toward zero. An error for
@@ -1044,7 +1142,10 @@ fn lasting(tr: &Trajectory) -> (Result<f64, Error>, u64)
     if !wellformed(tr) {
         return (Err(Error::InvalidInput), 0);
     }
-    // The enclosures first, as in `sample`; the exact numbers where they cannot tell.
+    // Pairs of floats first, then the enclosures, as in `sample`; the exact numbers where they cannot tell.
+    if let Some(seconds) = crate::quick::lasts(tr) {
+        return (Ok(seconds), 0);
+    }
     let quick = crate::near::lasts(tr);
     let before = quick.1;
     if let Some(seconds) = quick.0 {

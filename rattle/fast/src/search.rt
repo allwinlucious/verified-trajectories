@@ -1,0 +1,508 @@
+#![dialect(Rust)]
+
+//! The first time at which all joints of a group arrive, for joints of any kind, that may wait before they start, on any pace. A joint is
+//! asked in the time that its wait leaves. Each time at which one is shut is passed at once, up to where this one opens, and that step is
+//! proved before the next one is taken: so no joint is asked twice, and nothing arrives before the time that is reached.
+
+use pairs::exact::Pair;
+
+use crate::group_check::fair;
+use crate::pace::{Pace, after as cycled, ends, lasts};
+use crate::plain_group_near::reach;
+use crate::twice::{max, min};
+use crate::why;
+
+ghost { from Rattle.fast.types use mixed-Either as Either };
+
+/// Why a joint is shut, for one kind of joint to read again: in which direction, and whether by its speed or by its way.
+#[derive(Copy, Clone, Drop)]
+pub struct Reason {
+    pub sign: f64,
+    pub speed: bool,
+}
+
+/// One joint of a group, against each request that it may stand for.
+pub trait Checks<level l> where l >= 1, logic l {
+    type Answer;
+    /// What is known of the joint's own fastest motion.
+    type Best;
+    ghost holds: { specs.Kind → Self → Type 0 };
+    ghost says: { Self-Answer → Either };
+    /// What is known fits the request.
+    ghost knows: { specs.Kind → Self-Best → Type 1 };
+
+    /// A time that no motion is shorter than.
+    fn least(&self) -> f64
+        requires { (q : _) × holds q self.now }
+        ensures { (q : _) → holds q self.now → specs.No-shorter q result };
+    /// If the joint is shut at `time`, the reason, and when it opens; infinity if it does not.
+    fn gap(&self, time: f64) -> Option<(Reason, f64)>
+        requires { (q : _) × holds q self.now };
+    /// Whether it gets to its very target in this time.
+    fn easy(&self, time: f64) -> bool
+        requires { (q : _) × holds q self.now };
+    /// Whether no motion of a time from `from` to `to` counts against an answer, for this reason.
+    fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
+        requires { ((q : _) × holds q self.now) × specs.Plain-Time from × specs.Plain-Time to }
+        ensures { result ≡ true → (q : _) → holds q self.now → specs.Shut-from q from to };
+    /// A motion of this time.
+    fn moves(&self, time: f64) -> Option<Self::Answer>
+        requires { ((q : _) × holds q self.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
+    /// About how long the joint takes by itself.
+    fn about(&self) -> f64
+        requires { (q : _) × holds q self.now };
+    /// Its own least time, what is known of that motion, and whether its target is next to a jump.
+    fn alone(&self) -> Option<(f64, Self::Best, bool)>
+        requires { (q : _) × holds q self.now }
+        ensures { (r : _) → result ≡ Some r → (q : _) → holds q self.now → knows q r.1 };
+    /// That motion in this time.
+    fn joins(&self, best: &Self::Best, time: f64) -> Option<Self::Answer>
+        requires { ((q : _) × holds q self.now × knows q best.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → knows q best.now → specs.Mixed-Drives specs.table time q (says m) };
+    /// A motion that takes this time, where the first tries find one.
+    fn comes(&self, time: f64) -> Option<Self::Answer>
+        requires { ((q : _) × holds q self.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
+    /// Whether no motion of a time up to `to` counts against an answer, with what is known of the joint.
+    fn bars(&self, best: &Self::Best, to: f64) -> bool
+        requires { ((q : _) × holds q self.now × knows q best.now) × specs.Plain-Time to }
+        ensures { result ≡ true → (q : _) → holds q self.now → knows q best.now → specs.Never-until q to };
+}
+
+/// How many steps there are at most: a joint shuts at most twice for each of four reasons, and there are at most 256.
+const STEPS: u32 = 2048;
+
+/// How much later than the first time all joints may arrive to get to their very targets, 1 + 2^-39: half of what an answer may be later.
+const BESIDE: f64 = 1.000000000001819;
+
+/// From `from` to `to` the joint is shut, in what its wait leaves.
+#[derive(Copy, Clone, Drop)]
+pub struct Step {
+    joint: usize,
+    reason: Reason,
+    from: f64,
+    to: f64,
+    /// Until when that is proved already, if it is after `from`: at least as far as an answer at its end asks for.
+    sure: f64,
+}
+
+/// When a joint opens that is shut, in its own time and in that of the group.
+#[derive(Copy, Clone, Drop)]
+struct Guess {
+    joint: usize,
+    reason: Reason,
+    to: f64,
+    end: f64,
+}
+
+/// Of the joints that are shut at `time`, the one that opens last before this one does.
+#[inline(never)]
+#[total]
+fn before<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64, joint: usize, until: f64) -> Option<Guess>
+    where l >= 1, logic l
+    requires { length waits.now ≡ length all.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures guessed { specs.Guessed waits.now (length all.now) result }
+{
+    let mut top: Option<Guess> = None;
+    for i in 0..all.len() {
+        if let Some((reason, to)) = all[i].gap(lasts(time, waits[i])?) {
+            if !((to >= 0.0) & (to <= 7000.0)) {
+                continue;
+            }
+            let end = ends(to, waits[i]);
+            let most = match top {
+                Some(x) => x.end,
+                None => 0.0,
+            };
+            if (end > most) & ((end < until) | (end == until) & (i > joint)) {
+                top = Some(Guess { joint: i, reason, to, end });
+            }
+        }
+    }
+    top
+}
+
+/// The step of a joint from `from` to `next`, the first arrival after it opens, and until when that is proved. `k`: the cycles before `next`.
+#[inline(always)]
+#[total]
+fn step_to<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, x: &Guess, from: f64, next: f64, k: f64) -> Option<Step>
+    where l >= 1, logic l
+    requires { specs.Guessed waits.now (length all.now) (Some x.now) × specs.Is-time from × specs.First-on pace.now x.now.end next k }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures chosen { (r : _) → result ≡ Some r → specs.Chosen pace.now waits.now (length all.now) from (Some (r, next, k)) }
+    ensures sure { (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Sure-step q r }
+{
+    if (x.joint >= all.len()) | (x.joint >= waits.len()) {
+        return None;
+    }
+    let wait = waits[x.joint];
+    // With a cycle no arrival is allowed after the last one before.
+    let count = k as u64;
+    let to = if (pace.cycle > 0.0) & (count >= 1) & (count <= 9007199254740992) & (count as f64 == k) & (next <= 7000.0) {
+        min(x.to, lasts(cycled(count - 1, pace.cycle), wait)?)
+    } else {
+        x.to
+    };
+    let from = lasts(from, wait)?;
+    let asked = if next <= 7000.0 { reach(next) } else { 0.0 };
+    let far = min(to, if asked > 0.0 { lasts(asked, wait).unwrap_or(to) } else { to });
+    // A step that is shorter than what an answer may miss has nothing to prove yet.
+    let sure = if far < from { from } else if all[x.joint].shut(&x.reason, from, far) { far } else { -1.0 };
+    Some(Step { joint: x.joint, reason: x.reason, from, to, sure })
+}
+
+/// Whether nothing but the waits is before `time`: no joint has any time of its own.
+#[total]
+fn idle(waits: &[Pair], time: f64) -> bool {
+    let mut i = 0;
+    while i < waits.len() {
+        match lasts(time, waits[i]) {
+            Some(own) if own == 0.0 => {}
+            _ => return false,
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The first time up to `until` that all joints can take and the pace allows, with its cycles and their motions.
+#[inline(never)]
+#[total]
+pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f64, out: &mut [A::Answer]) -> Result<(f64, f64), u32>
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures arrive {
+        (r : _) → result ≡ Ok r → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Arrive-on A-Checks.says pace.now waits.now (length all.now) q out.new r.0 r.1
+    }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = all.len();
+    if n == 0 {
+        return Err(why::INPUT);
+    }
+    let mut start = 0.0;
+    for i in 0..n {
+        start = max(start, ends(all[i].least(), waits[i]));
+    }
+    // Whether each arrival before `time` is shown not to count, or is in the last step. If that is not sure, an answer has to be so short that it
+    // need not be. No motion is shorter than 1e-60 s but one that takes no time, so an arrival before that is not looked at, unless each joint
+    // only waits until then.
+    let (mut time, mut cycles) = pace.from(start);
+    let mut whole = (time == 0.0) | (time >= 1e-60);
+    if !whole && !idle(waits, time) {
+        (time, cycles) = pace.from(1e-60);
+    }
+    let mut step = None;
+    let mut round = 0;
+    loop {
+        if !((time <= until) & (time <= 7000.0)) {
+            return Err(why::LONG);
+        }
+        let mut top: Option<Guess> = None;
+        let (mut open, mut never) = (true, true);
+        for i in 0..n {
+            if let Some((reason, to)) = all[i].gap(lasts(time, waits[i]).ok_or(why::CHECK)?) {
+                open = false;
+                if (to >= 0.0) & (to <= 7000.0) {
+                    never = false;
+                    let end = ends(to, waits[i]);
+                    top = match top {
+                        Some(x) if !(end > x.end) => top,
+                        _ => Some(Guess { joint: i, reason, to, end }),
+                    };
+                }
+            }
+        }
+        if open {
+            break;
+        }
+        if never {
+            return Err(why::LONG);
+        }
+        if round == STEPS {
+            return Err(why::CHECK);
+        }
+        let from = match &step {
+            None => time,
+            Some(x) => match passed(all, waits, x, pace, time) {
+                Some(at) => at,
+                None => {
+                    whole = false;
+                    time
+                }
+            },
+        };
+        // The joint that surely opens last, whatever their order: a guess may be past a short opening. If none is sure, the one that opens first.
+        let mut best = None;
+        for _ in 0..n {
+            let Some(guess) = top else {
+                break;
+            };
+            let (next, k) = pace.from(guess.end);
+            if next > time {
+                let x = step_to(all, waits, pace, &guess, from, next, k).ok_or(why::CHECK)?;
+                best = Some((x, next, k));
+                if x.sure >= x.from {
+                    break;
+                }
+            }
+            top = before(all, waits, time, guess.joint, guess.end);
+        }
+        let Some((x, next, k)) = best else {
+            return Err(why::CHECK);
+        };
+        step = Some(x);
+        (time, cycles) = (next, k);
+        round += 1;
+    }
+    let late = time * BESIDE;
+    if (pace.cycle == 0.0) & (late > time) & (late <= until) & (late <= 7000.0) && !easy(all, waits, time) && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, whole, pace, time, late) {
+        return Ok((late, 0.0));
+    }
+    if moves(all, waits, time, out) && last(all, waits, &step, whole, pace, time, time) { Ok((time, cycles)) } else { Err(why::CHECK) }
+}
+
+/// The time from which on the next step has to say why nothing arrives, once this one that led to `time` is proved: `time`, or a few
+/// numbers before. What a joint without a jerk limit may miss can be less than its way in the time between two numbers.
+#[total]
+fn passed<level l, A: Checks>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, time: f64) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Timed-step x.now × specs.Is-time time }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    requires sure { (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Sure-step q x.now }
+    ensures passed {
+        (r : _) → result ≡ Some r → specs.Is-time r × specs.Not-after r time
+        × ((q : _) → specs.Held-each A-Checks.holds q all.now → specs.Gone-until waits.now q x.now r)
+    }
+{
+    if (x.joint >= all.len()) | (x.joint >= waits.len()) {
+        return None;
+    }
+    let joint = &all[x.joint];
+    let from = max(x.from, x.sure);
+    if ((from > x.from) & (from >= x.to)) || joint.shut(&x.reason, from, x.to) {
+        return Some(time);
+    }
+    if !(time > 1e-60) | (pace.cycle > 0.0) {
+        return None;
+    }
+    // Back by more and more numbers until the step is proved, or begins later, and then between the last two, since the next step may not begin
+    // much earlier than it has to.
+    let (mut low, mut high, mut halves): (u64, u64, u64) = (0, 1, 0);
+    let mut best = None;
+    while (halves < 6) & (high <= 1125899906842624) {
+        let less = if halves == 0 { high } else { low + (high - low) / 2 };
+        if (halves > 0) & (less <= low) {
+            break;
+        }
+        let at = f64::from_bits(time.to_bits().wrapping_sub(less));
+        let to = if (at >= 0.0) & (at <= time) { min(x.to, lasts(at, waits[x.joint])?) } else { -1.0 };
+        let early = !(to >= from);
+        if !early && joint.shut(&x.reason, from, to) {
+            best = Some(at);
+            high = less;
+            halves += 1;
+        } else if early {
+            high = less;
+            halves += 1;
+        } else {
+            low = less;
+            if halves == 0 {
+                high = 8 * less;
+            } else {
+                halves += 1;
+            }
+        }
+    }
+    best
+}
+
+/// Whether an answer of the time `late` is not beaten: the last step that led to `time` is proved as far as it is before `late` by more than an
+/// answer may be later.
+#[total]
+fn last<level l, A: Checks>(all: &[A], waits: &[Pair], step: &Option<Step>, whole: bool, pace: &Pace, time: f64, late: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Is-time time × specs.Is-time late × specs.Step-timed step.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    requires sure { (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Sure-last q step.now }
+    ensures unbeaten {
+        result ≡ true → (q : _) → specs.Held-each A-Checks.holds q all.now → (whole ≡ true → specs.Stepped pace.now waits.now (length all.now) q step.now time)
+        → specs.Unbeaten-on pace.now waits.now (length all.now) q late
+    }
+{
+    let last = reach(late);
+    if last <= 0.0 {
+        return true;
+    }
+    if !whole | !(last < time) {
+        return false;
+    }
+    let Some(x) = step else {
+        return true;
+    };
+    if (x.joint >= all.len()) | (x.joint >= waits.len()) {
+        return false;
+    }
+    let to = match lasts(last, waits[x.joint]) {
+        Some(own) if own < x.from => return true,
+        Some(own) => min(x.to, own),
+        None => x.to,
+    };
+    ((x.sure > x.from) & (to <= x.sure)) || all[x.joint].shut(&x.reason, max(x.from, x.sure), to)
+}
+
+/// Whether each joint gets to its very target.
+#[total]
+fn easy<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64) -> bool
+    where l >= 1, logic l
+    requires { length waits.now ≡ length all.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+{
+    for i in 0..all.len() {
+        match lasts(time, waits[i]) {
+            Some(own) if all[i].easy(own) => (),
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// A motion of each joint in what its wait leaves of this time.
+#[total]
+fn moves<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64, out: &mut [A::Answer]) -> bool
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures driven { result ≡ true → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Driven-on A-Checks.says waits.now (length all.now) q time out.new }
+    ensures same { length out.new ≡ length out.old }
+{
+    for i in 0..all.len() {
+        let Some(own) = lasts(time, waits[i]) else {
+            return false;
+        };
+        if !fair(own) {
+            return false;
+        }
+        match all[i].moves(own) {
+            Some(m) => out[i] = m,
+            None => return false,
+        }
+    }
+    true
+}
+
+/// A hair before the first arrival: raised limits only move it by less where it is not next to a jump.
+#[inline(always)]
+#[total]
+pub fn hardly(first: f64) -> f64 {
+    first * 0.999999999
+}
+
+/// The latest arrival that saves enough against `slow` for limits raised by a hair.
+#[inline(always)]
+#[total]
+pub fn sooner(slow: f64) -> f64 {
+    slow * 0.9990243902
+}
+
+/// The least time of one joint after its wait, where that is surely that of all: the others arrive in it, and this one has no motion that lets it
+/// arrive before. Of the others nothing else has to be known. Which joint it is is estimated, and one that is late takes its place, up to three
+/// times. With its cycles, which are 0, and whether its target is next to a jump.
+#[inline(always)]
+#[total]
+pub fn led<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, out: &mut [A::Answer]) -> Option<(f64, f64, bool)>
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (0 < length all.now) × specs.Fair-pace pace.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures arrive {
+        (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Arrive-on A-Checks.says pace.now waits.now (length all.now) q out.new r.0 r.1
+    }
+    ensures same { length out.new ≡ length out.old }
+{
+    if pace.cycle != 0.0 {
+        return None;
+    }
+    let n = all.len();
+    let (mut most, mut top) = (-1.0, 0);
+    let mut i = 0;
+    while i < n {
+        let about = all[i].about() + waits[i].high;
+        if about > most {
+            (most, top) = (about, i);
+        }
+        i += 1;
+    }
+    let mut least = -1.0;
+    let mut next = top;
+    let mut round: usize = 0;
+    while round < 3 {
+        let (time, best, near) = all[top].alone()?;
+        let time = ends(time, waits[top]);
+        if !(time > least) | !(time >= pace.least) | !(time <= 7000.0) {
+            return None;
+        }
+        let own = lasts(time, waits[top])?;
+        let q = all[top].joins(&best, own)?;
+        let late = beside(all, waits, top, time, out);
+        if late >= n {
+            out[top] = q;
+            let last = reach(time);
+            if (last <= 0.0) || all[top].bars(&best, lasts(last, waits[top])?) {
+                return Some((time, 0.0, near));
+            }
+            return None;
+        }
+        least = time;
+        // The one of the late joints that looks longest, whatever their order.
+        most = -1.0;
+        for i in late..n {
+            let about = all[i].about() + waits[i].high;
+            if (i != top) & (about > most) {
+                let comes = match lasts(time, waits[i]) {
+                    Some(own) => all[i].comes(own).is_some(),
+                    None => false,
+                };
+                if !comes {
+                    (most, next) = (about, i);
+                }
+            }
+        }
+        top = next;
+        round += 1;
+    }
+    None
+}
+
+/// The first joint beside `top` that the first tries find no motion for that arrives at `time`, or their number. `out` gets the motions of the others.
+#[inline(always)]
+#[total]
+fn beside<level l, A: Checks>(all: &[A], waits: &[Pair], top: usize, time: f64, out: &mut [A::Answer]) -> usize
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures driven {
+        length all.now ≤ result → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Driven-beside A-Checks.says waits.now (length all.now) top q time out.new
+    }
+    ensures same { length out.new ≡ length out.old }
+{
+    let mut i = 0;
+    while i < all.len() {
+        if i != top {
+            let Some(own) = lasts(time, waits[i]) else {
+                return i;
+            };
+            let Some(q) = all[i].comes(own) else {
+                return i;
+            };
+            out[i] = q;
+        }
+        i += 1;
+    }
+    i
+}

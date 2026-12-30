@@ -28,16 +28,6 @@ impl Model for Pair { ghost Value =
 #[inline(always)] #[total] pub fn two_prod(a: f64, b: f64) -> Pair
   requires { specs.HasProduct a b }
   ensures product { specs.IsProduct a b result }
-#[inline(always)] #[total] pub fn halves(a: f64) -> Pair
-  requires { specs.Splits a }
-  ensures halves { specs.IsHalves a result }
-#[inline(always)] #[total] pub fn two_prod_split(a: f64, b: f64) -> Pair
-  requires { specs.HasProduct a b
-  × specs.Splits a
-  × specs.Splits b
-  × specs.Lossless a b }
-  ensures product { specs.Normal result
-  × (specs.exact result ≡ specs.product a b) }
 
 == rattle/pairs/src/filter.rt
 #![dialect(Rust)]
@@ -66,10 +56,59 @@ pub mod pair;
 == rattle/pairs/src/once.rt
 #![dialect(Rust)]
 use crate::exact::{ Pair, quick_two_sum, two_prod, two_sum };
+#[inline(always)] #[total] pub fn plus(a: f64, b: f64) -> f64
+  requires { specs.Upto 1000 a
+  × specs.Upto 1000 b }
+  ensures near { specs.Once (specs.sum a b) result }
+#[inline(always)] #[total] pub fn minus(a: f64, b: f64) -> f64
+  requires { specs.Upto 1000 a
+  × specs.Upto 1000 b }
+  ensures near { specs.Once (specs.difference a b) result }
+#[inline(always)] #[total] pub fn by(a: f64, b: f64) -> f64
+  requires { specs.HasProduct a b }
+  ensures near { specs.Lossless a b → specs.Once (specs.product a b) result }
+  ensures close { specs.Rounds (specs.product a b) result }
+#[inline(always)] #[total] pub fn fused(a: f64, b: f64, c: f64) -> f64
+  requires { specs.HasProduct a b
+  × specs.Upto 1000 c }
+  ensures near { specs.Lossless a b → specs.Once (specs.total a b c) result }
+  ensures close { specs.Rounds (specs.total a b c) result }
+#[inline(always)] #[total] pub fn larger(a: f64, b: f64) -> f64
+  requires { specs.IsFinite a
+  × specs.IsFinite b }
+  ensures one { specs.OneOf a b result }
+  ensures most { specs.Up a result
+  × specs.Up b result }
+#[inline(always)] #[total] pub fn smaller(a: f64, b: f64) -> f64
+  requires { specs.IsFinite a
+  × specs.IsFinite b }
+  ensures one { specs.OneOf a b result }
+  ensures least { specs.Up result a
+  × specs.Up result b }
+#[inline(always)] #[total] pub fn size(a: f64) -> f64
+  requires { specs.IsFinite a }
+  ensures number { specs.IsFinite result
+  × (specs.val result ≡ specs.size (specs.val a)) }
+#[inline(always)] #[total] pub fn double(a: f64) -> f64
+  requires { specs.Upto 1000 a }
+  ensures number { specs.IsFinite result
+  × (specs.val result ≡ specs.sum a a) }
+#[inline(always)] #[total] pub fn halve(a: f64) -> f64
+  requires { specs.Upto 1000 a
+  × specs.Halves a }
+  ensures number { specs.IsFinite result
+  × (specs.sum result result ≡ specs.val a) }
+#[inline(always)] #[total] pub fn rounded(x: Pair) -> f64
+  requires { specs.Normal x }
+  ensures near { specs.Once (specs.exact x) result }
 #[inline(always)] #[total] pub fn opposite(x: Pair) -> Pair
   requires { specs.Normal x }
   ensures number { specs.Normal result
   × (specs.exact result ≡ specs.neg (specs.exact x)) }
+#[inline(always)] #[total] pub fn twofold(x: Pair) -> Pair
+  requires { specs.Within 998 x }
+  ensures number { specs.Normal result
+  × (specs.exact result ≡ specs.twice (specs.exact x)) }
 #[inline(always)] #[total] pub fn more(x: Pair, y: f64) -> Pair
   requires { specs.Within 998 x
   × specs.Upto 998 y }
@@ -78,6 +117,16 @@ use crate::exact::{ Pair, quick_two_sum, two_prod, two_sum };
   requires { specs.Within 490 x
   × specs.Upto 490 y }
   ensures near { specs.TimesNear x y result }
+#[inline(always)] #[total] pub fn over(x: Pair, y: f64) -> Pair
+  requires { specs.Within 490 x
+  × specs.Upto 490 y
+  × specs.Off 400 y }
+  ensures near { specs.OverNear (specs.exact x) (specs.val y) result }
+#[inline(always)] #[total] pub fn over_once(x: Pair, y: f64) -> Pair
+  requires { specs.Within 490 x
+  × specs.Upto 490 y
+  × specs.Off 400 y }
+  ensures near { specs.OverNear (specs.exact x) (specs.val y) result }
 
 == rattle/pairs/src/pair.rt
 #![dialect(Rust)]
@@ -318,26 +367,6 @@ IsProduct a b p =
   × (abs (exact p - ab) ≤ part 1073)
   × (Lossless a b → Normal p
   × (exact p ≡ ab))
-abbrev pub Splits : Float → Type 0
-Splits a =
-  Upto 970 a
-  × ((val a ≡ 𝟘)
-  ⊎ (part 1000 ≤ abs (val a)))
-abbrev pub IsHalves : Float → Pair → Type 0
-IsHalves a p =
-  IsFinite p.0
-  × IsFinite p.1
-  × (exact p ≡ val a)
-  × (((val a ≡ 𝟘)
-  × (val p.0 ≡ 𝟘))
-  ⊎ ((j : ℕ)
-  × (power 52 * step binary64 j ≤ abs (val a))
-  × (abs (val a) < power 53 * step binary64 j)
-  × ((m : ℕ)
-  × (n : ℕ)
-  × (val p.0 ≡ (nat m - nat n) * step binary64 (N.◌+◌ 27 j)))
-  × (abs (val p.0) ≤ power 53 * step binary64 j)
-  × (abs (val p.1) ≤ power 26 * step binary64 j)))
 abbrev pub Near : ℚ → ℚ → Pair → Type 0
 Near error x p =
   Normal p
@@ -381,9 +410,9 @@ abbrev pub Products : Float → Float → Float → Type 0
 Products a b c =
   (n m : ℕ) (x y s t : ℚ) → Rounded n a x s → Rounded m b y t → Few n → Few m → Fits (s * t) → Rounded (N.◌+◌ (
   N.◌+◌ n m) 1) c (x * y) (s * t)
-abbrev pub TimesNear : Pair → Float → Pair → Type 0
-TimesNear x y =
-  Near (part 100 * abs (exact x * val y) + part 1000) (exact x * val y)
+abbrev pub size : ℚ → ℚ
+size x =
+  abs x
 abbrev pub twice : ℚ → ℚ
 twice x =
   x + x
@@ -393,6 +422,34 @@ sum a b =
 abbrev pub difference : Float → Float → ℚ
 difference a b =
   val a - val b
+abbrev pub Once : ℚ → Float → Type 0
+Once x r =
+  IsFinite r
+  × (abs (val r - x) ≤ part 53 * abs x)
+abbrev pub Rounds : ℚ → Float → Type 0
+Rounds x r =
+  IsFinite r
+  × (abs (val r - x) ≤ part 53 * abs x + part 1075)
+abbrev pub OneOf : Float → Float → Float → Type 0
+OneOf a b r =
+  (r ≡ a)
+  ⊎ (r ≡ b)
+abbrev pub Up : Float → Float → Type 0
+Up a b =
+  val a ≤ val b
+abbrev pub Halves : Float → Type 0
+Halves a =
+  (val a ≡ 𝟘)
+  ⊎ (part 1000 ≤ abs (val a))
+abbrev pub total : Float → Float → Float → ℚ
+total a b c =
+  val a * val b + val c
+abbrev pub Off : ℕ → Float → Type 0
+Off n y =
+  part n ≤ abs (val y)
+abbrev pub TimesNear : Pair → Float → Pair → Type 0
+TimesNear x y =
+  Near (part 100 * abs (exact x * val y) + part 1000) (exact x * val y)
 abbrev pub both : ℚ → ℚ → ℚ
 both x y =
   x + y

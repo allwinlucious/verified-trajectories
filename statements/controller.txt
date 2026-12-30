@@ -20,6 +20,7 @@ deps = [
 == rattle/controller/src/control.rt
 #![dialect(Rattle)]
 ghost { from Rattle.joint_modes.specs.Clock use Regular, on };
+ghost { from Rattle.outside_joints.specs.Clock use longest-as as longest_as, steps-of as steps_of };
 use group_motion::group::Pace;
 use joint_modes::clock::{ Clock, START, later, turned };
 use joint_modes::joints::{ Error as Fault, free, stands };
@@ -60,24 +61,13 @@ use crate::nearest::nearest;
   ensures arrives { specs.Ending c.now result.0 }
   ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result.0 }
   ensures most { result.1 ≤ 600 }
-  ensures limbs { result.2 ≤ specs.longest-of c.now }
-  ensures steps { result.3 ≤ specs.steps-of c.now }
+  ensures limbs { result.2 ≤ longest_as c.now.motion.main }
+  ensures steps { result.3 ≤ steps_of c.now.motion }
   ensures least { result.1 ≤ result.3 }
   ensures passes { (step : _) → result.0 ≡ Ok step → result.1 + 15 ≤ result.3 }
 #[total] pub fn controller(cycle: f64) -> Result<Controller, Error>
   ensures { specs.Built cycle result }
-#[total] pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Error>
-  where l >= 1, logic l
-  ensures updated { specs.Updated c.old input.now specs.at-once c.new result }
-  ensures sound { specs.Sound c.old → specs.Sound c.new }
-  ensures bounded { specs.Bounded c.new result }
-  ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
-  ensures only
-    { specs.follows c.old input.now specs.at-once ≡ true → (new : _) → (r : _) → specs.Updated c.old input.now
-  specs.at-once new r → (new ≡ c.new)
-  × (r ≡ result) }
-#[total] pub fn update_timed<level l>(c: &mut Controller, input: &Input, timing: &Timing) -> Result<Output,
-  Error>
+#[total] pub fn update<level l>(c: &mut Controller, input: &Input, timing: &Timing) -> Result<Output, Error>
   where l >= 1, logic l
   ensures updated { specs.Updated c.old input.now timing.now c.new result }
   ensures sound { specs.Sound c.old → specs.Sound c.new }
@@ -94,8 +84,7 @@ use crate::nearest::nearest;
   where l >= 1, logic l
   ensures stopped { specs.Stopped c.old limits.now c.new result }
   ensures sound { specs.Sound c.old → specs.Sound c.new }
-  ensures only
-    { specs.Straight c.old limits.now → (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new)
+  ensures only { (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new)
   × (r ≡ result) }
 #[total] pub fn release(c: &mut Controller)
   ensures { c.new ≡ specs.released c.old }
@@ -127,18 +116,18 @@ from reals.Rational.Rat use ℚ, nat, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼�
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
   TrajectoryDuration, NoMotion, Unbounded, LimitRange, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use value, infinity, At-place, a-target, v-target, p-target, ticks-of
-from Rattle.motion.specs.Raise use Always
-from Rattle.motion.specs.Sides use Directed, even
+from Rattle.motion.specs.Answer use Always
+from Rattle.motion.specs.Sides use Directed
 from Rattle.motion.specs.Stop use halt
 from Rattle.group_motion.types use group-Pace
 from Rattle.joint_modes.specs use Keeps-shared, free, stands
 from Rattle.joint_modes.specs.Clock use Ends-on, Room, held, on, stepped
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
-from Rattle.joint_modes.types use clock-Clock, joints-Error, motion-Motion as Main, Own, Shared, timing-Timing
-  , Line as NoLine, SpeedLimit, InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless,
-  Unbounded as Endless, LimitRange as Ranged
-from Rattle.outside.specs use Out, Planned, Keeps, none, Stopped as Halted
-from Rattle.outside.types use parts-Lead, parts-Motion
+from Rattle.joint_modes.types use joints-Error, motion-Motion as Main, Own, Shared, timing-Timing, Line as
+  NoLine, SpeedLimit, InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded
+  as Endless, LimitRange as Ranged
+from Rattle.outside.specs use Planned, Keeps, none, Stopped as Halted
+from Rattle.outside.types use parts-Motion
 from Rattle.outside_joints.specs use BoundsOn, EndedOn, Past, StateOn, UnderwayOn, WaysOn, part
 from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Placed
 from Rattle.outside_joints.specs.Timing use Timed
@@ -244,22 +233,6 @@ Left old new (Ok out) =
   ⊤
 Left old new (Err e) =
   new ≡ old
-abbrev pub longest-as : Main → ℕ
-longest-as (Own tr) =
-  259
-longest-as (Shared m) =
-  336
-abbrev pub longest-of : control-Controller → ℕ
-longest-of c =
-  longest-as c.motion.main
-abbrev pub steps-as : Main → ℕ
-steps-as (Own tr) =
-  1168340
-steps-as (Shared m) =
-  2675671
-abbrev pub steps-of : control-Controller → ℕ
-steps-of c =
-  cond (eqb c.motion.lead.kind 0) (steps-as c.motion.main) (steps-as c.motion.main + 93000)
 abbrev pub Stepped : control-Controller → control-Controller → Bool → control-Controller → Result
   control-Output input-Error → Type 0
 Stepped old base fresh new (Ok out) =
@@ -467,10 +440,6 @@ Stopped old l new (Err e) =
   × ◌⊎◌ { 0, 1 } ((old.mode ≡ Idle)
   × (e ≡ InvalidInput)) ((old.mode ≢ Idle)
   × Halted old.expected.current l (Err e))
-abbrev pub Straight : control-Controller → input-Limits → Type 0
-Straight c l =
-  (even l ≡ true)
-  × (¬ (Out (halt c.expected.current l)))
 abbrev pub release-mode : control-Mode → control-Mode
 release-mode Idle =
   Idle

@@ -1,65 +1,38 @@
 #![dialect(Rattle)]
 
-// The answers of the solvers for a given duration as motions that can be sampled.
+// The answers of the planner as motions that can be sampled. A builder only writes words: whether they are a motion, `formed` tells.
 
 use crate::sample::Shared;
-use fixed_duration_general::rows::Row;
-use fixed_duration_state::solve as plain;
-use moving_axes_general::sided::Sided;
-use moving_axes_general::solve as jerky;
-use ramps::input::finite;
 
-// The word of 1.
-const ONE: u64 = 4607182418800017408;
-const HIGH: u64 = 9223372036854775808;
+/// The word of 1.
+pub const ONE: u64 = 4607182418800017408;
+/// The word of -0.0. As the acceleration at the start it says that the joint has none (`sample::Shared`).
+pub const HIGH: u64 = 9223372036854775808;
 // The word of 2^1000, a level that no motion of 7000 s reaches.
 const FAR: u64 = 9110782046170513408;
 
-/// Position control with a jerk limit, from the position p: the answer (limit, weight, low, high) for the joint q and the
-/// duration t. `pf` is the target that is held at the end.
+/// Which length is what the others leave of the duration, the two switches and the two holds.
+pub type Row = (u64, u64, u64, u64, u64);
+
+/// Position control with a jerk limit: at the rate j along the two rows, for the duration t. `weight` is that of the second one. The joint goes from the
+/// position, speed and acceleration `from` to those of `to`.
 #[total]
-pub fn blend<level l>(p: u64, pf: u64, t: u64, q: jerky::Joint, found: (u64, u64, Row, Row)) -> Shared
-    where l >= 1, logic l
-    requires { specs.Answers t q found × specs.Finite p × specs.Finite pf }
-    ensures words { specs.Blended p pf t q found result }
-    ensures keeps { specs.Keeps p t q result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
+pub fn blend(t: u64, j: u64, weight: u64, low: Row, high: Row, from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
+    ensures words { specs.Blended t j weight low high result }
+    ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
 {
-    let low = found.2;
-    let high = found.3;
     Shared {
-        kind: 0, down: 0, t: t, j: q.j, p0: p, v0: q.u, a0: q.b, pf: pf, vf: q.w, af: q.f, weight: found.1,
+        kind: 0, down: 0, t: t, j: j, p0: from.0, v0: from.1, a0: from.2, pf: to.0, vf: to.1, af: to.2, weight: weight,
         l0: low.0, l1: low.1, l2: low.2, l3: low.3, l4: low.4,
         h0: high.0, h1: high.1, h2: high.2, h3: high.3, h4: high.4,
-        rp: p, rv: q.u, ra: q.b, rvf: q.w, raf: q.f, num: ONE, den: ONE,
+        rp: from.0, rv: from.1, ra: from.2, rvf: to.1, raf: to.2, num: ONE, den: ONE,
     }
 }
 
-/// The same for a joint with a limit for each direction.
+/// A motion to one level, `found.1` and down if `found.0`, for the duration t. Its kind says what changes at the rate j (`sample::Shared`).
 #[total]
-pub fn blend_uneven<level l>(p: u64, pf: u64, t: u64, q: Sided, found: (u64, u64, Row, Row)) -> Shared
-    where l >= 1, logic l
-    requires { specs.Uneven t q found × specs.Finite p × specs.Finite pf }
-    ensures words { specs.Written-uneven p pf t q found result }
-    ensures keeps { specs.KeepsUneven p t q result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
-{
-    let low = found.2;
-    let high = found.3;
-    Shared {
-        kind: 0, down: 0, t: t, j: q.j, p0: p, v0: q.u, a0: q.b, pf: pf, vf: q.w, af: q.f, weight: found.1,
-        l0: low.0, l1: low.1, l2: low.2, l3: low.3, l4: low.4,
-        h0: high.0, h1: high.1, h2: high.2, h3: high.3, h4: high.4,
-        rp: p, rv: q.u, ra: q.b, rvf: q.w, raf: q.f, num: ONE, den: ONE,
-    }
-}
-
-// A motion to one level, of a joint that starts and ends in the states given.
-#[total]
-fn levelled(kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
-    ensures { specs.Levelled kind t j found result }
+pub fn levelled(kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
+    ensures words { specs.Levelled kind t j found result }
     ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
 {
     let down: u32 = if found.0 { 1 } else { 0 };
@@ -70,71 +43,35 @@ fn levelled(kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64)
     }
 }
 
-/// Velocity control with a jerk limit, from the position p. The joint q goes from the speed `q.p` to `q.q` and from the
-/// acceleration `q.u` to `q.w`.
-#[total]
-pub fn velocity_jerk(p: u64, t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
-    requires { specs.Levels t q found × (q.0 ≡ false) × specs.Finite p }
-    ensures words { specs.Levelled 1 t q.6 found result }
-    ensures ends { specs.Ends result p q.1 q.3 0 q.2 q.4 }
-    ensures keeps { specs.KeepsVelocityJerk t q found result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
-{
-    levelled(1, t, q.r, found, (p, q.p, q.u), (0, q.q, q.w))
-}
+const BLANK: Shared = Shared {
+    kind: 0, down: 0, t: 0, j: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, weight: 0,
+    l0: 0, l1: 0, l2: 0, l3: 0, l4: 0, h0: 0, h1: 0, h2: 0, h3: 0, h4: 0, rp: 0, rv: 0, ra: 0, rvf: 0, raf: 0, num: ONE, den: ONE,
+};
 
-/// The same for a joint with an acceleration limit for each direction.
+/// The same at the end of a list, written where it stays: a motion that is put together elsewhere and then copied at once holds the processor up.
 #[total]
-pub fn velocity_skew(p: u64, t: u64, q: plain::Both, found: (bool, u64)) -> Shared
-    requires { specs.LevelsBoth t q found × (q.0 ≡ false) × specs.Finite p }
-    ensures words { specs.Levelled 1 t q.6 found result }
-    ensures ends { specs.Ends result p q.1 q.3 0 q.2 q.4 }
-    ensures keeps { specs.KeepsSkew t q found result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
+pub fn add_level(out: &mut Vec<Shared>, kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64))
+    ensures { (r : _) × (out.new ≡ out.old ++ [ r ]) × specs.Levelled kind t j found r × specs.Ends r from.0 from.1 from.2 to.0 to.1 to.2 }
 {
-    levelled(1, t, q.r, found, (p, q.p, q.u), (0, q.q, q.w))
-}
-
-/// Position control without a jerk limit. The joint q goes from the position `q.p` to `q.q` and from the speed `q.u` to `q.w`.
-#[total]
-pub fn position_plain(t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
-    requires { specs.Levels t q found × (q.0 ≡ false) }
-    ensures words { specs.Levelled 2 t q.6 found result }
-    ensures ends { specs.Ends result q.1 q.3 9223372036854775808 q.2 q.4 0 }
-    ensures keeps { specs.KeepsPositionPlain t q found result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
-{
-    levelled(2, t, q.r, found, (q.p, q.u, HIGH), (q.q, q.w, 0))
-}
-
-/// Velocity control without a jerk limit, from the position p. The joint q goes from the speed `q.p` to `q.q`.
-#[total]
-pub fn velocity_plain(p: u64, t: u64, q: plain::Joint, found: (bool, u64)) -> Shared
-    requires { specs.Levels t q found × (q.0 ≡ true) × specs.Finite p }
-    ensures words { specs.Levelled 3 t specs.ONE found result }
-    ensures ends { specs.Ends result p q.1 9223372036854775808 0 q.2 0 }
-    ensures keeps { specs.KeepsVelocityPlain t q found result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
-{
-    levelled(3, t, ONE, found, (p, q.p, HIGH), (0, q.q, 0))
-}
-
-/// Position control with jumps of the speed. The joint q goes from the position `q.p` to `q.q`, at one speed. `v` and `w` are the speeds
-/// before and after it.
-#[total]
-pub fn position_jumps(t: u64, q: plain::Joint, v: u64, w: u64, found: (bool, u64)) -> Shared
-    requires { specs.Levels t q found × (q.0 ≡ true) × specs.Finite v × specs.Finite w }
-    ensures words { specs.Levelled 4 t specs.ONE found result }
-    ensures ends { specs.Ends result q.1 v 0 q.2 w 0 }
-    ensures keeps { specs.KeepsPositionJumps t q found result }
-    ensures formed { specs.Formed result }
-    ensures spans { specs.Spanned result }
-{
-    levelled(4, t, ONE, found, (q.p, v, 0), (q.q, w, 0))
+    let n = out.len();
+    out.push(BLANK);
+    let m = &mut out[n];
+    m.kind = kind;
+    m.down = if found.0 { 1 } else { 0 };
+    m.t = t;
+    m.j = j;
+    m.p0 = from.0;
+    m.v0 = from.1;
+    m.a0 = from.2;
+    m.pf = to.0;
+    m.vf = to.1;
+    m.af = to.2;
+    m.l0 = found.1;
+    m.rp = from.0;
+    m.rv = from.1;
+    m.ra = from.2;
+    m.rvf = to.1;
+    m.raf = to.2;
 }
 
 /// One acceleration `from.2` from the start on, for a joint that must not change it: position control if `placed`, otherwise velocity control.

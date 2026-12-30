@@ -2,22 +2,27 @@
 
 // Why an input is refused: the first rule that it breaks. `plan` and `plan_axes` say only that it is invalid.
 
-use ramps::input::{finite, limit, within};
-use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
+use ramps::input::{finite, limit, limit_counted, within, within_counted};
+use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, minus, minus_counted, plus_counted, sub_counted};
 
 use crate::axes::{Axis, near};
 use crate::extended::{extended, frozen, served, speeding};
-use crate::input::{Control, Input};
-use crate::plan::{INFINITY, near as close, relaxed, settled, zero};
+use crate::input::{Control, Input, State};
+use crate::plan::{INFINITY, near as close, product, relaxed, relaxed_counted, settled, zero};
 use crate::sides::{self, sided};
 
 ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, HoldsSided, Checked, Checks, First, Holds, HoldsEven, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
 ghost { from Rattle.motion.specs use Speeding };
-ghost { from Rattle.motion.types use Position };
-ghost { from Rattle.position_jerk_general.specs use Turns };
+ghost { from Rattle.motion.types use Position, reason-Rule as Which };
+ghost { from Rattle.motion.specs.Sides use sided as sided_as };
+ghost { from Rattle.fast.specs.LeastTime.Contract use Turns };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
+ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { from Rattle.pairs.specs use size };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
 
 /// What an input can break, in the order in which it is checked. `Control` and `Line` can only be wrong in C, where
 /// they are numbers; `Joints` and `Distance` belong to `check_axes`.
@@ -90,18 +95,31 @@ pub(crate) fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
     ensures { result ≡ true → Turns u.now.0 b.now.0 v.now.0 j.now.0 }
     ensures back { result ≡ false → ¬ (Turns u.now.0 b.now.0 v.now.0 j.now.0) }
 {
-    let o = constant(0, 0);
-    let two = times(&constant(2, 0), j);
-    let top = times(&two, v);
-    let x = times(&two, u);
-    let bb = times(b, b);
-    if at_most(&o, b) {
-        if !at_most(&plus(&x, &bb), &top) {
+    let mut work = 0;
+    turns_counted(u, b, v, j, &mut work)
+}
+
+/// `turns`, and adds its steps to `work`.
+#[total]
+pub(crate) fn turns_counted(u: &D, b: &D, v: &D, j: &D, work: &mut u64) -> bool
+    requires { (u.now.1 ≤ 1074) × (b.now.1 ≤ 1074) × (v.now.1 ≤ 1074) × (j.now.1 ≤ 1074) }
+    ensures { result ≡ true → Turns u.now.0 b.now.0 v.now.0 j.now.0 }
+    ensures back { result ≡ false → ¬ (Turns u.now.0 b.now.0 v.now.0 j.now.0) }
+    ensures steps { (u.now.2 ≤ 17) × (b.now.2 ≤ 17) × (v.now.2 ≤ 17) × (j.now.2 ≤ 17) → work.new ≤ work.old + 31000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let o = constant_counted(0, 0, work);
+    let two = product(&constant_counted(2, 0, work), j, work);
+    let top = product(&two, v, work);
+    let x = product(&two, u, work);
+    let bb = product(b, b, work);
+    if at_most_counted(&o, b, work) {
+        if !at_most_counted(&plus_counted(&x, &bb, work), &top, work) {
             return false;
         }
     }
-    if at_most(b, &o) {
-        if !at_most(&minus(top), &sub(&x, &bb)) {
+    if at_most_counted(b, &o, work) {
+        if !at_most_counted(&minus_counted(top, work), &sub_counted(&x, &bb, work), work) {
             return false;
         }
     }
@@ -165,8 +183,20 @@ fn acceleration_within(a0: u64, a: u64) -> bool
     ensures { result ≡ true → (r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r }
     ensures back { result ≡ false → ¬ ((r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r) }
 {
-    let r = relaxed(a0, a);
-    limit(r) && within(a0, r)
+    let mut work = 0;
+    acceleration_within_counted(a0, a, &mut work)
+}
+
+/// The same, and adds its steps to `work`.
+#[total]
+pub(crate) fn acceleration_within_counted(a0: u64, a: u64, work: &mut u64) -> bool
+    ensures { result ≡ true → (r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r }
+    ensures back { result ≡ false → ¬ ((r : ℕ) × specs.Relaxed a0 a r × specs.Limit r × specs.Within a0 r) }
+    ensures steps { work.new ≤ work.old + 14403 }
+    ensures grows { work.old ≤ work.new }
+{
+    let r = relaxed_counted(a0, a, work);
+    limit_counted(r, work) && within_counted(a0, r, work)
 }
 
 // Whether an input with usual limits keeps to the rule, given that it keeps to every rule before it. `speed` is the limit that
@@ -375,6 +405,136 @@ fn broken(input: &Input) -> Option<Rule>
     None
 }
 
+// A limit as most inputs have it.
+#[total]
+fn usual(x: f64) -> bool
+    ensures { result ≡ true → Clause.Limit x }
+{
+    x >= 0.000001 && x < 1000000000.0
+}
+
+// The size of the speed `s`, or 0 where the acceleration `b` takes the joint away from the limit that the speed is next to.
+#[inline(always)]
+#[total]
+fn outward(s: f64, b: f64) -> f64
+    requires { IsFinite s × IsFinite b }
+    ensures {
+        IsFinite result × (𝟘 ≼ val result) × (val result ≼ size (val s)) × (𝟘 ≺ val b → val s ≼ val result) × (val b ≺ 𝟘 → qneg (val s) ≼ val result)
+    }
+{
+    if (s >= 0.0 && b <= 0.0) || (s <= 0.0 && b >= 0.0) { 0.0 } else { s.abs() }
+}
+
+// Whether the speed `s` and the acceleration `b` are within the limits, and the speed that is left without the acceleration too, by more than
+// rounding can hide.
+#[total]
+fn inside(s: f64, b: f64, v: f64, a: f64, j: f64) -> bool
+    requires { Clause.Limit v × Clause.Limit a × Clause.Limit j }
+    ensures {
+        result ≡ true → (size (val s) ≼ val v) × (size (val b) ≼ val a) × IsFinite s × IsFinite b × Turns (val s) (val b) (val v) (val j)
+    }
+{
+    s.abs() <= v && b.abs() <= a && (2.0 * j * outward(s, b) + b * b) * 1.000000001 <= 2.0 * j * v
+}
+
+// Whether all is clearly within usual limits. Most inputs are, and then no exact number is needed.
+#[total]
+fn surely(input: &Input) -> bool
+    requires { sided_as input.now ≡ false }
+    ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
+    let free = j.to_bits() == INFINITY;
+    if !s.p.is_finite() || !s.v.is_finite() || !e.v.is_finite() || !usual(a) || !(free || usual(j)) {
+        return false;
+    }
+    match input.control {
+        Control::Position => {
+            e.p.is_finite()
+                && usual(v)
+                && if free { e.a == 0.0 && s.v.abs() <= v && e.v.abs() <= v } else { inside(s.v, s.a, v, a, j) && inside(e.v, -e.a, v, a, j) }
+        }
+        Control::Velocity => if free { e.a == 0.0 } else { s.a.abs() <= a && e.a.abs() <= a },
+    }
+}
+
+// `surely` under a jerk limit where a limit of the speed or of the acceleration is missing.
+#[total]
+fn surely_open(input: &Input) -> bool
+    ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
+    let fast = v.to_bits() == INFINITY;
+    let sharp = a.to_bits() == INFINITY;
+    let velocity = match input.control {
+        Control::Position => false,
+        Control::Velocity => true,
+    };
+    if velocity || !(fast || sharp) || !(fast || usual(v)) || !(sharp || usual(a)) || !usual(j) || !s.p.is_finite() || !e.p.is_finite() {
+        return false;
+    }
+    // A number that is larger than the accelerations of most requests.
+    let rate = if sharp { 999999999.0 } else { a };
+    if fast {
+        s.v.is_finite() && e.v.is_finite() && s.a.abs() <= rate && e.a.abs() <= rate
+    } else {
+        inside(s.v, s.a, v, rate, j) && inside(e.v, -e.a, v, rate, j)
+    }
+}
+
+// Whether the number is between the limits, whose sizes these are.
+#[inline(always)]
+#[total]
+fn between(x: f64, down: f64, up: f64) -> bool
+    requires { Clause.Limit down × Clause.Limit up }
+    ensures { result ≡ true → IsFinite x × (qneg (val down) ≼ val x) × (val x ≼ val up) }
+{
+    -x <= down && x <= up
+}
+
+// Whether the speed that is left without the acceleration `b` is below the limit `top`, by more than rounding can hide.
+#[total]
+fn kept_under(u: f64, b: f64, top: f64, j: f64) -> bool
+    requires { Clause.Limit top × Clause.Limit j × IsFinite u × (val u ≼ val top) × IsFinite b × (size (val b) ≼ whole 1000000000) }
+    ensures { result ≡ true → whole 2 ⊠ val j ⊠ val u ⊞ val b ⊠ val b ≼ whole 2 ⊠ val j ⊠ val top }
+{
+    (2.0 * j * (if u > 0.0 { u } else { 0.0 }) + b * b) * 1.000000001 <= 2.0 * j * top
+}
+
+// `inside` for limits that differ by direction. Only the limit that the acceleration leads to counts for the speed that is left without it.
+#[total]
+fn inside_sided(s: f64, b: f64, down: f64, up: f64, fall: f64, rise: f64, j: f64) -> bool
+    requires { (Clause.Limit down × Clause.Limit up) × (Clause.Limit fall × Clause.Limit rise) × Clause.Limit j }
+    ensures {
+        result ≡ true → (IsFinite s × (qneg (val down) ≼ val s) × (val s ≼ val up)) × (IsFinite b × (qneg (val fall) ≼ val b) × (val b ≼ val rise))
+            × (𝟘 ≼ val b → whole 2 ⊠ val j ⊠ val s ⊞ val b ⊠ val b ≼ whole 2 ⊠ val j ⊠ val up) × (val b ≼ 𝟘 → whole 2 ⊠ val j ⊠ qneg (val s) ⊞ val b ⊠ val b ≼ whole 2 ⊠ val j ⊠ val down)
+    }
+{
+    between(s, down, up) && between(b, fall, rise) && if b > 0.0 { kept_under(s, b, up, j) } else { kept_under(-s, b, down, j) }
+}
+
+// `surely` for limits that differ by direction.
+#[total]
+fn surely_sided(input: &Input) -> bool
+    requires { sided_as input.now ≡ true }
+    ensures { result ≡ true → (s : Which) → HoldsSided input.now.control input.now s }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let (rise, fall, j) = (l.a_max, f64::from_bits(sides::rate_low(l)), l.j_max);
+    if !s.p.is_finite() || !usual(rise) || !usual(fall) || !usual(j) {
+        return false;
+    }
+    match input.control {
+        Control::Position => {
+            let (up, down) = (l.v_max, f64::from_bits(sides::speed_low(l)));
+            e.p.is_finite() && usual(up) && usual(down) && inside_sided(s.v, s.a, down, up, fall, rise, j) && inside_sided(e.v, -e.a, down, up, rise, fall, j)
+        }
+        Control::Velocity => s.v.is_finite() && e.v.is_finite() && between(s.a, fall, rise) && between(e.a, fall, rise),
+    }
+}
+
 /// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors
 /// (`NoMotion`, `Unbounded`, `LimitRange`, `TrajectoryDuration`) say their reason themselves.
 #[total]
@@ -383,7 +543,15 @@ pub fn check<level l>(input: &Input) -> Option<Reason>
     ensures checked { Checked input.now result }
     ensures agrees { Agrees input.now result }
 {
-    let found = if sided(input) { broken_sided(input) } else { broken(input) };
+    let found = if sided(input) {
+        if surely_sided(input) { None } else { broken_sided(input) }
+    } else if surely(input) {
+        None
+    } else if surely_open(input) {
+        None
+    } else {
+        broken(input)
+    };
     match found {
         None => None,
         Some(rule) => Some(Reason { rule, joint: 0, value: named_value(input, rule) }),
@@ -426,10 +594,25 @@ fn named_axis(axis: &Axis, rule: Rule) -> f64
     }
 }
 
+// Whether all is clearly within usual limits. For most joints it is, and then no exact number is needed.
+#[total]
+fn surely_axis(axis: &Axis) -> bool
+    ensures { result ≡ true → (s : Which) → Keeps axis.now s }
+{
+    let l = &axis.limits;
+    if !usual(l.v_max) || !usual(l.a_max) || !usual(l.j_max) || !sides::even(l) || !axis.start.is_finite() || !axis.target.is_finite() {
+        return false;
+    }
+    near((axis.target - axis.start).to_bits(), axis.start.to_bits(), axis.target.to_bits())
+}
+
 #[total]
 fn broken_axis(axis: &Axis) -> Option<Rule>
     ensures { First (Keeps axis.now) result }
 {
+    if surely_axis(axis) {
+        return None;
+    }
     let mut k: u32 = 1;
     while k <= 20 {
         let rule = rule_at(k);

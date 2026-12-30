@@ -15,18 +15,18 @@ from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange,
     input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use value, infinity, At-place, a-target, v-target, p-target, ticks-of
-from Rattle.motion.specs.Raise use Always
-from Rattle.motion.specs.Sides use Directed, even
+from Rattle.motion.specs.Answer use Always
+from Rattle.motion.specs.Sides use Directed
 from Rattle.motion.specs.Stop use halt
 from Rattle.group_motion.types use group-Pace
 from Rattle.joint_modes.specs use Keeps-shared, free, stands
 from Rattle.joint_modes.specs.Clock use Ends-on, Room, held, on, stepped
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use
-    clock-Clock, joints-Error, motion-Motion as Main, Own, Shared, timing-Timing, Line as NoLine, SpeedLimit,
-    InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged
-from Rattle.outside.specs use Out, Planned, Keeps, none, Stopped as Halted
-from Rattle.outside.types use parts-Lead, parts-Motion
+    joints-Error, motion-Motion as Main, Own, Shared, timing-Timing, Line as NoLine, SpeedLimit, InvalidInput as Refused,
+    TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless, LimitRange as Ranged
+from Rattle.outside.specs use Planned, Keeps, none, Stopped as Halted
+from Rattle.outside.types use parts-Motion
 from Rattle.outside_joints.specs use BoundsOn, EndedOn, Past, StateOn, UnderwayOn, WaysOn, part
 from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Placed
 from Rattle.outside_joints.specs.Timing use Timed
@@ -129,23 +129,6 @@ abbrev pub Left : control-Controller → control-Controller → Result control-O
 Left old new (Ok out) = ⊤
 Left old new (Err e) = new ≡ old
 
--- The longest exact result of a sample, in limbs.
-abbrev pub longest-as : Main → ℕ
-longest-as (Own tr) = 259
-longest-as (Shared m) = 336
-
-abbrev pub longest-of : control-Controller → ℕ
-longest-of c = longest-as c.motion.main
-
--- The most steps of a cycle that follows: its sample, the question for the end and the jerk. A way back adds 31,000 to each of the
--- three (`longer` in rattle/outside_joints/specs/Clock.antt).
-abbrev pub steps-as : Main → ℕ
-steps-as (Own tr) = 1168340
-steps-as (Shared m) = 2675671
-
-abbrev pub steps-of : control-Controller → ℕ
-steps-of c = cond (eqb c.motion.lead.kind 0) (steps-as c.motion.main) (steps-as c.motion.main + 93000)
-
 -- The same for the controller that `update` leaves. An error leaves it as it was.
 abbrev pub Stepped : control-Controller → control-Controller → Bool → control-Controller → Result control-Output input-Error → Type 0
 Stepped old base fresh new (Ok out) = Followed base fresh (Ok (out, new))
@@ -202,7 +185,7 @@ UpdatedAs false old i w new r =
         (◌⊎◌ {1, 1} (Timely w × ((e : input-Error) × Asked i (pace-of w old.cycle) (Err e) × (r ≡ Err e) × (new ≡ old)))
             (Lift ((¬ (Timely w)) × (r ≡ Err InvalidInput) × (new ≡ old))))
 
--- One call of `update_timed`: it plans exactly when it does not follow, and then restarts the count.
+-- One call of `update`: it plans exactly when it does not follow, and then restarts the count.
 abbrev pub Updated : control-Controller → input-Input → timing-Timing → control-Controller → Result control-Output input-Error → Type 1
 Updated old i w new r = UpdatedAs (follows old i w) old i w new r
 
@@ -299,11 +282,6 @@ Stopped old l new (Ok _) =
 Stopped old l new (Err e) =
     (new ≡ old) × ◌⊎◌ {0, 1} ((old.mode ≡ Idle) × (e ≡ InvalidInput))
         ((old.mode ≢ Idle) × Halted old.expected.current l (Err e))
-
--- The last commanded state is not outside these limits, which are the same in both directions. Then the contract admits one stop, also where the
--- limits are refused.
-abbrev pub Straight : control-Controller → input-Limits → Type 0
-Straight c l = (even l ≡ true) × (¬ (Out (halt c.expected.current l)))
 
 abbrev pub release-mode : control-Mode → control-Mode
 release-mode Idle = Idle

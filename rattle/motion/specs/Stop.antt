@@ -1,128 +1,61 @@
--- What the stop promises: brake's profile read as a trajectory of this library, and what it keeps to.
-from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌
+-- What the stop promises: from an acceleration within its limits it is the least one by its formula, and else what `plan` answers to the request
+-- for rest. From a state within the limits it stays within them.
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌, ◌+◌
+from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
-from RattleFloats.Ieee use Float, binary64, fits, lt
+from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Value use underflow_error, unit_error, val
-from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from Rattle.fast.specs.LeastTime.Contract use Turns
+from reals.Rational.Rat use ℚ, abs, leb, nat, ◌/◌, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 from Rattle.motion.types use
-    Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
+    Velocity, input-Error, InvalidInput, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
-    value, sign-bit, Finite, Limit, Holds, Zero, extended, extended-at, infinity, served, flag, Planned, Always, Accelerates, Jerks, Speeds, Lasting, Ends-a, Ends-v, full, initial,
-    phase
-from Rattle.brake.specs use
-    Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Residual, zero, Finite as Sized,
-    answered
-from Rattle.motion.specs.Swept use swept
-from Rattle.motion.specs.Sides use Positive, Rates-in, Speeds-in, VelocitySided, a-low, a-sides, even, sided, v-low
-from Rattle.motion.specs.Raise use Always as Always-wide
-from Rattle.velocity_state.specs use KeptIn, SpeedIn, StopInputs, StopWords, Stops as Stopping-words, NoStop
-from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
-from Rattle.brake.types use motion-Error, TrajectoryDuration as BLong
+    value, Finite, Limit, Within, Accelerates, Jerks, Speeds, Lasting, Ends-a, Ends-v, Size, full, initial, phase, signed
+from Rattle.motion.specs.Answer use Always, Planned
+pub from Rattle.motion.specs.Braking use Boundless, Braked-freely, halt, nearby, Nearly-stoppable, still, Stoppable, vast, Within-vast, zero
+from Rattle.motion.specs.Braking use Braked, Rests, Rests-free, Soonest, Soonest-free
+from Rattle.motion.specs.Sides use Speed-allowed, Speeds-in, Within-sides, even, sided, v-low, Inside as Between
 
-abbrev pub still : input-State
-still = record { p = zero; v = zero; a = zero; }
-
--- The input that asks for rest.
-abbrev pub halt : input-State → input-Limits → input-Input
-halt s l = record { control = Velocity; current = s; target = still; limits = l; }
-
--- The phases of brake's profile q, as a trajectory: its jerk j1 for d1, none for d2, -j1 for d3. The
--- times are floats that binary64 holds, so their words stand for them.
-abbrev pub Carried : input-State → input-Limits → Profile → sample-Trajectory → Type 0
-Carried s l q tr =
-    T (fits binary64 q.0.0) × T (fits binary64 q.1.0) × T (fits binary64 q.2.0)
-    × Holds tr 1 (flag (lt q.0.1 zero)) (to_bits s.p) (to_bits s.v) (to_bits s.a) 0 0 0 (to_bits l.j_max) 0
-        (to_bits q.0.0) (to_bits q.1.0) (to_bits q.2.0) 0 0
-
--- The state is within the limits, as brake's spec says it: |v| ≤ v_max, |a| ≤ a_max and
--- |v + a |a| / (2 j)| ≤ v_max, with finite numbers and limits in [1e-6, 1e9).
+-- The state is within the limits: |v| ≤ v_max, |a| ≤ a_max and |v + a |a| / (2 j)| ≤ v_max, with finite numbers and limits in [1e-6, 1e9).
 abbrev pub Inside : input-State → input-Limits → Type 0
-Inside s l = Finite (to_bits s.p) × Valid s.v s.a l.v_max l.a_max l.j_max
+Inside s l =
+    (Finite (to_bits s.p) × Finite (to_bits s.v) × Finite (to_bits s.a))
+    × (Limit (to_bits l.v_max) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max))
+    × Within (to_bits s.v) (to_bits l.v_max) × Within (to_bits s.a) (to_bits l.a_max)
+    × Turns (value (to_bits s.v)) (value (to_bits s.a)) (value (to_bits l.v_max)) (value (to_bits l.j_max))
 
--- The stops that run no search: within the limits, without acceleration, or without a jerk limit. Their exact work is counted whole.
-abbrev pub Counted : input-State → input-Limits → Type 0
-Counted s l = Inside s l ⊎ (Zero (to_bits s.a) ⊎ (to_bits l.j_max ≡ infinity))
+abbrev pub Plain-word : ℕ → Type 0
+Plain-word w = w < 9223372036854775808
 
--- What brake proves of its profile, the least stop time among it, and that it brakes at full jerk to rest, however slow
--- the axis is. The last clause names the profile: it is the one that brake's spec computes from the state and the limits.
-abbrev pub Braked : input-State → input-Limits → Profile → Type 1
-Braked s l q =
-    Sized q × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
-    × Duration s.v s.a l.v_max l.a_max l.j_max q
-    × Rest s.v s.a l.v_max l.a_max q
-    × Shaped l.j_max q
-    × Optimal s.v s.a l.v_max l.a_max l.j_max q
-    × Stopped s.v s.a l.j_max q
-    × FullJerk l.j_max q
-    × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Ok q)
+-- Equal limits, of which the two that the stop reads are neither infinite nor 0: its steps are bounded.
+abbrev pub Ordinary : input-Limits → Type 0
+Ordinary l = (even l ≡ true) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max)
 
--- The speed limit is one that `plan` serves. Velocity control does not read it, so a stop checks it itself. A stop may pass it, so
--- it may be zero too.
-abbrev pub Limited : input-Limits → Type 0
-Limited l = served (to_bits l.v_max) ≡ true
-
--- From no acceleration under a jerk limit `Planned` allows the rows of two solvers. A stop takes position's between two velocities, and this names it. With an infinite or
--- a zero limit `Planned` allows one answer to a stop as it is.
-abbrev pub Takes : input-Input → Result sample-Trajectory input-Error → Type 0
-Takes i r = extended i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false → Zero (to_bits i.current.a) → r ≡ swept i
-
--- Which solver answers: brake inside the limits, and velocity control to rest elsewhere. A speed limit
--- out of range is refused, whatever the state: a stop that is not Inside is so for its state, or has no jerk limit.
-abbrev pub Stops-even : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Stops-even s l (Ok tr) =
-    Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × Braked s l q × Carried s l q tr))
-        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr) × Takes (halt s l) (Ok tr))
-Stops-even s l (Err InvalidInput) =
-    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput) × Takes (halt s l) (Err InvalidInput))
-Stops-even s l (Err TrajectoryDuration) =
-    Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong))
-        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration) × Takes (halt s l) (Err TrajectoryDuration))
-Stops-even s l (Err e) = Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err e) × Takes (halt s l) (Err e)
-
--- ---- Limits that differ by direction.
-
--- Every limit of the stop is in [1e-6, 1e9), in both directions, and so is that of the jerk.
-abbrev pub Halted-ranged : input-Limits → Type 0
-Halted-ranged l =
-    Limit (to_bits l.v_max) × Limit (v-low l) × Limit (to_bits l.a_max) × Limit (a-low l) × Limit (to_bits l.j_max)
-
--- What velocity_state answers to a stop that keeps to all the limits.
-abbrev pub Braking : input-State → input-Limits → Result (ℕ × ℕ × ℕ × Bool) vs-Error → Type 1
-Braking s l r =
-    let m = v-low l + sign-bit in
-    let n = a-low l + sign-bit in
-    Stopping-words (to_bits s.v) (to_bits s.a) m (to_bits l.v_max) n (to_bits l.a_max) (to_bits l.j_max) r
-    × StopWords (to_bits s.v) (to_bits s.a) n (to_bits l.a_max) (to_bits l.j_max) r
-    × KeptIn (to_bits s.a) (n - sign-bit) (to_bits l.a_max) (to_bits l.j_max) r
-    × SpeedIn (to_bits s.v) (to_bits s.a) (m - sign-bit) (to_bits l.v_max) (to_bits l.j_max) r
-    × NoStop (to_bits s.v) (to_bits s.a) m (to_bits l.v_max) n (to_bits l.a_max) (to_bits l.j_max) r
-
-abbrev pub Halted : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Halted s l (Ok tr) =
-    (r : ℕ) × (h : ℕ) × (d : ℕ) × (down : Bool) × Braking s l (Ok (r, h, d, down))
-    × Holds tr 1 (flag down) (to_bits s.p) (to_bits s.v) (to_bits s.a) 0 0 0 (to_bits l.j_max) 0 r h d 0 0
-Halted s l (Err InvalidInput) = Braking s l (Err SBad)
-Halted s l (Err TrajectoryDuration) = Braking s l (Err SLong)
-Halted s l (Err _) = Lift ⊥
-
--- The fastest change to rest in velocity control.
-abbrev pub Slowed : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Slowed s l r = cond (sided (halt s l)) (VelocitySided (halt s l) r) (Planned (halt s l) r)
-
--- Within the limits the fastest stop there is, and from a state from which none keeps to them the fastest change to rest.
-abbrev pub Stops-sided : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Stops-sided s l r =
-    ◌⊎◌ {1, 1} (Lift ((¬ (Halted-ranged l × Finite (to_bits s.p))) × (r ≡ Err InvalidInput)))
-        (Halted-ranged l × Finite (to_bits s.p)
-         × ◌⊎◌ {1, 1} (Halted s l r × Lift {0, 1} (r ≢ Err InvalidInput)) (Halted s l (Err InvalidInput) × Slowed s l r))
-
+-- Velocity control does not read the speed limits, so a stop checks them itself. It may pass them, so one that is the same in both directions may be
+-- zero or missing too. With a jerk limit the stop is by the formula from every state that has one. What is left are the requests that `plan` refuses,
+-- or answers by one formula too: those without a jerk limit, and with a limit of 0.
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Stops s l r = cond (even l) (Stops-even s l r) (Stops-sided s l r)
+Stops s l r =
+    ◌⊎◌ {0, 1} ((¬ (Speed-allowed l)) × (r ≡ Err InvalidInput))
+      (Speed-allowed l × ◌⊎◌ {0, 1} (Stoppable s l × Braked false s still l r)
+        ((¬ (Stoppable s l)) × ◌⊎◌ {0, 1} (Boundless s l × Braked-freely s still l r)
+          ((¬ (Boundless s l)) × ◌⊎◌ {0, 1} (Nearly-stoppable s l × Braked false s still (nearby s l) r)
+            ((¬ (Nearly-stoppable s l)) × Planned (halt s l) r))))
+
+-- ---- How long it takes, and how near to rest it ends.
+
+-- From an acceleration past its limit by a rounding, against the stops within the limits that are eased for it; and without a limit of the
+-- acceleration against every one.
+abbrev pub Nearly-soonest : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+Nearly-soonest s l r =
+    Speed-allowed l → ¬ (Stoppable s l) → Nearly-stoppable s l → Soonest s still (nearby s l) r × Lift {0, 1} (Rests still (nearby s l) r)
+
+abbrev pub Freely-soonest : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
+Freely-soonest s l r = Speed-allowed l → Boundless s l → Soonest-free s still (vast l) r × Lift {0, 1} (Rests-free s still (vast l) r)
+
+-- ---- What it keeps to.
 
 -- The size of this stop: the initial velocity with what the initial acceleration still adds to it, and the initial and
 -- the peak acceleration. Next to a high limit both can be tiny.
@@ -132,9 +65,12 @@ own-speed s l = abs (val s.v) ⊞ (val s.a ⊠ val s.a) / (nat 2 ⊠ val l.j_max
 abbrev pub own-acceleration : input-State → sample-Trajectory → ℚ
 own-acceleration s tr = abs (val s.a) ⊞ abs (full (phase tr 0) (initial tr)).0
 
+abbrev pub Residual : ℚ → ℚ → ℚ
+Residual k limit = k ⊠ unit_error binary64 ⊠ limit ⊞ nat 4 ⊠ underflow_error binary64 ⊠ cond (leb limit (nat 1)) (nat 1) limit
+
 -- From a state within the limits: |a| ≤ a_max and |v| ≤ v_max exactly, at every time and in every
 -- sample; a duration of at most v_max / a_max + 2 a_max / j, and 7000 s; and the end at rest to
--- within a few units in the last place of the limits, and of the stop's own size.
+-- within a few units in the last place of the limits, and of the stop's own size. The jerk limit holds without room.
 abbrev pub Exactly : input-State → input-Limits → sample-Trajectory → Type 0
 Exactly s l tr =
     Accelerates tr (value (to_bits l.a_max)) × Speeds tr (value (to_bits l.v_max))
@@ -142,32 +78,96 @@ Exactly s l tr =
     × Ends-a tr Q0 (Residual (nat 22) (val l.a_max)) × Ends-v tr Q0 (Residual (nat 75) (val l.v_max))
     × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val l.j_max)
     × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
-
--- For limits that are served: the acceleration limit is neither infinite nor zero and the jerk limit is not zero. An infinite
--- jerk limit is allowed, and of the speed limit nothing is asked but that it is the same in both directions, as that of the acceleration.
--- The steps for the others are not counted.
-abbrev pub Ordinary : input-Limits → Type 0
-Ordinary l = (even l ≡ true) × (extended-at Velocity (to_bits l.v_max) (to_bits l.a_max) (to_bits l.j_max) ≡ false)
-
--- Every stop keeps to what `plan` promises for the input that asks for rest: in particular it
--- holds v = 0 and a = 0 from its end on.
-abbrev pub Halts-even : input-State → input-Limits → sample-Trajectory → Type 0
-Halts-even s l tr = Always (halt s l) tr × (Inside s l → Exactly s l tr)
-
--- A stop from this state can keep to all limits: they are in their ranges, the state is within them, and so is the speed that is left when the
--- acceleration is gone.
-abbrev pub Brakeable : input-State → input-Limits → Type 0
-Brakeable s l = StopInputs (to_bits s.v) (to_bits s.a) (v-low l) (to_bits l.v_max) (a-low l) (to_bits l.a_max) (to_bits l.j_max)
-
--- Where a limit differs by direction the acceleration keeps to each as in a motion of `plan`, and the speed to both of its limits exactly, from
--- a start from which a stop can. The jerk limit holds without room.
-abbrev pub Halts-sided : input-State → input-Limits → sample-Trajectory → Type 0
-Halts-sided s l tr =
-    Always-wide (halt s l) tr
-    × (Positive (a-sides l) × Rates-in tr (a-sides l).0 (a-sides l).1)
-    × (Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
     × Jerks tr (value (to_bits l.j_max))
 
+-- Where a limit differs by direction: all limits are in their ranges, and so is the speed at the start and what is left of it when the acceleration
+-- is gone. A stop from there can keep to both limits of the speed.
+abbrev pub Brakeable : input-State → input-Limits → Type 0
+Brakeable s l =
+    let j = value (to_bits l.j_max) in
+    let u = value (to_bits s.v) in
+    let b = value (to_bits s.a) in
+    (Finite (to_bits s.v) × Finite (to_bits s.a))
+    × (Limit (v-low l) × Limit (to_bits l.v_max) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max))
+    × Between u (value (v-low l)) (value (to_bits l.v_max))
+    × (Q0 ≼ b → nat 2 ⊠ j ⊠ u ⊞ b ⊠ b ≼ nat 2 ⊠ j ⊠ value (to_bits l.v_max))
+    × (b ≼ Q0 → qneg (nat 2 ⊠ j ⊠ value (v-low l)) ≼ nat 2 ⊠ j ⊠ u ⊟ b ⊠ b)
+
+-- Every stop keeps to what `plan` promises for the input that asks for rest: in particular it
+-- holds v = 0 and a = 0 from its end on, and where the formula serves the state it misses rest by a few roundings. Limits that differ by direction hold each by itself, those of the speed without room.
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
-Halts s l (Ok tr) = cond (even l) (Halts-even s l tr) (Halts-sided s l tr)
+Halts s l (Ok tr) =
+    Always (halt s l) tr × (even l ≡ true → Inside s l → Exactly s l tr)
+    × (sided (halt s l) ≡ true → Within-sides (halt s l) tr)
+    × (even l ≡ false → Stoppable s l → Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
+    × (Stoppable s l → Rests still l (Ok tr))
 Halts s l (Err e) = ⊤
+
+-- ---- What is proved of such phases.
+
+-- The course of the stop tr with the lengths w0, w1 and w2, in the direction of its first ramp: the acceleration at its start, its peak and its
+-- end; and, times twice the jerk, the speed at its start and after each phase.
+abbrev pub turned : sample-Trajectory → ℚ → ℚ
+turned tr = signed (eqb tr.flip 1)
+
+abbrev pub start-at : sample-Trajectory → ℚ
+start-at tr = turned tr (value tr.a0)
+
+abbrev pub peak-at : sample-Trajectory → ℕ → ℚ
+peak-at tr w0 = start-at tr ⊞ value tr.j ⊠ value w0
+
+abbrev pub end-at : sample-Trajectory → ℕ → ℕ → ℚ
+end-at tr w0 w2 = peak-at tr w0 ⊟ value tr.j ⊠ value w2
+
+abbrev pub speed-at : sample-Trajectory → ℚ
+speed-at tr = nat 2 ⊠ (value tr.j ⊠ turned tr (value tr.v0))
+
+abbrev pub first-at : sample-Trajectory → ℕ → ℚ
+first-at tr w0 = speed-at tr ⊞ value tr.j ⊠ value w0 ⊠ (start-at tr ⊞ peak-at tr w0)
+
+abbrev pub second-at : sample-Trajectory → ℕ → ℕ → ℚ
+second-at tr w0 w1 = first-at tr w0 ⊞ nat 2 ⊠ (peak-at tr w0 ⊠ (value tr.j ⊠ value w1))
+
+abbrev pub last-at : sample-Trajectory → ℕ → ℕ → ℕ → ℚ
+last-at tr w0 w1 w2 = second-at tr w0 w1 ⊞ value tr.j ⊠ value w2 ⊠ (peak-at tr w0 ⊞ end-at tr w0 w2)
+
+abbrev pub Under-limits : (peak end first second last a v : ℚ) → Type 0
+Under-limits peak end first second last a v =
+    Size peak a × Size end a × Size first v × Size second v × Size (last ⊞ end ⊠ end) v × Size (last ⊟ end ⊠ end) v
+
+-- The two limits, down and up, in the direction of the first ramp.
+abbrev pub faced : Bool → ℚ → ℚ → ℚ × ℚ
+faced down l h = cond down (h, l) (l, h)
+
+-- The speed stays between two limits: at the knots, and where the acceleration that is left at the end is gone.
+abbrev pub Between-speeds : (end first second last : ℚ) → ℚ × ℚ → Type 0
+Between-speeds end first second last b =
+    Between first b.0 b.1 × Between second b.0 b.1 × Between (last ⊞ end ⊠ end) b.0 b.1 × Between (last ⊟ end ⊠ end) b.0 b.1
+
+abbrev pub Slow-enough : sample-Trajectory → input-Limits → Type 0
+Slow-enough tr l =
+    let j = nat 2 ⊠ value tr.j in
+    (value (to_bits l.j_max) ≼ value tr.j)
+    × Between-speeds (end-at tr tr.w0 tr.w2) (first-at tr tr.w0) (second-at tr tr.w0 tr.w1) (last-at tr tr.w0 tr.w1 tr.w2)
+      (faced (eqb tr.flip 1) (j ⊠ value (v-low l)) (j ⊠ value (to_bits l.v_max)))
+
+-- The share k of a limit, and a trace of it, or of 1 next to a small one.
+abbrev pub Slack : ℚ → ℚ → ℚ
+Slack k limit = k ⊠ limit ⊞ (4 // (2 ^ 1075)) ⊠ cond (leb limit (nat 1)) (nat 1) limit
+
+abbrev pub At-rest : (start peak end speed last a v j twice : ℚ) → Type 0
+At-rest start peak end speed last a v j twice =
+    Size end ((12 // (2 ^ 53)) ⊠ (abs start ⊞ abs peak) ⊞ (4 // (2 ^ 1075)) ⊠ j)
+    × Size last ((75 // (2 ^ 53)) ⊠ (abs speed ⊞ start ⊠ start) ⊞ (4 // (2 ^ 1075)) ⊠ twice)
+    × Size end (Slack (22 // (2 ^ 53)) a) × Size last (twice ⊠ Slack (75 // (2 ^ 53)) v)
+
+abbrev pub Fine : sample-Trajectory → (w0 w1 w2 : ℕ) → input-Limits → Type 0
+Fine tr w0 w1 w2 l =
+    let T = value w0 ⊞ value w1 ⊞ value w2 in
+    let a = value (to_bits l.a_max) in
+    let v = value (to_bits l.v_max) in
+    let j = value (to_bits l.j_max) in
+    (Plain-word w0 × Plain-word w1 × Plain-word w2) × (tr.j ≡ to_bits l.j_max)
+    × (T ≼ nat 7000) × (T ≼ value tr.w0 ⊞ value tr.w1 ⊞ value tr.w2) × (T ⊠ (a ⊠ j) ≼ v ⊠ j ⊞ nat 2 ⊠ (a ⊠ a))
+    × Under-limits (peak-at tr w0) (end-at tr w0 w2) (first-at tr w0) (second-at tr w0 w1) (last-at tr w0 w1 w2) a (nat 2 ⊠ j ⊠ v)
+    × At-rest (start-at tr) (peak-at tr w0) (end-at tr w0 w2) (speed-at tr) (last-at tr w0 w1 w2) a v j (nat 2 ⊠ j)

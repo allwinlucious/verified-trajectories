@@ -4,6 +4,7 @@
 // request is not the one it expects. The durations and the change of the cycle time are in chapter 6 of spec/motion.md.
 
 ghost { from Rattle.joint_modes.specs.Clock use Regular, on };
+ghost { from Rattle.outside_joints.specs.Clock use longest-as as longest_as, steps-of as steps_of };
 
 use group_motion::group::Pace;
 use joint_modes::clock::{Clock, START, later, turned};
@@ -174,8 +175,8 @@ fn follow(c: &mut Controller, fresh: bool, tried: &mut u64, longest: &mut u64, w
     ensures bounded { specs.Kept (specs.beside c.new result) }
     ensures arrives { specs.Ending c.old (specs.beside c.new result) }
     ensures most { tried.new ≤ 600 }
-    ensures limbs { longest.new ≤ specs.longest-of c.old }
-    ensures steps { work.new ≤ specs.steps-of c.old }
+    ensures limbs { longest.new ≤ longest_as c.old.motion.main }
+    ensures steps { work.new ≤ steps_of c.old.motion }
     ensures least { tried.new ≤ work.new }
     ensures passes { (step : _) → result ≡ Ok step → tried.new + 15 ≤ work.new }
     ensures only { (r : _) → specs.Followed c.old fresh r → r ≡ specs.beside c.new result }
@@ -209,8 +210,8 @@ fn follow(c: &mut Controller, fresh: bool, tried: &mut u64, longest: &mut u64, w
 /// answered, and also where exact numbers decided and all three results are 0, so a 0 does not say which. The fourth is the whole
 /// work of the cycle in steps: its sample, the question whether the motion has ended and its jerk, with the searches of at most
 /// 100 words each that the second result leaves out: those that round the jerk of a motion with a timing and the end of one with a way back. It is
-/// at most 1,168,340, and 2,675,671 for a motion that was planned with a timing. A motion with a way back
-/// takes at most 93,000 steps more. See `outside_joints::clock::command`.
+/// at most 1,103,137, and 2,674,811 for a motion that was planned with a timing. A motion with a way back
+/// takes at most 60,000 steps more. See `outside_joints::clock::command`.
 /// The cycle calls no allocator: its exact numbers are in buffers of fixed size. That is tested
 /// (`tests/checks/check_cycle_cost.py`), not proved.
 #[total]
@@ -220,8 +221,8 @@ pub fn follow_counted(c: &Controller, fresh: bool) -> (Result<(Output, Controlle
     ensures arrives { specs.Ending c.now result.0 }
     ensures only { (r : _) → specs.Followed c.now fresh r → r ≡ result.0 }
     ensures most { result.1 ≤ 600 }
-    ensures limbs { result.2 ≤ specs.longest-of c.now }
-    ensures steps { result.3 ≤ specs.steps-of c.now }
+    ensures limbs { result.2 ≤ longest_as c.now.motion.main }
+    ensures steps { result.3 ≤ steps_of c.now.motion }
     ensures least { result.1 ≤ result.3 }
     ensures passes { (step : _) → result.0 ≡ Ok step → result.1 + 15 ≤ result.3 }
 {
@@ -301,28 +302,11 @@ fn planned<level l>(input: &Input, pace: Pace) -> Result<Motion, Error>
     }
 }
 
-/// One cycle: the state to command now. It plans when the input is not the expected one, and else
-/// follows the motion it has. On an error the controller is left as it was.
+/// One cycle: the state to command now. It plans when the input or the timing is not the expected one, and else follows the motion it
+/// has. On an error the controller is left as it was. The motion to the target lasts at least `timing.least` seconds, counted from the
+/// first cycle of the request, and with `timing.whole` a whole number of cycles.
 #[total]
-pub fn update<level l>(c: &mut Controller, input: &Input) -> Result<Output, Error>
-    where l >= 1, logic l
-    ensures updated { specs.Updated c.old input.now specs.at-once c.new result }
-    ensures sound { specs.Sound c.old → specs.Sound c.new }
-    ensures bounded { specs.Bounded c.new result }
-    ensures arrives { specs.Sound c.old → specs.Arrives c.new result }
-    ensures only {
-        specs.follows c.old input.now specs.at-once ≡ true
-        → (new : _) → (r : _) → specs.Updated c.old input.now specs.at-once new r → (new ≡ c.new) × (r ≡ result)
-    }
-{
-    update_timed(c, input, &LEAST_TIME)
-}
-
-/// `update` with a timing: the motion to the target lasts at least `timing.least` seconds, counted from the first cycle of the
-/// request, and with `timing.whole` a whole number of cycles. The timing is a part of the request: while it and the input are the
-/// expected ones, the motion goes on.
-#[total]
-pub fn update_timed<level l>(c: &mut Controller, input: &Input, timing: &Timing) -> Result<Output, Error>
+pub fn update<level l>(c: &mut Controller, input: &Input, timing: &Timing) -> Result<Output, Error>
     where l >= 1, logic l
     ensures updated { specs.Updated c.old input.now timing.now c.new result }
     ensures sound { specs.Sound c.old → specs.Sound c.new }
@@ -385,7 +369,7 @@ pub fn protective_stop<level l>(c: &mut Controller, limits: &Limits) -> Result<(
     where l >= 1, logic l
     ensures stopped { specs.Stopped c.old limits.now c.new result }
     ensures sound { specs.Sound c.old → specs.Sound c.new }
-    ensures only { specs.Straight c.old limits.now → (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new) × (r ≡ result) }
+    ensures only { (new : _) → (r : _) → specs.Stopped c.old limits.now new r → (new ≡ c.new) × (r ≡ result) }
 {
     if let Mode::Idle = c.mode {
         return Err(Error::InvalidInput);

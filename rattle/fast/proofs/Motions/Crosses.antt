@@ -1,0 +1,195 @@
+-- A property of real numbers that is decided at every rational one, that holds at the end of an interval and not at its start, changes
+-- somewhere between: an interval is halved for ever.
+from RattleGenerated.Prelude use ThisTarget
+mod Crosses ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌ as ◌≤ℕ◌
+from native.Decide use le_ind
+from RattleFloats.Proofs.Fractions use //_pos
+from RattleFloats.Proofs.Real use dense, rat-add, rat-mul, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Continuous use Uniform, Uniform-add, Uniform-const, Uniform-id, Uniform-max, Uniform-neg
+from reals.Analysis.Rules use Uniform-mul
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use less_part, negq
+from Rattle.fast.specs.Lemmas.LeastTime.Radical use leb_false, leb_true, which
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use Cauchy, In, max, min, neg, rat, ½, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right, not-≤_of_<, rat-pos, ≤_antisymm, ≤_of_<, ≤_of_not-lt
+from reals.Field.Sequence use lim, lim_between
+from reals.Field.Size use below_whole, halves_pass, ^_nonneg, ◌^◌
+from reals.Field.Strict use max-<, <-min, <_of_same_gap
+from reals.Solver.Order use min-≤_left, min-≤_right, ≤-max_left, ≤-max_right
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
+from std.HLevel use ⊥_prop
+from std.Logic use inl, inr, ∥∥₁_elim, ∥∥₁_map, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev mean : ℚ → ℚ → ℚ
+mean p q = (1 // 2) ⊠ (p ⊞ q)
+
+mean_is : (p q : ℚ) → rat {R = ℝ} (mean p q) ≡ ½ * (rat p + rat q)
+mean_is p q = simp (rat-mul, rat-add) (ring (reify atom) (unfold alike in tt))
+
+-- A goal without content may be proved by cases.
+pub split {ℓ} : (P : Type ℓ) → (P → ⊥) → ((P → ⊥) → ⊥) → ⊥
+split P yes' no' = no' yes'
+
+mod _ (x y : ℝ) (Holds : ℝ → Type 1) (look : (q : ℚ) → In x y (rat q) → Holds (rat q) ⊎ (Holds (rat q) → ⊥)) where
+
+  -- An interval at whose start it does not hold, and at whose end it does.
+  abbrev Part : Type 1
+  Part = (p : ℚ) × (q : ℚ) × In x y (rat p) × In x y (rat q) × (rat {R = ℝ} p ≤ rat q) × (Holds (rat p) → ⊥) × Holds (rat q)
+
+  between : (s : Part) → (rat {R = ℝ} s.0 ≤ rat (mean s.0 s.1)) × (rat {R = ℝ} (mean s.0 s.1) ≤ rat s.1)
+  between (p, q, ip, iq, pq, _, _) =
+      let e = of_≡ (mean_is p q) in (lin (e & pq) (reify atom) unfold follows in tt, lin (e & pq) (reify atom) unfold follows in tt)
+
+  amid : (s : Part) → In x y (rat (mean s.0 s.1))
+  amid s = let (i, j) = between s in (≤_trans _ _ _ s.2.0 i, ≤_trans _ _ _ j s.3.1)
+
+  abbrev halve : (s : Part) → Holds (rat (mean s.0 s.1)) ⊎ (Holds (rat (mean s.0 s.1)) → ⊥) → Part
+  halve s (inl h) = (s.0, mean s.0 s.1, s.2, amid s, (between s).0, s.5, h)
+  halve s (inr h) = (mean s.0 s.1, s.1, amid s, s.3, (between s).1, h, s.6)
+
+  halved : (s : Part) (d : Holds (rat (mean s.0 s.1)) ⊎ (Holds (rat (mean s.0 s.1)) → ⊥)) →
+      (rat {R = ℝ} s.0 ≤ rat (halve s d).0) × (rat {R = ℝ} (halve s d).1 ≤ rat s.1)
+      × (rat {R = ℝ} (halve s d).1 - rat (halve s d).0 ≡ ½ * (rat s.1 - rat s.0))
+  halved s (inl h) = (≤_refl _, (between s).1, to_≡ (lin (of_≡ (mean_is s.0 s.1)) (reify atom) unfold follows in tt))
+  halved s (inr h) = ((between s).0, ≤_refl _, to_≡ (lin (of_≡ (mean_is s.0 s.1)) (reify atom) unfold follows in tt))
+
+  mod _ (whole : Part) where
+
+    abbrev part : ℕ → Part
+    part zero = whole
+    part (suc n) = halve (part n) (look _ (amid (part n)))
+
+    abbrev left : ℕ → ℝ
+    left n = rat (part n).0
+
+    abbrev right : ℕ → ℝ
+    right n = rat (part n).1
+
+    widths : (n : ℕ) → right n - left n ≡ ½ ^ n * (rat whole.1 - rat whole.0)
+    widths zero = ring (reify atom) (unfold alike in tt)
+    widths (suc n) = (halved (part n) (look _ (amid (part n)))).2 ∙ to_≡ (lin (of_≡ (widths n)) (reify atom) unfold follows in tt)
+
+    small : (δ : ℚ) → Q.𝟘 ≺ δ → ∥ ((n : ℕ) × (right n - left n ≤ rat δ)) ∥₁
+    small δ d =
+        ∥∥₁_map (below_whole (rat {R = ℝ} whole.1 - rat whole.0)) (λ (m, M).
+          let (n, N) = halves_pass ℝ m δ d in
+          let pow : 𝟘 ≤ ½ {R = ℝ} ^ n = ^_nonneg ½ n (lin tt (reify atom) unfold follows in tt) in
+          (n, lin (of_≡ (widths n) & M ✕ pow & N) (reify atom) unfold follows in tt))
+
+    nested : (m n : ℕ) → m ≤ℕ n → (left m ≤ left n) × (right n ≤ right m)
+    nested m =
+        le_ind (λ n. (left m ≤ left n) × (right n ≤ right m)) (≤_refl _, ≤_refl _) (λ n _ (i, j).
+          let half = halved (part n) (look _ (amid (part n))) in
+          (≤_trans _ _ _ i half.0, ≤_trans _ _ _ half.1 j))
+
+    within : (m n : ℕ) → m ≤ℕ n → In (left m) (right m) (left n)
+    within m n mn = let (i, j) = nested m n mn in (i, ≤_trans _ _ _ (part n).4 j)
+
+    settles : Cauchy left
+    settles δ d =
+        ∥∥₁_map (small δ d) (λ (n, N). (n, λ i j ni nj.
+          let a = within n i ni in
+          let b = within n j nj in
+          (lin (N & a.0 & b.1) (reify atom) unfold follows in tt, lin (N & a.1 & b.0) (reify atom) unfold follows in tt)))
+
+    -- The place where the halves shrink to.
+    abbrev limit : ℝ
+    limit = lim left settles
+
+    inside : (n : ℕ) → In (left n) (right n) limit
+    inside n = lim_between left settles n _ _ (within n)
+
+  -- What holds at times just after t holds at t, and what holds at t held just before.
+  abbrev pub Closed : Type 1
+  Closed = (t : ℝ) → In x y t → ((δ : ℚ) → Q.𝟘 ≺ δ → ((t' : ℝ) → In x y t' → t ≤ t' → t' ≤ t + rat δ → Holds t' → ⊥) → ⊥) → (Holds t → ⊥) → ⊥
+
+  abbrev pub Open : Type 1
+  Open = (t : ℝ) → In x y t → Holds t → ((δ : ℚ) → Q.𝟘 ≺ δ → ((t' : ℝ) → In x y t' → t' ≤ t → t ≤ t' + rat δ → (Holds t' → ⊥) → ⊥) → ⊥) → ⊥
+
+  -- A property of both kinds that holds at the end holds at the start.
+  pub back : x ≤ y → Closed → Open → Holds y → (Holds x → ⊥) → ⊥
+  back xy shuts opens last first =
+      let apart : (y ≤ x) → ⊥ = λ bad. first (subst Holds (≤_antisymm _ _ bad xy) last) in
+      apart (≤_of_not-lt _ _ (λ xy'.
+        opens y (xy, ≤_refl _) last (λ δ d before.
+          shuts x (≤_refl _, xy) (λ δ' d' none.
+            let mid = ½ * (x + y) in
+            let half : 𝟘 < ½ * (y - x) = halves _ _ xy' in
+            let to_mid : x < mid = <_of_same_gap 𝟘 (½ * (y - x)) _ _ half (lin tt (reify atom) unfold follows in tt) in
+            let from_mid : mid < y = <_of_same_gap 𝟘 (½ * (y - x)) _ _ half (lin tt (reify atom) unfold follows in tt) in
+            let ahead : x < x + rat δ' = <_of_same_gap 𝟘 (rat δ') _ _ (rat-pos ℝ δ' d') (lin tt (reify atom) unfold follows in tt) in
+            let behind : y - rat δ < y = <_of_same_gap 𝟘 (rat δ) _ _ (rat-pos ℝ δ d) (lin tt (reify atom) unfold follows in tt) in
+            dense x (min mid (x + rat δ')) (not-≤_of_< _ _ (<-min _ _ _ to_mid ahead)) (λ (p, xp, pm).
+            dense (max mid (y - rat δ)) y (not-≤_of_< _ _ (max-< _ _ _ from_mid behind)) (λ (q, mq, qy).
+              let pmid = ≤_trans _ _ _ pm (min-≤_left ℝ_algebra _ _) in
+              let midq = ≤_trans _ _ _ (≤-max_left ℝ_algebra _ _) mq in
+              let ip : In x y (rat p) = (xp, ≤_trans _ _ _ pmid (≤_of_< _ _ from_mid)) in
+              let iq : In x y (rat q) = (≤_trans _ _ _ (≤_of_< _ _ to_mid) midq, qy) in
+              before (rat q) iq qy (lin (≤_trans _ _ _ (≤-max_right ℝ_algebra _ _) mq) (reify atom) unfold follows in tt) (λ hq.
+                let whole : Part = (p, q, ip, iq, ≤_trans _ _ _ pmid midq,
+                      none (rat p) ip xp (≤_trans _ _ _ pm (min-≤_right ℝ_algebra _ _)), hq) in
+                let i : In x y (limit whole) = (≤_trans _ _ _ ip.0 (inside whole 0).0, ≤_trans _ _ _ (inside whole 0).1 iq.1) in
+                shuts (limit whole) i
+                  (λ ε e empty. ∥∥₁_elim (small whole ε e) ⊥_prop (λ (n, N).
+                    let at = inside whole n in
+                    empty (right whole n) (part whole n).3 at.1 (lin (N & at.0) (reify atom) unfold follows in tt) (part whole n).6))
+                  (λ here. opens (limit whole) i here (λ ε e near. ∥∥₁_elim (small whole ε e) ⊥_prop (λ (n, N).
+                    let at = inside whole n in
+                    near (left whole n) (part whole n).2 at.0 (lin (N & at.1) (reify atom) unfold follows in tt) (part whole n).5)))))))
+            first)))
+    where
+      halves : (r s : ℝ) → r < s → 𝟘 < ½ * (s - r)
+      halves r s h = less_part (rat (2 // 1)) _ _ (rat-pos ℝ (2 // 1) (//_pos 2 1 omega omega)) (<_of_same_gap _ _ _ _ h (lin tt (reify atom) unfold follows in tt))
+
+-- ---- Rational values
+
+abbrev pub Rational : ℝ → Type 1
+Rational y = (x : ℚ) × (rat x ≡ y)
+
+pub known_rat : (q : ℚ) → Rational (rat q)
+known_rat q = (q, refl)
+
+pub known_add : (x y : ℝ) → Rational x → Rational y → Rational (x + y)
+known_add x y (a, ea) (b, eb) = (a ⊞ b, rat-add a b ∙ ap (λ z. z + rat b) ea ∙ ap (λ z. x + z) eb)
+
+pub known_mul : (x y : ℝ) → Rational x → Rational y → Rational (x * y)
+known_mul x y (a, ea) (b, eb) = (a ⊠ b, rat-mul a b ∙ ap (λ z. z * rat b) ea ∙ ap (λ z. x * z) eb)
+
+pub known_neg : (x : ℝ) → Rational x → Rational (neg x)
+known_neg x (a, ea) = (Q.neg a, negq a ∙ ap neg ea)
+
+pub known_max : (x y : ℝ) → Rational x → Rational y → Rational (max x y)
+known_max x y (a, ea) (b, eb) = elim (which (leb a b)) [
+    | inl le ↦ (b, eb ∙ sym (max-eq_right ℝ _ _ (lin (leb_true _ _ le & of_≡ ea & of_≡ eb) (reify atom) unfold follows in tt)))
+    | inr gt ↦ (a, ea ∙ sym (max-eq_left ℝ _ _ (lin (≤_of_< _ _ (leb_false _ _ gt) & of_≡ ea & of_≡ eb) (reify atom) unfold follows in tt)))
+  ]
+
+-- A continuous function with a rational value at every rational number between x and y.
+abbrev pub Tame : ℝ → ℝ → (ℝ → ℝ) → Type 1
+Tame x y F = Uniform x y F × ((q : ℚ) → In x y (rat q) → Rational (F (rat q)))
+
+mod _ (x y : ℝ) (xy : x ≤ y) where
+
+  pub tame_known : (c : ℝ) → Rational c → Tame x y (λ s. c)
+  tame_known c k = (Uniform-const x y c, λ _ _. k)
+
+  pub tame_id : Tame x y (λ s. s)
+  tame_id = (Uniform-id x y, λ q _. known_rat q)
+
+  pub tame_add : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. F s + G s)
+  tame_add F G (f, f') (g, g') = (Uniform-add x y F G f g, λ q i. known_add _ _ (f' q i) (g' q i))
+
+  pub tame_mul : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. F s * G s)
+  tame_mul F G (f, f') (g, g') = (Uniform-mul x y F G xy f g, λ q i. known_mul _ _ (f' q i) (g' q i))
+
+  pub tame_neg : (F : ℝ → ℝ) → Tame x y F → Tame x y (λ s. neg (F s))
+  tame_neg F (f, f') = (Uniform-neg x y F f, λ q i. known_neg _ (f' q i))
+
+  pub tame_max : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. max (F s) (G s))
+  tame_max F G (f, f') (g, g') = (Uniform-max x y F G f g, λ q i. known_max _ _ (f' q i) (g' q i))

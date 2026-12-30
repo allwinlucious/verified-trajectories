@@ -1,0 +1,284 @@
+-- What a checked answer lands on, in the words of the solvers. The library gives the planner no window of its own, and in `table`, which is
+-- none, an end that a window excuses is the target itself.
+from Prim.Native.Nat use ◌^◌
+from Rattle.fast.specs.Clause use Lands, Ask, In-speed, Moving, Right, table
+from Rattle.fast.specs.PlainClause use Keeps, Plain-Ask, Plain-Lands
+from Rattle.fast.types use plain_check-Ramps
+from Rattle.motion.specs use signed, Size, value
+from Rattle.ramps.specs use Rounding
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
+from Rattle.pairs.specs use size as length
+from Rattle.fast.specs.LeastTime.Contract use Arrives, longest, pace, Paced, phases, real, Safe, signed as turn, slack, total as total-of
+from Rattle.fast.specs.LeastTime.Motion use Accurate, distance, Follows, Held, speed
+from Rattle.fast.specs.LeastTime.Solve use Words
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Real use alike as ralike, atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, ring as rring, to_≡ as rto, ℝ_algebra, ◌&◌ as ◌&r◌, ◌✕◌ as ◌✕r◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, false, List, true, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use inv-pos, leb→≤, mul-inv_of_pos, total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use rat-add, rat-mul
+from reals.Solver.Ring use rat-neg
+from reals.Rational.Rat use inv, leb, neg as qneg, ℚ, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from reals.Solver.Order use abs_of_nonneg
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Sizes
+
+pub length-up : (x b : ℚ) → Size x b → length x ≼ b
+length-up x b h = O.abs-≤ ℚ_algebra x b h.1 (lin h.0 (reify atom) unfold follows in tt)
+
+-- ---- `table` is no window
+
+none : (θ : ℚ) (x : ℝ) → abs x ≤ real (θ ⊠ Q0) → x ≡ 𝟘
+none θ x h =
+    let z : real (θ ⊠ Q0) ≡ 𝟘 = ap rat (ring (reify atom) (unfold alike in tt)) in
+    abs-none x (subst (λ y. abs x ≤ y) z h)
+  where
+    abs-none : (x : ℝ) → abs x ≤ 𝟘 → x ≡ 𝟘
+    abs-none x h = let b = of_abs_le _ _ h in rto (rlin (b.0 &r b.1) (reify ratom) unfold rfollows in tt)
+
+untouched : (x b : ℚ) → Q0 ≼ b → abs (real x) ≤ real ((1 // 1) ⊠ Q0) → length x ≼ b
+untouched x b b0 h =
+    let is : real x ≡ rat Q0 = none (1 // 1) (real x) h in
+    length-up x b (lin (rat_reflects Q0 x (rlin (rof is) (reify ratom) unfold rfollows in tt) & b0) (reify atom) unfold follows in tt,
+      lin (rat_reflects x Q0 (rlin (rof is) (reify ratom) unfold rfollows in tt) & b0) (reify atom) unfold follows in tt)
+
+-- ---- Without a jerk limit
+
+pub landed : (q : Plain-Ask) (down : Bool) (r : plain_check-Ramps) → Plain-Lands table q down r → Keeps q down r
+landed q down r ((words', brief, held, top, end, way, own), _) =
+    let V0 : Q0 ≼ q.v = lin (held & O.abs_nonneg ℚ_algebra (val r.w)) (reify atom) unfold follows in tt in
+    let L0 : Q0 ≼ val r.t1 ⊞ val r.t2 ⊞ val r.t3 = lin (words'.1 & words'.2 & words'.3) (reify atom) unfold follows in tt in
+    (words', brief, held, top, end, elim way [ inl near ↦ near | inr far ↦ untouched _ _ (lin (V0 ✕ L0) (reify atom) unfold follows in tt) far.0 ],
+     λ m a b c.
+       let (speeds, off, place) = own m a b c in
+       let M0 : Q0 ≼ m = lin (a & O.abs_nonneg ℚ_algebra q.u) (reify atom) unfold follows in tt in
+       (speeds, elim off [ inl near ↦ near | inr far ↦ untouched _ _ (lin M0 (reify atom) unfold follows in tt) far ],
+        elim place [ inl near ↦ near | inr far ↦ untouched _ _ (lin (M0 ✕ L0) (reify atom) unfold follows in tt) far.0 ]))
+
+-- ---- With one
+
+abbrev final : List (ℝ × ℝ) → ℝ → ℝ → ℝ → (ℝ → ℝ → ℝ → Type 1) → Type 1
+final [] x u b End = End x u b
+final ((k, t) ∷ ps) x u b End = final ps (x + distance u b k t) (speed u b k t) (b + k * t) End
+
+ending : {v a : ℝ} (ps : List (ℝ × ℝ)) {x u b : ℝ} {End : ℝ → ℝ → ℝ → Type 1} → Follows v a ps x u b End → final ps x u b End
+ending [] h = h
+ending ((k, t) ∷ ps) h = ending ps h.1
+
+closing : {v a : ℝ} (ps : List (ℝ × ℝ)) {x u b : ℝ} {End End' : ℝ → ℝ → ℝ → Type 1} → Follows v a ps x u b End → final ps x u b End' → Follows v a ps x u b End'
+closing [] _ h = h
+closing ((k, t) ∷ ps) h e = (h.0, closing ps h.1 e)
+
+both : (ps : List (ℝ × ℝ)) {x u b : ℝ} {End End' End2 : ℝ → ℝ → ℝ → Type 1} → ((x u b : ℝ) → End x u b → End' x u b → End2 x u b)
+    → final ps x u b End → final ps x u b End' → final ps x u b End2
+both [] f h h' = f _ _ _ h h'
+both ((k, t) ∷ ps) f h h' = both ps f h h'
+
+abbrev pub whole : List (ℝ × ℝ) → ℝ
+whole [] = 𝟘
+whole ((k, t) ∷ ps) = t + whole ps
+
+lengths : {v a : ℝ} (ps : List (ℝ × ℝ)) {x u b : ℝ} {End : ℝ → ℝ → ℝ → Type 1} → Follows v a ps x u b End → 𝟘 ≤ whole ps
+lengths [] _ = rat_mono Q0 Q0 (lin tt (reify atom) unfold follows in tt)
+lengths ((k, t) ∷ ps) h = rlin (h.0.0 &r lengths ps h.1) (reify ratom) unfold rfollows in tt
+
+split : (ps : List (ℝ × ℝ)) {x u b : ℝ} {A B : ℝ → ℝ → ℝ → Type 1} → final ps x u b (λ x u b. ◌⊎◌ {1, 1} (A x u b) (B x u b)) → ◌⊎◌ {1, 1} (final ps x u b A) (final ps x u b B)
+split [] h = h
+split ((k, t) ∷ ps) h = split ps h
+
+-- The two lists of `phases`: without a cruise and with one.
+abbrev pub five : Bool → Words → (b f j i : ℝ) → List (ℝ × ℝ)
+five t (p, z, h, k, c) b f j i =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let J = turn t j in
+    (J, i * (P - turn t b)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * (P + Z)) ∷ (𝟘, i * real (value k)) ∷ (J, i * (Z + turn t f)) ∷ []
+
+abbrev pub seven : Bool → Words → (b f j i : ℝ) → List (ℝ × ℝ)
+seven t (p, z, h, k, c) b f j i =
+    let P = real (value p) in
+    let Z = real (value z) in
+    let J = turn t j in
+    (J, i * (P - turn t b)) ∷ (𝟘, i * real (value h)) ∷ (neg J, i * P) ∷ (𝟘, i * real (value c)) ∷ (neg J, i * Z) ∷ (𝟘, i * real (value k))
+      ∷ (J, i * (Z + turn t f)) ∷ []
+
+-- The first phase begins within the speed limit, which is so not below 0.
+sure : {v a : ℝ} (t : Bool) (row : Words) (b f j i : ℝ) {x u y : ℝ} {End : ℝ → ℝ → ℝ → Type 1} → Follows v a (phases t row b f j i) x u y End → 𝟘 ≤ v
+sure {v} {a} t row b f j i {x} {u} {y} {End} go = by (leb (value row.4) Q0) go
+  where
+    head : (k t : ℝ) → Held v a u y k t → 𝟘 ≤ v
+    head k t (t0, within) =
+        let w = within 𝟘 (rat_mono Q0 Q0 (lin tt (reify atom) unfold follows in tt)) t0 in
+        rlin (w.2 &r w.3) (reify ratom) unfold rfollows in tt
+    by : (o : Bool) → Follows v a (cond o (five t row b f j i) (seven t row b f j i)) x u y End → 𝟘 ≤ v
+    by true h' = head _ _ h'.0
+    by false h' = head _ _ h'.0
+
+-- The phases last as long as `total` says.
+pub summed : (t : Bool) (row : Words) (b f j i : ℝ) → 𝟘 ≤ real (value row.4) → whole (phases t row b f j i) ≡ i * total-of t row b f
+summed t (p, z, h, k, c) b f j i c0 = by (leb (value c) Q0) refl
+  where
+    by : (o : Bool) → leb (value c) Q0 ≡ o → whole (cond o (five t (p, z, h, k, c) b f j i) (seven t (p, z, h, k, c) b f j i)) ≡ i * total-of t (p, z, h, k, c) b f
+    by true low =
+        let C : real (value c) ≡ 𝟘 = rto (rlin (rat_mono _ _ (leb→≤ _ _ (of_path (leb (value c) Q0) low)) &r c0) (reify ratom) unfold rfollows in tt) in
+        rring (reify ratom) (unfold ralike in tt)
+        ∙ ap (λ y. i * (real (value p) - turn t b + real (value h) + (real (value p) + real (value z)) + y + real (value k) + (real (value z) + turn t f))) (sym C)
+    by false _ = rring (reify ratom) (unfold ralike in tt)
+
+small : (y m : ℝ) → y ≡ 𝟘 → 𝟘 ≤ m → abs y ≤ m
+small y m e m0 = subst (λ y. abs y ≤ m) (sym e) (subst (λ z. z ≤ m) (sym (abs_of_nonneg ℝ_algebra 𝟘 (rlin tt (reify ratom) unfold rfollows in tt))) m0)
+
+-- The time, the limits, and the place that counts with the pace, of an answer with a jerk limit.
+pub lands : (q : Ask) (o : ℚ) (down : Bool) (row : Words) → Q0 ≺ q.j → Right table o q (down, row)
+    → ((best : ℝ) × (best ≤ longest) × Accurate (real q.j) best (total-of down row (real q.b) (real q.f)))
+      × Safe (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) (down, row)
+      × ((x : ℚ) × ((x ≡ q.d) ⊎ (Moving q × Rounding q.d x o))
+         × Paced (real x) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) (down, row))
+lands q o down row pos ((c0, (e, place, along)), (T, is, short, _)) =
+    ((T, short, exact), (c0, λ n jn. subst (λ n. Safely n) (sym (only n jn)) safely),
+     elim (split ps paced) [
+       | inl there ↦ (e, place, λ n jn. subst (λ n. Pacing (real e) n) (sym (only n jn)) (closing ps (along n0 one0).1 there))
+       | inr here ↦ (q.d, inl refl, λ n jn. subst (λ n. Pacing (real q.d) n) (sym (only n jn)) (closing ps (along n0 one0).1 here))
+     ])
+  where
+    n0 : ℝ
+    n0 = rat (inv q.j)
+    one0 : real q.j * n0 ≡ 𝟙
+    one0 = sym (rat-mul q.j (inv q.j)) ∙ ap rat (mul-inv_of_pos q.j pos)
+    only : (n : ℝ) → real q.j * n ≡ 𝟙 → n ≡ n0
+    only n jn = rring (reify ratom) (unfold ralike in tt) ∙ ap (λ y. n * y) (sym one0) ∙ rring (reify ratom) (unfold ralike in tt) ∙ ap (λ y. y * n0) jn ∙ rring (reify ratom) (unfold ralike in tt)
+    ps : List (ℝ × ℝ)
+    ps = phases down row (real q.b) (real q.f) (real q.j) n0
+    total' : ℝ
+    total' = total-of down row (real q.b) (real q.f)
+    s : ℝ
+    s = pace row (real q.u) (real q.b) (real q.w) (real q.f) n0
+    Safely : ℝ → Type 1
+    Safely n = Follows (real q.v + slack * real q.v) (real q.a) (phases down row (real q.b) (real q.f) (real q.j) n) 𝟘 (real q.u) (real q.b)
+        (Arrives (real q.d) (real q.w) (real q.f) (real q.v) n (n * total'))
+    Pacing : ℝ → ℝ → Type 1
+    Pacing d n = let s = pace row (real q.u) (real q.b) (real q.w) (real q.f) n in
+        Follows (s + slack * s) (real q.a) (phases down row (real q.b) (real q.f) (real q.j) n) 𝟘 (real q.u) (real q.b) (Arrives d (real q.w) (real q.f) s n (n * total'))
+    n00 : 𝟘 ≤ n0
+    n00 = rat_mono Q0 (inv q.j) (total (inv q.j) Q0 (inv-pos q.j pos))
+    T0 : 𝟘 ≤ n0 * total'
+    T0 = subst (λ y. 𝟘 ≤ y) (summed down row (real q.b) (real q.f) (real q.j) n0 c0) (lengths ps (along n0 one0).0)
+    V0 : 𝟘 ≤ real q.v
+    V0 = rlin (sure down row (real q.b) (real q.f) (real q.j) n0 (along n0 one0).0) (reify ratom) unfold rfollows in tt
+    S0 : 𝟘 ≤ s
+    S0 = rlin (sure down row (real q.b) (real q.f) (real q.j) n0 (along n0 one0).1) (reify ratom) unfold rfollows in tt
+    room : (m : ℝ) → 𝟘 ≤ m → 𝟘 ≤ slack * m * (n0 * total' + rat (1 // (2 ^ 1022)) * n0)
+    room m m0 = rlin ((m0 ✕r T0) &r (m0 ✕r n00)) (reify ratom) unfold rfollows in tt
+    at-speed : (m u : ℝ) → 𝟘 ≤ m → (abs (u - real q.w) ≤ slack * m) ⊎ In-speed table (1 // 1) (u - real q.w) → abs (u - real q.w) ≤ slack * m
+    at-speed m u m0 h = elim h [ inl near ↦ near | inr far ↦ small _ _ (none (1 // 1) _ far) (rlin m0 (reify ratom) unfold rfollows in tt) ]
+    safely : Safely n0
+    safely = closing ps (along n0 one0).0 (both ps {End = λ _ _ _. _} {End' = λ _ _ _. _} (λ x u b h _.
+        (elim h.0 [ inl near ↦ near | inr far ↦ small _ _ (none (1 // 1) _ far.0) (room _ V0) ], at-speed _ u V0 h.1, h.2)) (ending ps (along n0 one0).0) (ending ps (along n0 one0).0))
+    paced : final ps 𝟘 (real q.u) (real q.b) (λ x u b. ◌⊎◌ {1, 1} (Arrives (real e) (real q.w) (real q.f) s n0 (n0 * total') x u b) (Arrives (real q.d) (real q.w) (real q.f) s n0 (n0 * total') x u b))
+    paced = both ps {End = λ _ _ _. _} {End' = λ _ _ _. _} (λ x u b h _. elim h.0 [
+        | inl near ↦ inl (near, at-speed _ u S0 h.1, h.2)
+        | inr far ↦ inr (small _ _ (none (1 // 1) _ far.0) (room _ S0), at-speed _ u S0 h.1, h.2)
+      ]) (ending ps (along n0 one0).1) (ending ps (along n0 one0).1)
+    exact : Accurate (real q.j) T total'
+    exact =
+        let whole-is : total' - real q.j * T ≡ 𝟘 = rto (rlin (rof is) (reify ratom) unfold rfollows in tt) in
+        let back : real q.j * (n0 * total') ≡ total' = rring (reify ratom) (unfold ralike in tt) ∙ ap (λ y. y * total') one0 ∙ rring (reify ratom) (unfold ralike in tt) in
+        let up : 𝟘 ≤ real q.j * T = rlin (rof is &r rof back &r (rat_mono Q0 q.j (total q.j Q0 pos) ✕r T0)) (reify ratom) unfold rfollows in tt in
+        small _ _ whole-is (rlin (up &r rat_mono Q0 (1 // (2 ^ 1074)) (lin tt (reify atom) unfold follows in tt)) (reify ratom) unfold rfollows in tt)
+
+-- ---- The words of an answer are no larger than its time and the accelerations of its ends allow
+
+abbrev Parts : Ask → Bool → Words → Type 0
+Parts q down (p, z, h, k, c) =
+    (turn down (real q.b) ≤ real (value p)) × (𝟘 ≤ real (value h)) × (𝟘 ≤ real (value p) + real (value z)) × (𝟘 ≤ real (value k))
+    × (𝟘 ≤ real (value z) + turn down (real q.f)) × ◌⊎◌ {0, 0} (value c ≼ Q0) ((Q0 ≺ value c) × (𝟘 ≤ real (value p)) × (𝟘 ≤ real (value z)))
+
+-- No phase of an answer runs backward.
+parts : (q : Ask) (o : ℚ) (down : Bool) (row : Words) → Q0 ≺ q.j → Lands table o q (down, row) → Parts q down row
+parts q o down (p, z, h, k, c) pos (c0, (e, place, along)) = by (leb (value c) Q0) refl (along n0 one0).0
+  where
+    n0 : ℝ
+    n0 = rat (inv q.j)
+    one0 : real q.j * n0 ≡ 𝟙
+    one0 = sym (rat-mul q.j (inv q.j)) ∙ ap rat (mul-inv_of_pos q.j pos)
+    j0 : 𝟘 ≤ real q.j
+    j0 = rat_mono Q0 q.j (total q.j Q0 pos)
+    back : (x : ℝ) → 𝟘 ≤ n0 * x → 𝟘 ≤ x
+    back x up =
+        let same : real q.j * (n0 * x) ≡ x = rring (reify ratom) (unfold ralike in tt) ∙ ap (λ y. y * x) one0 ∙ rring (reify ratom) (unfold ralike in tt) in
+        rlin (rof same &r (j0 ✕r up)) (reify ratom) unfold rfollows in tt
+    above : leb (value c) Q0 ≡ false → Q0 ≺ value c
+    above no' up = std.Bool.false≢true (sym no' ∙ leb_yes _ _ up)
+    by : {v a x u y : ℝ} {End : ℝ → ℝ → ℝ → Type 1} (l : Bool) → leb (value c) Q0 ≡ l
+        → Follows v a (cond l (five down (p, z, h, k, c) (real q.b) (real q.f) (real q.j) n0) (seven down (p, z, h, k, c) (real q.b) (real q.f) (real q.j) n0)) x u y End
+        → Parts q down (p, z, h, k, c)
+    by true low g = (rlin (back _ g.0.0) (reify ratom) unfold rfollows in tt, back _ g.1.0.0, back _ g.1.1.0.0, back _ g.1.1.1.0.0, back _ g.1.1.1.1.0.0,
+        inl (leb→≤ _ _ (of_path (leb (value c) Q0) low)))
+    by false low g =
+        let P0 = back _ g.1.1.0.0 in
+        let Z0 = back _ g.1.1.1.1.0.0 in
+        (rlin (back _ g.0.0) (reify ratom) unfold rfollows in tt, back _ g.1.0.0, rlin (P0 &r Z0) (reify ratom) unfold rfollows in tt, back _ g.1.1.1.1.1.0.0, back _ g.1.1.1.1.1.1.0.0, inr (above low, P0, Z0))
+
+-- The same in numbers.
+abbrev pub Onwards : (b f : ℚ) → Words → Type 0
+Onwards b f (p, z, h, k, c) =
+    (b ≼ value p) × (Q0 ≼ value h) × (Q0 ≼ value p ⊞ value z) × (Q0 ≼ value k) × (Q0 ≼ value z ⊞ f) × (Q0 ≼ value c)
+    × ((value c ≼ Q0) ⊎ ((Q0 ≺ value c) × (Q0 ≼ value p) × (Q0 ≼ value z)))
+
+pub onwards : (q : Ask) (o : ℚ) (down : Bool) (row : Words) → Q0 ≺ q.j → Lands table o q (down, row) → Onwards (signed down q.b) (signed down q.f) row
+onwards q o down (p, z, h, k, c) pos right =
+    let (A, B, C, D, E, F) = parts q o down (p, z, h, k, c) pos right in
+    let turned : (t : Bool) (x : ℚ) → turn t (real x) ≡ real (signed t x) = λ t x. of t x in
+    let low = λ (x : ℚ) (h : 𝟘 ≤ real x). rat_reflects Q0 x h in
+    (rat_reflects _ _ (subst (λ y. y ≤ real (value p)) (turned down q.b) A), low _ B, low _ (subst (λ y. 𝟘 ≤ y) (sym (rat-add (value p) (value z))) C), low _ D,
+     low _ (subst (λ y. 𝟘 ≤ y) (sym (rat-add (value z) (signed down q.f))) (subst (λ y. 𝟘 ≤ real (value z) + y) (turned down q.f) E)), low _ right.0,
+     elim F [ inl none' ↦ inl none' | inr (C, P, Z) ↦ inr (C, low _ P, low _ Z) ])
+  where
+    of : (t : Bool) (x : ℚ) → turn t (real x) ≡ real (signed t x)
+    of true x = sym (rat-neg ℝ_algebra x)
+    of false x = refl
+
+abbrev pub Few : ℚ → Words → Type 0
+Few m (p, z, h, k, c) = Size (value p) (m ⊞ m) × Size (value z) (m ⊞ m) × Size (value h) m × Size (value k) m × Size (value c) m
+
+pub few : (q : Ask) (o m : ℚ) (down : Bool) (row : Words) → Q0 ≺ q.j → length q.b ≼ m → length q.f ≼ m → Lands table o q (down, row)
+    → total-of down row (real q.b) (real q.f) ≤ real m → Few m row
+few q o m down (p, z, h, k, c) pos bm fm right short =
+    (sized (value p) (m ⊞ m) (rlin (A.0 &r β.0 &r M &r rof twice) (reify ratom) unfold rfollows in tt)
+       (rlin (short &r A.1 &r A.2 &r A.3 &r A.4 &r c0 &r β.1 &r rof twice) (reify ratom) unfold rfollows in tt),
+     sized (value z) (m ⊞ m) (rlin (A.4 &r φ.1 &r M &r rof twice) (reify ratom) unfold rfollows in tt)
+       (rlin (short &r A.0 &r A.1 &r A.2 &r A.3 &r c0 &r φ.0 &r rof twice) (reify ratom) unfold rfollows in tt),
+     sized (value h) m (rlin (A.1 &r M) (reify ratom) unfold rfollows in tt) (rlin (short &r A.0 &r A.2 &r A.3 &r A.4 &r c0) (reify ratom) unfold rfollows in tt),
+     sized (value k) m (rlin (A.3 &r M) (reify ratom) unfold rfollows in tt) (rlin (short &r A.0 &r A.1 &r A.2 &r A.4 &r c0) (reify ratom) unfold rfollows in tt),
+     sized (value c) m (rlin (c0 &r M) (reify ratom) unfold rfollows in tt) (rlin (short &r A.0 &r A.1 &r A.2 &r A.3 &r A.4) (reify ratom) unfold rfollows in tt))
+  where
+    c0 : 𝟘 ≤ real (value c)
+    c0 = right.0
+    M : 𝟘 ≤ real m
+    M = rat_mono Q0 m (lin (bm & O.abs_nonneg ℚ_algebra q.b) (reify atom) unfold follows in tt)
+    twice : real (m ⊞ m) ≡ real m + real m
+    twice = rat-add m m
+    turns : (t : Bool) (x : ℚ) → length x ≼ m → (neg (real m) ≤ turn t (real x)) × (turn t (real x) ≤ real m)
+    turns t x xm = flip t (real x) (rlin (rat_mono (qneg m) x (lin (xm & O.neg-≤-abs ℚ_algebra x) (reify atom) unfold follows in tt) &r rof (rat-neg ℝ_algebra m)) (reify ratom) unfold rfollows in tt)
+        (rat_mono _ _ (lin (xm & O.≤-abs ℚ_algebra x) (reify atom) unfold follows in tt))
+      where
+        flip : (t : Bool) (y : ℝ) → neg (real m) ≤ y → y ≤ real m → (neg (real m) ≤ turn t y) × (turn t y ≤ real m)
+        flip true y lo hi = (rlin hi (reify ratom) unfold rfollows in tt, rlin lo (reify ratom) unfold rfollows in tt)
+        flip false y lo hi = (lo, hi)
+    β : (neg (real m) ≤ turn down (real q.b)) × (turn down (real q.b) ≤ real m)
+    β = turns down q.b bm
+    φ : (neg (real m) ≤ turn down (real q.f)) × (turn down (real q.f) ≤ real m)
+    φ = turns down q.f fm
+    A : Parts q down (p, z, h, k, c)
+    A = parts q o down (p, z, h, k, c) pos right
+    sized : (x b : ℚ) → neg (real b) ≤ real x → real x ≤ real b → Size x b
+    sized x b lo hi = (rat_reflects (qneg b) x (rlin (lo &r rof (rat-neg ℝ_algebra b)) (reify ratom) unfold rfollows in tt), rat_reflects x b hi)

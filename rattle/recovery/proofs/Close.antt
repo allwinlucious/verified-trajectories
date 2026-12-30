@@ -16,9 +16,11 @@ from Rattle.recovery.crate.needs use
     close-product-multiply-r-requires-goal, close-product-reach-requires-goal, close-product-reach-else-sure-requires-goal,
     close-product-reach-else-sure-2-requires-goal, close-product-reach-else-sure-3-requires-goal, close-product-wider-requires-goal,
     close-product-returns-clause-finite-goal, close-product-returns-clause-near-goal, close-times-keep-requires-clause-near-goal,
-    close-at_most-returns-goal, close-at_most-returns-clause-back-goal
-from Rattle.motion.specs use value
-from Rattle.motion.specs.Lemmas.Words use value-of_bits
+    close-at_most-returns-goal, close-at_most-returns-clause-back-goal, close-toward-returns-then-at_most-goal, close-toward-returns-goal
+from Rattle.motion.specs use Toward, Under, infinity, value
+from Rattle.motion.specs.Lemmas.Toward use towards
+from Rattle.ramps.specs.Lemmas.Known use each
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, value-of_bits
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path, to_path, which
 from Rattle.motion.specs.Lemmas.Once use finite-float
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
@@ -135,7 +137,7 @@ close-keep-invariant_of-result k =
       near = λ _. k.requires.near;
     }
 
-finite_word : (b : ℕ) → N.◌<◌ b (2 ^ 64) → N.◌<◌ (b % 9223372036854775808) 5057542381537067008 → IsFinite (of_bits binary64 b)
+pub finite_word : (b : ℕ) → N.◌<◌ b (2 ^ 64) → N.◌<◌ (b % 9223372036854775808) 5057542381537067008 → IsFinite (of_bits binary64 b)
 finite_word b fits low =
     finite-float (of_bits binary64 b) (of_bits-fits binary64 b)
       (let is = to_bits-of_bits binary64 b (omega only fits) in omega only (is, low))
@@ -500,3 +502,34 @@ close-at_most-returns-clause-back k got =
             ]
         ]
     ]
+
+-- ---- Rounding toward zero
+
+pub close-toward-returns-then-at_most {𝓁} : close-toward-returns-then-at_most-goal {𝓁}
+close-toward-returns-then-at_most k = λ w is.
+    let q = k.args.q.now in
+    let y = k.args.y.now in
+    let up = subst (λ z. z ≤ q) k.zero.ensures.value (k.at_most.ensures.value (k.in_ok-at_most.is ∙ ap some k.if-at_most.is)) in
+    let found = k.floored.ensures.value w is in
+    let same = sym (mag-pos q up) in
+    towards q y w w k.requires (subst (λ m. Under m y 0 infinity w) same found.0) found.1
+      (subst (λ m. m < value (N.◌+◌ w 1) * y) same found.2) (inl (up, refl))
+
+pub close-toward-returns {𝓁} : close-toward-returns-goal {𝓁}
+close-toward-returns k =
+    let q = k.args.q.now in
+    let y = k.args.y.now in
+    let m = k.in_ok-r.field-0 in
+    let down = subst (λ z. q < z) k.zero.ensures.value (k.at_most.ensures.back (k.in_ok-at_most.is ∙ ap some k.if-at_most.is)) in
+    let found = k.floored-r.ensures.value m k.in_ok-r.is in
+    let turned = k.minus.ensures.value in
+    let back : q ≡ neg k.minus.result = subst (λ z. q ≡ neg z) (sym turned) (ring (reify atom) (unfold alike in tt)) in
+    let sign' : 𝟘 ≤ k.minus.result = subst (λ z. 𝟘 ≤ z) (sym turned) (lin (total _ _ down) (reify atom) unfold follows in tt) in
+    let same = sym (mag-neg q k.minus.result back sign') in
+    let P = λ (w : ℕ). Toward w y q in
+    let whole = towards q y m k.if-r-eq0.value k.requires (subst (λ m'. Under m' y 0 infinity m) same found.0) found.1
+      (subst (λ m'. m' < value (N.◌+◌ m 1) * y) same found.2) in
+    each P refl (elim k.if-r-eq0.branch [
+      | inl way ↦ whole (inr (down, inr (way.value-is, way.if-r-eq0.is)))
+      | inr way ↦ whole (inr (down, inl (way.value-is, way.if-r-eq0.is)))
+    ])

@@ -1,0 +1,99 @@
+-- What the group knows of a joint that it takes.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use alike as same-word, is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
+from Rattle.motion.specs use Limit, frozen, frozen-at, infinity, served, special, usual, value, zero?
+from Rattle.motion.specs.Lemmas.Raise use limit-range
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit, word-is
+from Rattle.motion.specs.Reason use HoldsEven, Placed
+from Rattle.motion.specs.Sides use HoldsSided, sided, v-low
+from Rattle.motion.types use input-Control, input-Input, reason-Rule, AccelerationLimit, JerkLimit, Position, SpeedLimit, Velocity
+from RattleGenerated.Prelude use cond, eqb, not, ℕ, ◌&&◌, ◌||◌, ◌≢◌, Bool, false, true, inl, inr, ◌≡◌
+from reals.Rational.Rat use 𝟘, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use false≢true
+from std.Path use ap, ap₂, refl, subst, sym, transport, ◌∙◌
+
+pub and-false : (b : Bool) → (b && false) ≡ false
+and-false true = refl
+and-false false = refl
+
+not-both : {b : Bool} → b ≡ true → b ≡ false → ⊥
+not-both t f = false≢true (sym f ∙ t)
+
+-- ---- The rate of a joint that the group takes
+
+-- A limit that is served, and neither infinite nor 0, is above 0.
+some-limit : (l : ℕ) → served l ≡ true → l ≢ infinity → zero? l ≡ false → (𝟘 < value l) × (value l ≤ 1000000000 // 1)
+some-limit l is finite some = elim (one-of (special l) (usual l) is) [
+    | inl odd ↦ elim (one-of (eqb l infinity) (zero? l) odd) [
+        | inl top ↦ absurd (finite (word-is l infinity top))
+        | inr none ↦ absurd (not-both none some)
+      ]
+    | inr it ↦
+      let (low, high) = usual-limit l it in
+      (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
+  ]
+
+-- What `Taken` says of a joint that has to go somewhere.
+pub goes : (i : input-Input) → (not (sided i) && inert i) ≡ false → Taken i ≡ (Sound i × (ramps i ≡ true → level i ≢ infinity))
+goes i e = ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) e
+
+pub ruled-of : (i : input-Input) → Taken i → inert i ≡ false → Sound i × (ramps i ≡ true → level i ≢ infinity)
+ruled-of i taken moves = transport (goes i (ap (λ b. not (sided i) && b) moves ∙ and-false (not (sided i)))) taken
+
+-- A joint whose limits differ has all of them, none is 0, and it goes at more than one rate.
+pub sided-of : (i : input-Input) → Taken i → sided i ≡ true → (inert i ≡ false) × (ramps i ≡ false) × ((s : reason-Rule) → HoldsSided i.control i s)
+sided-of i taken apart = (still, ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) j.0, rules)
+  where
+    rules : (s : reason-Rule) → HoldsSided i.control i s
+    rules s = subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) apart ((transport (goes i (ap (λ b. not b && inert i) apart)) taken).0 s)
+    usual-one : (l : ℕ) → Limit l → (eqb l infinity ≡ false) × (zero? l ≡ false)
+    usual-one l h = let r = limit-range l h in (differ _ _ (λ e. omega only (e, r)), differ _ _ (λ e. omega only (e, r)))
+    a : (eqb (to_bits i.limits.a_max) infinity ≡ false) × (zero? (to_bits i.limits.a_max) ≡ false)
+    a = usual-one _ (rules AccelerationLimit).0
+    j : (eqb (to_bits i.limits.j_max) infinity ≡ false) × (zero? (to_bits i.limits.j_max) ≡ false)
+    j = usual-one _ (rules JerkLimit)
+    thaws : (c : input-Control) (v x y : ℕ) → Placed c (zero? v ≡ false) → zero? x ≡ false → zero? y ≡ false → frozen-at c v x y ≡ false
+    thaws Position v x y V X Y = ap₂ ◌||◌ V (ap₂ ◌||◌ X Y)
+    thaws Velocity v x y V X Y = ap₂ ◌||◌ X Y
+    speed : (c : input-Control) → Placed c (Limit (to_bits i.limits.v_max) × Limit (v-low i.limits)) → Placed c (zero? (to_bits i.limits.v_max) ≡ false)
+    speed Position h = (usual-one _ h.0).1
+    speed Velocity h = tt
+    still : inert i ≡ false
+    still = ap₂ ◌||◌ (thaws i.control _ _ _ (speed i.control (rules SpeedLimit)) a.1 j.1)
+      (ap (λ b. not (placed i) && (b && (eqb (to_bits i.limits.j_max) infinity && same-word (to_bits i.current.v) (to_bits i.target.v)))) a.0 ∙ and-false (not (placed i)))
+
+pub coasts-of : (i : input-Input) → Taken i → inert i ≡ true → Coasts i
+coasts-of i taken on = elim (which (sided i)) [
+    | inl differ ↦ absurd (false≢true (sym (sided-of i taken differ).0 ∙ on))
+    | inr even ↦ transport (ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not b && inert i) even ∙ on)) taken
+  ]
+
+-- One at one rate has the same limits in both directions.
+pub even-ramp : (i : input-Input) → Taken i → ramps i ≡ true → sided i ≡ false
+even-ramp i taken ramp = elim (which (sided i)) [ | inl differ ↦ absurd (false≢true (sym (sided-of i taken differ).1 ∙ ramp)) | inr even ↦ even ]
+
+pub level-some : (i : input-Input) → Taken i → inert i ≡ false → ramps i ≡ true → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
+level-some i taken moves ramp =
+    let even = even-ramp i taken ramp in
+    let it = ruled-of i taken moves in
+    let rules : (s : reason-Rule) → HoldsEven i s = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even (it.0 s) in
+    pick i.control refl (rules SpeedLimit) (rules AccelerationLimit) (it.1 ramp) (none-of _ _ moves).0
+  where
+    pick : (c : input-Control) → i.control ≡ c → Placed i.control (served (to_bits i.limits.v_max) ≡ true) → served (to_bits i.limits.a_max) ≡ true
+        → level i ≢ infinity → frozen i ≡ false → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
+    pick Position e v a finite thaw =
+        let is : level i ≡ to_bits i.limits.v_max = ap (λ c. cond (is-placed c) (to_bits i.limits.v_max) (to_bits i.limits.a_max)) e in
+        let frozen-is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) e in
+        subst (λ l. (𝟘 < value l) × (value l ≤ 1000000000 // 1)) (sym is)
+          (some-limit _ (subst (λ c. Placed c (served (to_bits i.limits.v_max) ≡ true)) e v) (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
+    pick Velocity e v a finite thaw =
+        let is : level i ≡ to_bits i.limits.a_max = ap (λ c. cond (is-placed c) (to_bits i.limits.v_max) (to_bits i.limits.a_max)) e in
+        let frozen-is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) e in
+        subst (λ l. (𝟘 < value l) × (value l ≤ 1000000000 // 1)) (sym is) (some-limit _ a (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
+
+pub not-true : (b : Bool) → not b ≡ true → b ≡ false
+not-true true h = absurd (false≢true h)
+not-true false h = refl

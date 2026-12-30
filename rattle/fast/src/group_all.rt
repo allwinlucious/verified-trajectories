@@ -1,0 +1,162 @@
+#![dialect(Rattle)]
+
+//! Joints with a jerk limit that arrive together. No float is computed here, only compared, and no index is checked
+//! while it runs.
+
+use pairs::exact::Pair;
+
+use crate::group_check::{Move, fair};
+use crate::pace::{Pace, SOON};
+use crate::search::{hardly, sooner};
+use crate::waiting;
+use crate::plain::{Joint, MOST};
+use crate::raise::saves;
+use crate::raise_all::{under_way, widen};
+use crate::why;
+
+/// The least time of one joint where that is the group's, else the first time that is in no gap.
+#[total]
+fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
+    where l >= 1, logic l
+    ensures group { (t : _) → result ≡ Ok t → (c : _) × specs.Group-on specs.table specs.soon (specs.unwaited (length joints.now)) joints.now out.new t c }
+    ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    if (n == 0) | (n > MOST) | (out.len() != n) {
+        return Err(why::INPUT);
+    }
+    let waits = [waiting::NONE; MOST];
+    if let Some((time, _, tie)) = waiting::quick(joints, &waits[..n], &SOON, out) {
+        *near = tie;
+        return Ok(time);
+    }
+    *near = true;
+    Ok(waiting::group(joints, &waits[..n], &SOON, 7000.0, out)?.0)
+}
+
+/// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on, and that arrive at
+/// the first time that they all can and `pace` allows: `out` gets the motion of each from its start, and `cycles` their number until then.
+#[total]
+pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Move], cycles: &mut f64) -> u32
+    where l >= 1, logic l
+    ensures answers { result ≡ 0 → specs.Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new 0 }
+    ensures declines { result ≢ 0 → specs.Declines result }
+{
+    if let Some((_, k, _)) = waiting::quick(joints, waits, pace, out) {
+        *cycles = k;
+        return why::DONE;
+    }
+    match waiting::group(joints, waits, pace, 7000.0, out) {
+        Ok((_, k)) => {
+            *cycles = k;
+            why::DONE
+        }
+        Err(code) => refused(code),
+    }
+}
+
+/// The answer that `pace` allows, whether it is next to a jump, and the first time that the joints can take without a pace.
+#[total]
+pub fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], near: &mut bool) -> Result<(f64, f64, f64), u32>
+    where l >= 1, logic l
+    ensures group { (r : _) → result ≡ Ok r → specs.Group-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now out.new r.0 r.1 }
+    ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    if !pace.fair() {
+        return Err(why::INPUT);
+    }
+    let first = together(joints, out, near)?;
+    if (pace.cycle == 0.0) & (pace.least <= first) {
+        return Ok((first, 0.0, first));
+    }
+    let waits = [waiting::NONE; MOST];
+    let (time, k) = waiting::group(joints, &waits[..joints.len()], pace, 7000.0, out)?;
+    Ok((time, k, first))
+}
+
+/// The motions under limits raised by a hair, for joints of which some starts and some arrives in motion: when they arrive, and their cycles.
+#[inline(never)]
+#[total]
+fn raised<level l>(joints: &[Joint], pace: &Pace, until: f64, out: &mut [Move]) -> Option<(f64, f64)>
+    where l >= 1, logic l
+    ensures { (r : _) → result ≡ Some r → specs.Raised-on (specs.Group-on specs.table pace.now (specs.unwaited (length joints.now))) joints.now out.new r.0 r.1 }
+{
+    let n = joints.len();
+    if (n == 0) | (n > MOST) || !under_way(joints) {
+        return None;
+    }
+    let mut wide = [joints[0]; MOST];
+    if !widen(joints, &mut wide) {
+        return None;
+    }
+    let waits = [waiting::NONE; MOST];
+    match waiting::group(&wide[..n], &waits[..n], pace, until, out) {
+        Ok(r) => Some(r),
+        Err(_) => None,
+    }
+}
+
+/// The same without waits, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th or nothing was found.
+/// `tries`: 0, or 1 if raised limits could save enough, 2 if the answer is under them, 3 if it is and there was no other.
+#[total]
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64, tries: &mut u32) -> u32
+    where l >= 1, logic l
+    ensures answers {
+        result ≡ 0 → specs.Group-Answers-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now out.new cycles.new tries.new
+    }
+    ensures declines { result ≢ 0 → specs.Declines result }
+{
+    *tries = 0;
+    let mut near = false;
+    let (slow, k, first) = match on_pace(joints, pace, out, &mut near) {
+        Ok(found) => found,
+        Err(code) => {
+            if (code == why::LONG) | (code == why::CHECK) {
+                if let Some((_, k)) = raised(joints, pace, 7000.0, out) {
+                    *tries = 3;
+                    *cycles = k;
+                    return why::DONE;
+                }
+            }
+            return refused(code);
+        }
+    };
+    *cycles = k;
+    let until = sooner(slow);
+    let start = if near { 0.0 } else { hardly(first) };
+    if pace.from(start).0 > until {
+        return why::DONE;
+    }
+    *tries = 1;
+    let mut other = [out[0]; MOST];
+    if let Some((quick, k)) = raised(joints, pace, until, &mut other[..joints.len()]) {
+        if saves(slow, quick) {
+            *tries = 2;
+            *cycles = k;
+            copy(&other, out);
+        }
+    }
+    why::DONE
+}
+
+/// The reason of a refusal, which is never the word for an answer, nor one of the library's words 2 and 6, which deny that there is a motion.
+#[total]
+fn refused(code: u32) -> u32
+    ensures refused { specs.Declines result }
+{
+    if (code == why::DONE) | (code == 2) | (code == 6) { why::REFUSED } else { code }
+}
+
+#[total]
+fn copy(other: &[Move; MOST], out: &mut [Move])
+    requires { length out.old ≤ 16 }
+    ensures copied { out.new ≡ take (length out.old) other.now }
+{
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = other[i];
+        i += 1;
+    }
+}

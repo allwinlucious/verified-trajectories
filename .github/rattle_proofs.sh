@@ -13,12 +13,12 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${RATTLE_SOURCES:-build/rattle-src/rattle}" && pwd)
 
-# Each solver is a proved library and a text program over it (NAME_cli), brake too.
-solvers=(brake durations fixed_duration_general fixed_duration_state moving_axes_general multi_axis position position_jerk position_jerk_directional position_jerk_general queries recovery unlimited velocity velocity_state)
-# pairs is arithmetic on numbers held as the sum of two floats; ramps is shared by solvers; motion is the library over them, outside the start outside the limits over motion and recovery, controller the online loop over
-# motion and brake, joint_modes several joints over motion, joint_loop their online loop; shared_motion the motion of a joint in a group over motion, switches that motion for four joints side by side, over motion and shared_motion; group_motion all joints of a group over shared_motion and durations; ffi is the C
+# Each solver is a proved library and a text program over it (NAME_cli).
+solvers=(queries recovery)
+# pairs is arithmetic on numbers held as the sum of two floats; fast is the planner in floating point; ramps is exact arithmetic; motion is the library over them, outside the start outside the limits over motion and recovery, controller the online loop over
+# motion, joint_modes several joints over motion, joint_loop their online loop; shared_motion the motion of a joint in a group over motion, switches that motion for four joints side by side, over motion and shared_motion; group_motion all joints of a group over shared_motion and fast; ffi is the C
 # interface of the library and the loops. outside_joints is joint_modes with starts outside the limits, over that and outside.
-libraries=(pairs:pairs ramps:ramps motion:motion outside:outside outside_joints:outside_joints controller:controller joint_modes:joint_modes joint_loop:joint_loop shared_motion:shared_motion switches:switches group_motion:group_motion ffi:motion_ffi)
+libraries=(pairs:pairs fast:fast ramps:ramps motion:motion outside:outside outside_joints:outside_joints controller:controller joint_modes:joint_modes joint_loop:joint_loop shared_motion:shared_motion switches:switches group_motion:group_motion ffi:motion_ffi)
 expected=$(printf '%s\n' "${solvers[@]}" "${libraries[@]%%:*}" | LC_ALL=C sort)
 found=$(find rattle -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name 'bazel-*' -printf '%f\n' | LC_ALL=C sort)
 if [ "$found" != "$expected" ]; then
@@ -32,12 +32,10 @@ for crate in "${solvers[@]}"; do
   binaries+=("//$crate:${crate}_cli")
   libraries+=("$crate:$crate")
 done
-# A program that times this solver beside the general one.
-binaries+=("//position_jerk_directional:position_jerk_directional_timing")
 targets=("${binaries[@]}")
 for library in "${libraries[@]}"; do targets+=("//$library"); done
-# The shared library of include/motion.h and the two controller headers: a join of the proved crates, which checks no proof itself.
-shared=//ffi:motion_shared
+# The shared library of include/motion.h and the two controller headers: a join of proved crates, which checks no proof itself.
+shared=(//ffi:motion_shared)
 
 cd rattle
 bazel=(bazel --ignore_all_rc_files --host_jvm_args=-Xmx3g)
@@ -57,7 +55,7 @@ expected=$({
   printf '%s @@rattle+//bazel:rules.bzl%%_binary\n' "${binaries[@]}"
   printf '//%s @@rattle+//bazel:rules.bzl%%_library\n' "${libraries[@]}"
   printf '%s.tests @@rattle+//bazel:rules.bzl%%_library\n' "${targets[@]}"
-  printf '%s @@rattle+//bazel:rules.bzl%%_hosted_binary\n' "$shared"
+  printf '%s @@rattle+//bazel:rules.bzl%%_hosted_binary\n' "${shared[@]}"
 } | LC_ALL=C sort)
 diff -u <(echo "$expected") <(echo "$found")
 
@@ -82,7 +80,7 @@ if [ "${1:-}" = check ]; then
 fi
 
 # Building a library checks its theorem.
-"${bazel[@]}" build "${options[@]}" "${targets[@]}" "$shared"
+"${bazel[@]}" build "${options[@]}" "${targets[@]}" "${shared[@]}"
 
 for binary in "${binaries[@]}"; do
   path="bazel-bin/${binary#//}"

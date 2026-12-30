@@ -1,0 +1,236 @@
+#![dialect(Rust)]
+
+//! One joint with a jerk limit.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{minus, smaller};
+use pairs::pair::{above, subtract};
+
+use crate::level::{Row, Sums, View, view};
+use crate::gaps::first;
+use crate::near::{balanced, fastest, pulse, right_from, span, summed};
+use crate::one_answer::{closer, guess, length, words};
+use crate::one_check::{Limits, State, Stretch, accept, bounded, range, stretch, turned};
+use crate::plain::Joint;
+use crate::raise;
+use crate::rest::{rest, time};
+use crate::why;
+
+/// A motion in the reading in which its hold at the first peak comes first: read backwards in time if `back`.
+#[derive(Copy, Clone, Drop)]
+pub struct Plan {
+    pub down: bool,
+    pub back: bool,
+    pub row: Row,
+    /// How long it lasts, in seconds.
+    pub time: f64,
+    /// The target is next to a jump of the least time.
+    pub near: bool,
+    pub jerk: f64,
+}
+
+/// The plan of these words in the reading `v`. The time that the row is made for may be a rounding above the longest one.
+#[inline(always)]
+#[total]
+pub fn done<level l>(s: &Sums, v: &View, time: Pair, row: &Row, near: bool) -> Plan
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Within 300 time }
+    ensures done { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now → specs.Done q v.now row.now result }
+{
+    Plan { down: v.down, back: v.back, row: *row, time: smaller(span(s, v, time) / s.jerk, 7000.0), near, jerk: s.jerk }
+}
+
+/// The plan of a motion in the reading `from`, if that answers. `at` is the stretch of the request in the reading `seen`.
+#[inline(always)]
+#[total]
+fn answer<level l>(s: &Sums, from: &View, found: &Row, seen: &View, at: &Stretch, close: bool) -> Option<Plan>
+    where l >= 1, logic l
+    requires {
+        specs.Held s.now
+        × ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now)
+    }
+    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
+{
+    let v = view(s, from.down);
+    let row = turned(v.back != from.back, found);
+    if !bounded(&row) {
+        return None;
+    }
+    let time = summed(&row);
+    if right_from(s, &v, time, &row, seen, at, close) { Some(done(s, &v, time, &row, at.near)) } else { None }
+}
+
+/// The first of these motions that answers, one in each direction.
+#[inline(always)]
+#[total]
+fn either<level l>(s: &Sums, seen: &View, at: &Stretch, rows: Option<[Row; 2]>) -> Option<Plan>
+    where l >= 1, logic l
+    requires {
+        specs.Held s.now
+        × ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now)
+    }
+    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
+{
+    let [up, low] = rows?;
+    let v = view(s, false);
+    let row = turned(v.back, &up);
+    if let Some(p) = answer(s, &v, &row, seen, at, true) {
+        return Some(p);
+    }
+    let v = view(s, true);
+    let row = turned(v.back, &low);
+    answer(s, &v, &row, seen, at, true)
+}
+
+/// The peak in this direction that is over at once.
+#[inline(always)]
+#[total]
+fn short(s: &Sums, down: bool) -> Row {
+    let v = view(s, down);
+    turned(v.back, &pulse(s, &v))
+}
+
+/// Whether this is a way from rest to rest that the formula has the motion for.
+#[inline(always)]
+#[total]
+fn plainly(start: &State, target: &State, limits: &Limits) -> bool
+    ensures asked { result ≡ true → specs.Rest-asked start.now target.now limits.now }
+    ensures others { result ≡ false → specs.Rest-asked start.now target.now limits.now → ⊥ }
+{
+    // 2^996, so that the way is a number.
+    let placed = (start.p.abs() <= 6.696928794914171e299) & (target.p.abs() <= 6.696928794914171e299);
+    let still = (start.v == 0.0) & (start.a == 0.0) & (target.v == 0.0) & (target.a == 0.0);
+    let limited = range(limits.v_max) & range(limits.a_max) & range(limits.j_max) & (limits.v_min == 0.0) & (limits.a_min == 0.0);
+    placed & still & limited
+}
+
+/// From rest to rest, by the formula. None if the motion takes more than the longest time, or nearly that.
+#[inline(always)]
+#[total]
+pub fn formula<level l>(start: &State, target: &State, limits: &Limits) -> Option<Plan>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Some p → specs.Planned start.now target.now limits.now p }
+    ensures late { result ≡ None → specs.Rest-late start.now target.now limits.now }
+{
+    if !plainly(start, target, limits) {
+        return None;
+    }
+    let d = minus(target.p, start.p);
+    // 2^43: no motion of the longest time goes as far.
+    if !((d != 0.0) & (d.abs() <= 8796093022208.0)) {
+        return None;
+    }
+    let row = rest(d, limits.v_max, limits.a_max, limits.j_max);
+    let time = time(&row, limits.j_max)?;
+    Some(Plan { down: d < 0.0, back: false, row, time, near: false, jerk: limits.j_max })
+}
+
+/// The motion of one joint. `near::check` says yes to it.
+#[inline(always)]
+#[total]
+pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Ok p → specs.Planned start.now target.now limits.now p }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    if let Some(p) = formula(start, target, limits) {
+        return Ok(p);
+    }
+    let s = accept(start, target, limits, false)?;
+    let (v, at) = stretch(&s, false);
+    let quick = fastest(&s, v, &at);
+    if let Some(x) = &quick {
+        if let Some(p) = answer(&s, &x.v, &x.row, &v, &at, false) {
+            return Ok(p);
+        }
+    }
+    let root = closer(&s, &v, &guess(&v, s.speed.high, &at));
+    let long = length(&v, s.speed.high, &root);
+    let whole = long - (v.b - v.f);
+    let refused = Err(if whole > 7000.0000000001 * s.jerk { why::REFUSED } else if whole > 6999.9999999999 * s.jerk { why::LONG } else { why::CHECK });
+    if let Some(x) = &quick {
+        // A motion that ends beside the target may last a hair less, but one to the target is too long. If that takes much longer, the
+        // target may be next to a jump of the least time.
+        if (whole <= 7000.0000000001 * s.jerk)
+            && bounded(&x.row)
+            && above(subtract(subtract(summed(&x.row), two_sum(v.b, -v.f)), two_prod(7000.0, s.jerk)), 0.0)
+        {
+            return refused;
+        }
+    } else if (at.why == 0) & (at.ends == 0) {
+        // Where a hold just begins, the root is on the edge of its formula and has no certain neighbours: it is taken as it is.
+        let row = words(&v, s.speed.high, &root, Pair { high: long, low: 0.0 });
+        if let Some(p) = answer(&s, &v, &row, &v, &at, false) {
+            return Ok(p);
+        }
+    }
+    // It may only just get there, so first nearly all counts that the check allows. A motion that is over at once gets a peak that is as good
+    // as exact, and then counts what surely passes the check.
+    if let Some(p) = either(&s, &v, &at, first(&s, 0.9)) {
+        return Ok(p);
+    }
+    if let Some(p) = either(&s, &v, &at, Some([short(&s, false), short(&s, true)])) {
+        return Ok(p);
+    }
+    if let Some(p) = either(&s, &v, &at, first(&s, 0.84)) {
+        return Ok(p);
+    }
+    for down in [false, true] {
+        let w = view(&s, down);
+        for row in balanced(&s, &w, false) {
+            if let Some(row) = row && let Some(p) = answer(&s, &w, &row, &v, &at, true) {
+                return Ok(p);
+            }
+        }
+    }
+    refused
+}
+
+/// The motion under limits raised by a hair, where none was found under those given and the joint starts and arrives in motion.
+#[inline(never)]
+#[total]
+fn only_raised<level l>(start: &State, target: &State, limits: &Limits) -> Option<Plan>
+    where l >= 1, logic l
+    ensures { (p : _) → result ≡ Some p → specs.Planned-late start.now target.now limits.now p }
+{
+    let joint = Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits };
+    if !raise::moves(&joint, start) || !raise::moves(&joint, target) {
+        return None;
+    }
+    let wide = raise::raised(&joint)?;
+    match plan(start, target, &wide.limits) {
+        Ok(p) => Some(p),
+        Err(_) => None,
+    }
+}
+
+/// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th or nothing was found.
+/// `tries`: 0, 1 if the raised limits were tried, 3 if the answer is under them and there was no other.
+#[total]
+pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Ok p → specs.Planned-after start.now target.now limits.now tries.new p }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    *tries = 0;
+    let q = match plan(start, target, limits) {
+        Ok(q) => q,
+        Err(code) => {
+            if (code != why::START) & (code != why::INPUT) {
+                if let Some(q) = only_raised(start, target, limits) {
+                    *tries = 3;
+                    return Ok(q);
+                }
+            }
+            return Err(code);
+        }
+    };
+    let joint = Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits };
+    if !q.near || !raise::moves(&joint, start) || !raise::moves(&joint, target) {
+        return Ok(q);
+    }
+    *tries = 1;
+    let Some(wide) = raise::raised(&joint) else { return Ok(q) };
+    let Ok(r) = plan(start, target, &wide.limits) else { return Ok(q) };
+    Ok(if raise::saves(q.time, r.time) { r } else { q })
+}

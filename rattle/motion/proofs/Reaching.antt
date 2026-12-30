@@ -1,0 +1,416 @@
+-- What the program computes of how far a motion reaches, and which numbers stand in for missing limits.
+from RattleGenerated.Prelude use ThisTarget
+mod Reaching ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from RattleFloats.Ieee use Float, binary64, canonicalize, eq, fin, inf, le, lt, nan, of_bits, rounded, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.Compare use eq_iff, le_iff
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.Exact use val_units, zero_or_step
+from RattleFloats.Proofs.FloatOps use lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, IsFinite, step, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use added, both, divided, doubled, eta, multiplied, plain, product, Rounds, sizes, triangle, u
+from Rattle.fast.specs.Lemmas.Roots use root_of, Rough
+from Rattle.motion.crate.needs use
+    checked-reach-returns-goal, checked-climb-returns-goal, checked-instead-returns-goal, checked-does-returns-goal, checked-loose-returns-goal,
+    checked-turning-returns-goal
+from Rattle.motion.specs.Lemmas.Formed use good-finite
+from Rattle.motion.crate.proofs.Wider use from-T, is-true, larger, quotient-most, size-of, two-good, two-is
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs.Seen use Allowed, Climbs, Does, Modest, most-in, Ordinary, Reaches, Tight, Top-squared, Turning-up, Under, Up-to
+from Rattle.pairs.specs use part, power, size
+from native.Rat use mul_nonneg, mul-inv, stable, total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use cond, false≢true, true≢false
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- A float that is not below 0 by more than a rounding is not below 0.
+from-zero : (r : Float) → Good r → neg eta ≤ val r → 𝟘 ≤ val r
+from-zero r (R, fits) low = elim (zero_or_step binary64 0 _ (val_units binary64 r fits R)) [
+    | inl is ↦ lin is (reify atom) unfold follows in tt
+    | inr far ↦ elim (≤_dec 𝟘 (val r)) [
+      | inl it ↦ it
+      | inr down ↦ absurd (nothing (lin (far & step0 & low & O.abs_of_nonpos ℚ_algebra (val r) (total _ _ down)) (reify atom) unfold follows in tt))
+    ]
+  ]
+  where
+    step0 : part 1074 ≤ step binary64 0
+    step0 = lin tt (reify atom) unfold follows in tt
+    nothing : part 1074 ≤ eta → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+
+-- The bounds of a rounded number from 0 on.
+pub near-up : (r : Float) (q : ℚ) → 𝟘 ≤ q → Rounds r q → (𝟘 ≤ val r) × (val r ≤ q + u * q + eta) × (q ≤ val r + u * q + eta)
+near-up r q q0 (R, near) =
+    let (hi, lo, _) = sizes (val r - q) in
+    let is = plain q q0 in
+    (from-zero r R (lin (near & lo & is & q0) (reify atom) unfold follows in tt),
+     lin (near & hi & is) (reify atom) unfold follows in tt, lin (near & lo & is) (reify atom) unfold follows in tt)
+
+HALF : Float
+HALF = of_bits binary64 4602678819172646912
+
+half-good : Good HALF
+unfolding HALF F.fits
+half-good = (tt, tt)
+
+half-is : val HALF ≡ 1 // 2
+unfolding HALF
+half-is = unfold val computes in refl
+
+pub checked-reach-returns {𝓁} : checked-reach-returns-goal {𝓁}
+unfolding HALF
+checked-reach-returns k X Y M T' = 
+    let a = k.args in
+    let (A, a-is) = size-of a.x k.abs.result X.0 k.abs.ensures.value in
+    let (B, b-is) = size-of a.y k.abs-2.result Y.0 k.abs-2.ensures.value in
+    let a0 : 𝟘 ≤ val k.abs.result = lin (a-is & (sizes (val a.x)).2) (reify atom) unfold follows in tt in
+    let b0 : 𝟘 ≤ val k.abs-2.result = lin (b-is & (sizes (val a.y)).2) (reify atom) unfold follows in tt in
+    let s0 : 𝟘 ≤ val k.abs.result + val k.abs-2.result = lin (a0 & b0) (reify atom) unfold follows in tt in
+    let s-near = added _ _ (A, k.abs.range.0) (B, k.abs-2.range.0) k.add.result k.add.ensures.value
+          (lin (plain _ s0 & a-is & b-is & X.1 & Y.1) (reify atom) unfold follows in tt) in
+    let (s1, s-hi, s-lo) = near-up _ _ s0 s-near in
+    let p0 : 𝟘 ≤ val a.most * val a.t = mul_nonneg _ _ M.1 T'.1 in
+    let p-most : val a.most * val a.t ≤ power 200 = lin (M.2 ✕ T'.1 & T'.2) (reify atom) unfold follows in tt in
+    let p-near = multiplied _ _ (M.0, k.ranges.most.0) (T'.0, k.ranges.t.0) k.mul.result k.mul.ensures.value
+          (lin (plain _ p0 & p-most) (reify atom) unfold follows in tt) in
+    let (p1, p-hi, p-lo) = near-up _ _ p0 p-near in
+    let t0 : 𝟘 ≤ val k.add.result + val k.mul.result = lin (s1 & p1) (reify atom) unfold follows in tt in
+    let t-near = added _ _ s-near.0 p-near.0 k.add-2.result k.add-2.ensures.value
+          (lin (plain _ t0 & s-hi & p-hi & p-most & a-is & b-is & X.1 & Y.1) (reify atom) unfold follows in tt) in
+    let (t1, t-hi, t-lo) = near-up _ _ t0 t-near in
+    let h-is : val HALF * val k.add-2.result ≡ (1 // 2) * val k.add-2.result = ap (λ q. q * val k.add-2.result) half-is in
+    let h0 : 𝟘 ≤ val HALF * val k.add-2.result = lin (h-is & t1) (reify atom) unfold follows in tt in
+    let h-near = multiplied _ _ half-good t-near.0 k.mul-2.result k.mul-2.ensures.value
+          (lin (plain _ h0 & h-is & t-hi & s-hi & p-hi & p-most & a-is & b-is & X.1 & Y.1) (reify atom) unfold follows in tt) in
+    let (h1, h-hi, h-lo) = near-up _ _ h0 h-near in
+    (h-near.0.0, h1,
+     lin (h-lo & h-is & t-lo & s-lo & p-lo & a-is & b-is & a0 & b0 & p0 & s1 & p1 & t1 & h1) (reify atom) unfold follows in tt,
+     lin (h-hi & h-is & t-hi & s-hi & p-hi & a-is & b-is & a0 & b0 & p0 & s1 & p1 & t1 & h1) (reify atom) unfold follows in tt)
+
+ROOM : Float
+ROOM = of_bits binary64 4607182423303617035
+
+room-good : Good ROOM
+unfolding ROOM F.fits
+room-good = (tt, tt)
+
+room-is : (1000000999 // 1000000000 ≤ val ROOM) × (val ROOM ≤ 1000001001 // 1000000000)
+unfolding ROOM
+room-is = (unfold val computes in tt, unfold val computes in tt)
+
+-- The smaller one of two numbers.
+pub lesser : (x y r : Float) → r ≡ cond (lt x y) x y → IsFinite x → IsFinite y → IsFinite r × (val r ≤ val x) × (val r ≤ val y) × ((r ≡ x) ⊎ (r ≡ y))
+lesser x y r is X Y = of (lt x y) refl
+  where
+    of : (b : Bool) → lt x y ≡ b → IsFinite r × (val r ≤ val x) × (val r ≤ val y) × ((r ≡ x) ⊎ (r ≡ y))
+    of true h =
+        let same : r ≡ x = is ∙ ap (λ b. cond b x y) h in
+        let less = total _ _ ((lt_iff x y X Y).0 (is-true h)) in
+        (subst IsFinite (sym same) X, lin (ap val same) (reify atom) unfold follows in tt, lin (ap val same & less) (reify atom) unfold follows in tt, inl same)
+    of false h =
+        let same : r ≡ y = is ∙ ap (λ b. cond b x y) h in
+        let more : val y ≤ val x = stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff x y X Y).1 no'))) in
+        (subst IsFinite (sym same) Y, lin (ap val same & more) (reify atom) unfold follows in tt, lin (ap val same) (reify atom) unfold follows in tt, inr same)
+
+pub not-inf : (x : Float) → T (F.fits binary64 x) → Limit x → to_bits x ≡ infinity → ⊥
+not-inf x fits X is = let ends = good-finite x X.0 fits in omega only (ends, is)
+
+pub square-nonneg : (x : ℚ) → 𝟘 ≤ x * x
+square-nonneg x = elim (≤_dec 𝟘 x) [
+    | inl up ↦ mul_nonneg _ _ up up
+    | inr down ↦ let n : 𝟘 ≤ neg x = lin (total _ _ down) (reify atom) unfold follows in tt in lin (mul_nonneg _ _ n n) (reify atom) unfold follows in tt
+  ]
+
+square-of : (x : ℚ) → x * x ≡ abs x * abs x
+square-of x = sym (plain (x * x) (square-nonneg x)) ∙ product x x
+
+pub checked-climb-returns {𝓁} : checked-climb-returns-goal {𝓁}
+unfolding ROOM
+checked-climb-returns k X Y J V T' =
+    let a = k.args in
+    let j0 : 𝟘 ≤ val a.j = lin J.1 (reify atom) unfold follows in tt in
+    let Mj : Modest a.j = (J.0, j0, lin (total _ _ J.2) (reify atom) unfold follows in tt) in
+    let (R, r0, up, down) = k.reach-far.ensures.value X Y Mj T' in
+    elim k.if-missing.branch [
+      | inl w ↦ subst (λ r. Climbs a.x a.y a.j a.v a.t r) (sym w.value-is)
+          (R, r0, inl up, down, λ L. absurd (not-inf a.v k.ranges.v.0 L (k.missing.ensures.value w.if-missing.is)))
+      | inr w ↦ subst (λ r. Climbs a.x a.y a.j a.v a.t r) (sym w.value-is) (elim V [
+        | inr is ↦ absurd (k.missing.ensures.back w.if-missing.is (ap to_bits is))
+        | inl L ↦
+          let v0 : 𝟘 ≤ val a.v = lin L.1 (reify atom) unfold follows in tt in
+          let (m1, m1-is) = doubled _ a.j w.mul.result two-good (J.0, k.ranges.j.0) two-is
+                (lin (plain (val a.j) j0 & total _ _ J.2) (reify atom) unfold follows in tt) w.mul.ensures.value in
+          let q0 : 𝟘 ≤ val w.mul.result * val a.v = mul_nonneg _ _ (lin (m1-is & j0) (reify atom) unfold follows in tt) v0 in
+          let q-is : val w.mul.result * val a.v ≡ nat 2 * (val a.j * val a.v) = lin (multiple (val a.v) m1-is) (reify atom) unfold follows in tt in
+          let q-most : val w.mul.result * val a.v ≤ power 61 =
+                lin (q-is & (total _ _ J.2) ✕ v0 & total _ _ L.2) (reify atom) unfold follows in tt in
+          let q-low : part 45 ≤ val w.mul.result * val a.v = lin (q-is & J.1 ✕ L.1 & J.1 & L.1) (reify atom) unfold follows in tt in
+          let q-near = multiplied _ _ m1 (L.0, k.ranges.v.0) w.mul-else-missing.result w.mul-else-missing.ensures.value
+                (lin (plain _ q0 & q-most) (reify atom) unfold follows in tt) in
+          let (q1, q-hi, q-lo) = near-up _ _ q0 q-near in
+          let x0 = square-nonneg (val a.x) in
+          let x-most : val a.x * val a.x ≤ power 90 = lin (square-of (val a.x) & X.1 ✕ (sizes (val a.x)).2 & X.1) (reify atom) unfold follows in tt in
+          let x-near = multiplied _ _ (X.0, k.ranges.x.0) (X.0, k.ranges.x.0) w.mul-else-missing-2.result w.mul-else-missing-2.ensures.value
+                (lin (plain _ x0 & x-most) (reify atom) unfold follows in tt) in
+          let (x1, x-hi, x-lo) = near-up _ _ x0 x-near in
+          let y0 = square-nonneg (val a.y) in
+          let y-most : val a.y * val a.y ≤ power 90 = lin (square-of (val a.y) & Y.1 ✕ (sizes (val a.y)).2 & Y.1) (reify atom) unfold follows in tt in
+          let y-near = multiplied _ _ (Y.0, k.ranges.y.0) (Y.0, k.ranges.y.0) w.mul-else-missing-3.result w.mul-else-missing-3.ensures.value
+                (lin (plain _ y0 & y-most) (reify atom) unfold follows in tt) in
+          let (y1, y-hi, y-lo) = near-up _ _ y0 y-near in
+          let s0 : 𝟘 ≤ val w.mul-else-missing.result + val w.mul-else-missing-2.result = lin (q1 & x1) (reify atom) unfold follows in tt in
+          let s-near = added _ _ q-near.0 x-near.0 w.add.result w.add.ensures.value
+                (lin (plain _ s0 & q-hi & q-most & x-hi & x-most) (reify atom) unfold follows in tt) in
+          let (s1, s-hi, s-lo) = near-up _ _ s0 s-near in
+          let t0 : 𝟘 ≤ val w.add.result + val w.mul-else-missing-3.result = lin (s1 & y1) (reify atom) unfold follows in tt in
+          let t-near = added _ _ s-near.0 y-near.0 w.add-else-missing.result w.add-else-missing.ensures.value
+                (lin (plain _ t0 & s-hi & q-hi & q-most & x-hi & x-most & y-hi & y-most) (reify atom) unfold follows in tt) in
+          let (t1, t-hi, t-lo) = near-up _ _ t0 t-near in
+          let top = Top-squared (val a.x) (val a.y) (val a.j) (val a.v) in
+          let z = val w.add-else-missing.result in
+          let z-hi : z ≤ (nat 1 + part 48) * top = lin (t-hi & s-hi & q-hi & x-hi & y-hi & q-is & x0 & y0 & q-low) (reify atom) unfold follows in tt in
+          let z-lo : top ≤ (nat 1 + part 48) * z = lin (t-lo & s-lo & q-lo & x-lo & y-lo & q-is & x0 & y0 & q-low & s-hi & t-hi & q-hi & x-hi & y-hi) (reify atom) unfold follows in tt in
+          let z-most : z ≤ power 100 = lin (t-hi & s-hi & q-hi & q-most & x-hi & x-most & y-hi & y-most) (reify atom) unfold follows in tt in
+          let zp : 𝟘 < z = lin (z-lo & q-low & q-is & x0 & y0) (reify atom) unfold follows in tt in
+          let (S', rough) = root_of _ w.sqrt.result t-near.0 zp (lin (plain z t1 & z-most) (reify atom) unfold follows in tt) w.sqrt.ensures.value in
+          let s = val w.sqrt.result in
+          let s-low = rough.least in
+          let s1' : 𝟘 ≤ s = lin (s-low) (reify atom) unfold follows in tt in
+          let s-most : s ≤ power 102 = lin (square-nonneg (s - nat 1) & rough.below & z-most) (reify atom) unfold follows in tt in
+          let m0 : 𝟘 ≤ s * val ROOM = mul_nonneg _ _ s1' (lin room-is.0 (reify atom) unfold follows in tt) in
+          let m-hi : s * val ROOM ≤ (1000001001 // 1000000000) * s = lin (room-is.1 ✕ s1') (reify atom) unfold follows in tt in
+          let m-lo : (1000000999 // 1000000000) * s ≤ s * val ROOM = lin (room-is.0 ✕ s1') (reify atom) unfold follows in tt in
+          let m-near = multiplied _ _ S' room-good w.mul-else-missing-4.result w.mul-else-missing-4.ensures.value
+                (lin (plain _ m0 & m-hi & s-most) (reify atom) unfold follows in tt) in
+          let (g0, g-hi, g-lo) = near-up _ _ m0 m-near in
+          let g = val w.mul-else-missing-4.result in
+          let low : (1000000998 // 1000000000) * s ≤ g = lin (g-lo & m-lo & m-hi & s-low) (reify atom) unfold follows in tt in
+          let high : g ≤ (1000001002 // 1000000000) * s = lin (g-hi & m-hi & s-low) (reify atom) unfold follows in tt in
+          let near-by = sizes (s * s - z) in
+          let square-lo : top ≤ g * g = lin (low ✕ g0 & low ✕ s1' & near-by.1 & rough.near & z-lo & z-hi & t1) (reify atom) unfold follows in tt in
+          let square-hi : g * g ≤ (1000003 // 1000000) * top = lin (high ✕ g0 & high ✕ s1' & near-by.0 & rough.near & z-lo & z-hi & t1) (reify atom) unfold follows in tt in
+          let (F', r-far, r-g, which) = lesser _ _ _ w.least.ensures.value R m-near.0.0 in
+          let r = val w.least.result in
+          let r-pos : 𝟘 ≤ r = elim which [
+              | inl is ↦ lin (ap val is & r0) (reify atom) unfold follows in tt
+              | inr is ↦ lin (ap val is & g0) (reify atom) unfold follows in tt
+            ] in
+          (F', r-pos,
+           elim which [
+             | inl is ↦ inl (subst (λ q. Up-to (most-in (val a.x) (val a.y) (val a.j) (val a.t)) q) (sym (ap val is)) up)
+             | inr is ↦ inr (L, subst (λ q. top ≤ q * q) (sym (ap val is)) square-lo)
+           ],
+           lin (r-far & down) (reify atom) unfold follows in tt,
+           λ _. lin (r-g ✕ r-pos & r-g ✕ g0 & square-hi) (reify atom) unfold follows in tt)
+      ])
+    ]
+
+LOW : Float
+LOW = of_bits binary64 4517329193108106637
+
+HIGH : Float
+HIGH = of_bits binary64 4741671816366391295
+
+low-limit : Limit LOW
+unfolding LOW computes
+low-limit = (tt, unfold val computes in tt, unfold val computes in (λ h. h))
+
+high-limit : Limit HIGH
+unfolding HIGH
+high-limit = (tt, unfold val computes in tt, unfold val computes in (λ h. h))
+
+between : (x : Float) → lt x LOW ≡ false → lt x HIGH ≡ true → Limit x
+unfolding LOW HIGH
+between (fin s m e) over under =
+    let x = fin s m e in
+    let lo : val LOW ≤ val x = stable _ _ (λ no'. false≢true (sym over ∙ from-T _ ((lt_iff x LOW tt tt).1 no'))) in
+    let hi = (lt_iff x HIGH tt tt).0 (is-true under) in
+    (tt, lin (lo & low-limit.1) (reify atom) unfold follows in tt, lin (hi & total _ _ high-limit.2) (reify atom) unfold follows in tt)
+between (inf true) over under = absurd (true≢false over)
+between (inf false) over under = absurd (false≢true under)
+between (nan _ _ _) over under = absurd (false≢true under)
+
+pub checked-instead-returns {𝓁} : checked-instead-returns-goal {𝓁}
+unfolding LOW HIGH
+checked-instead-returns k X = of (lt k.args.x k.least.result) refl X
+  where
+    inner : Limit k.least.result
+    inner = subst Limit (sym k.least.ensures.value) (elim k.if-own-lt.branch [
+        | inl w ↦ pick (lt k.if-own-lt.value HIGH) (λ _. subst Limit (sym w.value-is) low-limit)
+        | inr w ↦ pick' (lt k.if-own-lt.value HIGH) refl (λ h. subst Limit (sym w.value-is) (between _ w.if-own-lt.is (subst (λ y. lt y HIGH ≡ true) w.value-is h)))
+      ])
+      where
+        pick : (b : Bool) → (b ≡ true → Limit k.if-own-lt.value) → Limit (cond b k.if-own-lt.value HIGH)
+        pick true f = f refl
+        pick false f = high-limit
+        pick' : (b : Bool) → lt k.if-own-lt.value HIGH ≡ b → (lt k.if-own-lt.value HIGH ≡ true → Limit k.if-own-lt.value) → Limit (cond b k.if-own-lt.value HIGH)
+        pick' true h f = f h
+        pick' false h f = high-limit
+    of : (b : Bool) → lt k.args.x k.least.result ≡ b → Allowed k.args.x → Limit k.least-2.result × Under k.args.x k.least-2.result
+    of true h (inl L) =
+        let same : k.least-2.result ≡ k.args.x = k.least-2.ensures.value ∙ ap (λ b. cond b k.args.x k.least.result) h in
+        (subst Limit (sym same) L, inr (L.0, lin (ap val same) (reify atom) unfold follows in tt))
+    of true h (inr e) = absurd (below-none k.least.result (subst (λ x. lt x k.least.result ≡ true) e h))
+      where
+        below-none : (y : Float) → lt (inf false) y ≡ true → ⊥
+        below-none (fin _ _ _) h = false≢true h
+        below-none (inf true) h = false≢true h
+        below-none (inf false) h = false≢true h
+        below-none (nan _ _ _) h = false≢true h
+    of false h allowed =
+        let same : k.least-2.result ≡ k.least.result = k.least-2.ensures.value ∙ ap (λ b. cond b k.args.x k.least.result) h in
+        (subst Limit (sym same) inner, elim allowed [
+          | inr e ↦ inl e
+          | inl L ↦ inr (L.0, lin (ap val same & stable (val k.least.result) (val k.args.x) (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff _ _ L.0 inner.0).1 no')))) (reify atom) unfold follows in tt)
+        ])
+
+SURE : Float
+SURE = of_bits binary64 4607182418804521008
+
+sure-good : Good SURE
+unfolding SURE F.fits
+sure-good = (tt, tt)
+
+sure-is : nat 1 + 1 // 1000000001 ≤ val SURE
+unfolding SURE
+sure-is = unfold val computes in tt
+
+sure-most : val SURE ≤ nat 2
+unfolding SURE
+sure-most = unfold val computes in tt
+
+-- A number that is equal to a finite one is finite.
+equal-finite : (x y : Float) → IsFinite y → eq y x ≡ true → IsFinite x
+equal-finite (fin _ _ _) _ _ _ = tt
+equal-finite (inf _) (fin _ _ _) _ h = absurd (false≢true h)
+equal-finite (nan _ _ _) (fin _ _ _) _ h = absurd (false≢true h)
+equal-finite _ (nan _ _ _) none' _ = elim none' [ ]
+equal-finite _ (inf _) none' _ = elim none' [ ]
+
+pub checked-does-returns {𝓁} : checked-does-returns-goal {𝓁}
+unfolding SURE
+checked-does-returns k yes' Y N = elim k.after-if-y-x.branch [
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ yes'))
+    | inl w ↦ elim w.after-if-y-x-2.branch [
+      | inl e ↦ let X = equal-finite _ _ Y e.if-y-x.is in inl (X, (eq_iff _ _ Y X).0 (is-true e.if-y-x.is))
+      | inr e ↦
+        let n = val k.args.need in
+        let m0 : 𝟘 ≤ n * val SURE = mul_nonneg _ _ N.1 (lin sure-is (reify atom) unfold follows in tt) in
+        let near = multiplied _ _ (N.0, k.ranges.need.0) sure-good e.mul.result e.mul.ensures.value
+              (lin (plain _ m0 & sure-most ✕ N.1 & N.2) (reify atom) unfold follows in tt) in
+        let (_, _, lo) = near-up _ _ m0 near in
+        let less = (le_iff _ _ near.0.0 Y).0 (is-true e.if-mul-y.is) in
+        inr (lin (less & lo & sure-is ✕ N.1 & sure-most ✕ N.1 & N.1) (reify atom) unfold follows in tt)
+    ]
+  ]
+
+pub checked-loose-returns {𝓁} : checked-loose-returns-goal {𝓁}
+unfolding ROOM
+checked-loose-returns k no' x-is Y R = elim k.after-if-missing.branch [
+    | inl w ↦ absurd (false≢true (sym no' ∙ w.value-is))
+    | inr w ↦ elim w.not-then-missing.branch [
+      | inl e ↦ absurd (k.missing.ensures.back e.if-missing.is (ap to_bits x-is))
+      | inr e ↦
+        let n = val k.args.far in
+        let m0 : 𝟘 ≤ n * val ROOM = mul_nonneg _ _ R.1 (lin room-is.0 (reify atom) unfold follows in tt) in
+        let most : (m : Float) → canonicalize m ≡ F.mul binary64 (rounded binary64 k.args.far) (rounded binary64 ROOM) → IsFinite m × (val m ≤ (10000011 // 10000000) * n + 1 // (2 ^ 900)) =
+              λ m is.
+                let near = multiplied _ _ (R.0, k.ranges.far.0) room-good m is (lin (plain _ m0 & room-is.1 ✕ R.1 & R.2) (reify atom) unfold follows in tt) in
+                (near.0.0, lin ((near-up _ _ m0 near).1 & room-is.1 ✕ R.1 & R.1) (reify atom) unfold follows in tt) in
+        let low = not-lt e.least.result k.args.y e.if-y-least.is in
+        elim e.if-mul-lt.branch [
+          | inl g ↦
+            let G : IsFinite e.if-mul-lt.value = subst IsFinite (sym g.value-is) tt in
+            let (F', less, _, _) = lesser _ _ _ e.least.ensures.value G tt in
+            inl (lin (low F' Y & less & ap val g.value-is & millionth) (reify atom) unfold follows in tt)
+          | inr g ↦
+            let (G', most') = most g.mul-else-mul-lt.result g.mul-else-mul-lt.ensures.value in
+            let G : IsFinite e.if-mul-lt.value = subst IsFinite (sym g.value-is) G' in
+            let (F', less, _, _) = lesser _ _ _ e.least.ensures.value G tt in
+            inr (lin (low F' Y & less & ap val g.value-is & most') (reify atom) unfold follows in tt)
+        ]
+    ]
+  ]
+  where
+    millionth : val (of_bits binary64 4517329193108106637) ≤ 1 // 1000000
+    millionth = unfold val computes in tt
+    not-lt : (x y : Float) → lt x y ≡ false → IsFinite x → IsFinite y → val y ≤ val x
+    not-lt x y h X Y' = stable _ _ (λ no''. false≢true (sym h ∙ from-T _ ((lt_iff _ _ X Y').1 no'')))
+
+-- The larger one of two numbers.
+pub greater : (x y r : Float) → r ≡ cond (lt x y) y x → (r ≡ x) ⊎ (r ≡ y)
+greater x y r is = of (lt x y) refl
+  where
+    of : (b : Bool) → lt x y ≡ b → (r ≡ x) ⊎ (r ≡ y)
+    of true h = inr (is ∙ ap (λ b. cond b y x) h)
+    of false h = inl (is ∙ ap (λ b. cond b y x) h)
+
+pub chosen : (x y ax ay r : Float) → Ordinary x → Ordinary y → ax ≡ with_sign false x → ay ≡ with_sign false y → r ≡ cond (lt ax ay) ay ax
+    → (s : ℚ) × ((s ≡ size (val x)) ⊎ (s ≡ size (val y))) × IsFinite r × (val r ≡ s) × (s ≤ nat (2 ^ 31))
+chosen x y ax ay r X Y x-is y-is r-is =
+    let (Ax, ax-is) = size-of x ax X.0 x-is in
+    let (Ay, ay-is) = size-of y ay Y.0 y-is in
+    elim (greater ax ay r r-is) [
+      | inl e ↦ (size (val x), inl refl, subst IsFinite (sym e) Ax, ap val e ∙ ax-is, X.1)
+      | inr e ↦ (size (val y), inr refl, subst IsFinite (sym e) Ay, ap val e ∙ ay-is, Y.1)
+    ]
+
+nothing : part 19 ≤ 𝟘 → ⊥
+nothing h = lin h (reify atom) unfold follows in tt
+
+-- A quotient of a number from 0 on is from 0 on.
+negative : (d v : ℚ) → part 19 ≤ d → 𝟘 ≤ d * v → ¬ (𝟘 ≤ v) → ⊥
+negative d v low on no' =
+    let n : 𝟘 ≤ neg v = lin (total _ _ no') (reify atom) unfold follows in tt in
+    let small : neg v ≤ 𝟘 = lin (low ✕ n & on & n) (reify atom) unfold follows in tt in
+    no' (lin small (reify atom) unfold follows in tt)
+
+pub checked-turning-returns {𝓁} : checked-turning-returns-goal {𝓁}
+checked-turning-returns k U B W F' J =
+  let a = k.args in
+  elim k.if-missing.branch [
+    | inl w ↦ absurd (not-inf k.args.j k.ranges.j.0 J (k.missing.ensures.value w.if-missing.is))
+    | inr w ↦ subst (λ r. Turning-up a.start.now.v a.target.now.v a.start.now.a a.target.now.a a.j r) (sym w.value-is)
+        (let (s, s-which, S', s-is, s-most) = chosen _ _ _ _ _ U W k.abs.ensures.value k.abs-2.ensures.value k.most-speed.ensures.value in
+         let (g, g-which, G, g-is, g-most) = chosen _ _ _ _ _ B F' k.abs-3.ensures.value k.abs-4.ensures.value k.most-bend.ensures.value in
+         let s0 : 𝟘 ≤ s = elim s-which [ | inl e ↦ lin (e & (sizes (val a.start.now.v)).2) (reify atom) unfold follows in tt | inr e ↦ lin (e & (sizes (val a.target.now.v)).2) (reify atom) unfold follows in tt ] in
+         let g0 : 𝟘 ≤ g = elim g-which [ | inl e ↦ lin (e & (sizes (val a.start.now.a)).2) (reify atom) unfold follows in tt | inr e ↦ lin (e & (sizes (val a.target.now.a)).2) (reify atom) unfold follows in tt ] in
+         let j0 : 𝟘 ≤ val a.j = lin J.1 (reify atom) unfold follows in tt in
+         let q-is : val k.most-bend.result * val k.most-bend.result ≡ g * g = lin (multiple (val k.most-bend.result) g-is & multiple g g-is) (reify atom) unfold follows in tt in
+         let q0 : 𝟘 ≤ val k.most-bend.result * val k.most-bend.result = square-nonneg _ in
+         let q-most : g * g ≤ power 90 = lin (g-most ✕ g0 & g-most) (reify atom) unfold follows in tt in
+         let q-near = multiplied _ _ (G, k.most-bend.range.0) (G, k.most-bend.range.0) w.mul.result w.mul.ensures.value
+               (lin (plain _ q0 & q-is & q-most) (reify atom) unfold follows in tt) in
+         let (q1, q-hi, q-lo) = near-up _ _ q0 q-near in
+         let (d1, d-is) = doubled _ a.j w.mul-else-missing.result two-good (J.0, k.ranges.j.0) two-is
+               (lin (plain (val a.j) j0 & total _ _ J.2) (reify atom) unfold follows in tt) w.mul-else-missing.ensures.value in
+         let q = val w.mul.result in
+         let d = val w.mul-else-missing.result in
+         let d-low : part 19 ≤ d = lin (d-is & J.1) (reify atom) unfold follows in tt in
+         let d-most : d ≤ nat 2000000000 = lin (d-is & total _ _ J.2) (reify atom) unfold follows in tt in
+         let some : ¬ (d ≡ 𝟘) = λ e. nothing (lin (e & d-low) (reify atom) unfold follows in tt) in
+         let on : d * (q / d) ≡ q = lin (multiple q (mul-inv d some)) (reify atom) unfold follows in tt in
+         let v = q / d in
+         let v0 : 𝟘 ≤ v = stable _ _ (λ no'. negative _ v d-low (lin (on & q1) (reify atom) unfold follows in tt) no') in
+         let v-most : v ≤ power 110 = lin (on & q-hi & q-is & q-most & d-low ✕ v0) (reify atom) unfold follows in tt in
+         let v-near = divided _ _ q-near.0 d1 w.div.result w.div.ensures.value some
+               (lin (plain v v0 & v-most) (reify atom) unfold follows in tt) in
+         let (v1, v-hi, v-lo) = near-up _ _ v0 v-near in
+         let r0 : 𝟘 ≤ val k.most-speed.result + val w.div.result = lin (s-is & s0 & v1) (reify atom) unfold follows in tt in
+         let r-near = added _ _ (S', k.most-speed.range.0) v-near.0 w.add.result w.add.ensures.value
+               (lin (plain _ r0 & s-is & s-most & v-hi & v-most) (reify atom) unfold follows in tt) in
+         let (r1, r-hi, r-lo) = near-up _ _ r0 r-near in
+         let d0 : 𝟘 ≤ d = lin d-low (reify atom) unfold follows in tt in
+         (r-near.0.0, r1, (s, g, s-which, g-which,
+          lin (r-hi ✕ d0 & v-hi ✕ d0 & on & q-hi & q-is & multiple d s-is & multiple (val w.add.result) d-is & multiple s d-is & d-most & d0 & s0 ✕ d0 & square-nonneg g) (reify atom) unfold follows in tt)))
+  ]

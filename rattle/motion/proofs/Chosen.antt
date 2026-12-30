@@ -1,9 +1,13 @@
 -- The rules by their numbers, and what a reason says of `plan` and `plan_axes`. Nothing here cites a goal.
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], length, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], length, eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from Rattle.motion.specs.Raise use Planned as Plans, Planned-even
-from Rattle.motion.specs.Axes use Held-axis
+from Rattle.motion.specs use frozen
+from Rattle.motion.specs.Answer use Planned as Plans, Planned-even, Searched, Sought, ramping, special
+from Rattle.motion.specs.Special use Held, Keeps-rules, Leapt, Opened, Ramped
+from Rattle.motion.specs.Axes use Asked
+from Rattle.motion.specs.Lemmas.Aims use all-kept, formed-fine
+from Rattle.motion.specs.Lemmas.Ruled use found-breaks, long-not, ok-not
 from Rattle.motion.specs.Axes use Planned as Plans-axes
 from Rattle.motion.specs.Reason use
     Agreed, Agrees, Before, Checked, Checks, First, Holds, HoldsAt, HoldsEven, HoldsSided, Keeps, number, unlimited
@@ -12,13 +16,9 @@ from Rattle.motion.types use
     reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
     CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
     TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
-from Rattle.motion.crate.proofs.Plain use Fit
-from Rattle.motion.crate.proofs.Refusals use Tells, long-not, ok-not, refused-iff
-from Rattle.motion.crate.proofs.SideRules use sided-tells
 from Rattle.motion.specs.Lemmas.Facts use which
-from Rattle.motion.specs.Sides use Sided, sided
-from Rattle.motion.crate.proofs.Raising use plan-tells
-from Rattle.motion.crate.proofs.RefusalsAxes use Accepts, All-held, Fine, Says-axes, found-breaks, says-axes
+from Rattle.motion.specs.Apart use Sided
+from Rattle.motion.specs.Sides use sided
 from Prim.Native.Nat use suc, zero
 from native.List use get_elem?
 from std.Bool use cond
@@ -109,33 +109,109 @@ first-of H k r is before' no' = (subst (λ n. Before H n) (sym is) before', no')
 some-not : {A : Type 0} (x : A) → Some x ≢ None
 some-not x e = subst (λ o. elim o [ Some _ ↦ ⊤ | None ↦ ⊥ ]) e tt
 
-broken-of : (i : input-Input) (r : reason-Reason) → Checked i (Some r) → ¬ ((s : reason-Rule) → Holds i s)
+pub broken-of : (i : input-Input) (r : reason-Reason) → Checked i (Some r) → ¬ ((s : reason-Rule) → Holds i s)
 broken-of i r h all = h.0.1 (all r.rule)
 
-any-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Plans i r → Tells (Holds i) r
-any-tells i r fit h = elim (which (sided i)) [
-    | inl yes' ↦
-      subst (λ b. Tells (λ s. cond b (HoldsSided i.control i s) (HoldsEven i s)) r) (sym yes')
-        (sided-tells i.control i r fit (subst (λ b. cond b (Sided i r) (Planned-even i r)) yes' h))
-    | inr no' ↦
-      subst (λ b. Tells (λ s. cond b (HoldsSided i.control i s) (HoldsEven i s)) r) (sym no')
-        (plan-tells i r fit (subst (λ b. cond b (Sided i r) (Planned-even i r)) no' h))
-  ]
+abbrev pub Accepts : List axes-Axis → Type 0
+Accepts = Asked
 
-pub agrees-of : (i : input-Input) (o : Option reason-Reason) → Fit i → Checked i o → Agrees i o
-agrees-of i None fit h = λ a planned.
-    let iff = any-tells i a fit planned in
-    (λ e. absurd (iff.0 e h), λ some'. absurd (some' refl))
-agrees-of i (Some r) fit h = λ a planned.
-    let iff = any-tells i a fit planned in
-    (λ _. some-not r, λ _. iff.1 (broken-of i r h))
+-- Whether an answer for limits that are the same in both directions refuses the request as invalid says whether it breaks a rule.
+abbrev pub Told : input-Input → Result sample-Trajectory input-Error → Type 0
+Told i r = (Keeps-rules i × (r ≢ Err InvalidInput)) ⊎ ((¬ (Keeps-rules i)) × (r ≡ Err InvalidInput))
+
+pub even-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Planned-even i r → Told i r
+even-tells i r h = elim (which (special i)) [
+    | inl e ↦ opened r (subst (λ b. cond b (Lift (Opened i r)) (cond (ramping i.control i) (Lift (Ramped i r)) (Searched i r))) e h).lower
+    | inr e ↦
+      let h' = subst (λ b. cond b (Lift (Opened i r)) (cond (ramping i.control i) (Lift (Ramped i r)) (Searched i r))) e h in
+      elim (which (ramping i.control i)) [
+        | inl f ↦ ramped r (subst (λ b. cond b (Lift (Ramped i r)) (Searched i r)) f h').lower
+        | inr f ↦ found r (subst (λ b. cond b (Lift (Ramped i r)) (Searched i r)) f h')
+      ]
+  ]
+  where
+    not : (x : input-Error) → (elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ | NoMotion ↦ ⊤ | Unbounded ↦ ⊤ | LimitRange ↦ ⊤ ]) → ◌≢◌ {A = Result sample-Trajectory input-Error} (Err x) (Err InvalidInput)
+    not x h e = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err x ↦ elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ | NoMotion ↦ ⊤ | Unbounded ↦ ⊤ | LimitRange ↦ ⊤ ] ]) e h
+    held : (r : Result sample-Trajectory input-Error) → cond (frozen i) (Held i r) (Leapt i r) → r ≢ Err InvalidInput
+    held r h = elim (which (frozen i)) [
+        | inl e ↦ frozen' r (subst (λ b. cond b (Held i r) (Leapt i r)) e h)
+        | inr e ↦ jumping r (subst (λ b. cond b (Held i r) (Leapt i r)) e h)
+      ]
+      where
+        frozen' : (r : Result sample-Trajectory input-Error) → Held i r → r ≢ Err InvalidInput
+        frozen' (Ok tr) _ = ok-not tr InvalidInput
+        frozen' (Err InvalidInput) h = absurd h
+        frozen' (Err TrajectoryDuration) _ = not TrajectoryDuration tt
+        frozen' (Err NoMotion) _ = not NoMotion tt
+        frozen' (Err Unbounded) h = absurd h
+        frozen' (Err LimitRange) _ = not LimitRange tt
+        jumping : (r : Result sample-Trajectory input-Error) → Leapt i r → r ≢ Err InvalidInput
+        jumping (Ok tr) _ = ok-not tr InvalidInput
+        jumping (Err InvalidInput) h = absurd h
+        jumping (Err TrajectoryDuration) _ = not TrajectoryDuration tt
+        jumping (Err NoMotion) h = absurd h
+        jumping (Err Unbounded) _ = not Unbounded tt
+        jumping (Err LimitRange) _ = not LimitRange tt
+    opened : (r : Result sample-Trajectory input-Error) → Opened i r → Told i r
+    opened r (inl bad) = inr bad
+    opened r (inr (all, h)) = inl (all, held r h)
+    ramped : (r : Result sample-Trajectory input-Error) → Ramped i r → Told i r
+    ramped (Ok tr) h = inl (h.0, ok-not tr InvalidInput)
+    ramped (Err InvalidInput) h = inr (h, refl)
+    ramped (Err TrajectoryDuration) h = inl (h.0, not TrajectoryDuration tt)
+    ramped (Err NoMotion) h = absurd h
+    ramped (Err Unbounded) h = absurd h
+    ramped (Err LimitRange) h = absurd h
+    found : (r : Result sample-Trajectory input-Error) → Searched i r → Told i r
+    found (Ok tr) h = inl (h.0, ok-not tr InvalidInput)
+    found (Err InvalidInput) h = inr (h.lower, refl)
+    found (Err TrajectoryDuration) h = inl (h.lower, not TrajectoryDuration tt)
+    found (Err NoMotion) h = absurd h.lower
+    found (Err Unbounded) h = absurd h.lower
+    found (Err LimitRange) h = inl (h.lower.0, not LimitRange tt)
+
+pub agrees-of : (i : input-Input) (o : Option reason-Reason) → Checked i o → Agrees i o
+agrees-of i o h = λ a planned. elim planned [
+    | inl ((all, _), answer) ↦ given a o (all-kept i all) h (formed-fine i.current i.target i.limits a answer)
+    | inr (_, answer) ↦ sought a answer
+  ]
+  where
+    other : (a : Result sample-Trajectory input-Error) (o : Option reason-Reason) → (((s : reason-Rule) → Holds i s) → (s : reason-Rule) → HoldsEven i s)
+        → (((s : reason-Rule) → HoldsEven i s) → (s : reason-Rule) → Holds i s) → Checked i o → Told i a
+        → (a ≡ Err InvalidInput → o ≢ None) × (o ≢ None → a ≡ Err InvalidInput)
+    other a None to back h (inl (_, fine)) = (λ e. absurd (fine e), λ n. absurd (n refl))
+    other a None to back h (inr (bad, _)) = absurd (bad (to h))
+    other a (Some r) to back h (inl (all, _)) = absurd (broken-of i r h (back all))
+    other a (Some r) to back h (inr (_, is)) = (λ _. some-not r, λ _. is)
+    side-late : ◌≡◌ {A = Result sample-Trajectory input-Error} (Err TrajectoryDuration) (Err InvalidInput) → ⊥
+    side-late e = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err x ↦ elim x [ InvalidInput ↦ ⊥ | TrajectoryDuration ↦ ⊤ | NoMotion ↦ ⊤ | Unbounded ↦ ⊤ | LimitRange ↦ ⊤ ] ]) e tt
+    side : (a : Result sample-Trajectory input-Error) (o : Option reason-Reason) → (((s : reason-Rule) → Holds i s) → (s : reason-Rule) → HoldsSided i.control i s)
+        → (((s : reason-Rule) → HoldsSided i.control i s) → (s : reason-Rule) → Holds i s) → Checked i o → Sided i a
+        → (a ≡ Err InvalidInput → o ≢ None) × (o ≢ None → a ≡ Err InvalidInput)
+    side (Err InvalidInput) None to back all bad = absurd (bad.lower (to all))
+    side (Err InvalidInput) (Some r) to back h bad = (λ _. some-not r, λ _. refl)
+    side (Err TrajectoryDuration) None to back h ok = ((λ e. absurd (side-late e)), λ n. absurd (n refl))
+    side (Err TrajectoryDuration) (Some r) to back h ok = absurd (broken-of i r h (back ok.lower))
+    side (Ok tr) None to back h ok = ((λ e. absurd (ok-not tr InvalidInput e)), λ n. absurd (n refl))
+    side (Ok tr) (Some r) to back h ok = absurd (broken-of i r h (back ok.0))
+    side (Err LimitRange) o to back h bad = absurd bad.lower
+    side (Err NoMotion) o to back h bad = absurd bad.lower
+    side (Err Unbounded) o to back h bad = absurd bad.lower
+    given : (a : Result sample-Trajectory input-Error) (o : Option reason-Reason) → ((s : reason-Rule) → Holds i s) → Checked i o → a ≢ Err InvalidInput
+        → (a ≡ Err InvalidInput → o ≢ None) × (o ≢ None → a ≡ Err InvalidInput)
+    given a None all h fine = ((λ e. absurd (fine e)), λ n. absurd (n refl))
+    given a (Some r) all h fine = absurd (broken-of i r h all)
+    sought : (a : Result sample-Trajectory input-Error) → Sought i a → (a ≡ Err InvalidInput → o ≢ None) × (o ≢ None → a ≡ Err InvalidInput)
+    sought a planned = elim (which (sided i)) [
+        | inl yes' ↦
+          side a o (subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) yes') (subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) (sym yes')) h (subst (λ b. cond b (Sided i a) (Planned-even i a)) yes' planned)
+        | inr no' ↦
+          let to = subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) no' in
+          let back = subst (λ b. (s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) (sym no') in
+          other a o to back h (even-tells i a (subst (λ b. cond b (Sided i a) (Planned-even i a)) no' planned))
+      ]
 
 -- ---- Several joints.
-
-pub held-of : (xs : List axes-Axis)
-    → ((index : ℕ) (item : axes-Axis) → get_elem? xs index ≡ Some item → Held-axis item) → All-held xs
-held-of [] _ = tt
-held-of (x ∷ xs) h = (h 0 x refl, held-of xs (λ i a e. h (suc i) a e))
 
 pub refused-of : (as' : List axes-Axis) (r : reason-Reason) → Checks as' (Some r) → ¬ (Accepts as')
 refused-of as' r h fine = elim h [
@@ -143,19 +219,19 @@ refused-of as' r h fine = elim h [
     | inr (a, at, _, first, _) ↦ first.1 (found-breaks as' r.joint a at fine.1 r.rule)
   ]
 
-pub refused-axes : (as' : List axes-Axis) (r : Result (List sample-Trajectory) input-Error) → Says-axes as' r
+pub refused-axes : (as' : List axes-Axis) (line : Bool) (r : Result (List sample-Trajectory) input-Error) → Plans-axes as' line r
     → (r ≡ Err InvalidInput → ¬ (Accepts as')) × (¬ (Accepts as') → r ≡ Err InvalidInput)
-refused-axes as' (Ok trs) h = (λ e. absurd (ok-not trs InvalidInput e), λ n. absurd (n h))
-refused-axes as' (Err TrajectoryDuration) h = (λ e. absurd (long-not _ refl e), λ n. absurd (n h))
-refused-axes as' (Err InvalidInput) h = (λ _. h, λ _. refl)
-refused-axes as' (Err NoMotion) h = absurd h
-refused-axes as' (Err Unbounded) h = absurd h
-refused-axes as' (Err LimitRange) h = absurd h
+refused-axes as' line (Ok trs) h = (λ e. absurd (ok-not trs InvalidInput e), λ n. absurd (n h.0))
+refused-axes as' line (Err TrajectoryDuration) h = (λ e. absurd (long-not _ refl e), λ n. absurd (n h.lower))
+refused-axes as' line (Err InvalidInput) h = (λ _. h.lower, λ _. refl)
+refused-axes as' line (Err NoMotion) h = absurd h.lower
+refused-axes as' line (Err Unbounded) h = absurd h.lower
+refused-axes as' line (Err LimitRange) h = absurd h.lower
 
-pub agreed-of : (as' : List axes-Axis) (o : Option reason-Reason) → All-held as' → Checks as' o → Agreed as' o
-agreed-of as' None held h = λ line a planned.
-    let iff = refused-axes as' a (says-axes as' line a held planned) in
+pub agreed-of : (as' : List axes-Axis) (o : Option reason-Reason) → Checks as' o → Agreed as' o
+agreed-of as' None h = λ line a planned.
+    let iff = refused-axes as' line a planned in
     (λ e. absurd (iff.0 e h), λ some'. absurd (some' refl))
-agreed-of as' (Some r) held h = λ line a planned.
-    let iff = refused-axes as' a (says-axes as' line a held planned) in
+agreed-of as' (Some r) h = λ line a planned.
+    let iff = refused-axes as' line a planned in
     (λ _. some-not r, λ _. iff.1 (refused-of as' r h))

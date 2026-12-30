@@ -1,29 +1,26 @@
 -- The rate at which the acceleration changes, read off the walk over the phases. Nothing here cites a goal; the
 -- answers are in RateGoals.
-from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use None, Option, Some, Bool, false, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from Prim.Native.Nat use suc, zero
 from Rattle.motion.types use input-Input, sample-Trajectory
 from Rattle.motion.specs use
-    advance, after, concluded, enter, exact, initial, length-of, passed, Phase, phase, phase-is, sign, State3, step, target,
-    value, walked, Walk, Forward, Scale, Size, Jerks, Holds-exact, a-target
+    advance, after, concluded, enter, exact, initial, length-of, passed, phase, phase-is, sign, State3, step, target, value, walked, Walk,
+    Forward, Scale, Size, Jerks, Holds-exact, a-target
 from Rattle.motion.specs.Jerk use Drives, Later, Rated, Turning
+from Rattle.motion.specs.Quick use Stops, passed_by, within
 from Rattle.motion.crate.proofs.Enclosed use remaining, onward, stopped, finished
-from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
-from Rattle.motion.crate.proofs.Finish use end-time
-from Rattle.motion.crate.proofs.Path use cancel
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
+from Rattle.motion.specs.Lemmas.Finish use end-time
+from Rattle.motion.specs.Lemmas.Path use cancel
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.Rat use mul-pos, total, ≤_antisymm, ≤_dec
-from std.Bool use cond
+from std.Bool use cond, false≢true
+from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
--- The length of the first n phases.
-abbrev pub before : sample-Trajectory → ℕ → ℚ
-before tr zero = Q0
-before tr (suc n) = before tr n ⊞ (phase tr n).0
-
-all-before : (tr : sample-Trajectory) → before tr 7 ≡ length-of tr
+all-before : (tr : sample-Trajectory) → passed_by tr 7 ≡ length-of tr
 all-before tr = ring (reify atom) (unfold alike in tt)
 
 -- After i whole phases, for the time t and for every later one: the state s is the same, and `left` more is left.
@@ -31,7 +28,7 @@ abbrev pub Ahead : sample-Trajectory → ℚ → ℕ → ℚ → Type 0
 Ahead tr t i left =
     (s : State3)
     × ((τ : ℚ) → Q0 ≼ τ → walked tr (t ⊞ τ) ≡ remaining tr (7 - i) ((s, left ⊞ value tr.j ⊠ τ), false))
-    × (left ⊞ before tr i ≡ value tr.j ⊠ t) × (Q0 ≼ left)
+    × (left ⊞ passed_by tr i ≡ value tr.j ⊠ t) × (Q0 ≼ left)
 
 pub ahead-first : (tr : sample-Trajectory) (t left : ℚ) → Later tr t → left ≡ value tr.j ⊠ t → Ahead tr t 0 left
 ahead-first tr t left later is =
@@ -63,8 +60,8 @@ ahead-next tr t i n left left' len set acc jerk scale lt next (s, walk, sum, som
           walk τ τ0 ∙ onward tr i ((s, L), false) lt
           ∙ ap (λ b. remaining tr (7 - (i + 1)) (passed P s L b)) yes'
           ∙ ap (λ x. remaining tr (7 - (i + 1)) ((s', x), false)) rest in
-    let total' : left' ⊞ before tr (suc i) ≡ value tr.j ⊠ t =
-        ap (λ x. x ⊞ (before tr i ⊞ P.0)) now ∙ ring (reify atom) (unfold alike in tt) ∙ sum in
+    let total' : left' ⊞ passed_by tr (suc i) ≡ value tr.j ⊠ t =
+        ap (λ x. x ⊞ (passed_by tr i ⊞ P.0)) now ∙ ring (reify atom) (unfold alike in tt) ∙ sum in
     let up : Q0 ≼ left' = lin (now & short) (reify atom) unfold follows in tt in
     subst (λ m. Ahead tr t m left') (sym next)
       (s', λ τ τ0. on τ τ0 ∙ ap (λ m. remaining tr (7 - m) ((s', left' ⊞ value tr.j ⊠ τ), false)) one, total', up)
@@ -185,7 +182,7 @@ between x y x0 y0 =
         | inr no' ↦ inr (total x y (λ back. std.Bool.false≢true (sym no' ∙ leb_yes x y back)))
       ]
 
--- Some time is left before the end.
+-- Some time is left passed_by the end.
 time-left : (tr : sample-Trajectory) (t : ℚ) → Later tr t → value tr.j ⊠ t ≺ length-of tr
     → (g : ℚ) × (Q0 ≺ g) × ((τ : ℚ) → τ ≺ g → value tr.j ⊠ (t ⊞ τ) ≺ length-of tr)
 time-left tr t later early =
@@ -239,34 +236,34 @@ rate-ended tr t x i later rated held over =
     ]
 
 -- The same from how many phases the time has passed.
-ahead-at : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) → Later tr t → Forward tr → i ≤ 7 → before tr i ≼ value tr.j ⊠ t
-    → Ahead tr t i (value tr.j ⊠ t ⊟ before tr i)
+ahead-at : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) → Later tr t → Forward tr → i ≤ 7 → passed_by tr i ≼ value tr.j ⊠ t
+    → Ahead tr t i (value tr.j ⊠ t ⊟ passed_by tr i)
 ahead-at tr t zero later forth le over =
     subst (Ahead tr t 0) (ring (reify atom) (unfold alike in tt)) (ahead-first tr t (value tr.j ⊠ t) later refl)
 ahead-at tr t (suc i) later forth le over =
     let len : Q0 ≼ (phase tr i).0 = forth i omega in
-    let so-far : before tr i ≼ value tr.j ⊠ t = lin (len & over) (reify atom) unfold follows in tt in
+    let so-far : passed_by tr i ≼ value tr.j ⊠ t = lin (len & over) (reify atom) unfold follows in tt in
     ahead-next tr t i (suc i) _ _ _ _ _ _ later.0 omega refl (ahead-at tr t i later forth omega so-far) (refl, refl, refl, refl)
       (lin over (reify atom) unfold follows in tt) (ring (reify atom) (unfold alike in tt))
 
-pub turning-in : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) → Later tr t → Forward tr → i < 7 → before tr i ≼ value tr.j ⊠ t
-    → value tr.j ⊠ t ≺ before tr (suc i) → Turning tr t (phase tr i).3
+pub turning-in : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) → Later tr t → Forward tr → i < 7 → passed_by tr i ≼ value tr.j ⊠ t
+    → value tr.j ⊠ t ≺ passed_by tr (suc i) → Turning tr t (phase tr i).3
 turning-in tr t i later forth lt over early =
     inl (drives-in tr t i _ _ _ _ _ later.0 lt (ahead-at tr t i later forth omega over) (refl, refl, refl, refl)
       (λ back. early (lin back (reify atom) unfold follows in tt)))
 
-pub turning-over : (tr : sample-Trajectory) (t : ℚ) → Later tr t → Forward tr → before tr 7 ≼ value tr.j ⊠ t → Turning tr t 0
+pub turning-over : (tr : sample-Trajectory) (t : ℚ) → Later tr t → Forward tr → passed_by tr 7 ≼ value tr.j ⊠ t → Turning tr t 0
 turning-over tr t later forth over = rated-after tr t 7 _ later omega omega (ahead-at tr t 7 later forth omega over)
 
 -- Where no phase has a jerk there is none.
 turning-from : (tr : sample-Trajectory) (t : ℚ) (n i : ℕ) → n + i ≡ 7 → Later tr t → Forward tr → ((m : ℕ) → m < 7 → (phase tr m).3 ≡ 0)
-    → before tr i ≼ value tr.j ⊠ t → Turning tr t 0
+    → passed_by tr i ≼ value tr.j ⊠ t → Turning tr t 0
 turning-from tr t zero i is later forth flat over =
     let all : i ≡ 7 = omega in
-    turning-over tr t later forth (subst (λ m. before tr m ≼ value tr.j ⊠ t) all over)
+    turning-over tr t later forth (subst (λ m. passed_by tr m ≼ value tr.j ⊠ t) all over)
 turning-from tr t (suc n) i is later forth flat over =
     let lt : i < 7 = omega in
-    elim (≤_dec (before tr (suc i)) (value tr.j ⊠ t)) [
+    elim (≤_dec (passed_by tr (suc i)) (value tr.j ⊠ t)) [
       | inl more ↦ turning-from tr t n (suc i) omega later forth flat more
       | inr early ↦ subst (Turning tr t) (flat i lt) (turning-in tr t i later forth lt over early)
     ]
@@ -275,3 +272,89 @@ pub turning-flat : (tr : sample-Trajectory) (t : ℚ) → Later tr t → Forward
 turning-flat tr t later forth flat =
     let j0 : Q0 ≼ value tr.j = total (value tr.j) Q0 later.0 in
     turning-from tr t 7 0 omega later forth flat (lin (j0 ✕ later.1) (reify atom) unfold follows in tt)
+
+-- ---- Where the walk stops.
+
+-- The walk over the length U after n phases.
+abbrev pub run : sample-Trajectory → ℚ → ℕ → Walk
+run tr U zero = ((initial tr, U), false)
+run tr U (suc n) = step (phase tr n) (run tr U n)
+
+-- What it has left while it has not stopped.
+abbrev Going : sample-Trajectory → ℚ → ℕ → Walk → Type 0
+Going tr U n T = T.1 ≡ false → (T.0.1 ≡ U ⊟ passed_by tr n) × (passed_by tr n ≼ U)
+
+goes : (tr : sample-Trajectory) (U : ℚ) (n : ℕ) (S : State3) (left : ℚ) (b : Bool) → (b ≡ true → (phase tr n).0 ≼ left)
+    → left ≡ U ⊟ passed_by tr n → Going tr U (suc n) (passed (phase tr n) S left b)
+goes tr U n S left true fits is = λ _. (ap (λ x. x ⊟ (phase tr n).0) is ∙ ring (reify atom) (unfold alike in tt), lin (is & fits refl) (reify atom) unfold follows in tt)
+goes tr U n S left false fits is = λ e. absurd (false≢true (sym e))
+
+goes-on : (tr : sample-Trajectory) (U : ℚ) (n : ℕ) (T : Walk) → Going tr U n T → Going tr U (suc n) (step (phase tr n) T)
+goes-on tr U n (S, true) h = λ e. absurd (false≢true (sym e))
+goes-on tr U n ((S, left), false) h = goes tr U n S left (leb (phase tr n).0 left) (above-of _ _) (h refl).0
+
+going : (tr : sample-Trajectory) (U : ℚ) → Q0 ≼ U → (n : ℕ) → Going tr U n (run tr U n)
+going tr U up zero = λ _. (ring (reify atom) (unfold alike in tt), up)
+going tr U up (suc n) = goes-on tr U n (run tr U n) (going tr U up n)
+
+halts : (tr : sample-Trajectory) (U : ℚ) (n : ℕ) (T : Walk) → Going tr U n T → T.1 ≡ false → (step (phase tr n) T).1 ≡ true
+    → U ≺ passed_by tr (suc n)
+halts tr U n (S, true) h so ends = absurd (false≢true (sym so))
+halts tr U n ((S, left), false) h so ends = short (leb (phase tr n).0 left) (below-of _ _) ends
+  where
+    short : (b : Bool) → (b ≡ false → left ≺ (phase tr n).0) → (passed (phase tr n) S left b).1 ≡ true → U ≺ passed_by tr (suc n)
+    short true less e = absurd (false≢true e)
+    short false less e = λ back. less refl (lin (back & (h refl).0) (reify atom) unfold follows in tt)
+
+stays : (tr : sample-Trajectory) (U : ℚ) (d n : ℕ) → n + d ≡ 7 → (run tr U n).1 ≡ true → (run tr U 7).1 ≡ true
+stays tr U zero n is over = let end : n ≡ 7 = omega only (is) in subst (λ m. (run tr U m).1 ≡ true) end over
+stays tr U (suc d) n is over = stays tr U d (suc n) omega (ap (λ b. (cond b (run tr U n) (passed (phase tr n) (run tr U n).0.0 (run tr U n).0.1 (leb (phase tr n).0 (run tr U n).0.1))).1) over ∙ over)
+
+-- The code of the first phase from i on after which it has stopped.
+abbrev pub stop : sample-Trajectory → ℚ → ℕ → ℕ → Option ℕ
+stop tr U zero i = None
+stop tr U (suc d) i = cond (run tr U (suc i)).1 (Some (phase tr i).3) (stop tr U d (suc i))
+
+-- What a stop tells.
+abbrev Halted : sample-Trajectory → ℚ → Option ℕ → Type 0
+Halted tr t s = Stops tr t s × (within s ≡ (run tr (value tr.j ⊠ t) 7).1)
+
+stop-in : (tr : sample-Trajectory) (t : ℚ) → Q0 ≼ value tr.j ⊠ t → (d i : ℕ) → i + d ≡ 7 → (run tr (value tr.j ⊠ t) i).1 ≡ false
+    → Halted tr t (stop tr (value tr.j ⊠ t) d i)
+stop-in tr t up zero i is so =
+    let all : i ≡ 7 = omega only (is) in
+    ((subst (λ m. passed_by tr m ≼ value tr.j ⊠ t) all (going tr (value tr.j ⊠ t) up i so).1),
+     sym (subst (λ m. (run tr (value tr.j ⊠ t) m).1 ≡ false) all so))
+stop-in tr t up (suc d) i is so =
+    let U = value tr.j ⊠ t in
+    elim (which (run tr U (suc i)).1) [
+      | inl e ↦
+        subst (λ b. Halted tr t (cond b (Some (phase tr i).3) (stop tr U d (suc i)))) (sym e)
+          ((i, omega only (is), refl, (going tr U up i so).1, halts tr U i (run tr U i) (going tr U up i) so e), sym (stays tr U d (suc i) omega e))
+      | inr e ↦ subst (λ b. Halted tr t (cond b (Some (phase tr i).3) (stop tr U d (suc i)))) (sym e) (stop-in tr t up d (suc i) omega e)
+    ]
+
+pub stop-is : (tr : sample-Trajectory) (t : ℚ) → Later tr t
+    → Stops tr t (stop tr (value tr.j ⊠ t) 7 0) × (within (stop tr (value tr.j ⊠ t) 7 0) ≡ (walked tr t).1)
+stop-is tr t later = stop-in tr t (lin (total (value tr.j) Q0 later.0 ✕ later.1) (reify atom) unfold follows in tt) 7 0 omega refl
+
+-- ---- What the motion does there.
+
+pub turning-stop : (tr : sample-Trajectory) (t : ℚ) (s : Option ℕ) → Later tr t → Forward tr → Stops tr t s
+    → Turning tr t (elim s [ Some k ↦ k | None ↦ 0 ])
+turning-stop tr t None later forth past = turning-over tr t later forth past
+turning-stop tr t (Some k) later forth (i, lt, is, from, to) = subst (Turning tr t) (sym is) (turning-in tr t i later forth lt from to)
+
+rest-of : (tr : sample-Trajectory) → Forward tr → (d n : ℕ) → n + d ≡ 7 → passed_by tr n ≼ length-of tr
+rest-of tr forth zero n is =
+    let end : n ≡ 7 = omega in
+    lin (ap (passed_by tr) end & all-before tr) (reify atom) unfold follows in tt
+rest-of tr forth (suc d) n is =
+    let one : Q0 ≼ (phase tr n).0 = forth n omega in
+    lin (rest-of tr forth d (suc n) omega & one) (reify atom) unfold follows in tt
+
+pub ends-in : (tr : sample-Trajectory) (U : ℚ) (i : ℕ) → Forward tr → i < 7 → U ≺ passed_by tr (suc i) → U ≺ length-of tr
+ends-in tr U i forth lt early back = early (lin (back & rest-of tr forth (6 - i) (suc i) omega) (reify atom) unfold follows in tt)
+
+pub ends-past : (tr : sample-Trajectory) (U : ℚ) → passed_by tr 7 ≼ U → length-of tr ≼ U
+ends-past tr U past = lin (past & all-before tr) (reify atom) unfold follows in tt

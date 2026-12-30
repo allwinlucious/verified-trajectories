@@ -1,0 +1,134 @@
+-- What the fast planner promises of one joint without a jerk limit: that of Clause.antt with the row "by position, no jerk limit" of the
+-- table.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
+from Rattle.fast.specs.Clause use Counts, In-place, In-speed, later, Limit, table, Window
+from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Ramps
+from Rattle.pairs.specs use part, size
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.SpeedOnly.Motion use Changes, IsLeast
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use ℚ, 𝟘, leb, nat, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Logic use ◌⊎◌
+
+-- A request as numbers: the way d, the speeds u and w at its ends, and the limits v and a that count for its start.
+pub record Plain-Ask : Type 0 where
+  pub d : ℚ
+  pub u : ℚ
+  pub w : ℚ
+  pub v : ℚ
+  pub a : ℚ
+
+abbrev pub None : Float → Type 0
+None x = IsFinite x × (val x ≡ 𝟘)
+
+-- The start's acceleration counts for nothing, since it may jump.
+abbrev pub Plain-Asks : one_check-State → one_check-State → one_check-Limits → Plain-Ask → Type 0
+Plain-Asks start target limits q =
+    (IsFinite start.p × IsFinite start.v × IsFinite target.p × IsFinite target.v)
+    × (Limit limits.v_max × Limit limits.a_max × (limits.j_max ≡ inf false))
+    × (None limits.v_min × None limits.a_min × None target.a)
+    × (size (val target.v) ≤ val limits.v_max)
+    × ((q.d ≡ val target.p - val start.p) × (q.u ≡ val start.v) × (q.w ≡ val target.v) × (q.a ≡ val limits.a_max))
+    × Counts (size q.u) (val limits.v_max) q.v
+
+-- ---- The motion of the words: for t1 at the acceleration a, for t2 at none and for t3 at -a, with a below 0 where the
+-- first ramp goes down.
+
+abbrev pub toward : Bool → ℚ → ℚ
+toward false a = a
+toward true a = neg a
+
+abbrev pub reached : Plain-Ask → Bool → plain_check-Ramps → ℚ
+reached q down r = q.u + toward down q.a * val r.t1
+
+abbrev pub ended : Plain-Ask → Bool → plain_check-Ramps → ℚ
+ended q down r = reached q down r - toward down q.a * val r.t3
+
+abbrev pub lasted : plain_check-Ramps → ℚ
+lasted r = val r.t1 + val r.t2 + val r.t3
+
+abbrev pub covered : Plain-Ask → Bool → plain_check-Ramps → ℚ
+covered q down r =
+    let p = reached q down r in
+    (1 // 2) * ((q.u + p) * val r.t1 + (p + ended q down r) * val r.t3) + p * val r.t2
+
+abbrev pub Words : plain_check-Ramps → Type 0
+Words r = (IsFinite r.time × IsFinite r.w × IsFinite r.t1 × IsFinite r.t2 × IsFinite r.t3) × (𝟘 ≤ val r.t1) × (𝟘 ≤ val r.t2) × (𝟘 ≤ val r.t3)
+
+-- It keeps the limits, and what the end misses of the target's speed and of the target is, beside what the table allows for it, as Speed and
+-- Place say. m is any number that its speed does not pass.
+abbrev pub Keeps-with : (Speed Place : (miss row : ℚ) → Type 0) → Plain-Ask → Bool → plain_check-Ramps → Type 0
+Keeps-with Speed Place q down r =
+    let p = reached q down r in
+    let e = ended q down r in
+    Words r × (lasted r ≤ nat 7000) × (size (val r.w) ≤ q.v)
+    × (size p ≤ (nat 1 + part 51) * q.v) × (size e ≤ (nat 1 + part 51) * q.v)
+    × Place (covered q down r - q.d) (part 50 * (q.v * lasted r))
+    × ((m : ℚ) → size q.u ≤ m → size p ≤ m → size q.w ≤ m
+       → (size (val r.w - p) ≤ part 51 * m) × Speed (e - q.w) (part 51 * m) × Place (covered q down r - q.d) (part 49 * (m * lasted r)))
+
+-- Within the errors of the table: 4, 8 and 16 units of 2⁻⁵³.
+abbrev pub Keeps : Plain-Ask → Bool → plain_check-Ramps → Type 0
+Keeps = Keeps-with (λ miss row. size miss ≤ row) (λ miss row. size miss ≤ row)
+
+-- ---- The answer lands
+
+-- The words keep the limits and end at the target, up to the errors of the table or the windows, and the sum of their times is within 2⁻⁵² of
+-- the duration that they name.
+abbrev pub Plain-Lands : Window → Plain-Ask → Bool → plain_check-Ramps → Type 0
+Plain-Lands W q down r =
+    Keeps-with (λ miss row. (size miss ≤ row) ⊎ In-speed W (nat 1) (real miss)) (λ miss row. (size miss ≤ row) ⊎ In-place W (size q.d) (nat 1) (real miss)) q down r
+    × (size (lasted r - val r.time) ≤ part 52 * val r.time)
+
+-- ---- No motion is shorter
+
+abbrev pub larger : ℚ → ℚ → ℚ
+larger x y = cond (leb x y) y x
+
+-- A motion of the time s that misses the place by x and the speed by y ends within the share θ of what an answer may miss. The speeds that
+-- are known before the motion are those at its ends.
+abbrev pub Plain-Within : Window → Plain-Ask → (θ : ℚ) → (s x y : ℝ) → Type 0
+Plain-Within W q θ s x y =
+    let m = larger (size q.u) (size q.w) in
+    (C.◌≤◌ (C.abs y) (real (θ * (part 51 * m))) ⊎ In-speed W θ y)
+    × ((C.◌≤◌ (C.abs x) (C.◌*◌ (real (θ * (part 49 * m))) s) × C.◌≤◌ (C.abs x) (C.◌*◌ (real (θ * (part 50 * q.v))) s)) ⊎ In-place W (size q.d) θ x)
+
+-- An answer of the time T is not beaten, as in Clause.antt.
+abbrev pub Plain-NoLater : Window → Plain-Ask → ℝ → Type 1
+Plain-NoLater W q T =
+    (x y s : ℝ) → Changes (C.◌+◌ (real q.d) x) (real q.u) (C.◌+◌ (real q.w) y) (real q.v) (real q.a) s
+    → Plain-Within W q (3 // 4) s x y → C.◌≤◌ T (later s)
+
+-- ---- The least time, for the steps of the check
+
+-- No motion to the target's speed, wherever it ends, is shorter than T.
+abbrev pub Plain-Soonest : Plain-Ask → ℝ → Type 1
+Plain-Soonest q T = (x s : ℝ) → Changes x (real q.u) (real q.w) (real q.v) (real q.a) s → C.◌≤◌ T s
+
+-- T is the time of the fastest motion to the target.
+abbrev pub Plain-Fastest : Plain-Ask → ℝ → Type 1
+Plain-Fastest q T = IsLeast (real q.d) (real q.u) (real q.w) (real q.v) (real q.a) T
+
+-- t is T up to the share e of it.
+abbrev pub About : ℚ → ℝ → ℚ → Type 0
+About e T t = C.◌≤◌ (C.abs (C.◌-◌ (real t) T)) (C.◌*◌ (real e) T)
+
+-- The time of the answer is the duration that it names.
+abbrev pub Plain-Right : Window → Plain-Ask → Bool → plain_check-Ramps → Type 1
+Plain-Right W q down r = Plain-Lands W q down r × Plain-NoLater W q (real (val r.time))
+
+-- The two halves of `Plain-Answers`, which `check` promises one by one.
+abbrev pub Plain-Answers-land : Window → one_check-State → one_check-State → one_check-Limits → Bool → plain_check-Ramps → Type 0
+Plain-Answers-land W start target limits down r = (q : Plain-Ask) × Plain-Asks start target limits q × Plain-Lands W q down r
+
+abbrev pub Plain-Answers-unbeaten : Window → one_check-State → one_check-State → one_check-Limits → plain_check-Ramps → Type 1
+Plain-Answers-unbeaten W start target limits r = (q : Plain-Ask) → Plain-Asks start target limits q → Plain-NoLater W q (real (val r.time))
+
+-- The words answer the request.
+abbrev pub Plain-Answers : Window → one_check-State → one_check-State → one_check-Limits → Bool → plain_check-Ramps → Type 1
+Plain-Answers W start target limits down r = (q : Plain-Ask) × Plain-Asks start target limits q × Plain-Right W q down r

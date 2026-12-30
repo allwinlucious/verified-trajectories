@@ -1,0 +1,387 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Rows ⦃this_target : ThisTarget⦄ where
+from Rattle.group_motion.crate.proofs.Founds use last-is
+
+-- The planner's rows in words.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Group use kind
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Pace use word-number
+from Rattle.motion.specs.Lemmas.Words use value-one, value-to_bits
+from Rattle.motion.specs.Lemmas.Settling use size_is
+from Rattle.fast.specs.Lemmas.Floats use both, plain, sizes, subtracted, times
+from Rattle.pairs.specs use part, power
+from Rattle.motion.specs use Finite, mag, value
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from RattleFloats.Support.Numbers use pow_pos
+from Rattle.group_motion.crate.needs use quick-row-known-17, quick-row-returns-goal, quick-row-returns-clause-exact-goal, quick-unused-returns-goal, quick-smooth-returns-clause-unnamed-2-goal, quick-turned-returns-then-formed-clause-unnamed-2-goal, quick-turned-returns-then-spare-clause-unnamed-2-goal
+from Rattle.group_motion.specs use Middling, Row-said, Smooth-said, speed-from
+from Rattle.shared_motion.specs use Ends
+from Rattle.motion.specs.Seen use facing, Halved, Peak-word
+from Rattle.group_motion.specs.Seen use Said-whole
+from RattleFloats.Ieee use Float, binary64, of_bits
+use Prim.Native.Nat as N
+from Prim.Native.Nat use ◌+◌ as ◌+ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.motion.types use input-Input
+from Rattle.group_motion.specs use placed, Plain-said
+from Rattle.group_motion.specs.Seen use Turned-said
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.FloatOps use abs_val, le_iff, lt_iff, neg_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, eqb, false, not, true, ℕ, ◌&&◌, ◌≡◌, ◌⊎◌
+from native.Rat.Dec use T
+from RattleFloats.Proofs.ErrorFree use neg-fits
+from native.Rat use nat_mono, stable, total, ≤→leb, leb→≤
+from reals.Rational.Rat use abs, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use cond, false≢true
+from std.Option use none-ne-some, some-injective
+from Rattle.group_motion.specs.Asked use Four-words, Past-ends, Row-exact
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
+from RattleFloats.Proofs.Exact use fl-val
+from RattleFloats.Value use fl
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- Comparisons of floats are those of their numbers.
+decided : (b c : Bool) → (T b → T c) → (T c → T b) → b ≡ c
+decided true true f g = refl
+decided true false f g = absurd (f tt)
+decided false true f g = absurd (g tt)
+decided false false f g = refl
+
+pub to-T : (b : Bool) → b ≡ true → T b
+to-T b e = subst T (sym e) tt
+
+from-T : (b : Bool) → T b → b ≡ true
+from-T true h = refl
+from-T false h = absurd h
+
+below : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ leb (val x) (val y)
+below x y X Y = decided _ _ (λ h. ≤→leb _ _ ((le_iff x y X Y).0 h)) (λ h. (le_iff x y X Y).1 (leb→≤ _ _ h))
+
+above : (x : Float) → IsFinite x → F.lt (of_bits binary64 0) x ≡ not (leb (val x) 𝟘)
+above x X = decided _ _ (λ h. up _ refl ((lt_iff (of_bits binary64 0) x tt X).0 h)) (λ h. (lt_iff (of_bits binary64 0) x tt X).1 (less _ refl h))
+  where
+    up : (b : Bool) → leb (val x) 𝟘 ≡ b → val (of_bits binary64 0) < val x → T (not b)
+    up true e h = absurd (h (lin (leb→≤ _ _ (to-T _ e) & zero-float) (reify atom) unfold follows in tt))
+    up false e h = tt
+    less : (b : Bool) → leb (val x) 𝟘 ≡ b → T (not b) → val (of_bits binary64 0) < val x
+    less true e h = absurd h
+    less false e h = λ back. false≢true (sym e ∙ from-T _ (≤→leb _ _ (lin (back & zero-float) (reify atom) unfold follows in tt)))
+
+below-zero : (x : Float) → IsFinite x → F.le x (of_bits binary64 0) ≡ leb (val x) 𝟘
+below-zero x X = below x (of_bits binary64 0) X tt ∙ ap (leb (val x)) zero-float
+
+from-zero : (x : Float) → IsFinite x → F.le (of_bits binary64 0) x ≡ leb 𝟘 (val x)
+from-zero x X = below (of_bits binary64 0) x tt X ∙ ap (λ z. leb z (val x)) zero-float
+
+-- The number of a row, of whether c, h and k are none, p and z are not negative, and k is at most h.
+abbrev number : (c h k p z o : Bool) → ℕ
+number c h k p z o = cond (not c) 1 (cond (not (not h) && (not (not k) && (p && z))) 1 (cond o 0 2))
+
+none-left : (h k p z o : Bool) → h ≡ true → k ≡ true → p ≡ true → z ≡ true → number true h k p z o ≡ 1
+none-left h k p z o a b c d = rw (a, b, c, d) refl
+
+some-left : (h k p z o : Bool) → (h && (k && (p && z))) ≡ false → number true h k p z o ≡ cond o 0 2
+some-left false k p z o e = refl
+some-left true false p z o e = refl
+some-left true true p z o e = ap (λ b. cond b 1 (cond o 0 2)) e
+
+minus : (x : Float) → IsFinite x → IsFinite (F.neg x) × (val (F.neg x) ≡ 𝟘 - val x)
+minus x X = let n = neg_val x X in (n.0, n.1 ∙ ring (reify atom) (unfold alike in tt))
+
+-- The accelerations that a row goes from and to, as its peaks see them.
+row-ends {𝓁} : (known : quick-row-known-17 {𝓁}) → IsFinite known.args.b → IsFinite known.args.f
+    → (IsFinite known.if-down.value-field-0 × (val known.if-down.value-field-0 ≡ facing known.args.down (val known.args.b)))
+        × (IsFinite known.if-down.value-field-1 × (val known.if-down.value-field-1 ≡ facing known.args.down (val known.args.f)))
+row-ends known B E =
+    let turned = facing known.args.down in
+    elim known.if-down.branch [
+        | inl v ↦
+          let turn = λ (x y : Float) (X : IsFinite x) (e : y ≡ F.neg x).
+                let it : IsFinite y × (val y ≡ turned (val x)) = (subst IsFinite (sym e) (minus x X).0, ap val e ∙ (minus x X).1 ∙ ap (λ d. facing d (val x)) (sym v.if-down.is)) in it in
+          (turn _ _ B v.value-field-0-is, turn _ _ E v.value-field-1-is)
+        | inr v ↦
+          let turn = λ (x y : Float) (X : IsFinite x) (e : y ≡ x).
+                let it : IsFinite y × (val y ≡ turned (val x)) = (subst IsFinite (sym e) X, ap val e ∙ ap (λ d. facing d (val x)) (sym v.if-down.is)) in it in
+          (turn _ _ B v.value-field-0-is, turn _ _ E v.value-field-1-is)
+      ]
+
+pub quick-row-returns {𝓁} : quick-row-returns-goal {𝓁}
+quick-row-returns known k halved B E (P', Z', H', K', C') =
+    let r = known.args.r.now in
+    let u = val known.args.unit in
+    let n = known.after-if-c-gt0.n in
+    let hz = leb (val r.h) 𝟘 in
+    let kz = leb (val r.k) 𝟘 in
+    let pz = leb 𝟘 (val r.p) in
+    let zz = leb 𝟘 (val r.z) in
+    let oz = leb (val r.k) (val r.h) in
+    let c-is = above r.c C' in
+    let h-is = below-zero r.h H' in
+    let k-is = below-zero r.k K' in
+    let p-is = from-zero r.p P' in
+    let z-is = from-zero r.z Z' in
+    let n-is : n ≡ kind r = elim known.after-if-c-gt0.branch [
+        | inl w ↦ w.n-is ∙ elim w.after-if-c-gt0-2.branch [
+            | inl v ↦ sym (ap (λ b. cond b 1 (cond (not (not hz) && (not (not kz) && (pz && zz))) 1 (cond oz 0 2))) (sym c-is ∙ v.if-c-gt0.is))
+            | inr v ↦
+              let none : leb (val r.c) 𝟘 ≡ true = flip _ (sym c-is ∙ v.if-c-gt0.is) in
+              sym (ap (λ c. number c hz kz pz zz oz) none
+                   ∙ none-left hz kz pz zz oz (sym h-is ∙ v.if-h-le0.is) (sym k-is ∙ v.if-k-le0.is) (sym p-is ∙ v.if-p-ge0.is) (sym z-is ∙ v.if-z-ge0.is))
+          ]
+        | inr w ↦
+          let none : leb (val r.c) 𝟘 ≡ true = flip _ (sym c-is ∙ w.if-c-gt0.is) in
+          let some : (hz && (kz && (pz && zz))) ≡ false = elim w.not-then-h-le0.branch [
+              | inl v ↦ one-of hz kz pz zz (inl (sym h-is ∙ v.if-h-le0.is))
+              | inr (inl v) ↦ one-of hz kz pz zz (inr (inl (sym k-is ∙ v.if-k-le0.is)))
+              | inr (inr (inl v)) ↦ one-of hz kz pz zz (inr (inr (inl (sym p-is ∙ v.if-p-ge0.is))))
+              | inr (inr (inr v)) ↦ one-of hz kz pz zz (inr (inr (inr (sym z-is ∙ v.if-z-ge0.is))))
+            ] in
+          let order = below r.k r.h K' H' in
+          w.n-is ∙ elim w.if-k-h.branch [
+            | inl v ↦ v.n-is ∙ ap (λ b. cond b 0 2) (sym (sym order ∙ v.if-k-h.is))
+            | inr v ↦ v.n-is ∙ ap (λ b. cond b 0 2) (sym (sym order ∙ v.if-k-h.is))
+          ]
+          ∙ sym (ap (λ c. number c hz kz pz zz oz) none ∙ some-left hz kz pz zz oz some)
+      ] in
+    let turned = facing known.args.down in
+    let ends = row-ends known B E in
+    let last = minus known.if-down.value-field-1 ends.1.0 in
+    let first-hold : cond (eqb (kind r) 0) (known.if-n-eq0.h ≡ 0) (Said-whole u r.h known.if-n-eq0.h) = elim known.if-n-eq0.branch [
+        | inl w ↦ subst (λ m. cond (eqb m 0) (known.if-n-eq0.h ≡ 0) (Said-whole u r.h known.if-n-eq0.h)) (sym w.if-n-eq0.is ∙ n-is) w.h-is
+        | inr w ↦ kept (eqb (kind r) 0) (λ e. w.if-n-eq0.is (n-is ∙ same (kind r) 0 e))
+            (subst (Said-whole u r.h) (sym (w.h-is ∙ w.to_bits-h.ensures.value)) ((w.brought.ensures.rounded k halved H'), (w.brought.ensures.value k halved H')))
+      ] in
+    let second-hold : cond (eqb (kind r) 2) (known.if-n-eq2.k ≡ 0) (Said-whole u r.k known.if-n-eq2.k) = elim known.if-n-eq2.branch [
+        | inl w ↦ subst (λ m. cond (eqb m 2) (known.if-n-eq2.k ≡ 0) (Said-whole u r.k known.if-n-eq2.k)) (sym w.if-n-eq2.is ∙ n-is) w.k-is
+        | inr w ↦ kept (eqb (kind r) 2) (λ e. w.if-n-eq2.is (n-is ∙ same (kind r) 2 e))
+            (subst (Said-whole u r.k) (sym (w.k-is ∙ w.to_bits-k.ensures.value)) ((w.brought-else-n-eq2.ensures.rounded k halved K'), (w.brought-else-n-eq2.ensures.value k halved K')))
+      ] in
+    (n-is,
+     subst (Peak-word u r.p (turned (val known.args.b))) (sym known.to_bits.ensures.value)
+       (subst (λ x. Peak-word u r.p x (to_bits known.peak.result)) ends.0.1 (known.peak.ensures.value k halved P' ends.0.0)),
+     subst (Peak-word u r.z (𝟘 - turned (val known.args.f))) (sym known.to_bits-2.ensures.value)
+       (subst (λ x. Peak-word u r.z x (to_bits known.peak-2.result)) (last.1 ∙ ap (λ x. 𝟘 - x) ends.1.1) (known.peak-2.ensures.value k halved Z' last.0)),
+     first-hold, second-hold,
+     (value-to_bits r.p P' known.ranges.r-p.0, value-to_bits r.z Z' known.ranges.r-z.0, value-to_bits r.h H' known.ranges.r-h.0, value-to_bits r.k K' known.ranges.r-k.0, value-to_bits r.c C' known.ranges.r-c.0))
+  where
+    flip : (b : Bool) → not b ≡ false → b ≡ true
+    flip true e = refl
+    flip false e = absurd (false≢true (sym e))
+    one-of : (h k p z : Bool) → (h ≡ false) ⊎ ((k ≡ false) ⊎ ((p ≡ false) ⊎ (z ≡ false))) → (h && (k && (p && z))) ≡ false
+    one-of h k p z e = grind_qf only (e)
+    same : (m n : ℕ) → eqb m n ≡ true → m ≡ n
+    same m n e = grind_qf only (e)
+    kept : {P Q : Type 0} (b : Bool) → (b ≡ true → ⊥) → Q → cond b P Q
+    kept true never q = absurd (never refl)
+    kept false never q = q
+
+pub quick-row-returns-clause-exact {𝓁} : quick-row-returns-clause-exact-goal {𝓁}
+quick-row-returns-clause-exact known halved B E fin past =
+    let r = known.args.r.now in
+    let (P', Z', H', K', C') = fin in
+    let said = quick-row-returns known 0 halved B E fin in
+    let one : val known.args.unit ≡ nat 1 = lin (halved.2) (reify atom) unfold follows in tt in
+    let whole = λ (x : Float) (X : IsFinite x) (held : T (F.fits binary64 x)) (w : ℕ) (is : value w ≡ fl binary64 (val x * val known.args.unit)).
+          let it : value w ≡ val x = is ∙ ap (fl binary64) (lin (multiple (val x) one) (reify atom) unfold follows in tt) ∙ fl-val binary64 x held X in it in
+    let ends = row-ends known B E in
+    let last = minus known.if-down.value-field-1 ends.1.0 in
+    let p-is = known.peak.ensures.exact halved P' ends.0.0 (subst (λ y. y ≤ val r.p) (sym ends.0.1) past.0) in
+    let z-is = known.peak-2.ensures.exact halved Z' last.0 (subst (λ y. y ≤ val r.z) (sym (last.1 ∙ ap (λ x. 𝟘 - x) ends.1.1)) past.1) in
+    let word-of = λ (x : Float) (X : IsFinite x) (held : T (F.fits binary64 x)) (w : ℕ) (e : w ≡ to_bits x). let it : Finite w = subst Finite (sym e) (finite-word x X held) in it in
+    let h-is : (value known.if-n-eq0.h ≡ cond (eqb (kind r) 0) 𝟘 (val r.h)) × Finite known.if-n-eq0.h =
+          (pick (eqb (kind r) 0) _ r.h known.if-n-eq0.h (whole r.h H' known.ranges.r-h.0 known.if-n-eq0.h) said.3, elim known.if-n-eq0.branch [
+             | inl w ↦ subst Finite (sym w.h-is) zero-finite
+             | inr w ↦ word-of _ (w.brought.ensures.finite 0 halved H') w.brought.range.0 _ (w.h-is ∙ w.to_bits-h.ensures.value)
+           ]) in
+    let k-is : (value known.if-n-eq2.k ≡ cond (eqb (kind r) 2) 𝟘 (val r.k)) × Finite known.if-n-eq2.k =
+          (pick (eqb (kind r) 2) _ r.k known.if-n-eq2.k (whole r.k K' known.ranges.r-k.0 known.if-n-eq2.k) said.4, elim known.if-n-eq2.branch [
+             | inl w ↦ subst Finite (sym w.k-is) zero-finite
+             | inr w ↦ word-of _ (w.brought-else-n-eq2.ensures.finite 0 halved K') w.brought-else-n-eq2.range.0 _ (w.k-is ∙ w.to_bits-k.ensures.value)
+           ]) in
+    (said.0, ap value known.to_bits.ensures.value ∙ p-is.1, ap value known.to_bits-2.ensures.value ∙ z-is.1, h-is.0, k-is.0,
+     (word-of _ p-is.0 known.peak.range.0 _ known.to_bits.ensures.value, word-of _ z-is.0 known.peak-2.range.0 _ known.to_bits-2.ensures.value, h-is.1, k-is.1))
+  where
+    zero-finite : Finite 0
+    zero-finite = omega
+    pick : (b : Bool) (u : ℚ) (x : Float) (w : ℕ) → (value w ≡ fl binary64 (val x * u) → value w ≡ val x) → cond b (w ≡ 0) (Said-whole u x w) → value w ≡ cond b 𝟘 (val x)
+    pick true u x w f h = ap value h ∙ zero-word
+    pick false u x w f h = f h.0
+
+pub quick-unused-returns {𝓁} : quick-unused-returns-goal {𝓁}
+quick-unused-returns known B E =
+    let d = known.args.down in
+    let b' = known.if-down.value-field-0 in
+    let f' = known.if-down.value-field-1 in
+    let turn = λ (x y : Float) (X : IsFinite x) (on : d ≡ true) (e : y ≡ F.neg x).
+          let it : IsFinite y × (val y ≡ facing d (val x)) = (subst IsFinite (sym e) (minus x X).0, ap val e ∙ (minus x X).1 ∙ ap (λ d. facing d (val x)) (sym on)) in it in
+    let keep = λ (x y : Float) (X : IsFinite x) (on : d ≡ false) (e : y ≡ x).
+          let it : IsFinite y × (val y ≡ facing d (val x)) = (subst IsFinite (sym e) X, ap val e ∙ ap (λ d. facing d (val x)) (sym on)) in it in
+    let ends : (IsFinite b' × (val b' ≡ facing d (val known.args.b))) × (IsFinite f' × (val f' ≡ facing d (val known.args.f))) = elim known.if-down.branch [
+        | inl w ↦ (turn _ _ B w.if-down.is w.value-field-0-is, turn _ _ E w.if-down.is w.value-field-1-is)
+        | inr w ↦ (keep _ _ B w.if-down.is w.value-field-0-is, keep _ _ E w.if-down.is w.value-field-1-is)
+      ] in
+    let p = known.if-b-f.value in
+    let top : IsFinite p × ((val p ≡ val b') ⊎ (val p ≡ val f')) × (val b' ≤ val p) × (val f' ≤ val p) = elim known.if-b-f.branch [
+        | inl w ↦
+          let up = (lt_iff f' b' ends.1.0 ends.0.0).0 (to-T _ w.if-b-f.is) in
+          (subst IsFinite (sym w.value-is) ends.0.0, inl (ap val w.value-is), lin (ap val w.value-is) (reify atom) unfold follows in tt, lin (ap val w.value-is & up) (reify atom) unfold follows in tt)
+        | inr w ↦
+          let up : val b' ≤ val f' = stable _ _ (λ far. false≢true (sym w.if-b-f.is ∙ from-T _ ((lt_iff f' b' ends.1.0 ends.0.0).1 (λ back. far (lin back (reify atom) unfold follows in tt))))) in
+          (subst IsFinite (sym w.value-is) ends.1.0, inr (ap val w.value-is), lin (ap val w.value-is & up) (reify atom) unfold follows in tt, lin (ap val w.value-is) (reify atom) unfold follows in tt)
+      ] in
+    let last = minus f' ends.1.0 in
+    let P = ap value known.to_bits.ensures.value ∙ value-to_bits p top.0 known.ranges-if-b-f.value.0 in
+    let held : T (F.fits binary64 (F.neg f')) = neg-fits binary64 f' known.ranges-f.f.0 in
+    let Z = ap value known.to_bits-2.ensures.value ∙ value-to_bits _ last.0 held in
+    (refl, elim top.1 [ inl e ↦ inl (P ∙ e ∙ ends.0.1) | inr e ↦ inr (P ∙ e ∙ ends.1.1) ],
+     lin (P & top.2 & ends.0.1) (reify atom) unfold follows in tt, lin (P & top.3 & ends.1.1) (reify atom) unfold follows in tt,
+     Z ∙ last.1 ∙ ap (λ x. 𝟘 - x) ends.1.1, refl, refl,
+     (subst Finite (sym known.to_bits.ensures.value) (finite-word p top.0 known.ranges-if-b-f.value.0), subst Finite (sym known.to_bits-2.ensures.value) (finite-word _ last.0 held), omega, omega))
+
+pub one-float : val (of_bits binary64 4607182418800017408) ≡ nat 1
+one-float = let w = word-number 4607182418800017408 omega in w.1 ∙ value-one
+
+pub less-one : (x : Float) → IsFinite x → val x < nat 1 → F.lt x (of_bits binary64 4607182418800017408) ≡ true
+less-one x X h = from-T _ ((lt_iff x (of_bits binary64 4607182418800017408) X tt).1 (λ back. h (lin (back & one-float) (reify atom) unfold follows in tt)))
+
+pub quick-smooth-returns-clause-unnamed-2 {𝓁} : quick-smooth-returns-clause-unnamed-2-goal {𝓁}
+quick-smooth-returns-clause-unnamed-2 known k out so made halved B E (M, low-in, high-in) =
+    let i = known.args.input.now in
+    let m = known.args.m.now in
+    let b = known.blend-motion.ensures.words in
+    let e = known.blend-motion.ensures.ends in
+    let s-is = known.words.ensures.value in
+    let e-is = known.words-2.ensures.value in
+    let u = val known.args.unit in
+    let β = val i.current.a in
+    let φ = val i.target.a in
+    let ends = subst₂ (λ (from to : ℕ × ℕ × ℕ). Ends known.blend-motion.result from.0 from.1 from.2 to.0 to.1 to.2) s-is e-is e in
+    subst (Smooth-said u i (to_bits known.args.time) known.args.q.now m) (elim known.after-if-unit-eq.branch [
+        | inl w ↦ last-is known.args.out.old _ _ (sym w.push.ensures.value ∙ made)
+        | inr w ↦ absurd (false≢true (sym w.value-is ∙ so))
+      ])
+    (b.0, b.1, b.2 ∙ known.to_bits.ensures.value, b.3 ∙ known.to_bits-2.ensures.value, b.4, ends, (b.5 ∙ known.to_bits-3.ensures.value, value-to_bits m.mix M known.ranges.m-mix.0),
+     (λ some. elim known.if-mix-lt.branch [
+        | inl w ↦ subst (Row-said u true β φ m.low) (sym (b.6 ∙ w.low-is)) (w.row-low.ensures.value k halved B E (low-in some))
+        | inr w ↦ absurd (false≢true (sym w.if-mix-lt.is ∙ less-one m.mix M some))
+      ]),
+     (λ some. elim known.if-mix-gt0.branch [
+        | inl w ↦ subst (Row-said u false β φ m.high) (sym (b.7 ∙ w.high-is)) (w.row-high.ensures.value k halved B E (high-in some))
+        | inr w ↦ absurd (false≢true (sym w.if-mix-gt0.is ∙ above m.mix M ∙ ap not (none-below m.mix some)))
+      ]))
+  where
+    none-below : (x : Float) → 𝟘 < val x → leb (val x) 𝟘 ≡ false
+    none-below x h = off _ refl
+      where
+        off : (t : Bool) → leb (val x) 𝟘 ≡ t → leb (val x) 𝟘 ≡ false
+        off true e = absurd (h (leb→≤ _ _ (to-T _ e)))
+        off false e = e
+
+abbrev slack : ℚ
+slack = part 1074 + part 1075 + part 1100
+
+-- A speed in the units of the request, less the one at the start: its size as a word, off by a rounding, and its direction.
+pub turn-word : (k : ℕ) (unit w from g gap : Float) → Halved unit k → Middling w → Middling from → T (F.fits binary64 g) → T (F.fits binary64 from) → T (F.fits binary64 gap)
+    → IsFinite g → Said-whole (val unit) w (to_bits g)
+    → F.canonicalize gap ≡ F.sub binary64 (F.rounded binary64 g) (F.rounded binary64 from)
+    → let d = val unit * val w - val from in
+      IsFinite gap × (abs (val gap - d) ≤ part 53 * abs d + slack)
+turn-word k unit w from g gap (small, U, one') (W, w-most) (E, e-most) g-fits e-fits gap-fits G (g-word, said) is =
+    let k1 = nat_mono 1 (2 ^ k) (pow_pos k) in
+    let k0 : 𝟘 ≤ nat (2 ^ k) = lin k1 (reify atom) unfold follows in tt in
+    let u0 : 𝟘 ≤ val unit = total _ _ (λ up. no-one (lin (one' & k0 ✕ up) (reify atom) unfold follows in tt)) in
+    let u1 : val unit ≤ nat 1 = lin (one' & u0 ✕ k1) (reify atom) unfold follows in tt in
+    let d = val unit * val w - val from in
+    let near = subst (λ y. abs (y - val unit * val w) ≤ 1 // (2 ^ 1074)) (value-to_bits g G g-fits) said in
+    let (n1, n2, _) = sizes (val g - val unit * val w) in
+    let w' = subst (λ y. y ≤ (2 ^ 60) // 1) (sym (size_is (val w))) w-most in
+    let e' = subst (λ y. y ≤ (2 ^ 60) // 1) (sym (size_is (val from))) e-most in
+    let wu : abs (val unit * val w) ≤ nat 1 * ((2 ^ 60) // 1) = times _ _ _ _ (subst (λ y. y ≤ nat 1) (sym (plain (val unit) u0)) u1) w' in
+    let (m1, m2, _) = sizes (val unit * val w) in
+    let (f1, f2, _) = sizes (val from) in
+    let most : abs (val g - val from) ≤ power 1000 =
+          both _ _ (lin (n1 & near & wu & m1 & f2 & e') (reify atom) unfold follows in tt) (lin (n2 & near & wu & m2 & f1 & e') (reify atom) unfold follows in tt) in
+    let ((R, _), off) = subtracted g from (G, g-fits) (E, e-fits) gap is most in
+    let (o1, o2, _) = sizes (val gap - (val g - val from)) in
+    let (d1, d2, d3) = sizes d in
+    let turn : abs (val g - val from) ≤ abs d + part 1074 =
+          both _ _ (lin (n1 & near & d1) (reify atom) unfold follows in tt) (lin (n2 & near & d2) (reify atom) unfold follows in tt) in
+    (R, both _ _ (lin (n1 & n2 & near & o1 & off & turn & d3) (reify atom) unfold follows in tt) (lin (n1 & n2 & near & o2 & off & turn & d3) (reify atom) unfold follows in tt))
+  where
+    no-one : nat 1 ≤ 𝟘 → ⊥
+    no-one h = lin h (reify atom) unfold follows in tt
+
+-- The word of the turn and its direction, for the first level or one a few words lower.
+turn-said : (k : ℕ) (unit w from g gap a : Float) (first word : ℕ) (down : Bool) → Halved unit k → Middling w → Middling from
+    → T (F.fits binary64 g) → T (F.fits binary64 from) → T (F.fits binary64 gap) → T (F.fits binary64 a) → IsFinite g → Said-whole (val unit) w (to_bits g)
+    → F.canonicalize gap ≡ F.sub binary64 (F.rounded binary64 g) (F.rounded binary64 from) → a ≡ F.with_sign false gap → first ≡ to_bits a → down ≡ F.lt gap (of_bits binary64 0)
+    → word ≤ℕ first → first ≤ℕ word +ℕ 4
+    → let gap' = val unit * val w - val from in
+      (y : ℕ) × (word ≤ℕ y) × (y ≤ℕ word +ℕ 4) × (down ≡ true → gap' ≤ 1 // (2 ^ 1073)) × (down ≡ false → 𝟘 - (1 // (2 ^ 1073)) ≤ gap')
+      × (mag (value y - mag gap') ≤ (1 // (2 ^ 52)) * mag gap' + (1 // (2 ^ 1073)))
+turn-said k unit w from g gap a first word down halved W E g-held from-held gap-held a-held G said is abs-is first-is down-is less more =
+    let d = val unit * val w - val from in
+    let (R, near) = turn-word k _ _ from g gap halved W E g-held from-held gap-held G said is in
+    let size-of = abs_val gap R in
+    let A : IsFinite a = subst IsFinite (sym abs-is) size-of.0 in
+    let a-is : val a ≡ abs (val gap) = ap val abs-is ∙ size-of.1 in
+    let word-is : value first ≡ abs (val gap) = ap value first-is ∙ value-to_bits a A a-held ∙ a-is in
+    let (n1, n2, _) = sizes (val gap - d) in
+    let (d1, d2, d3) = sizes d in
+    let (g1, g2, g3) = sizes (val gap) in
+    let gap-up : abs (val gap) - abs d ≤ abs (val gap - d) =
+          lin (both (val gap) (abs d + abs (val gap - d)) (lin (n1 & d1) (reify atom) unfold follows in tt) (lin (n2 & d2) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let gap-down : neg (abs (val gap) - abs d) ≤ abs (val gap - d) =
+          lin (both d (abs (val gap) + abs (val gap - d)) (lin (n2 & g1) (reify atom) unfold follows in tt) (lin (n1 & g2) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let zero-below = λ (h : val gap < 𝟘). down-is ∙ from-T _ ((lt_iff gap (of_bits binary64 0) R tt).1 (λ back. h (lin (back & zero-float) (reify atom) unfold follows in tt))) in
+    let close : abs (abs (val gap) - abs d) ≤ part 53 * abs d + slack = both _ _
+          (lin (gap-up & near) (reify atom) unfold follows in tt) (lin (gap-down & near) (reify atom) unfold follows in tt) in
+    (first, less, more,
+     (λ on. stable _ _ (λ far.
+         let up = total _ _ far in
+         (lt_iff gap (of_bits binary64 0) R tt).0 (subst T (sym (sym down-is ∙ on)) tt)
+           (lin (up & n2 & near & zero-float & plain d (lin up (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))),
+     (λ on. stable _ _ (λ far.
+         let up = total _ _ far in
+         let is : abs d ≤ 𝟘 - d = both _ _ (lin up (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+         false≢true (sym on ∙ zero-below (λ back. far (lin (back & n1 & near & is) (reify atom) unfold follows in tt))))),
+     subst₂ (λ x y. x ≤ (1 // (2 ^ 52)) * y + (1 // (2 ^ 1073))) (size_is _ ∙ ap₂ (λ x y. mag (x - y)) (sym word-is) (size_is d)) (size_is d)
+       (lin (close & d3) (reify atom) unfold follows in tt))
+
+pub from-of : (i : input-Input) (on : Bool) (x : Float) → on ≡ placed i → ((on ≡ true) × (x ≡ i.current.v)) ⊎ ((on ≡ false) × (x ≡ i.current.a)) → x ≡ speed-from i
+from-of i on x is (inl (on-is, e)) = e ∙ ap (λ b. cond b i.current.v i.current.a) (sym on-is ∙ is)
+from-of i on x is (inr (off-is, e)) = e ∙ ap (λ b. cond b i.current.v i.current.a) (sym off-is ∙ is)
+
+pub quick-turned-returns-then-spare-clause-unnamed-2 {𝓁} : quick-turned-returns-then-spare-clause-unnamed-2-goal {𝓁}
+quick-turned-returns-then-spare-clause-unnamed-2 known k out so made halved W E =
+    let i = known.args.input.now in
+    let from = known.if-placed.value-field-0 in
+    let from-is : from ≡ speed-from i = from-of i known.placed.result from known.placed.ensures.value (elim known.if-placed.branch [
+        | inl w ↦ inl (w.if-placed.is, w.value-field-0-is)
+        | inr w ↦ inr (w.if-placed.is, w.value-field-0-is) ]) in
+    let G = known.brought.ensures.finite k halved W.0 in
+    let turn = turn-said k known.args.unit known.args.m.now.w from known.brought.result known.sub-gap.result known.abs.result known.to_bits-word.result known.to_bits-word.result known.down.result
+          halved W (subst Middling (sym from-is) E) known.brought.range.0 known.ranges-from.from.0 known.sub-gap.range.0 known.abs.range.0 G
+          (known.brought.ensures.rounded k halved W.0, known.brought.ensures.value k halved W.0) known.sub-gap.ensures.value known.abs.ensures.value known.to_bits-word.ensures.value known.down.is omega omega in
+    subst (Plain-said (val known.args.unit) i (to_bits known.args.time) known.args.q.now known.args.m.now) (last-is known.args.out.old _ _ (sym known.add_that.ensures.value.1 ∙ made))
+      ((known.down.result, known.to_bits-word.result), subst (λ x. Turned-said (val known.args.unit) x known.args.m.now (known.down.result, known.to_bits-word.result)) from-is turn, known.add_that.ensures.value.2)
+
+pub quick-turned-returns-then-formed-clause-unnamed-2 {𝓁} : quick-turned-returns-then-formed-clause-unnamed-2-goal {𝓁}
+quick-turned-returns-then-formed-clause-unnamed-2 known k out so made halved W E =
+    let i = known.args.input.now in
+    let from = known.if-placed.value-field-0 in
+    let from-is : from ≡ speed-from i = from-of i known.placed.result from known.placed.ensures.value (elim known.if-placed.branch [
+        | inl w ↦ inl (w.if-placed.is, w.value-field-0-is)
+        | inr w ↦ inr (w.if-placed.is, w.value-field-0-is) ]) in
+    let G = known.brought.ensures.finite k halved W.0 in
+    let (left, less, more) = known.loop-motion.invariant in
+    let word = known.loop-motion.word in
+    let turn = turn-said k known.args.unit known.args.m.now.w from known.brought.result known.sub-gap.result known.abs.result known.to_bits-word.result word known.down.result
+          halved W (subst Middling (sym from-is) E) known.brought.range.0 known.ranges-from.from.0 known.sub-gap.range.0 known.abs.range.0 G
+          (known.brought.ensures.rounded k halved W.0, known.brought.ensures.value k halved W.0) known.sub-gap.ensures.value known.abs.ensures.value known.to_bits-word.ensures.value known.down.is less (omega only (more)) in
+    subst (Plain-said (val known.args.unit) i (to_bits known.args.time) known.args.q.now known.args.m.now) (last-is known.args.out.old _ _ (sym known.push.ensures.value ∙ made))
+      ((known.down.result, word), subst (λ x. Turned-said (val known.args.unit) x known.args.m.now (known.down.result, word)) from-is turn, known.level-motion.ensures.value)

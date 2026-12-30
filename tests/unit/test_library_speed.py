@@ -23,6 +23,12 @@ class Slower(unittest.TestCase):
         self.assertIsNone(library_speed.judge(side(), side(500)))
         self.assertEqual(library_speed.judge(side(), side(1021)), "more instructions")
 
+    def test_a_limit_that_main_does_not_move(self):
+        self.assertIsNone(library_speed.judge(side(5000), side(4000), 4000))
+        self.assertEqual(library_speed.judge(side(5000), side(4001), 4000), "over the limit")
+        for allowed in (False, True):
+            self.assertEqual(library_speed.verdict([None, "over the limit"], allowed)[0], 1)
+
     def test_a_time_counts_only_if_every_round_is_slower(self):
         self.assertEqual(library_speed.judge(side(), side(ns=(141, 150, 160))), "more time")
         self.assertIsNone(library_speed.judge(side(), side(ns=(139, 150, 160))))
@@ -89,6 +95,11 @@ class Guard(unittest.TestCase):
         self.assertIn("Slower than main in 54 of 54", text)
         self.assertEqual(self.compare({}, {"instructions": 1100}, allowed=True)[0], 0)
         self.assertEqual(self.compare({"instructions": 1100}, {})[0], 0)
+
+    def test_plans_in_motion_have_a_limit_of_their_own(self):
+        self.assertLessEqual(set(library_speed.MOST), {kind for kind, _ in library_speed.guarded()})
+        code, text = self.compare({"instructions": 9000}, {"instructions": 9000}, allowed=True)
+        self.assertEqual((code, text.count("**over the limit**")), (1, 4))
 
     def test_another_interface_needs_the_label(self):
         for allowed, wanted in ((False, 1), (True, 0)):

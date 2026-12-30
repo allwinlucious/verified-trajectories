@@ -1,0 +1,292 @@
+-- The stop by its formula is not longer than any other stop.
+from RattleGenerated.Prelude use ThisTarget
+mod Soonest ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, total, ≤_refl, ≤_trans, ◌<◌ as ◌<ᵣ◌
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, cond, Err, Ok, Result, false, not, true, ℕ, ◌≡◌, ◌<◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use reflectIn
+from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
+from Rattle.motion.specs use Limit, signed, value, infinity
+from Rattle.motion.specs.Braking use Rate, Braked, Brakes, Rests, Rests-free, Rests-own, Floor, Pushed, Soonest as Soonest-stop, Lengths, most-rate, needed, Startable, Soonest-free, Unbeaten-free, Other-stop, settling, Slowable, start-rate, Unbeaten, gap
+use Rattle.motion.specs.Lemmas.Soonest as S
+from RattleFloats.Ieee use binary64
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from Rattle.motion.specs.Lemmas.Words use nonneg, tiny, tiny-pos, zero-word
+from Rattle.motion.crate.proofs.Braked use braked-own, braked-rests, freely-rests
+from Rattle.motion.crate.proofs.BrakingGoals use braking-braked-returns, braking-braked-returns-in-Some, braking-braked-returns-then-not-at_most_counted, floored-under, ready-down, ready-up
+from Rattle.motion.specs.Lemmas.Braking use Down, E
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Limits use rate-finite, rate-low
+from native.Rat use mul-inv, total as Q-total
+from Rattle.motion.specs.Sides use a-low
+from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, TrajectoryDuration
+from Rattle.motion.crate.needs use braking-braked-returns-clause-own-goal, braking-braked-returns-in-Some-clause-own-goal, braking-braked-returns-in-Some-clause-least-goal, braking-braked-returns-in-Some-clause-freely-goal, braking-braked-returns-in-Some-clause-rests-goal, braking-braked-returns-in-Some-clause-ends-goal, braking-braked-returns-clause-least-goal, braking-braked-returns-clause-rests-goal, braking-braked-returns-clause-ends-goal, braking-braked-returns-then-not-at_most_counted-clause-ends-goal, braking-braked-returns-then-not-at_most_counted-clause-least-goal, braking-braked-returns-clause-freely-goal, braking-braked-returns-then-not-at_most_counted-clause-freely-goal
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from reals.Rational.Rat use ℚ, leb, nat, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from reals.Solver.Order use mul_cancel
+from reals.Solver.Ring use rat-neg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use false≢true
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- Every stop, seen in the direction of the push.
+pushed-stop : (s e : input-State) (l : input-Limits) (down : Bool) (t : ℝ) → Other-stop s e l t
+    → ChangesIn (neg (real (signed down (gap s e)))) (real (start-rate down s)) 𝟘 (real (value (most-rate (not down) l))) (real (value (most-rate down l))) (real (value (to_bits l.j_max))) t
+pushed-stop s e l true t path =
+    reflectIn _ _ _ _ _ _ _ _ _ _ (ap neg (rat-neg ℝ_algebra (gap s e))) (rat-neg ℝ_algebra (value (to_bits s.a))) (to_≡ (lin tt (reify atom) unfold follows in tt)) path
+pushed-stop s e l false t path = path
+
+tiny-small : tiny ≼ 1 // (2 ^ 300)
+tiny-small = R.lin tt (reify R.atom) unfold R.follows in tt
+
+-- ---- What the lengths say, in exact numbers
+
+-- a is the acceleration at the start and x is a² less 2j times the speed, for the limit A, the peak p that is asked for and q that is reached. Z is the
+-- time of the stop, times j.
+abbrev pub Short : (a x A Z : ℚ) → Type 0
+Short a x A Z =
+    ((P : ℚ) × (P ⊠ P ≼ (1 // 2) ⊠ x) × (Z ⊞ a ≼ P ⊞ P))
+    ⊎ ((A ⊠ A ≼ (1 // 2) ⊠ x) × (A ⊠ (Z ⊞ a) ≼ A ⊠ A ⊞ (1 // 2) ⊠ x))
+
+pub lengths-short : (a j x : ℚ) (top p w0 w1 w2 : ℕ) → top < infinity → Startable a j x top → Lengths a j x top p w0 w1 w2
+    → Short a x (value top) (j ⊠ (value w0 ⊞ value w1 ⊞ value w2))
+lengths-short a j x top p w0 w1 w2 t ((j-low, j-high, A-low, A-high, a-low, a-top), _, _) ((square, peak), floor0, hold, last) =
+    let A = value top in
+    let q = a ⊞ value w0 ⊠ j in
+    let j0 : Q.𝟘 ≼ j = R.lin j-low (reify R.atom) unfold R.follows in tt in
+    let below : p < 9218868437227405312 = elim peak [ | inl e ↦ omega (e, t) | inr h ↦ omega (h.0, t) ] in
+    let p0 : Q.𝟘 ≼ value p = nonneg p (omega (below)) in
+    let last-most : value w2 ⊠ j ≼ value p = elim last [
+          | inl h ↦ R.lin (p0 R.& R.multiple j (ap value h.1 ∙ zero-word)) (reify R.atom) unfold R.follows in tt
+          | inr h ↦ R.lin (h.1.2 R.& floor0.2) (reify R.atom) unfold R.follows in tt
+        ] in
+    elim hold [
+      | inl h ↦ inl (value p, R.lin square (reify R.atom) unfold R.follows in tt,
+                     R.lin (floor0.2 R.& last-most R.& R.multiple j (ap value h.1 ∙ zero-word)) (reify R.atom) unfold R.follows in tt)
+      | inr h ↦
+        let A0 : Q.𝟘 ≼ A = R.lin A-low (reify R.atom) unfold R.follows in tt in
+        let top-is : value p ≡ A = ap value h.0 in
+        let square' : nat 2 ⊠ (A ⊠ A) ≼ x = subst (λ z. nat 2 ⊠ (z ⊠ z) ≼ x) top-is square in
+        let ramp-A : value w2 ⊠ j ≼ A = R.lin (last-most R.& top-is) (reify R.atom) unfold R.follows in tt in
+        let g : Q.𝟘 ≼ nat 2 ⊠ A ⊟ (value w0 ⊠ j ⊞ value w2 ⊠ j ⊞ a) = R.lin (floor0.2 R.& top-is R.& ramp-A) (reify R.atom) unfold R.follows in tt in
+        inr (R.lin square' (reify R.atom) unfold R.follows in tt, R.lin (g R.✕ A0 R.& h.1.2) (reify R.atom) unfold R.follows in tt)
+    ]
+
+-- ---- Against every other stop
+
+pub unbeaten : (s e : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Slowable s l → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l) → Brakes s e l down p w0 w1 w2
+    → Unbeaten s e l (value w0 ⊞ value w1 ⊞ value w2)
+unbeaten s e l down p w0 w1 w2 ready start (_, lengths) t other =
+    let j = value (to_bits l.j_max) in
+    let a = start-rate down s in
+    let A = value (most-rate down l) in
+    let T = value w0 ⊞ value w1 ⊞ value w2 in
+    let x = needed down s e l in
+    let v = signed down (gap s e) in
+    let path = pushed-stop s e l down t other in
+    let ((j-low, _, A-low, _, _, a-top), _, _) = start in
+    let hj : 𝟘 <ᵣ real j = λ no'. let le : j ≼ Q.𝟘 = rat_reflects j Q.𝟘 no' in R.lin (le R.& j-low) (reify R.atom) unfold R.follows in tt in
+    let hA : 𝟘 <ᵣ real A = λ no'. let le : A ≼ Q.𝟘 = rat_reflects A Q.𝟘 no' in R.lin (le R.& A-low) (reify R.atom) unfold R.follows in tt in
+    let A0 : 𝟘 ≤ real A = total _ _ hA in
+    let some : j ≡ Q.𝟘 → ⊥ = λ is. R.lin (is R.& j-low) (reify R.atom) unfold R.follows in tt in
+    let ij = real (Q.𝟙 Q./ j) in
+    let ji : real j * ij ≡ 𝟙 = sym (rat-mul j (Q.𝟙 Q./ j)) ∙ ap real (R.lin (mul-inv j some) (reify R.atom) unfold R.follows in tt) in
+    let X = ½ * real x in
+    let two : real x ≡ real a * real a - real (nat 2) * (real j * real v) =
+          ap real (the-square down) ∙ rat-sub (a ⊠ a) (nat 2 ⊠ (j ⊠ v)) ∙ ap₂ (λ x y. x - y) (rat-mul a a) (rat-mul (nat 2) (j ⊠ v) ∙ ap (λ z. real (nat 2) * z) (rat-mul j v)) in
+    let X-is : X ≡ ½ * (real a * real a) - real j * real v = to_≡ (lin (multiple ½ (of_≡ two)) (reify atom) unfold follows in tt) in
+    let half : real ((1 // 2) ⊠ x) ≡ X = rat-mul (1 // 2) x ∙ to_≡ (lin tt (reify atom) unfold follows in tt) in
+    let time-is : real (j ⊠ T) ≡ real j * real T = rat-mul j T in
+    let sum-is : real (j ⊠ T ⊞ a) ≡ real j * real T + real a = rat-add (j ⊠ T) a ∙ ap (λ z. z + real a) time-is in
+    let end : real j * real T ≤ real j * t → real T ≤ t = λ le. mul_cancel ℝ_algebra (real T) t (real j) hj (lin le (reify atom) unfold follows in tt) in
+    let top : real a ≤ real A = rat_mono a A a-top in
+    elim (lengths-short a j x (most-rate down l) p w0 w1 w2 (limit-end _ (the-limit down)) start lengths) [
+      | inl (P, PP, short) ↦
+        let PP' : real P * real P ≤ X = lin (rat_mono _ _ PP & of_≡ (rat-mul P P) & of_≡ half) (reify atom) unfold follows in tt in
+        let short' : real j * real T + real a ≤ real P + real P = lin (rat_mono _ _ short & of_≡ sum-is & of_≡ (rat-add P P)) (reify atom) unfold follows in tt in
+        end (S.without (real v) (real a) _ (real A) (real j) ij t X hj ji hA top X-is path (real P) (real j * real T) PP' short')
+      | inr (AA, short) ↦
+        let AA' : real A * real A ≤ X = lin (rat_mono _ _ AA & of_≡ (rat-mul A A) & of_≡ half) (reify atom) unfold follows in tt in
+        let short' : real A * (real j * real T + real a) ≤ real A * real A + X = lin (rat_mono _ _ short & of_≡ (rat-mul A (j ⊠ T ⊞ a)) & multiple (real A) (of_≡ sum-is) & of_≡ (rat-add (A ⊠ A) ((1 // 2) ⊠ x)) & of_≡ (rat-mul A A) & of_≡ half) (reify atom) unfold follows in tt in
+        end (S.with-hold (real v) (real a) _ (real A) (real j) ij t X hj ji hA top X-is path (real j * real T) AA' short')
+    ]
+  where
+    the-limit : (down : Bool) → Rate (most-rate down l)
+    the-limit true = ready.1.0
+    the-limit false = ready.1.1
+    limit-end : (w : ℕ) → Rate w → w < infinity
+    limit-end w h = let low = rate-low w h in let end = rate-finite w h in omega
+    the-square : (down : Bool) → needed down s e l ≡ start-rate down s ⊠ start-rate down s ⊟ nat 2 ⊠ (value (to_bits l.j_max) ⊠ signed down (gap s e))
+    the-square true = R.ring (reify R.atom) (unfold R.alike in tt)
+    the-square false = R.ring (reify R.atom) (unfold R.alike in tt)
+
+-- ---- The clause of the program
+
+startable : (s e : input-State) (l : input-Limits) (down : Bool) → to_bits s.a < 2 ^ 64 → Slowable s l → Pushed down (settling s e l) → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l)
+startable s e l true in' ready pushed =
+    ready-down s l (value (to_bits s.a)) (start-rate true s) (value (to_bits l.j_max)) (nat 2 ⊠ value (to_bits l.j_max) ⊠ gap s e) (needed true s e l) (to_bits s.a) in' ready refl refl refl refl (R.ring (reify R.atom) (unfold R.alike in tt)) pushed
+startable s e l false in' ready pushed =
+    ready-up s l (value (to_bits s.a)) (value (to_bits l.j_max)) (nat 2 ⊠ value (to_bits l.j_max) ⊠ gap s e) (needed false s e l) (to_bits s.a) in' ready refl refl refl refl pushed
+
+pub soonest : (s e : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → to_bits s.a < 2 ^ 64 → Slowable s l → Braked false s e l r → Soonest-stop s e l r
+soonest s e l (Ok tr) in' ready (down, p, w0, w1, w2, brakes, _, _, is) =
+    subst (λ tr. Soonest-stop s e l (Ok tr)) (sym is) (unbeaten s e l down p w0 w1 w2 ready (startable s e l down in' ready brakes.0) brakes)
+soonest s e l (Err r) in' ready (inl (_, (down, p, w0, w1, w2, brakes, _, long))) =
+    (value w0 ⊞ value w1 ⊞ value w2, long, unbeaten s e l down p w0 w1 w2 ready (startable s e l down in' ready brakes.0) brakes)
+soonest s e l (Err r) in' ready (inr (_, never, _)) = absurd (false≢true never)
+
+-- Without a limit of the acceleration there is no hold, and no other limit makes it shorter.
+unbeaten-free : (s e : input-State) (l : input-Limits) (down : Bool) (p w0 w1 w2 : ℕ) → Slowable s l → Startable (start-rate down s) (value (to_bits l.j_max)) (needed down s e l) (most-rate down l) → Brakes s e l down p w0 w1 w2
+    → p < most-rate down l → Unbeaten-free s e l down (value w0 ⊞ value w1 ⊞ value w2)
+unbeaten-free s e l down p w0 w1 w2 ready start (_, lengths) under B t more other =
+    let j = value (to_bits l.j_max) in
+    let a = start-rate down s in
+    let v = signed down (gap s e) in
+    let x = needed down s e l in
+    let T = value w0 ⊞ value w1 ⊞ value w2 in
+    let ((j-low, _, A-low, _, _, a-top), _, _) = start in
+    let hj : 𝟘 <ᵣ real j = λ no'. let le : j ≼ Q.𝟘 = rat_reflects j Q.𝟘 no' in R.lin (le R.& j-low) (reify R.atom) unfold R.follows in tt in
+    let hB : 𝟘 <ᵣ real B = λ no'. let le : B ≼ Q.𝟘 = rat_reflects B Q.𝟘 no' in R.lin (le R.& more R.& A-low) (reify R.atom) unfold R.follows in tt in
+    let some : j ≡ Q.𝟘 → ⊥ = λ is. R.lin (is R.& j-low) (reify R.atom) unfold R.follows in tt in
+    let ij = real (Q.𝟙 Q./ j) in
+    let ji : real j * ij ≡ 𝟙 = sym (rat-mul j (Q.𝟙 Q./ j)) ∙ ap real (R.lin (mul-inv j some) (reify R.atom) unfold R.follows in tt) in
+    let X = ½ * real x in
+    let two : real x ≡ real a * real a - real (nat 2) * (real j * real v) =
+          ap real (the-square down) ∙ rat-sub (a ⊠ a) (nat 2 ⊠ (j ⊠ v)) ∙ ap₂ (λ x y. x - y) (rat-mul a a) (rat-mul (nat 2) (j ⊠ v) ∙ ap (λ z. real (nat 2) * z) (rat-mul j v)) in
+    let X-is : X ≡ ½ * (real a * real a) - real j * real v = to_≡ (lin (multiple ½ (of_≡ two)) (reify atom) unfold follows in tt) in
+    let half : real ((1 // 2) ⊠ x) ≡ X = rat-mul (1 // 2) x ∙ to_≡ (lin tt (reify atom) unfold follows in tt) in
+    let sum-is : real (j ⊠ T ⊞ a) ≡ real j * real T + real a = rat-add (j ⊠ T) a ∙ ap (λ z. z + real a) (rat-mul j T) in
+    let below : p < 9218868437227405312 = omega only (under, limit-end _ (the-limit down)) in
+    let j0 : Q.𝟘 ≼ j = R.lin j-low (reify R.atom) unfold R.follows in tt in
+    let ((square, _), floor0, hold, last) = lengths in
+    let held : value w1 ≡ Q.𝟘 = elim hold [ | inl h ↦ ap value h.1 ∙ zero-word | inr h ↦ absurd (omega only (under, h.0)) ] in
+    let last-most : value w2 ⊠ j ≼ value p = elim last [
+          | inl h ↦ R.lin (nonneg p (omega only below) R.& R.multiple j (ap value h.1 ∙ zero-word)) (reify R.atom) unfold R.follows in tt
+          | inr h ↦ R.lin (h.1.2 R.& floor0.2) (reify R.atom) unfold R.follows in tt
+        ] in
+    let P = value p in
+    let PP : P ⊠ P ≼ (1 // 2) ⊠ x = R.lin square (reify R.atom) unfold R.follows in tt in
+    let short : j ⊠ T ⊞ a ≼ P ⊞ P = R.lin (floor0.2 R.& last-most R.& R.multiple j held) (reify R.atom) unfold R.follows in tt in
+    let PP' : real P * real P ≤ X = lin (rat_mono _ _ PP & of_≡ (rat-mul P P) & of_≡ half) (reify atom) unfold follows in tt in
+    let short' : real j * real T + real a ≤ real P + real P = lin (rat_mono _ _ short & of_≡ sum-is & of_≡ (rat-add P P)) (reify atom) unfold follows in tt in
+    let top : real a ≤ real B = rat_mono a B (R.lin (a-top R.& more) (reify R.atom) unfold R.follows in tt) in
+    let le = S.without (real v) (real a) (real B) (real B) (real j) ij t X hj ji hB top X-is (facing down) (real P) (real j * real T) PP' short' in
+    mul_cancel ℝ_algebra (real T) t (real j) hj (lin le (reify atom) unfold follows in tt)
+  where
+    the-limit : (down : Bool) → Rate (most-rate down l)
+    the-limit true = ready.1.0
+    the-limit false = ready.1.1
+    limit-end : (w : ℕ) → Rate w → w < infinity
+    limit-end w h = let low = rate-low w h in let end = rate-finite w h in omega
+    the-square : (down : Bool) → needed down s e l ≡ start-rate down s ⊠ start-rate down s ⊟ nat 2 ⊠ (value (to_bits l.j_max) ⊠ signed down (gap s e))
+    the-square true = R.ring (reify R.atom) (unfold R.alike in tt)
+    the-square false = R.ring (reify R.atom) (unfold R.alike in tt)
+    facing : (down : Bool) → ChangesIn (neg (real (signed down (gap s e)))) (real (start-rate down s)) 𝟘 (real B) (real B) (real (value (to_bits l.j_max))) t
+    facing true = reflectIn _ _ _ _ _ _ _ _ _ _ (ap neg (rat-neg ℝ_algebra (gap s e))) (rat-neg ℝ_algebra (value (to_bits s.a))) (to_≡ (lin tt (reify atom) unfold follows in tt)) other
+    facing false = other
+
+pub soonest-free : (s e : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → to_bits s.a < 2 ^ 64 → Slowable s l → Braked true s e l r → Soonest-free s e l r
+soonest-free s e l (Ok tr) in' ready (down, p, w0, w1, w2, brakes, under, _, is) =
+    subst (λ tr. Soonest-free s e l (Ok tr)) (sym is) (down, brakes.0, unbeaten-free s e l down p w0 w1 w2 ready (startable s e l down in' ready brakes.0) brakes (under refl))
+soonest-free s e l (Err r) in' ready (inl (is, (down, p, w0, w1, w2, brakes, under, long))) =
+    subst (λ r. Soonest-free s e l (Err r)) (sym is)
+      (down, brakes.0, value w0 ⊞ value w1 ⊞ value w2, long, unbeaten-free s e l down p w0 w1 w2 ready (startable s e l down in' ready brakes.0) brakes (under refl))
+soonest-free s e l (Err r) in' ready (inr (is, _, _)) = subst (λ r. Soonest-free s e l (Err r)) (sym is) (record { lower = tt; })
+
+pub braking-braked-returns-clause-least {𝓁} : braking-braked-returns-clause-least-goal {𝓁}
+braking-braked-returns-clause-least k bound =
+    soonest k.args.state.now k.args.end.now k.args.limits.now (Ok k.words-2.result) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words-2.result)) bound (braking-braked-returns {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-clause-freely {𝓁} : braking-braked-returns-clause-freely-goal {𝓁}
+braking-braked-returns-clause-freely k open_ =
+    soonest-free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words-2.result) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words-2.result)) open_ (braking-braked-returns {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-then-not-at_most_counted-clause-least {𝓁} : braking-braked-returns-then-not-at_most_counted-clause-least-goal {𝓁}
+braking-braked-returns-then-not-at_most_counted-clause-least k bound =
+    soonest k.args.state.now k.args.end.now k.args.limits.now (Err TrajectoryDuration) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Err TrajectoryDuration)) bound (braking-braked-returns-then-not-at_most_counted {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-then-not-at_most_counted-clause-freely {𝓁} : braking-braked-returns-then-not-at_most_counted-clause-freely-goal {𝓁}
+braking-braked-returns-then-not-at_most_counted-clause-freely k open_ =
+    soonest-free k.args.state.now k.args.end.now k.args.limits.now (Err TrajectoryDuration) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Err TrajectoryDuration)) open_ (braking-braked-returns-then-not-at_most_counted {1 ⊔ 𝓁} k))
+
+-- An answer that no limit bounds.
+rests-free : (s e : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → to_bits s.a < 2 ^ 64 → Slowable s l → Braked true s e l r → Rests-free s e l r
+rests-free s e l (Ok tr) in' ready (down, p, w0, w1, w2, brakes, under, short, is) =
+    subst (λ tr. Rests-free s e l (Ok tr)) (sym is) (freely-rests s e l down p w0 w1 w2 ready (startable s e l down in' ready brakes.0) brakes (under refl) short)
+rests-free s e l (Err r) in' ready (inl (is, _)) = inl (ap Err is)
+rests-free s e l (Err r) in' ready (inr (is, _, _)) = inr (inl (ap Err is))
+
+pub braking-braked-returns-clause-rests {𝓁} : braking-braked-returns-clause-rests-goal {𝓁}
+braking-braked-returns-clause-rests k =
+    let s = k.args.state.now in
+    let e = k.args.end.now in
+    let l = k.args.limits.now in
+    let (down, p, w0, w1, w2, brakes, _, short, is) = braking-braked-returns {1 ⊔ 𝓁} k in
+    subst (λ tr. Rests e l (Ok tr)) (sym is)
+      (braked-rests s e l down p w0 w1 w2 k.requires.unnamed-1 (startable s e l down (to_bits-lt binary64 s.a k.ranges.state-a.0) k.requires.unnamed-1 brakes.0) brakes short)
+
+pub braking-braked-returns-clause-ends {𝓁} : braking-braked-returns-clause-ends-goal {𝓁}
+braking-braked-returns-clause-ends k open_ =
+    rests-free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words-2.result) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words-2.result)) open_ (braking-braked-returns {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-then-not-at_most_counted-clause-ends {𝓁} : braking-braked-returns-then-not-at_most_counted-clause-ends-goal {𝓁}
+braking-braked-returns-then-not-at_most_counted-clause-ends k open_ =
+    rests-free k.args.state.now k.args.end.now k.args.limits.now (Err TrajectoryDuration) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Err TrajectoryDuration)) open_ (braking-braked-returns-then-not-at_most_counted {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-in-Some-clause-least {𝓁} : braking-braked-returns-in-Some-clause-least-goal {𝓁}
+braking-braked-returns-in-Some-clause-least k bound =
+    soonest k.args.state.now k.args.end.now k.args.limits.now (Ok k.words.result) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words.result)) bound (braking-braked-returns-in-Some {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-in-Some-clause-freely {𝓁} : braking-braked-returns-in-Some-clause-freely-goal {𝓁}
+braking-braked-returns-in-Some-clause-freely k open_ =
+    soonest-free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words.result) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words.result)) open_ (braking-braked-returns-in-Some {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-in-Some-clause-rests {𝓁} : braking-braked-returns-in-Some-clause-rests-goal {𝓁}
+braking-braked-returns-in-Some-clause-rests k =
+    let s = k.args.state.now in
+    let e = k.args.end.now in
+    let l = k.args.limits.now in
+    let (down, p, w0, w1, w2, brakes, _, short, is) = braking-braked-returns-in-Some {1 ⊔ 𝓁} k in
+    subst (λ tr. Rests e l (Ok tr)) (sym is)
+      (braked-rests s e l down p w0 w1 w2 k.requires.unnamed-1 (startable s e l down (to_bits-lt binary64 s.a k.ranges.state-a.0) k.requires.unnamed-1 brakes.0) brakes short)
+
+pub braking-braked-returns-in-Some-clause-ends {𝓁} : braking-braked-returns-in-Some-clause-ends-goal {𝓁}
+braking-braked-returns-in-Some-clause-ends k open_ =
+    rests-free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words.result) (to_bits-lt binary64 k.args.state.now.a k.ranges.state-a.0) k.requires.unnamed-1
+      (subst (λ free. Braked free k.args.state.now k.args.end.now k.args.limits.now (Ok k.words.result)) open_ (braking-braked-returns-in-Some {1 ⊔ 𝓁} k))
+
+pub braking-braked-returns-clause-own {𝓁} : braking-braked-returns-clause-own-goal {𝓁}
+braking-braked-returns-clause-own k =
+    let s = k.args.state.now in
+    let e = k.args.end.now in
+    let l = k.args.limits.now in
+    let (down, p, w0, w1, w2, brakes, _, short, is) = braking-braked-returns {1 ⊔ 𝓁} k in
+    subst (λ tr. Rests-own e (Ok tr)) (sym is)
+      (braked-own s e l down p w0 w1 w2 k.requires.unnamed-1 (startable s e l down (to_bits-lt binary64 s.a k.ranges.state-a.0) k.requires.unnamed-1 brakes.0) brakes short)
+
+pub braking-braked-returns-in-Some-clause-own {𝓁} : braking-braked-returns-in-Some-clause-own-goal {𝓁}
+braking-braked-returns-in-Some-clause-own k =
+    let s = k.args.state.now in
+    let e = k.args.end.now in
+    let l = k.args.limits.now in
+    let (down, p, w0, w1, w2, brakes, _, short, is) = braking-braked-returns-in-Some {1 ⊔ 𝓁} k in
+    subst (λ tr. Rests-own e (Ok tr)) (sym is)
+      (braked-own s e l down p w0 w1 w2 k.requires.unnamed-1 (startable s e l down (to_bits-lt binary64 s.a k.ranges.state-a.0) k.requires.unnamed-1 brakes.0) brakes short)

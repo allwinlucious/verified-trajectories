@@ -1,0 +1,458 @@
+-- The goals of `surely_sided`: what doubles tell of a request with usual limits that differ by direction.
+from RattleGenerated.Prelude use ThisTarget
+mod SurelySided ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌, ◌+◌ as ◌+ℕ◌, ◌<◌ as ◌<ℕ◌, ◌-◌ as ◌-ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.motion.crate.needs use reason-between-returns-goal, reason-inside_sided-kept_under-else-b-gt0-requires-goal, reason-inside_sided-kept_under-requires-goal, reason-inside_sided-returns-goal, reason-kept_under-not_nan_add-result-goal, reason-kept_under-not_nan_mul-result-2-goal, reason-kept_under-not_nan_mul-result-4-goal, reason-kept_under-not_nan_mul-result-6-goal, reason-kept_under-returns-goal, reason-surely_sided-returns-goal
+from Rattle.motion.crate.proofs.SurelyGoals use LEFT, MORE, TWO, differ-control, double-jx, enough, full-up, is-number, left-up, not-nan, placed-of, word-limit
+from Rattle.motion.crate.proofs.Reaching use square-nonneg
+from Rattle.motion.crate.proofs.Wider use is-true
+from Rattle.fast.specs.Lemmas.Floats use both
+from Rattle.pairs.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, fin, Float, inf, nan, of_bits
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use le_iff, lt_iff, neg_val
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, leb, ltb, max, true, ◌≡◌
+from RattleTriples.Tests use T
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use computes, leb as leq, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from Rattle.motion.specs.Lemmas.Uneven use neg-finite
+from Rattle.motion.specs.Lemmas.Formed use good-finite
+from Rattle.motion.specs use Finite, Limit as Word-limit, mag, sign-bit, value
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Limits use limit-low
+from Rattle.motion.specs.Lemmas.Words use either, mag-neg, mag-pos, negated, strict, value-of_bits, value-to_bits
+from Rattle.motion.specs.Rules use Placed
+from Rattle.motion.specs.Sides use Among, Cleared, HoldsSided, Nearly, Past, Speeds-under, Stoppable, a-low, eased, left, lower, upper, v-low
+from Rattle.motion.types use AccelerationLimit, Control, CurrentAcceleration, CurrentPastAcceleration, CurrentPastSpeed, CurrentPosition, CurrentVelocity, Distance, input-Control, input-Input, JerkLimit, Joints, Line, NoStop, Position, reason-Rule, SpeedLimit, TargetAcceleration, TargetNotHeld, TargetPastAcceleration, TargetPastSpeed, TargetPosition, TargetUnreachable, TargetVelocity, Velocity
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+ZERO : Float
+ZERO = of_bits binary64 0
+
+zero-is : val ZERO ≡ 𝟘
+unfolding ZERO
+zero-is = unfold val computes in refl
+
+zero-fin : IsFinite ZERO
+unfolding ZERO
+zero-fin = tt
+
+zero-good : Good ZERO
+unfolding ZERO F.fits
+zero-good = (tt, tt)
+
+-- ---- Comparisons
+
+-- A number whose negative is at most a finite one, and that is at most a finite one itself, is finite.
+both-fin : (x d h : Float) → IsFinite d → IsFinite h → F.le (F.neg x) d ≡ true → F.le x h ≡ true → IsFinite x
+both-fin (fin _ _ _) d h D H p q = tt
+both-fin (inf true) (fin _ _ _) h D H p q = absurd (false≢true p)
+both-fin (inf false) d (fin _ _ _) D H p q = absurd (false≢true q)
+both-fin (nan _ _ _) d (fin _ _ _) D H p q = absurd (false≢true q)
+both-fin (inf true) (inf _) h D H p q = elim D [ ]
+both-fin (inf true) (nan _ _ _) h D H p q = elim D [ ]
+both-fin (inf false) d (inf _) D H p q = elim H [ ]
+both-fin (inf false) d (nan _ _ _) D H p q = elim H [ ]
+both-fin (nan _ _ _) d (inf _) D H p q = elim H [ ]
+both-fin (nan _ _ _) d (nan _ _ _) D H p q = elim H [ ]
+
+pub reason-between-returns {𝓁} : reason-between-returns-goal {𝓁}
+reason-between-returns k said = elim k.after-if-x-down.branch [
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ said))
+    | inl w ↦
+      let x = k.args.x in
+      let (D, H) = k.requires in
+      let X = both-fin x _ _ D.0 H.0 w.if-x-down.is w.if-x-up.is in
+      let (N, is) = neg_val x X in
+      (X, lin ((le_iff _ _ N D.0).0 (is-true w.if-x-down.is) & is) (reify atom) unfold follows in tt, (le_iff _ _ X H.0).0 (is-true w.if-x-up.is))
+  ]
+
+-- ---- The speed that is left without the acceleration
+
+-- The speed, or 0 where it leads away from the limit.
+abbrev Shown : (u top x : Float) → Type 0
+Shown u top x = Good x × (𝟘 ≤ val x) × (val x ≤ val top) × (val u ≤ val x)
+
+shown : (u top x : Float) → Good u → 𝟘 ≤ val top → val u ≤ val top → (b : Bool) → F.lt ZERO u ≡ b → x ≡ cond b u ZERO → Shown u top x
+unfolding ZERO
+shown u top x U t0 low true h is =
+    let some = total _ _ ((lt_iff ZERO u zero-fin U.0).0 (is-true h)) in
+    subst (Shown u top) (sym is) (U, lin (some & zero-is) (reify atom) unfold follows in tt, low, lin tt (reify atom) unfold follows in tt)
+shown u top x U t0 low false h is =
+    let none : val u ≤ 𝟘 = elim (≤_dec (val u) 𝟘) [
+        | inl le ↦ le
+        | inr some ↦ absurd (false≢true (sym h ∙ yes' (λ back. some (lin (back & zero-is) (reify atom) unfold follows in tt))))
+      ] in
+    subst (Shown u top) (sym is) (zero-good, lin zero-is (reify atom) unfold follows in tt, lin (zero-is & t0) (reify atom) unfold follows in tt, lin (zero-is & none) (reify atom) unfold follows in tt)
+  where
+    yes' : val ZERO < val u → F.lt ZERO u ≡ true
+    yes' s = grind_qf only ((lt_iff ZERO u zero-fin U.0).1 s)
+
+abbrev Kept : (j x b top : Float) → Type 0
+Kept j x b top =
+    let J = F.mul binary64 TWO j in
+    IsFinite (F.mul binary64 J x) × IsFinite (LEFT j x b) × IsFinite (F.mul binary64 (LEFT j x b) MORE) × IsFinite (F.mul binary64 J top)
+    × (F.le (F.mul binary64 (LEFT j x b) MORE) (F.mul binary64 J top) ≡ true → nat 2 * val j * val x + val b * val b ≤ nat 2 * val j * val top)
+
+kept : (j x b top : Float) → Good j → Limit j → Good x → 𝟘 ≤ val x → val x ≤ val top → Good b → size (val b) ≤ nat 1000000000 → Good top → Limit top → Kept j x b top
+kept j x b top J L X x0 less B small T' LT =
+    let x1 : val x ≤ nat 1000000000 = lin (less & total _ _ LT.2) (reify atom) unfold follows in tt in
+    let t0 : 𝟘 ≤ val top = lin LT.1 (reify atom) unfold follows in tt in
+    let full = (full-up j x b J L X x0 x1 B small).0.0 in
+    let right = (double-jx j top J L T' t0 (total _ _ LT.2)).0.0 in
+    ((double-jx j x J L X x0 x1).0.0, (left-up j x b J L X x0 x1 B small).0.0.0, full, right,
+     λ said. enough j x b top J L X x0 x1 B small T' LT ((le_iff _ _ full right).0 (is-true said)))
+
+abbrev Asked-kept : (u b top j : Float) → Type 0
+Asked-kept u b top j = Limit top × Limit j × IsFinite u × (val u ≤ val top) × IsFinite b × (size (val b) ≤ nat 1000000000)
+
+abbrev Fits : Float → Type 0
+Fits x = T (F.fits binary64 x)
+
+both-kept : (u b top j x : Float) → Asked-kept u b top j → Fits u → Fits b → Fits top → Fits j → (c : Bool) → F.lt ZERO u ≡ c → x ≡ cond c u ZERO → Shown u top x × Kept j x b top
+both-kept u b top j x (LT, LJ, U, low, B, small) fu fb ft fj c h is =
+    let s = shown u top x (U, fu) (lin LT.1 (reify atom) unfold follows in tt) low c h is in
+    (s, kept j x b top (LJ.0, fj) LJ s.0 s.1 s.2 (B, fb) small (LT.0, ft) LT)
+
+pub reason-kept_under-not_nan_mul-result-2 {𝓁} : reason-kept_under-not_nan_mul-result-2-goal {𝓁}
+unfolding ZERO TWO
+reason-kept_under-not_nan_mul-result-2 k =
+    let s : Shown k.args.u k.args.top k.if-u-gt0.value × Kept k.args.j k.if-u-gt0.value k.args.b k.args.top = elim k.if-u-gt0.branch [
+        | inl w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 true w.if-u-gt0.is w.value-is
+        | inr w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 false w.if-u-gt0.is w.value-is
+      ] in
+    not-nan _ s.1.0
+
+pub reason-kept_under-not_nan_add-result {𝓁} : reason-kept_under-not_nan_add-result-goal {𝓁}
+unfolding ZERO TWO LEFT
+reason-kept_under-not_nan_add-result k =
+    let s : Shown k.args.u k.args.top k.if-u-gt0.value × Kept k.args.j k.if-u-gt0.value k.args.b k.args.top = elim k.if-u-gt0.branch [
+        | inl w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 true w.if-u-gt0.is w.value-is
+        | inr w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 false w.if-u-gt0.is w.value-is
+      ] in
+    not-nan _ s.1.1
+
+pub reason-kept_under-not_nan_mul-result-4 {𝓁} : reason-kept_under-not_nan_mul-result-4-goal {𝓁}
+unfolding ZERO TWO LEFT MORE
+reason-kept_under-not_nan_mul-result-4 k =
+    let s : Shown k.args.u k.args.top k.if-u-gt0.value × Kept k.args.j k.if-u-gt0.value k.args.b k.args.top = elim k.if-u-gt0.branch [
+        | inl w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 true w.if-u-gt0.is w.value-is
+        | inr w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 false w.if-u-gt0.is w.value-is
+      ] in
+    not-nan _ s.1.2
+
+pub reason-kept_under-not_nan_mul-result-6 {𝓁} : reason-kept_under-not_nan_mul-result-6-goal {𝓁}
+unfolding TWO
+reason-kept_under-not_nan_mul-result-6 k =
+    let (LT, LJ, _, _, _, _) = k.requires in
+    not-nan _ (double-jx k.args.j k.args.top (LJ.0, k.ranges.j.0) LJ (LT.0, k.ranges.top.0) (lin LT.1 (reify atom) unfold follows in tt) (total _ _ LT.2)).0.0
+
+pub reason-kept_under-returns {𝓁} : reason-kept_under-returns-goal {𝓁}
+unfolding ZERO TWO LEFT MORE
+reason-kept_under-returns k said =
+    let (s, w) : Shown k.args.u k.args.top k.if-u-gt0.value × Kept k.args.j k.if-u-gt0.value k.args.b k.args.top = elim k.if-u-gt0.branch [
+        | inl w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 true w.if-u-gt0.is w.value-is
+        | inr w ↦ both-kept _ _ _ _ _ k.requires k.ranges.u.0 k.ranges.b.0 k.ranges.top.0 k.ranges.j.0 false w.if-u-gt0.is w.value-is
+      ] in
+    let j0 : 𝟘 ≤ val k.args.j = lin k.requires.1.1 (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ val k.if-u-gt0.value - val k.args.u = lin s.3 (reify atom) unfold follows in tt in
+    lin (w.4 said & j0 ✕ gap) (reify atom) unfold follows in tt
+
+-- ---- Within both limits
+
+-- A size is at most what both sides are.
+size-in : (x l h m : ℚ) → neg l ≤ x → x ≤ h → l ≤ m → h ≤ m → size x ≤ m
+size-in x l h m low high lm hm = both x m (lin (high & hm) (reify atom) unfold follows in tt) (lin (low & lm) (reify atom) unfold follows in tt)
+
+abbrev In : (x l h : Float) → Type 0
+In x l h = IsFinite x × (neg (val l) ≤ val x) × (val x ≤ val h)
+
+pub reason-inside_sided-kept_under-requires {𝓁} : reason-inside_sided-kept_under-requires-goal {𝓁}
+reason-inside_sided-kept_under-requires k =
+    let ((D, U), (F', R), J) = k.requires in
+    let (X, _, high) = k.between.ensures.value k.if-between.is in
+    let (B, low, up) = k.between-then-between.ensures.value k.if-between-then-between.is in
+    (U, J, X, high, B, size-in _ _ _ _ low up (total _ _ F'.2) (total _ _ R.2))
+
+pub reason-inside_sided-kept_under-else-b-gt0-requires {𝓁} : reason-inside_sided-kept_under-else-b-gt0-requires-goal {𝓁}
+reason-inside_sided-kept_under-else-b-gt0-requires k =
+    let ((D, U), (F', R), J) = k.requires in
+    let (X, least, _) = k.between.ensures.value k.if-between.is in
+    let (B, low, up) = k.between-then-between.ensures.value k.if-between-then-between.is in
+    let (N, is) = neg_val k.args.s X in
+    (D, J, N, lin (is & least) (reify atom) unfold follows in tt, B, size-in _ _ _ _ low up (total _ _ F'.2) (total _ _ R.2))
+
+abbrev Under : (j u b top : ℚ) → Type 0
+Under j u b top = nat 2 * j * u + b * b ≤ nat 2 * j * top
+
+-- Without an acceleration the speed itself is within the limit.
+at-rest : (j u b top : ℚ) → 𝟘 ≤ j → u ≤ top → b ≡ 𝟘 → Under j u b top
+at-rest j u b top j0 less none =
+    let gap : 𝟘 ≤ top - u = lin less (reify atom) unfold follows in tt in
+    lin (j0 ✕ gap & multiple b none) (reify atom) unfold follows in tt
+
+pub reason-inside_sided-returns {𝓁} : reason-inside_sided-returns-goal {𝓁}
+unfolding ZERO
+reason-inside_sided-returns k said = elim k.after-if-between.branch [
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ said))
+    | inl w ↦
+      let ((D, U), (F', R), J) = k.requires in
+      let s = k.between.ensures.value w.if-between.is in
+      let b = w.between-then-between.ensures.value w.if-between-then-between.is in
+      let j0 : 𝟘 ≤ val k.args.j = lin J.1 (reify atom) unfold follows in tt in
+      let (N, n-is) = neg_val k.args.s s.0 in
+      let less : neg (val k.args.s) ≤ val k.args.down = lin s.1 (reify atom) unfold follows in tt in
+      let turned : (𝟘 ≤ val k.args.b → Under (val k.args.j) (val k.args.s) (val k.args.b) (val k.args.up)) × (val k.args.b ≤ 𝟘 → Under (val k.args.j) (neg (val k.args.s)) (val k.args.b) (val k.args.down)) = elim w.if-b-gt0.branch [
+        | inl g ↦
+          let some = (lt_iff ZERO k.args.b zero-fin b.0).0 (is-true g.if-b-gt0.is) in
+          (λ _. g.kept_under.ensures.value (sym g.value-is ∙ w.if-kept_under.is),
+           λ down. absurd (some (lin (down & zero-is) (reify atom) unfold follows in tt)))
+        | inr g ↦
+          (λ up. at-rest _ _ _ _ j0 s.2 (flat up (not-more b.0 g.if-b-gt0.is)),
+           λ _. subst (λ z. Under (val k.args.j) z (val k.args.b) (val k.args.down)) n-is (g.kept_under-else-b-gt0.ensures.value (sym g.value-is ∙ w.if-kept_under.is)))
+      ] in
+      (s, b, turned.0, turned.1)
+  ]
+  where
+    not-more : {b : Float} → IsFinite b → F.lt ZERO b ≡ false → val b ≤ 𝟘
+    not-more {b} B h = elim (≤_dec (val b) 𝟘) [
+        | inl le ↦ le
+        | inr some ↦ absurd (false≢true (sym h ∙ yes' (λ back. some (lin (back & zero-is) (reify atom) unfold follows in tt))))
+      ]
+      where
+        yes' : val ZERO < val b → F.lt ZERO b ≡ true
+        yes' s = grind_qf only ((lt_iff ZERO b zero-fin B).1 s)
+    flat : {b : ℚ} → 𝟘 ≤ b → b ≤ 𝟘 → b ≡ 𝟘
+    flat up down = lin (up & down) (reify atom) unfold follows in tt
+
+-- ---- The rules
+
+-- The word of a limit, and its value.
+worded : (n : ℕ) → n <ℕ 2 ^ 64 → Limit (of_bits binary64 n) → Word-limit n × (val (of_bits binary64 n) ≡ value n)
+worded n small L =
+    let is = value-of_bits n small L.0 in
+    ((lin (L.1 & is) (reify atom) unfold follows in tt, λ back. L.2 (lin (back & is) (reify atom) unfold follows in tt)), is)
+
+given : (x : Float) → T (F.fits binary64 x) → Limit x → Word-limit (to_bits x) × (val x ≡ value (to_bits x))
+given x held L = let is = value-to_bits x L.0 held in (word-limit x held L, sym is)
+
+-- A size that is no larger has no larger word.
+no-larger : (n l : ℕ) → n <ℕ 2 ^ 63 → value n ≤ value l → leb n l ≡ true
+no-larger n l small less = elim (either n l) [
+    | inl le ↦ grind_qf only (le)
+    | inr lt ↦ absurd (strict l n lt small less)
+  ]
+
+upper-is : (x h m : ℕ) → value x ≤ value h → upper x h m ≡ h
+upper-is x h m less = elim (which (ltb x sign-bit)) [
+    | inl yes' ↦
+      ap (λ b. cond b (eased x h m) h) yes'
+      ∙ ap (λ b. cond b h (cond (leq (value x * (1000000000000 // (2 ^ 0))) (value h * (1000000000000 // (2 ^ 0)) + value m)) x h)) (no-larger x h (grind_qf only (yes')) less)
+    | inr no' ↦ ap (λ b. cond b (eased x h m) h) no'
+  ]
+
+lower-is : (x l m : ℕ) → x <ℕ 2 ^ 64 → neg (value l) ≤ value x → lower x l m ≡ l
+lower-is x l m small less = elim (which (ltb x sign-bit)) [
+    | inl yes' ↦ ap (λ b. cond b l (eased (x -ℕ sign-bit) l m)) yes'
+    | inr no' ↦
+      let over : 2 ^ 63 ≤ℕ x = grind_qf only (no') in
+      let n = x -ℕ sign-bit in
+      let under : n <ℕ 2 ^ 63 = omega only (over, small) in
+      let back : n +ℕ 2 ^ 63 ≡ x = omega only over in
+      let is : value x ≡ neg (value n) = ap value (sym back) ∙ negated n under in
+      ap (λ b. cond b l (eased (x -ℕ sign-bit) l m)) no'
+      ∙ ap (λ b. cond b l (cond (leq (value n * (1000000000000 // (2 ^ 0))) (value l * (1000000000000 // (2 ^ 0)) + value m)) n l))
+          (no-larger n l under (lin (is & less) (reify atom) unfold follows in tt))
+  ]
+
+nearly : (x l h : ℕ) → x <ℕ 2 ^ 64 → Word-limit l → Word-limit h → Among x l h → Nearly x l h
+nearly x l h small L H (low, high, fine) =
+    let down = lower-is x l (max h l) small low in
+    let up = upper-is x h (max h l) high in
+    (subst Word-limit (sym down) L, subst Word-limit (sym up) H, subst (λ d. Among x d (upper x h (max h l))) (sym down) (subst (λ u. Among x l u) (sym up) (low, high, fine)))
+
+-- A speed v and an acceleration b between the limits, with the speed that is left without the acceleration.
+abbrev Calm : (j v b l h : ℚ) → Type 0
+Calm j v b l h = (𝟘 ≤ b → Under j v b h) × (b ≤ 𝟘 → Under j (neg v) b l)
+
+abbrev Reach : (y t : ℚ) (l h : ℕ) → Type 0
+Reach y t l h = (neg (y * value l) ≤ t) × (t ≤ y * value h)
+
+-- What removing the acceleration adds to the speed, by the direction of the acceleration.
+rising : (b : ℚ) → 𝟘 ≤ b → b * mag b ≡ b * b
+rising b h = ap (λ m. b * m) (mag-pos b h)
+
+falling : (b : ℚ) → b ≤ 𝟘 → b * mag b ≡ neg (b * b)
+falling b h =
+    lin (multiple b (mag-neg b (neg b) (lin tt (reify atom) unfold follows in tt) (lin h (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt
+
+reached : (j v b : ℚ) (l h : ℕ) → 𝟘 ≤ j → neg (value l) ≤ v → v ≤ value h → Calm j v b (value l) (value h) → Reach ((2 // (2 ^ 0)) * j) ((2 // (2 ^ 0)) * j * v + b * mag b) l h
+reached j v b l h j0 low high (up, down) =
+    let g : 𝟘 ≤ v + value l = lin low (reify atom) unfold follows in tt in
+    let k : 𝟘 ≤ value h - v = lin high (reify atom) unfold follows in tt in
+    let bb = square-nonneg b in
+    elim (≤_dec 𝟘 b) [
+      | inl b0 ↦ (lin (rising b b0 & bb & j0 ✕ g) (reify atom) unfold follows in tt, lin (rising b b0 & up b0) (reify atom) unfold follows in tt)
+      | inr some ↦
+        let b1 = total _ _ some in
+        (lin (falling b b1 & down b1) (reify atom) unfold follows in tt, lin (falling b b1 & bb & j0 ✕ k) (reify atom) unfold follows in tt)
+    ]
+
+-- The limits that apply are the given ones.
+speeds : (i : input-Input) → to_bits i.current.v <ℕ 2 ^ 64 → Reach ((2 // (2 ^ 0)) * value (to_bits i.limits.j_max)) (left (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.j_max)) (v-low i.limits) (to_bits i.limits.v_max)
+    → neg (value (v-low i.limits)) ≤ value (to_bits i.current.v) → value (to_bits i.current.v) ≤ value (to_bits i.limits.v_max)
+    → Speeds-under i (v-low i.limits, to_bits i.limits.v_max)
+speeds i small (least, most) low high =
+    let v0 = to_bits i.current.v in
+    let h = to_bits i.limits.v_max in
+    let l = v-low i.limits in
+    let y = (2 // (2 ^ 0)) * value (to_bits i.limits.j_max) in
+    let down = lower-is v0 l (max h l) small low in
+    let up = upper-is v0 h (max h l) high in
+    (inr ((λ past. past.0 (lin (least & multiple y (ap value down)) (reify atom) unfold follows in tt)), sym down),
+     inr ((λ past. past.0 (lin (most & multiple y (ap value up)) (reify atom) unfold follows in tt)), sym up))
+
+-- What the comparisons say of the accelerations and of the speeds, in words.
+abbrev Rates-in : input-Input → Type 0
+Rates-in i = Among (to_bits i.current.a) (a-low i.limits) (to_bits i.limits.a_max) × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
+
+abbrev Speeds-in : input-Input → Type 0
+Speeds-in i =
+    let l = v-low i.limits in
+    let h = to_bits i.limits.v_max in
+    let j = value (to_bits i.limits.j_max) in
+    Finite (to_bits i.target.p) × Word-limit l × Word-limit h × Among (to_bits i.current.v) l h × Among (to_bits i.target.v) l h
+    × Calm j (value (to_bits i.current.v)) (value (to_bits i.current.a)) (value l) (value h)
+    × Calm j (value (to_bits i.target.v)) (neg (value (to_bits i.target.a))) (value l) (value h)
+
+calm-sided : (i : input-Input) → T (F.fits binary64 i.current.v) → T (F.fits binary64 i.current.a) → Finite (to_bits i.current.p) → Finite (to_bits i.current.v) → Finite (to_bits i.target.v)
+    → Word-limit (to_bits i.limits.a_max) → Word-limit (a-low i.limits) → Word-limit (to_bits i.limits.j_max) → Rates-in i → (i.control ≡ Position → Speeds-in i)
+    → (s : reason-Rule) → HoldsSided i.control i s
+calm-sided i fv fa P V E H L J rates place = elim [
+    | Control ↦ tt
+    | Line ↦ tt
+    | Joints ↦ tt
+    | SpeedLimit ↦ placed-of _ _ (λ is. let p = place is in (p.2, p.1))
+    | AccelerationLimit ↦ (H, L)
+    | JerkLimit ↦ J
+    | CurrentPosition ↦ P
+    | CurrentVelocity ↦ V
+    | CurrentAcceleration ↦ rates.0.2
+    | TargetPosition ↦ placed-of _ _ (λ is. (place is).0)
+    | TargetVelocity ↦ E
+    | TargetAcceleration ↦ rates.1.2
+    | Distance ↦ tt
+    | TargetNotHeld ↦ tt
+    | TargetPastSpeed ↦ placed-of _ _ (λ is. (place is).4)
+    | TargetPastAcceleration ↦ rates.1
+    | CurrentPastSpeed ↦ placed-of _ _ (λ is. let p = place is in nearly _ _ _ (to_bits-lt binary64 _ fv) p.1 p.2 p.3)
+    | CurrentPastAcceleration ↦ nearly _ _ _ (to_bits-lt binary64 _ fa) L H rates.0
+    | NoStop ↦ placed-of _ _ (λ is.
+        let p = place is in
+        let r = now is in
+        ((v-low i.limits, to_bits i.limits.v_max), under is, p.1, p.2, r.0, r.1))
+    | TargetUnreachable ↦ placed-of _ _ (λ is.
+        let p = place is in
+        let r = then' is in
+        ((v-low i.limits, to_bits i.limits.v_max), under is, p.1, p.2, r.0, r.1))
+  ]
+  where
+    j : ℚ
+    j = value (to_bits i.limits.j_max)
+    j0 : 𝟘 ≤ j
+    j0 = lin J.0 (reify atom) unfold follows in tt
+    y : ℚ
+    y = (2 // (2 ^ 0)) * j
+    now : i.control ≡ Position → Reach y (left (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.j_max)) (v-low i.limits) (to_bits i.limits.v_max)
+    now is = let p = place is in reached j _ _ _ _ j0 p.3.0 p.3.1 p.5
+    under : i.control ≡ Position → Speeds-under i (v-low i.limits, to_bits i.limits.v_max)
+    under is = let p = place is in speeds i (to_bits-lt binary64 _ fv) (now is) p.3.0 p.3.1
+    b : ℚ
+    b = value (to_bits i.target.a)
+    turned : neg b * mag (neg b) ≡ neg (b * mag b)
+    turned = elim (≤_dec 𝟘 b) [
+        | inl up ↦ lin (falling (neg b) (lin up (reify atom) unfold follows in tt) & rising b up) (reify atom) unfold follows in tt
+        | inr some ↦
+          let down = total _ _ some in
+          lin (rising (neg b) (lin down (reify atom) unfold follows in tt) & falling b down) (reify atom) unfold follows in tt
+      ]
+    then' : i.control ≡ Position → Reach y (y * value (to_bits i.target.v) + neg (b * mag b)) (v-low i.limits) (to_bits i.limits.v_max)
+    then' is =
+        let p = place is in
+        let r = reached j _ _ _ _ j0 p.4.0 p.4.1 p.6 in
+        (lin (r.0 & turned) (reify atom) unfold follows in tt, lin (r.1 & turned) (reify atom) unfold follows in tt)
+
+-- The same comparisons with the numbers of the words.
+among : (x l h : Float) (n m : ℕ) → T (F.fits binary64 x) → val l ≡ value n → val h ≡ value m → In x l h → Among (to_bits x) n m
+among x l h n m fx l-is h-is (X, low, high) =
+    let is = value-to_bits x X fx in
+    (lin (low & is & l-is) (reify atom) unfold follows in tt, lin (high & is & h-is) (reify atom) unfold follows in tt, good-finite x X fx)
+
+calmed : (j v l h : Float) (b c : ℚ) (jw vw : ℕ) (n m : ℕ) → val j ≡ value jw → val v ≡ value vw → b ≡ c → val l ≡ value n → val h ≡ value m
+    → Calm (val j) (val v) b (val l) (val h) → Calm (value jw) (value vw) c (value n) (value m)
+calmed j v l h b c jw vw n m j-is v-is b-is l-is h-is it =
+    subst (λ z. Calm z (value vw) c (value n) (value m)) j-is
+      (subst (λ z. Calm (val j) z c (value n) (value m)) v-is
+        (subst (λ z. Calm (val j) (val v) z (value n) (value m)) b-is
+          (subst (λ z. Calm (val j) (val v) b z (value m)) l-is
+            (subst (λ z. Calm (val j) (val v) b (val l) z) h-is it))))
+
+pub reason-surely_sided-returns {𝓁} : reason-surely_sided-returns-goal {𝓁}
+reason-surely_sided-returns k said s =
+    let i = k.args.input.now in
+    let r = k.ranges in
+    let gone : (b : Bool) → b ≡ false → b ≡ true → ⊥ = λ b x y. false≢true (sym x ∙ y) in
+    let P = is-number _ (sym k.is_finite.ensures.value ∙ k.if-not-is_finite.is) in
+    let rise = given _ r.input-limits-a_max.0 (k.usual.ensures.value k.if-not-usual.is) in
+    let fall' = worded k.rate_low.result k.rate_low.range (subst Limit k.from_bits.ensures.value (k.usual-else-not-usual.ensures.value k.if-not-usual-else-not-usual.is)) in
+    let fall : Word-limit (a-low i.limits) × (val k.from_bits.result ≡ value (a-low i.limits)) =
+        (subst Word-limit k.rate_low.ensures.value fall'.0, ap val k.from_bits.ensures.value ∙ fall'.1 ∙ ap value k.rate_low.ensures.value) in
+    let jerk = given _ r.input-limits-j_max.0 (k.usual-else-not-usual-2.ensures.value k.if-not-usual-else-not-usual-2.is) in
+    let p-fine = good-finite i.current.p P r.input-current-p.0 in
+    elim k.match-control.branch [
+      | inr w ↦ elim w.after-if-is_finite-in-Velocity.branch [
+          | inr x ↦ absurd (gone _ x.value-is (sym w.value-is ∙ said))
+          | inl x ↦
+            let V = is-number _ (sym w.is_finite-in-Velocity.ensures.value ∙ x.if-is_finite-in-Velocity.is) in
+            let E = is-number _ (sym x.is_finite-then-is_finite.ensures.value ∙ x.if-is_finite-then-is_finite.is) in
+            let a = among _ _ _ _ _ r.input-current-a.0 fall.1 rise.1 (x.between.ensures.value x.if-between.is) in
+            let e = among _ _ _ _ _ r.input-target-a.0 fall.1 rise.1 (x.between-then-between.ensures.value x.if-between-then-between.is) in
+            calm-sided i r.input-current-v.0 r.input-current-a.0 p-fine (good-finite _ V r.input-current-v.0) (good-finite _ E r.input-target-v.0) rise.0 fall.0 jerk.0 (a, e)
+              (λ is. absurd (differ-control (sym w.in-Velocity.is ∙ is))) s
+        ]
+      | inl w ↦ elim w.after-if-is_finite.branch [
+          | inr x ↦ absurd (gone _ x.value-is (sym w.value-is ∙ said))
+          | inl x ↦
+            let there = is-number _ (sym w.is_finite-in-Position.ensures.value ∙ x.if-is_finite.is) in
+            let up = given _ r.input-limits-v_max.0 (x.usual-then-is_finite.ensures.value x.if-usual.is) in
+            let down' = worded w.speed_low.result w.speed_low.range (subst Limit w.from_bits-in-Position.ensures.value (x.usual-then-usual.ensures.value x.if-usual-then-usual.is)) in
+            let down : Word-limit (v-low i.limits) × (val w.from_bits-in-Position.result ≡ value (v-low i.limits)) =
+                (subst Word-limit w.speed_low.ensures.value down'.0, ap val w.from_bits-in-Position.ensures.value ∙ down'.1 ∙ ap value w.speed_low.ensures.value) in
+            let (sv, sa, s-up, s-down) = x.inside_sided.ensures.value x.if-inside_sided.is in
+            let (ev, eb, e-up, e-down) = x.inside_sided-then-inside_sided.ensures.value x.if-inside_sided-then-inside_sided.is in
+            let TA = neg-finite i.target.a eb.0 in
+            let ta-is = (neg_val i.target.a TA).1 in
+            let sa-is = sym (value-to_bits i.current.a sa.0 r.input-current-a.0) in
+            let ea-is = sym (value-to_bits i.target.a TA r.input-target-a.0) in
+            let sv-is = sym (value-to_bits i.current.v sv.0 r.input-current-v.0) in
+            let ev-is = sym (value-to_bits i.target.v ev.0 r.input-target-v.0) in
+            let a = among _ _ _ _ _ r.input-current-a.0 fall.1 rise.1 sa in
+            let e = among _ _ _ _ _ r.input-target-a.0 fall.1 rise.1
+                (TA, lin (eb.2 & ta-is) (reify atom) unfold follows in tt, lin (eb.1 & ta-is) (reify atom) unfold follows in tt) in
+            let v0 = among _ _ _ _ _ r.input-current-v.0 down.1 up.1 sv in
+            let vf = among _ _ _ _ _ r.input-target-v.0 down.1 up.1 ev in
+            calm-sided i r.input-current-v.0 r.input-current-a.0 p-fine v0.2 vf.2 rise.0 fall.0 jerk.0 (a, e)
+              (λ _. (good-finite _ there r.input-target-p.0, down.0, up.0, v0, vf,
+                calmed i.limits.j_max i.current.v _ i.limits.v_max _ _ _ _ _ _ jerk.1 sv-is sa-is down.1 up.1 (s-up, s-down),
+                calmed i.limits.j_max i.target.v _ i.limits.v_max _ _ _ _ _ _ jerk.1 ev-is (ta-is ∙ ap neg ea-is) down.1 up.1 (e-up, e-down))) s
+        ]
+    ]

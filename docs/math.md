@@ -11,20 +11,20 @@ starts outside the limits, 6 several joints, 7 the step from real numbers to bin
 
 | Problem | The optimum | Lean | Proved program |
 |---|---|---|---|
-| Velocity, acceleration limit | full acceleration | ✅ `Velocity1D` | ✅ `velocity` |
-| Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ `position` |
-| Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ `position` |
-| Position, jerk limit, rest to rest | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ `position_jerk` |
-| Velocity from any state, jerk limit | three phases | ✅ `VelocityState1D` | ✅ `velocity_state` |
-| Position from any state, acceleration limit | three phases, with blocked durations | ✅ `PositionState1D` | ✅ `velocity_state` |
-| The two rows above, with limits per direction | three phases, with blocked durations | ✅ `Ramp` | 🟡 `velocity_state`: velocity and its stop; no program for position without a jerk limit |
-| Position from any state to any state, jerk limit | the least of finitely many candidate times, each from a root of a polynomial of degree at most four, or an explicit cruise | ✅ `PositionJerkGeneral1D` | ✅ `position_jerk_general` |
-| The same, with limits per direction | the same | ✅ `Directional` | ✅ `position_jerk_directional` |
-| One joint in a given duration | a mix of the furthest and the least motion of that duration | ✅ `FixedDuration`, `Directional` | ✅ `fixed_duration_state`, `fixed_duration_general`; 🟡 for limits per direction ([what is open](#a-limit-for-each-direction)) |
-| Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the fastest stop | ✅ `Brake`, `Recovery` | ✅ `brake`, `velocity_state` |
+| Velocity, acceleration limit | full acceleration | ✅ `Velocity1D` | formula in `motion` |
+| Position, rest to rest | trapezoid or triangle | ✅ `Position1D` | ✅ `fast` |
+| Velocity, jerk limit | S-curve | ✅ `Jerk1D` | ✅ `fast` |
+| Position, jerk limit, rest to rest | 7-phase S-curve | ✅ `PositionJerk1D` | ✅ `fast` |
+| Velocity from any state, jerk limit | three phases | ✅ `VelocityState1D` | ✅ `fast` |
+| Position from any state, acceleration limit | three phases, with blocked durations | ✅ `PositionState1D` | ✅ `fast` |
+| The two rows above, with limits per direction | three phases, with blocked durations | ✅ `Ramp` | ✅ `fast` |
+| Position from any state to any state, jerk limit | the least of finitely many candidate times, each from a root of a polynomial of degree at most four, or an explicit cruise | ✅ `PositionJerkGeneral1D` | ✅ `fast` |
+| The same, with limits per direction | the same | ✅ `Directional` | ✅ `fast` |
+| One joint in a given duration | a mix of the furthest and the least motion of that duration | ✅ `FixedDuration`, `Directional` | ✅ `fast` |
+| Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the fastest stop | ✅ `Brake`, `Recovery` | ✅ `fast`, as velocity control to rest |
 | The way back from outside the limits | one ramp and one hold, if the speed range is wide enough | ✅ `Recovery` | ✅ `recovery` |
-| Many joints, rest to rest | the slowest joint's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `multi_axis`, with a jerk limit, durations equal to within rounding |
-| Many joints, any states | the least candidate that every joint can do; no formula | ✅ `SyncSearch`, `DirectionalSync` | ✅ `moving_axes_general`: at most one binary64 number later than the earliest |
+| Many joints, rest to rest | the slowest joint's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `fast` |
+| Many joints, any states | the least candidate that every joint can do; no formula | ✅ `SyncSearch`, `DirectionalSync` | ✅ `fast` |
 | Blend, turning radius or turn rate, speed limit only | arc – straight – arc, if the legs are long enough | ✅ `Blend` | ⬜ |
 | Blend zone, acceleration limit, the turn fits, θ ≤ 120° | arc – straight – arc from the circle | ✅ `BlendZone` | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed, not proved | ⬜ |
@@ -42,7 +42,7 @@ change the speed by `x ≥ 0`, without acceleration before and after, takes at l
     τ(x) = x/A + A e     if x ≥ A² e:   the acceleration rises to its limit A, stays there and falls again
     τ(x) = 2 √(x e)      otherwise:     it rises and falls, and does not reach A
 
-(chapters 2 and 3 call it `t_r`), and the mean speed on the way is halfway between the two ends. **Without acceleration
+The mean speed on the way is halfway between the two ends. **Without acceleration
 at start and target a fastest motion is a change to some speed `w`, a hold, and a change to the end speed:**
 
     D = (v0 + w)/2 · τ(|w − v0|)  +  w · hold  +  (w + vf)/2 · τ(|w − vf|),      T = τ(|w − v0|) + hold + τ(|w − vf|).
@@ -235,7 +235,7 @@ its integral has to be `D`:
 | position control without a jerk limit | the speed | `v0`, `vf` | speed limits | `a_max` | the distance |
 | velocity control with a jerk limit | the acceleration | `a0`, `af` | acceleration limits | `j_max` | `vf − v0` |
 
-From rest to rest, and from one constant speed to another, `b = c = 0`. One program, `velocity_state`, answers both rows
+From rest to rest, and from one constant speed to another, `b = c = 0`. One program, `plain` of `fast`, answers both rows
 from any state, so one proof has to be right and not two copies. (With a different rate upwards and downwards the same
 holds with a few more letters: that is how [`Ramp`](../lean/Trajectories/Ramp.lean) states and proves it.)
 
@@ -264,11 +264,8 @@ and the motion goes to `√q` and back, or to `P` with a hold there:
 
 If `D < D₀`, mirror: the same with `−D, −b, −c` and `N` for `P`. No case has to be made for a start that moves the wrong
 way, or for a joint that brakes past its target and comes back: the signs of `b`, `c` and `D − D₀` say it. With
-`b = c = 0` the table is the **trapezoid** (a triangle for short moves) and, one derivative higher, the **S-curve**:
-
-- rest to rest over `D`: `T* = 2 √(D/a_max)` up to `D = v_max²/a_max`, and `D/v_max + v_max/a_max` beyond;
-- a change of speed by `w`, without acceleration at the ends: `t_r(w) = 2 √(w/J)` up to `w = A²/J`, and `w/A + A/J`
-  beyond.
+`b = c = 0` the table gives the **trapezoid** (a triangle for short moves) and, one derivative higher, the **S-curve** of a
+change of speed: the times of [chapter 1](#a-change-of-speed-a-hold-a-change-of-speed), there `τ(x)` for a change by `x`.
 
 <div align="center">
 <picture>
@@ -295,9 +292,8 @@ the full rate. With `S = R T` the integral is `G(L)/R` with
 
     G(L) = L S − ½ (L − b)|L − b| − ½ (L − c)|L − c|,
 
-which grows with `L`, so the level is found by a search over the binary64 numbers. (The two ramps can have the same direction, for example speed
-0 to 1/2 to 1. The three phases of a *fastest* motion cannot say that, so this has a program of its own,
-`fixed_duration_state`.)
+which grows with `L`. (The two ramps can have the same direction, for example speed
+0 to 1/2 to 1. The three phases of a *fastest* motion cannot say that.)
 
 **Each way of being blocked is one interval.** Up to a constant `R · most(T)` is the largest value of `p k − p²` over
 `p ≤ P`, with `k = S + b + c`. A maximum of straight lines in `k` is convex, and a convex function is below a given
@@ -308,8 +304,7 @@ rests on that.
 **Proved:** `Velocity1D.fastest_isLeast`, `Velocity1D.withDuration_within_iff`; `Ramp.exists_moves_iff` (the interval),
 `Ramp.fastest_isLeast`, `Ramp.exists_moves_iff_gaps` and `Ramp.gap_signs` (the blocked durations); with equal limits
 `PositionState1D.fastest_isLeast`, `PositionState1D.exists_motion_iff`, `VelocityState1D.fastest_isLeast`;
-`Position1D.exists_moves_iff` and `Jerk1D.exists_changes_iff` (from 0 to 0 every longer duration is possible). Programs:
-`velocity`, `position`, `velocity_state`, `fixed_duration_state`.
+`Position1D.exists_moves_iff` and `Jerk1D.exists_changes_iff` (from 0 to 0 every longer duration is possible). Program: `fast`.
 
 ## 3. Position with a jerk limit
 
@@ -319,15 +314,22 @@ too.
 ### From rest to rest
 
 Rise to a peak speed `w` on the S-curve, cruise, and fall on its mirror image. Rise and fall together cover
-`w · t_r(w)`. So
+`w · τ(w)`. So
 
-- if `v_max · t_r(v_max) ≤ D`, the peak is `v_max` and `T* = t_r(v_max) + D/v_max`;
-- otherwise there is no cruise, `T* = 2 t_r(w)`, and `w` solves `w · t_r(w) = D`: `w = (D √J / 2)^(2/3)` if that is at
+- if `v_max · τ(v_max) ≤ D`, the peak is `v_max` and `T* = τ(v_max) + D/v_max`;
+- otherwise there is no cruise, `T* = 2 τ(w)`, and `w` solves `w · τ(w) = D`: `w = (D √J / 2)^(2/3)` if that is at
   most `A²/J`, else `w = (−A²/J + √(A⁴/J² + 4 A D)) / 2`.
 
 A program returns it as four numbers: ramps of length `r`, holds `h`, a cruise `c` and the jerk `k`. The seven phases
 last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak acceleration is `k r`, the peak speed
 `k r (r + h)`, the distance `k r (r + h)(2r + h + c)`, and the time `4r + 2h + c`.
+
+[`rest.rt`](../rattle/fast/src/rest.rt) of `fast` calculates the peak acceleration `p = k r` and the times multiplied by
+`J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
+that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
+far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`. A limit that is
+missing gets a number that no motion as short as the answer reaches, from a guess of its time that is never too short.
 
 <div align="center">
 <picture>
@@ -337,16 +339,16 @@ last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak 
 </div>
 
 **Why nothing is faster.** Let `M` be the greatest speed of some motion. Its speed never exceeds the S-curve that rises
-from 0 to `M` in `t_r(M)`:
+from 0 to `M` in `τ(M)`:
 
-- Suppose the acceleration at the time `t` is `α ≥ J (t_r − t)`. It cannot vanish faster than in `α/J`, and until then
+- Suppose the acceleration at the time `t` is `α ≥ J (τ(M) − t)`. It cannot vanish faster than in `α/J`, and until then
   the speed rises by at least `α²/(2J)`, which is at least what the S-curve still has to gain. The speed never passes
   `M`, so it is below the S-curve now.
-- Otherwise every acceleration before `t` was at most `min(A, J s, J (t_r − s))`, which is the S-curve's. So is the
+- Otherwise every acceleration before `t` was at most `min(A, J s, J (τ(M) − s))`, which is the S-curve's. So is the
   speed.
 
-The same holds backwards from the end. So the motion takes at least `2 t_r(M)`, and covers at most `M (T − t_r(M))`.
-Then `T ≥ max(2 t_r(M), t_r(M) + D/M)`, which is least at the peak speed above, because `t_r(M)/M` falls as `M` grows.
+The same holds backwards from the end. So the motion takes at least `2 τ(M)`, and covers at most `M (T − τ(M))`.
+Then `T ≥ max(2 τ(M), τ(M) + D/M)`, which is least at the peak speed above, because `τ(M)/M` falls as `M` grows.
 
 The same move against 240 others that keep the same limits, up to rounding. Some of them are ahead for a moment, but
 those overshoot and have to come back. The theorem covers every motion there is, not only these.
@@ -410,18 +412,18 @@ the motion covers `D` exactly if
 
 ### Which durations are possible
 
-For a given `T` no equation of higher degree is needed. Let `S = T + a0 − af` and `e = r − l`. The furthest motion
+For a given `T` no equation of higher degree is needed. Let `S = T + a0 − af` and `c' = r − l`. The furthest motion
 without the speed limit is the first row that applies:
 
 | Case | `p` | `z` | `h` | `k` |
 |---|---|---|---|---|
 | `S = 0`: one rising line | `a0` | `−a0` | `0` | `0` |
-| no hold: `S²/4 − N S ≤ e ≤ P S − S²/4` | `S/4 + e/S` | `S/4 − e/S` | `0` | `0` |
-| both holds: `(P+N)² − N S ≤ e ≤ P S − (P+N)²` | `P` | `N` | `(e + N S − (P+N)²)/(P+N)` | `(P S − e − (P+N)²)/(P+N)` |
-| hold at the top: `(P − N) S/2 ≤ e` | `P` | `√(P S − e) − P` | `S − 2√(P S − e)` | `0` |
-| hold at the bottom: otherwise | `√(N S + e) − N` | `N` | `0` | `S − 2√(N S + e)` |
+| no hold: `S²/4 − N S ≤ c' ≤ P S − S²/4` | `S/4 + c'/S` | `S/4 − c'/S` | `0` | `0` |
+| both holds: `(P+N)² − N S ≤ c' ≤ P S − (P+N)²` | `P` | `N` | `(c' + N S − (P+N)²)/(P+N)` | `(P S − c' − (P+N)²)/(P+N)` |
+| hold at the top: `(P − N) S/2 ≤ c'` | `P` | `√(P S − c') − P` | `S − 2√(P S − c')` | `0` |
+| hold at the bottom: otherwise | `√(N S + c') − N` | `N` | `0` | `S − 2√(N S + c')` |
 
-A motion of this duration joins the two states exactly if `S ≥ 0`, `−N S ≤ e ≤ P S` (with `e = 0` if `S = 0`), `a0 ≤ p`
+A motion of this duration joins the two states exactly if `S ≥ 0`, `−N S ≤ c' ≤ P S` (with `c' = 0` if `S = 0`), `a0 ≤ p`
 and `−af ≤ z`. If then `p > 0`, `z > 0` and `m > v_max`, the ramps and the cruise at `v_max` take its place: to gain the
 speed `g` from acceleration zero under the limit `A`, the switch is `min(A, √g)` and the hold `max(0, g/A − A)`, with
 `g = v_max − l` and `P` for the first ramp and `g = v_max − r` and `N` for the last.
@@ -433,7 +435,7 @@ two has at most seven phases, so the mix has at most 13.
 ### The least time
 
 `T*` is the first `T` that passes the test, and there `D` is at one of the two ends. Put in the case, and the lengths
-can be eliminated. With `c' = r − l`:
+can be eliminated. With `c' = r − l` as before:
 
 | At the first contact | Equation |
 |---|---|
@@ -447,18 +449,16 @@ Each is a polynomial of degree at most four in one unknown, so a joint and its m
 times, and `T*` is the least of them whose phases fit. **The case `x = 0` matters only for a move of no duration**: a
 rising line that takes time is also a falling line of the mirrored joint.
 
-**No solver finds these roots.** They serve the proof, and an independent checker of the tests. A program asks the test
+**The program does not find these roots.** They serve the proof, and an independent checker of the tests. A program asks the test
 above for one `T` after another and narrows `T` down ([chapter 7](#7-from-real-numbers-to-binary64)).
 
-**Without end accelerations** (`a0 = af = 0`, equal limits) the picture is simpler, and good to have in mind. The
-furthest motion ramps from `v0` to a peak `m`, stays, and ramps to `vf`, each ramp an S-curve. The two ramps last
-`R(m) = t_r(|m − v0|) + t_r(|m − vf|)` and cover
+**Without end accelerations** (`a0 = af = 0`, equal limits) the furthest motion is that of [chapter 1](#a-change-of-speed-a-hold-a-change-of-speed): a change
+from `v0` to a peak `m`, a hold, and a change to `vf`. Without the hold it lasts `R(m) = τ(|m − v0|) + τ(|m − vf|)` and covers
 
-    B(m) = ( (m + v0) t_r(|m − v0|) + (m + vf) t_r(|m − vf|) ) / 2.
+    B(m) = ( (m + v0) τ(|m − v0|) + (m + vf) τ(|m − vf|) ) / 2.
 
-If `D` is beyond the direct ramp from `v0` to `vf`, the peak is the first root of `B(m) = D` above both speeds, or
-`v_max` with a cruise. If both changes of speed reach the acceleration limit, with `d = A²/J`, it is
-`m = −d/2 + √(d²/4 + A D + (v0² + vf²)/2 − d (v0 + vf)/2)`. "The first" matters, because `B` can fall before it rises:
+If `D` is beyond the direct ramp from `v0` to `vf`, the peak is the *first* root of `B(m) = D` above both speeds, or
+`v_max` with a cruise. The first, because `B` can fall before it rises:
 for a joint that moves backwards at both ends. An example of a blocked duration: `v0 = vf = 1`, `V = A = 2`, `J = 1`,
 `D = 7/4` is possible in 2 s, not in 4 s, and again in 6 s.
 
@@ -556,10 +556,7 @@ equal limits, is in [`LeastTime`](../lean/Trajectories/LeastTime.lean): `early_t
 `held_crest`, `free_crest`, `clear_closed` (the crest), `clear_computed` (any level near it, with errors),
 `nothing_earlier`, `nothing_earlier_gap`, `root_least`, `root_least_early`, `root_near` with `free_level`, `held_level`, `both_level` and
 `free_slope`, `held_slope`, `both_slope`, `first_le`, `change_le`, `first_answer`, and `units_iff` for any jerk limit; for
-a group `Durations.common_step`, `Durations.before_rounded_up`, `Durations.rounded_up_isLeast`. The levels are
-in AnTT: `farthest` in [`Level`](../rattle/position_jerk_general/lemmas/Level.antt), `placed` in
-[`Place`](../rattle/position_jerk_general/lemmas/Place.antt). Programs: `position_jerk`, `position_jerk_general`,
-`position_jerk_directional`.
+a group `Durations.common_step`, `Durations.before_rounded_up`, `Durations.rounded_up_isLeast`. Program: `fast`.
 
 ### A window at the target
 
@@ -611,7 +608,37 @@ that starts and ends at `v_max` and has to be at `d(t) = v_max t` does so at eve
 
 **Proved** for limits per direction, with any jerk limit and without one, in [`Window`](../lean/Trajectories/Window.lean):
 `search` (the least time of the list is the least time of all motions), `listed_finite`, `exists_least`, `crest_unique`,
-`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). No program uses it yet.
+`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). The speeds of the window are fixed there. No program
+uses it yet.
+
+**From a later duration on, and for speeds that change.** If no motion of the duration `o` ends in the window, the least
+duration after `o` at which one does belongs to one of the four motions too. So a joint that waits for others takes its next
+possible time from the same motions. The speeds `w1(t)`, `w2(t)` may change with the duration as well; a corner is then the
+one of the duration in question. For let `W(t)` be `w2(t)`, or the speed of motion 3 if that is less. Some motion of the
+duration `t` ends in the window exactly if
+
+- motion 3 ends at least as fast as `w1(t)`, and motion 4 at most as fast as `w2(t)`;
+- the furthest motion to the speed `W(t)` gets to `d1(t)`, and in the mirror image the same holds for `d2(t)`.
+
+Each of these compares two numbers that change without jumps. Between a duration at which all hold and an earlier one at
+which one fails there is one at which all hold and one is an equality. Then motion 3 or 4 ends in the window, or a corner is
+reached.
+
+**Proved in AnTT** for one axis with a jerk limit and equal limits in both directions, in
+[`Listed`](../rattle/fast/specs/Goals/Listed.antt):
+
+- `Listed-from`: from a later duration on, for a window whose four bounds are continuous functions of the duration. That
+  duration is found by halving an interval, so the bounds have to be rational at rational durations.
+- `Listed-group`: the same for what a joint of a group may miss by. Its share of the speed is an acceleration times the
+  duration, and where that acceleration is the one needed to cover the way, it falls as `1/t`.
+- `Listed`: from the start on, for fixed speeds and positions between two lines.
+
+Their list is that of `search`, and says more of which side a motion is on. A corner at `w2`, `d1` counts only as the
+end of the furthest motion of its duration to that speed, one at `w1`, `d2` only as the end of the nearest. Motion 3
+counts only where it ends with the speed `w1` or at `d1`, motion 4 only with `w2` or at `d2`, and both as the single
+ramp, at the shortest duration of all. The window counts only up to `T`, the time below which nothing of the list may
+lie. The requests are all that have a start as above, an end acceleration within its limit and `a_max`, `j_max` above 0;
+no range of the numbers is asked.
 
 ## 4. Where the least time jumps
 
@@ -686,8 +713,8 @@ time on both sides of every such end.
 
 ### A rounding error must not cost a detour
 
-At these places, and only there, a solver may answer for a displacement `e` next to the one that was asked. The
-conditions are [in the specification](../spec/motion.md#promise-a-target-next-to-a-jump). The reasons:
+At these places the least time for a displacement `e` next to the one that was asked can be far shorter. The
+conditions under which a motion to `e` is an answer are [in the specification](../spec/motion.md#promise-a-target-next-to-a-jump). The reasons:
 
 - **The end of the motion is within the tolerance.** Alone this admits wrong programs. The tolerance grows with the
   speed limit, so for a small move under a large limit a motion the wrong way, or none at all, ends within it.
@@ -706,8 +733,11 @@ conditions are [in the specification](../spec/motion.md#promise-a-target-next-to
 before and after. If its end is no binary64 number, both neighbours need the detour, and there is no `e`. It takes
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
-the first two the library [raises the limits by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are
-equal in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all: the solver
+one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors of the table, and not only for one that ends exactly at the target. Where the limits differ by direction, an error counts there up to a
+share of the smaller speed limit only, also for a motion that never goes that way: at that speed a longer way would be worth more time than an answer may be late, and one
+bound for both directions is enough for the search. For the first
+two the library also [solves once more under limits raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are equal
+in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all: the solver
 alone took one at 833 of 841 single ramps, and at 246 of 10,428 targets at or near displacement 0.
 
 **Why the raise is that small.** The states of a raised motion have to be accepted again as a start, which may pass a limit
@@ -717,29 +747,11 @@ that of `j` twice. With 1024 steps of `2⁻⁵²` and the error of the solver it
 Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
-[specification](../spec/motion.md#promise-a-start-next-to-a-jump), the start within the raised limits among them; for every other input the
-first answer stands, and nothing below applies. Where there is a motion under the limits as given, a raise counts only if it makes it shorter by
-a factor of `1 + 2⁻¹⁰`; where there is none within 7000 s, every one that the raised limits allow within that time counts. So in position
-control with finite limits on speed, acceleration and jerk, equal in both directions, the library first asks, with the test of the [search
-for the least time](#decide-exactly-round-once), whether any motion to the target under the limits raised by 1024 steps arrives within
-`1024/1025` of the time `T` that it has. If none does, the answer stands. The solver may answer a hair sooner than the least time, by its
-rounding, so the time asked for is a little longer: `(1024/1025 · (1 + 2⁻⁴⁰) · T · j + 2⁻¹⁰⁰⁰) / j'`, with the jerk limit `j` as given and `j'`
-raised, the first factor rounded to a multiple of `2⁻⁶⁰`. Since `j'` is at most a share of `2⁻⁴²` above `j`, more than half of the `2⁻⁴⁰` is left.
-The library solves again as before where
+[specification](../spec/motion.md#promise-a-start-next-to-a-jump). The planner tries once more under raised limits only where its search met such a jump, and keeps that
+answer if it is shorter by a factor of `1 + 2⁻¹⁰`, or where it found nothing under the limits as given: there a rounded state on the way can leave
+no motion that ends within the errors.
 
-- there is no such motion under the limits as given within 7000 s, or the enclosures cannot tell;
-- the search for nearby ends, the one in floating point that the solver makes itself, names a motion of this chapter that ends within a
-  rounding error of the target, however long it takes. There the solver may answer for the end of that motion, sooner than any motion to
-  the target itself. The search does not find every such end: it leaves out a motion whose time times `j` is `10⁻⁶⁰` or less, and the solver
-  then does not answer for that end either.
-
-**Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than a listed one gets
-further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal limits); and that where the test before the
-second solve says no, an answer that the contract allows under the raised limits, the one for the target itself, does not count
-([`Early`](../rattle/motion/proofs/Early.antt)). That the second solve would have given this answer, and not one for a nearby end, rests on
-the unproved search for such ends. [Tests](../tests/attacks/late/src/lib.rt) compare the words with those of a planner that solves at every
-raise it tries. The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found wherever it is
-allowed is tested.
+That the short motion is found wherever it is allowed is tested.
 
 ## 5. Stopping, and getting back within the limits
 
@@ -764,28 +776,26 @@ stays between `v0`, `w` and 0, which are all within the limits. The explicit sto
     q = sign(w) j v0 + b²/2,    p = √q, or the acceleration limit in this direction if that is less,
     ramp to p for (p − b)/j,    hold for (q − p²)/(j p),    ramp to 0 for p/j.
 
-**Rounding keeps the speed limits exactly.** In the stop with limits per direction every phase is rounded down. The
-motion is then the exact one until the end of the first ramp, and afterwards less speed is shed, so it does not pass 0.
-The speed could only pass a limit if the first ramp lost at least half of the peak, and that happens only for a peak
-below about `2⁻⁵¹ |a0|`, where the speed is next to 0. A speed limit of 0 is refused, since a stop would have to end
-without any error on that side. The last ramp ends at the acceleration 0, so it never has to be shortened ([chapter
-7](#an-error-is-a-share-of-the-motion)); that is argued and not proved. The stop with equal limits rounds to nearest
-instead, which is more accurate, and returns such times only after a test that they keep the limits. With `p' = b + j d1`
-for the returned times `d1, d2, d3` and `u = 2⁻⁵³` the test is, over the reals:
+**Rounding keeps the limits exactly.** A stop from a state within the limits must not pass one by a rounding error, nor take longer than the
+least one. The program takes the formula in exact numbers and rounds `p` and each of the three lengths **down**. Then no ramp goes past its peak and
+no hold sheds more speed than there is, so nothing has to be checked afterwards, and the time is never longer than the least one. What is lost is
+a little of the change of speed, which is less than the end may miss.
 
-- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`: the acceleration limit, and no speed beyond that of the start;
-- `|p'² + p' j d2 − q| ≤ k u q`: the area under the acceleration is the speed to remove;
-- `|p' − j d3| ≤ 5u p'`: the last ramp ends at rest;
-- `p' ≥ a_max (1 − c u)`, or `q − p'² ≤ 2·10⁻⁹ q`: the peak is the best one, or so close to it that the time lost is of
-  second order. With `k + c ≤ 15.4` the duration keeps its bound;
-- `(d1 + d2 + d3) a_max j ≤ v_max j + 2 a_max²`: the bound `T_stop`.
+The hold is computed as if the first ramp had reached `p` exactly. So its rounding cannot make the stop longer, and it costs the end no more than
+the other roundings do, also where that ramp starts far on the other side of 0.
 
-If no times near the exact ones pass, those rounded down are returned. These tests use that one number limits both
-directions, so the stop with limits per direction is the ramp problem in `velocity_state` and not in `brake`.
+**Any other change of the speed to one that is held is the same formula** with `v0 − vf` for `v0`: `D = vf − v0` and still `c = 0`. The program for the
+stop answers it too, so no search is left there. Rounding down has a price where the acceleration alone nearly gives the change: with `w` next to 0
+the peak is `√(j·|w|)`, so a rounding `δ` of the speed can cost the time `2·√(δ/j)`. With `δ = 16u·|a0|²/j` that is `8·√u` of `|a0|/j`, less than
+`10⁻⁷`. It counts only against motions that end beside the target.
+
+**A guess and two signs give each of these numbers.** Division and square root in floating point give a word that is at most a step beside the one asked
+for. The word `w` is the right one for a length `m/d` if `m − w·d ≥ 0` and `m − w'·d < 0` for the next word `w'`, and for `√q` if `q − w² ≥ 0` and
+`q − w'² < 0`. Pairs of floats tell these signs with a bound of their error, and where the bound does not suffice, as at most ties, the exact numbers do.
+Both give the same words, since there is only one that fits.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
-the largest bound), `Recovery.exists_stop`. Programs: `brake`, `velocity_state`
-([`Stop`](../rattle/velocity_state/proofs/Stop.antt)).
+the largest bound), `Recovery.exists_stop`.
 
 ### The way back
 
@@ -816,7 +826,7 @@ With all limits 1: speed 2 without acceleration takes 1.5 s (ramp 1, hold 0.5); 
 the limits. Without a jerk limit the way back is braking at the limit, `(v0 − v_max)/|a_min|`.
 
 After the way back an ordinary fastest motion follows. The whole is the fastest motion *after* the fastest way back. A
-slower way back could sometimes give a shorter whole; that is not claimed.
+slower way back can give a shorter whole ([an example](#without-a-jerk-limit-as-the-limit-of-it)).
 
 **Proved:** `Recovery.recovery_isLeast` (a fastest way back exists, for any limits), `Recovery.recoveryTime_isLeast`
 (the table), `Recovery.recovery_no_jerk`, `Recovery.recovery_then_motion`. Program: `recovery`.
@@ -877,59 +887,107 @@ units](#the-furthest-motion-of-a-duration).
 
 ### How the program searches
 
-Comparing roots of different joints exactly is hard. A binary64 answer does not need it. Start at `T = 0`, and ask every
-joint whether it can do `T`. If one cannot, find the *way* in which it is blocked: a direction (it does not get far
-enough, or cannot help getting too far) and the part of the table of chapter 3 that `T` falls in. **The durations that
-are blocked in one way have no hole.** So a search over the words finds the last binary64 number that is blocked in this way, and
-the search goes on with the next. No possible duration is skipped, and a way once left does not come back.
+Every joint has a least time of its own, and no common duration is below the greatest of them. So the program asks all joints for a motion of that duration. A joint that
+has none is blocked there and names a later time, up to which it stays blocked, and all are asked for that one. **The durations that are blocked in one way have no hole**, so no
+possible duration is skipped; next to a tie, where a joint may just miss its target, the next two sections say what counts. The times are guesses in floats. The answer
+is trusted for nothing: each motion is checked by itself, and the check goes over the durations before it once more.
 
-One joint that is blocked is enough to go on, and the others need not be solved for that `T`. So where no joint of the group has
-a jerk limit in position control, the one that takes longest alone, by a rough formula in floating point, is asked first. That
-can change how often the joints are asked, but not the common duration or the motions: such a joint has no answer at any number that
-it skips (`one_stretch` in [`Blocked`](../rattle/fixed_duration_state/proofs/Blocked.antt)), so every order stops at the first
-number at which all have one. With a jerk limit a joint can skip a number at which it would have had an answer, a little before the
-first possible `T`. Next to a jump two orders then give durations that are far apart, so those groups are asked in the order of
-their joints.
+### Next to a tie, without a jerk limit
 
-For equal limits, in terms of the level `y`:
+The planner in doubles may miss a target by a few roundings, so a common duration counts where each joint ends *near* its target. Whether
+one is shorter than an answer is decided for one joint and two durations at a time. In the duration `t` a joint gets at most `F(t)` far,
+and the slope of `F` is the peak speed, which grows with `t`: so `F` is convex. If the target lies beyond `F` by more than the errors
+that count at two durations, it does so at all between them, with the errors of the later one, since they grow with `t`. The other
+direction is the same, mirrored. The errors grow with the greatest speed on the way. So above the
+slower end speed a slower peak is allowed less or misses by more, and two speeds have to be compared: the highest peak, and the slower end
+speed. Below that one the errors can grow again, but no more than the way falls short, up to a rest that the test leaves room for.
 
-| Part | Where | Blocked |
+One joint alone starts with the duration of the one ramp from speed to speed, less what the errors allow. If the target is only a few roundings
+away and the speed hardly changes, the errors hide there on which side it is. But if both end speeds lead away from the target, the joint has
+to turn first. With `m` as the smaller size of the two speeds that takes `m/a` or longer, and a joint cannot be back by then. So the first
+of the two durations is `m/a` there ([`PlainShorter`](../rattle/fast/proofs/PlainShorter.antt)).
+With limits that differ by direction the joint has to reach a speed above 0, but for the errors, whenever the target is ahead: the ramps up to it and
+down from it are the first duration, if that is the later one ([`PlainSides`](../rattle/fast/proofs/PlainSides.antt)).
+
+**How large the errors have to be.** With `u = 2⁻⁵³`, the time `T` and the greatest speed `s` on the way, a joint may miss the position of its
+target by `8 u s T`. A motion counts against an answer if it ends within three quarters of that, `6 u s T`. The time of such a motion is a
+real number, and that of an answer a binary64 number, up to `2 u T` later. A joint that passes its target at the speed `s` is `2 u s T` farther
+by then. So it has used `6 + 2 = 8` parts of `u s T`, and with less room a request can have no right answer.
+
+The program starts at 0 and takes the latest duration up to which one of the joints is blocked in this way, then the next from there,
+until it is past every duration in question. Its guesses of these durations need no proof, because each step is tested: a wrong guess
+only makes it say no. The durations are sums of two floats, since next to a tie the first possible one can lie between two numbers.
+
+**Proved:** in AnTT, one step in [`PlainShut`](../rattle/fast/proofs/PlainShut.antt) and the chain of steps in
+[`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
+
+**With a jerk limit** the search goes from opening to opening. Fix a joint, a time `T` and a direction. Among the motions of that time, take the one
+that gets furthest. Its way grows with the end speed, so only the fastest end that is allowed counts or, if the time does not reach that one, the
+fastest end there is. The joint is open at `T` if and only if this motion reaches the target in both directions. So there are two reasons to be shut in
+each direction: the speed is not gained, or the way is too short. If a joint is shut, the search goes to the time at which its reason ends, and it is done
+when all joints are open.
+
+When a reason ends is the root of a function of the time whose bend is known, so Newton's rule goes to it from one side. `b` and `f` are the
+accelerations at the ends, `p` and `z` the two peaks, `E = p² − z²`, and times are multiplied by the jerk limit:
+
+| Function | Shape | Where it changes |
 |---|---|---|
-| `Short` | before the first level | always |
-| `Gap` | between the levels `−√g` and `√g` | always |
-| `Held`, `HeldPast` | `y < 0`, the peak held; before and after the crest | if the furthest motion falls short of `D` |
-| `Ramp`, `RampPast` | the same with a free peak | if it falls short |
-| `High` | `y ≥ 0` | if it falls short |
-| `Other` | a single ramp | one number at most |
+| speed gained by the fastest end | falls, then rises | one peak, `E = p²` |
+| way of the furthest motion, end fixed | concave, then convex | `p² + 4pz + z² = 0`; with one peak held at its limit, the other one at a quarter of that below 0 |
+| the same, while the fastest end is out of reach | concave, then convex | `3p = f` |
 
-The reason in each row: within a part the furthest distance has no greatest value inside. Before a crest it grows, after
-it it falls and then grows again, and for `y ≥ 0` it lies above its tangents. So if it is below `D` at two durations, it
-is below `D` between them. There are 8 parts in 2 directions, so `n` joints are asked for at most `16 n + 1` durations.
+**With limits per direction** the first peak has one limit and the last peak the other, and the table stays the same with the limit of the peak that is held.
+In both cases there is one exception: if the larger peak reaches its limit while the other one is between 0.268 and 0.25 of it below 0, the way is
+convex for a moment, then concave again. So a piece of time that is tested ends there.
 
-With limits per direction the parts are those of the exact table itself. With `S`, `e`, `P`, `N`, `l`, `r` as in chapter
-3:
+A piece of time is shut if the function stays below the target on it: a convex part does if both of its ends do, a concave part if a tangent does. A motion that
+counts may miss by more the longer it takes, so the errors are those of the later end of the piece. A piece need not start where the last opening was found exactly. It
+starts a little before, and the reason before it is tested up to there.
 
-| Part | Where | Blocked because | Divided further by |
-|---|---|---|---|
-| 1 | `S < 0`, `e < −N S` or `e > P S` | the states cannot be joined | |
-| 2 | `S = 0` | the single ramp does not fit | |
-| 3, 4 | no hold | the peak is below `a0`, or the trough above `af` | |
-| 5 | no hold, cut by the speed limit | the cruise falls short | `S ≤ 2 a0`; `S ≤ −2 af`; `S² ≤ 4 (v_max − l)` |
-| 6 | no hold, not cut | it falls short | the first two; whether a switch is at or below 0; before or after the crest |
-| 7, 8 | both holds | the cruise, or the row, falls short | |
-| 9, 12 | one hold | the free switch does not reach the end acceleration | whether it is at or below 0 |
-| 10, 13 | one hold, not cut | it falls short | the same; before or after the crest |
-| 11, 14 | one hold, cut | the cruise falls short | |
+**How a piece is tested.** Fix the end speed `w` and a time `T`, and let the *row* of `T` be the motion that ends at `w` and gets furthest: up to `p`,
+held, down to `−z`, held, and up again. Its way is concave in `T`, then convex. So between two times it stays below a line if it does so at both and along
+the tangent at the first. From a time at which the row falls short the test goes on to where the tangent would reach the target, as Newton's rule does, and so on to the end of
+the piece. In floats the row of `w` itself is not known. The program takes one with peaks `q` and `y` of the same time that surely ends a little faster, by `s`:
 
-Every test behind a row compares a polynomial of degree at most 2 in `S`, or a square root that grows with `S`, so it
-holds on an interval once the last column is fixed. The way of a cruise grows with `S`, and that of the row with both
-holds is a parabola that opens upwards.
+- it gets no less far than the row of `w`;
+- its halves differ from those of that row by at most `2 g`, for each `g` with `s ≤ g (q + y)`, so what its rate may be off by is known: at most
+  `g (5 |q| + |y| + 2 g)`, counted twice like the way.
 
-**Proved:** in AnTT, that no common duration is skipped, and the bound `16 n + 1` for equal limits:
-[`Between`](../rattle/moving_axes_general/proofs/Between.antt),
-[`Stays`](../rattle/moving_axes_general/lemmas/Stays.antt) (limits per direction),
-[`Blocked`](../rattle/fixed_duration_state/proofs/Blocked.antt) (the ramp problem). For limits per direction the number
-of steps has no proved bound but the count of binary64 numbers.
+This needs that one peak alone ends as fast as `w` at every time of the piece. Such a motion ends least fast where its peak is 0, and
+ever faster before and after. So a test at one end of the piece, on the right side of that, is enough.
+
+**Tested on numbers, not proved:** the three shapes, on millions of random pairs of end states. No joint had more than 2 gaps. The search needs neither for its answers,
+since the test of a piece decides, and it refuses where it does not get through.
+
+**Where one joint sets the time.** Far from every jump the group arrives when its slowest joint does, and that joint alone shows that nothing
+shorter would do: if it has no motion in all that its wait leaves of the times before, the others need not be asked. So only the joint that
+seems to need longest is planned by itself, and each of the others is asked for one motion of the time that this leaves it. If one of them cannot,
+that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
+
+**Proved:** in AnTT that one joint is enough, in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt). For the search by openings: that no motion that counts takes
+a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.rt). A piece of time is in
+[`RowBeside`](../rattle/fast/proofs/RowBeside.antt), [`RowSpan`](../rattle/fast/proofs/RowSpan.antt) and [`RowStep`](../rattle/fast/proofs/RowStep.antt).
+
+### Next to a tie, with a jerk limit
+
+For one joint the full test looks at the corners of the window around the target and at the motions with one peak (chapter 3). Far from every
+jump two looks at the furthest way do the same. Read the motions so that the joint first goes towards the target, and let the errors allow `e` of the
+speed at the end and `p t` of the position after the time `t`.
+
+- **A motion that ends faster or slower by `y` moves the furthest way by at most `|y| t`.** Change its end evenly over the time: this is again a
+  motion, and the change of the way is at most that. So a motion of the time `t` that ends inside of the errors is no further than the furthest one
+  that ends exactly at the target's speed, plus `(e + p) t`.
+- **Along the levels the furthest way falls first and then grows.** If it is short of the target by more than `(e + p) T` at the first level and at
+  one that lasts at least `T`, it is so between them. If the joint waits before the first level can end, the way may have a crest there, so it must
+  fall from the first level on, or grow up to the level 0, or miss by enough up to there.
+- **Before the first level** only motions with nearly one peak end at nearly the target's speed. From a peak `P` on they are shorter by about
+  `e / P` at most, so the first level has to miss by that much more.
+
+The level that lasts long enough may be a guess: it is tested. Where the joint would reach the speed limit first, or hold both peaks, that motion takes
+the place of the second look. If one of these says no, the full test decides.
+
+**Proved:** in AnTT, for the program with its roundings, in [`ClearFar`](../rattle/fast/proofs/ClearFar.antt), and for each step in
+[`ClearYes`](../rattle/fast/proofs/ClearYes.antt).
 
 ### At least so long, and whole cycles
 
@@ -948,13 +1006,16 @@ target, and the motion is finished.
 
 **When joints begin at different times**, because some have to get back within their limits first, joint `i` has `T − T_r,i`
 for its motion, where its way back takes `T_r,i`. The search asks every joint, and one that has no motion for its duration
-names a later `T`. For `n` joints with equal limits, or in velocity control, that takes at most `17n + 1` rounds. Either `T`
-was before `T_r,i`, and the next one is not: at most once for each joint. Or the number of ways in which the joint can still
-be blocked, at most 16 and never growing with `T`, gets smaller. This is an argument and not a theorem; that the search ends
-is proved.
+names a later `T`.
+
+**The planner in doubles** does not trust its search here either. It goes over the arrivals once more, from the first one that is allowed:
+a joint is blocked from what its wait leaves of this arrival up to some later duration, by the test of the section before. So every
+arrival before that duration has passed is out, and the walk goes on at the next one that is allowed. The time of a joint is the last
+binary64 number that is not above the exact `T − T_r,i`.
 
 **Proved:** `DirectionalSync.search_isLeast`, `DirectionalSync.discrete_search`, `MinDuration.example_min_duration`,
-`MinDuration.example_discrete`. Program: `durations`.
+`MinDuration.example_discrete`. In AnTT for the planner in doubles, without a jerk limit:
+the pace in [`Pace`](../rattle/fast/proofs/Pace.antt), the walk in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt).
 
 ### On a straight line
 
@@ -980,9 +1041,7 @@ needs just under 7000 s can be refused as too long.
 
 ### A limit that is not there
 
-A solver computes with finite limits, so a missing one is replaced by the largest number below `10⁹`. The answer is
-right if no motion as fast needs more. That is checked afterwards, for a time `T` a little above the returned duration,
-which leaves room for the solver's rounding and its tolerance at a jump. A motion of at most this time starts at `a0`,
+The planner computes with finite limits, so a number stands in for a missing one. The answer is right if no motion as fast needs more. A motion of the time `T` starts at `a0`,
 ends at `af`, and changes its acceleration by at most `J` per second, so at every instant
 
     |a| ≤ (|a0| + |af| + J T)/2,    |v| ≤ (|v0| + |vf| + a T)/2  with a the smaller of a_max and the first bound.
@@ -992,13 +1051,9 @@ it off again changes the speed by `g²/J`, less what the ends already have, and 
 
     g² ≤ 2 V J + (a0² + af²)/2.
 
-If a missing limit cannot be passed by these bounds, nothing was cut off. If it might be, the answer is the error
-`LimitRange`. The bounds are not sharp, so the check errs on that side: 439,453,125 m from rest to rest with
-`a_max = J = 9·10⁸` and no speed limit takes 2.5 s with a peak speed of `3.5·10⁸`, and is refused, since `a_max T/2` is
-above `10⁹`. Which bound counts for which missing limit is in [the contract](../rattle/unlimited/specs/Lib.antt)
-(`Enough`).
-
-**Proved:** in AnTT, for every answer of [`unlimited`](../rattle/unlimited/).
+These bounds, for a guess of the time, are the numbers that stand in. The answer counts only if they also hold for its own time, with room for rounding; else its time is the next guess.
+How large such a number is says nothing about the errors at the end: for a missing limit only those next to the size of the motion itself count
+([chapter 11](../spec/motion.md#11-all-tolerances)). A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
 
 ## 7. From real numbers to binary64
 
@@ -1012,34 +1067,6 @@ square roots are left, and a comparison does not need the root: the sign of `q +
 `s`, and if they differ from comparing `q²` with `s² g`. A cruise has two roots. Its test has the form `x ≥ s√g + t√h`
 with `s, t ≥ 0`: for `x ≥ 0` square it, and one root is left. So the test of a duration in chapter 3 is exact for every
 fraction `T`, also at a jump, where the smallest error would pick the wrong side.
-
-**With a jerk limit and any end states the least time is found by a search over binary64 numbers:** the least one that
-passes the test. These are values of `J·T` and not of `T` in seconds, because the two programs, `position_jerk_general`
-and `position_jerk_directional`, work in units in which the jerk limit is 1. First a few exact comparisons at the end of
-the direct motion and at the gap tell in which direction, and on which side of the gap, the least time lies. Asked about
-that part alone, every later duration passes too, so there is exactly one such number, and which numbers the search
-tries on the way does not matter. It starts from a floating-point guess, about which nothing is claimed or proved. A bad
-guess costs time and never changes the answer.
-
-**The phases are read off at that time,** each switch and each hold as the last binary64 number that is not above the
-exact one. (A hold is kept as `J` times its length too, a switch as an acceleration.) That is the only place where a
-motion is rounded. (In the ramp problem, `velocity_state` needs no search for the time. It searches the lengths
-themselves, since `t ≤ (√q − b)/R` is an exact comparison too.) Why down:
-
-- A ramp that stops early stays within the limit. A ramp that is too long passes it.
-- What the rounding leaves of the time goes into a hold or into the cruise. To first order a longer hold at the peak
-  gives back the speed that the shorter ramp lost.
-- With limits per direction and a held trough it goes into a cruise. The peak acceleration can be far larger than the
-  trough's there, and holding it longer would change the speed by more than a rounding error of the rest of the motion.
-
-At the lower end of the gap the acceleration starts at its peak, falls to `+√g` and rises, so the trough is never held
-there, even if the table of chapter 3 names a held trough. The row of the table would need a peak below `a0`.
-
-**From rest to rest no search is needed.** `position` and `position_jerk` compute the closed forms of chapters 2 and 3
-in binary64, and the proofs bound the rounding. For the cube root, `position_jerk` multiplies `D` by `2⁶⁰⁰`, divides by
-`2J`, takes the binary64 number nearest to the real cube root of that quotient, and multiplies by `2⁻²⁰⁰`. Without the
-scaling `D/(2J)` could be rounded to 0 for the smallest distances, and the joint would not move. Exact arithmetic
-decides only what is too close to tell, such as whether a move takes more than 7000 s.
 
 **A sample of one joint is mostly found without exact numbers.** Each number on the way from the start of the
 motion to the state is held as the sum of two binary64 numbers, with a proved bound on what that sum is off by: about
@@ -1075,7 +1102,7 @@ close to 0 that its last digit is finer than the bound.
 before the walk, and a sample from its end on or at its start looks at them too. Under position control without a jerk limit
 the first phase may last longer than the motion. Then the joint has one acceleration, and no other length is looked at. Every
 word is read, also those that the kind of the motion does not use: a motion that is not well formed has no answer here, and
-is refused as before. The walk is the one above, over one level, or over two rows with up to nine phases whose results are mixed by the
+is refused as before. The walk is the one above, over one level, or over two rows with up to seven phases whose results are mixed by the
 weight. Position control without a jerk limit walks with the speed in the place of the acceleration. A joint without
 a jerk limit under velocity control, and one whose speed jumps, have one phase. What the walk adds is multiplied by the joint's
 scale `num/den`, and its start is added last. Next to a switch, within the error of the lengths, there is no answer. The
@@ -1112,7 +1139,7 @@ parts `2⁻ⁿ` of a second, as in a cycle of `2⁻¹⁵ s`: without a jerk limi
 After a way back the time counts from the start of the main part, for a sample and for a cycle.
 The walk needs fewer steps for one joint than the sum does. So a joint's own motion takes the walk alone in the `sample` of one joint, in the cycles
 of its controller, and in a cycle for several joints where the four lanes did not tell. A joint that was planned with a least duration or for whole cycles follows a
-motion of a group, also alone, and its controller asks the switches first. So does `sample_cycle` of `joint_modes`, for both kinds. For a motion of a group without a way back the C function
+motion of a group, also alone, and its controller asks the switches first. For a motion of a group without a way back the C function
 `motion_move_sample` asks them and then walks by itself, and `sample` of `outside_joints`, which it calls only on a motion with a way back, walks without asking them. Four joints are read
 side by side only if their motions began in the same cycle, are of one kind and have no way back, and the settings of the loop ask for no whole cycles. Else a
 cycle asks for each joint of a group by itself.
@@ -1134,8 +1161,31 @@ if the bound does not tell one of its comparisons, or if its guess is not the wo
 ([`recovery`](../rattle/recovery/src/quick.rt), [`outside`](../rattle/outside/src/quick.rt)). Numbers past `2⁹⁸` count as unknown.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
-and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at
-least `10⁻⁹ s`.
+and bound each quotient and each rounding error with it.
+
+### One joint by a formula, without a test of its own
+
+A test of an answer costs more than the answer. Three kinds of requests by position need none.
+
+- **From rest to rest,** in plain floats ([`one.rt`](../rattle/fast/src/one.rt), [`plain.rt`](../rattle/fast/src/plain.rt)). The words are those of
+  chapter 3: a cube root or a square root, a quotient, and what is left of the way for the cruise. Every step adds terms of one sign or takes away less
+  than it keeps, so the end is off by a few units of `2⁻⁵³` of the way. With a jerk limit the table allows a share of `2⁻⁴³`, and
+  without one 8 units, of which 1 to 2 are used. Nothing jumps between two states at rest, and only motions to the very target count as shorter.
+- **Without a jerk limit, far from the one ramp.** Pairs of floats give the speed `w` between the ramps, and each word is rounded once: the first
+  ramp, then the last one from the first, then the hold from both, and the duration as their sum. So no two roundings add up.
+- **Back to a target behind the start, at the same speed at both ends.** Until the time `T = 4v/a` of the turn, a motion of the time `s` ends at least
+  `s·v·(1 − s/T)` ahead, and the errors are some units of `2⁻⁵³` of `s·v`. So nothing shorter counts, however near the target is.
+
+**When the second kind may be used.** Another motion may end beside the target, by `3m` in the speed and `12mT` in the place, in units of `2⁻⁵³` and with `m` the
+larger speed at the ends. That changes `w²` by at most `m(3m + 12aT)`, and so the time by twice that over `w·a`. If `w` is small, a hair at
+the end is worth a lot of time: a joint that overshoots its target a little turns there almost at rest. The time may be off by `2⁻³⁸` of it and `2⁻⁴⁰` s,
+which gives the condition `m(6m + 24aT + 3w) ≤ w(2¹⁵aT + 2¹³a)`. Where it fails, and next to the end of the one ramp, an answer is tested as before.
+So is one that reaches the speed limit and has a hold of 0: the rounding may have hidden that the target asks for a little less than that speed.
+
+**Proved** without a jerk limit, for all three: `right` in [`PlainRest.antt`](../rattle/fast/proofs/PlainRest.antt), and
+`plain-sure-returns-clause-good` in [`PlainSureRight.antt`](../rattle/fast/proofs/PlainSureRight.antt) from the time (`PlainSureTime.no_later`) and the end
+(`PlainSureLands.lands`). From rest to rest with a jerk limit it is proved too
+([how](#from-rest-to-rest)).
 
 ### An error is a share of the motion
 
@@ -1144,115 +1194,20 @@ The first contracts bounded the errors at the end by a share of the *limits*. Th
 the speed limit times that is twice the way. A program that stands still for 1/32 s meets such a contract. So does one
 that moves the wrong way.
 
-So the bounds are shares of what the motion itself does. There are two forms:
-
-- **In the ramp problem from any state** (`velocity_state`) the returned lengths are those of an exact fastest motion,
-  each rounded down by itself (but for the last paragraph of this section).
-- **In position control with a jerk limit from any state** the errors are a share of the **pace**: the speeds at both
-  ends, and every change of speed along the motion, added up without sign. It should count only what the motion does. A
-  pace that also counts `a0²/J`, the speed that it *would* take to remove `a0`, is 4 for a short move between two
-  accelerations of 1 that changes the speed by a millionth, and a row that never uses the jerk is within the allowance.
-  The solver for limits per direction does not count it. The one for equal limits does, and there another clause refuses
-  such rows: the row has to be the value of a function that the contract writes out.
-
-**One allowance per limit.** With a large limit upwards and a tiny one downwards, a ramp across both is rounded by a
-share of its length, and that can be a fifth of the tiny limit. The last ramp is then shortened to the longest one that
-keeps the small limit's own allowance ([an example](trust.md#two-acceleration-limits-of-very-different-size)).
+So the bounds are shares of what the motion itself does. The errors are a share of the **pace**: the speeds at both ends, and every change of speed along the motion, added up without
+sign. The shorter motions that an answer is compared with are measured by speeds that are known before the motion: those at both ends, with what their accelerations can add.
 
 ### Exactly the given duration
 
 A motion that has to last exactly `T` is the mix of the furthest and the least one ([chapter
-1](#1-one-idea-for-all-solvers)), so an answer is two rows and a weight. Three things are different from a fastest
-motion.
+1](#how-far-a-joint-can-get-in-a-given-time)), so an answer can be two rows and a weight.
 
 **One length is not stored.** In each row one hold, or the cruise, is *what the others leave of `T`*. So every row lasts
 exactly `T`, by definition and without a rounding error, and joints that arrive together share one number.
 
-**How large is the motion?** The input does not say. `D` can be small because the joint hardly moves, or because it goes
-far and comes back. What all motions to a target have in common is the acceleration that they need. So the program
-halves the acceleration limit as long as a motion of the duration `T` still ends near enough to the target, and calls
-the last limit `P`. The halving also stops at the end accelerations, and at a floor far below any real acceleration.
-
-`P` is there for the allowed errors: they should follow the motion, and not large limits that it does not use. The exact
-rule has several cases: [the contract](../rattle/fixed_duration_general/specs/Contract.antt) states it, and [the table
-of the specification](../spec/motion.md#11-all-tolerances) has the numbers. On a long cruise the acceleration lasts for a
-small part of the time, and `P T²` is much larger than the way. No motion goes further than `V T`, so each error is held to
-a share of that too, and the smaller one counts.
-
-What the contract means for the distance is proved as well, but not for a `P` of at most `2⁻³⁹⁹`, nor for a `T` of less than
-`2⁻¹⁰²² (1 + 1/J)`. From rest to rest the end misses `D` by at most `2⁻³⁴ |D|`
-([`Rest`](../tests/attacks/fixed_duration_general/proofs/Rest.antt)). Between any states it misses `D` by at most
-`2⁻²⁷ (|D| + (|v0| + |vf|) T + (|a0| + |af|) T²)` ([`Ends`](../tests/attacks/fixed_duration_general/proofs/Ends.antt)). That
-leaves out one more case, an answer with a middle (below) that is shorter than `2⁻¹⁰²² (1 + 1/J)`: for `a0 = 1`, `af = 0`,
-`J = 1` and `T = 1` it lasts 0 s.
-
-**The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
-gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
-limits of `2²⁹`, a program that takes the acceleration off and then stands still missed its target by 0.85 m and was
-within the allowance. So the joint takes `a0` off at the full jerk, builds `af` up at the full jerk, and between the two
-*end ramps* drives a middle without acceleration at its ends, a problem of its own:
-
-    T' = T − |a0|/J − |af|/J,    v0' = v0 + a0|a0|/(2J),    vf' = vf − af|af|/(2J).
-
-`P` is that of the middle. Only if no such middle arrives, the mix is made of whole motions. Then the end ramps, the
-acceleration limit or the speed limit take up the time, and `P T²` is a size of the motion.
-
-**A refusal has a margin.** "Impossible" says that no motion ends *near* the target, and not only that none ends on it.
-The margin is there because the ends of the two rows are rounded. Without it a limit that is one binary64 number wider
-could turn an answer into a refusal. How wide it is, and which answers are allowed within it, is in [the
-contract](../rattle/fixed_duration_general/specs/Contract.antt) and, for limits per direction, in
-[`Lib`](../rattle/fixed_duration_general/specs/Lib.antt). A possible duration can stand alone and be no binary64 number,
-such as 1/3 s, and the two kinds of limits treat that differently ([an
-example](trust.md#a-duration-that-no-binary64-number-is)).
-
-#### A limit for each direction
-
-Here one row can need the large limit and the other the small one, and three things change.
-
-- **The cap.** The two limits are not halved together, because a move needs both directions, one to gain speed and one
-  to lose it, and is bounded by the smaller limit. Halved together they would keep their ratio, and the allowance would
-  be that of the larger one. So `P` is a cap on both: it lowers the larger limit alone until it meets the smaller one.
-  From rest to rest in 7000 s over 1 with `a` in `[−10⁻⁶, 8·10⁸]` the cap, after 53 halvings of the larger limit, is
-  `8.9·10⁻⁸`, and the end is within `10⁻¹²`. Why that is small against the distance: where half the cap was refused, the
-  target is beyond what a motion under half the cap can reach, so the cap is not much larger than the move needs. If `P` is at
-  most four times the smaller acceleration limit, and `min(P T, V)` at most 32 times the speed limit in the direction of the
-  move, the end is within the `2⁻³⁴ |D|` of equal limits. This is an argument, which the tests hold every answer from rest to
-  rest to, and not a theorem.
-- **A test in place of an error analysis.** The lengths of an extreme motion are square roots and quotients. The program
-  rounds them in up to 28 ways, always in the same order, and takes the first row that passes an exact test of the
-  duration, the limits at every switch and turning point, and the end. So the same request gets the same row. The order,
-  for each direction:
-  1. the motion of no time;
-  2. the row without a cruise and the row with one, each in five ways: the first ramp and hold rounded down and the
-     second computed from them; the same from the other end; every length rounded by itself, the second ramp and hold
-     one number up; and the first two again with the given lengths one number up;
-  3. for a motion whose acceleration never passes zero seven more: the first switch lowered by zero, one or two numbers,
-     with the size of the second rounded up or down, and the first hold for what is left; and one with the second hold
-     for what is left. Then these seven read backwards;
-  4. the row without a cruise, every length rounded down, with the second or the first hold for what is left;
-  5. the row at the speed limit, its first ramp and hold rounded down, with the second hold for what is left.
-
-  The last two are for an end speed on a speed limit. What is left of the duration goes into a hold there, since a hold
-  changes the speeds after it and a cruise does not: after the second hold no speed is higher than in the exact row, but
-  for the square of a rounding error, and after the first none is lower. In 5 the second switch is the largest binary64
-  number that leaves time for that hold. This row is for a start whose acceleration, taken to zero, already reaches the
-  speed limit on which the motion ends. The first switch is then `a0` itself. With a cruise for the rest the second
-  switch would have to be rounded up for the end speed and down for the time.
-- **The fallback.** If the exact table refuses the target, if a direction has no row that passes, or if the mix misses
-  the target, the program asks the solver for equal limits, with the smaller speed limit and the smaller acceleration
-  limit in both directions. A motion within those is within the given ones, so if there is one it is the answer.
-  Otherwise the answer is "impossible" if the table refused, and "undecided" if not. That "undecided" comes only where this
-  search finds nothing is proved. No test has seen it, and that it never comes is not proved.
-
-**What is open** there: a target within about a millionth of the furthest that the limits reach, when they are far
-apart, can be missed by some `3·10⁻⁷` of the move (by `2·10⁻⁶` with speeds at the ends, the most in 12,000 requests); a joint with a large end acceleration has the allowance of that
-acceleration, because this case has no end ramps set apart; and that the limits hold *between* the tested points is
-proved for the library ([`Track`](../rattle/shared_motion/proofs/Track.antt)) and not in the crate itself.
-
 **Proved:** `FixedDuration.feasible_iff`, `PositionJerkGeneral1D.exists_phased_motion`; for limits per direction
-`Directional.feasible_iff`, and for the table that the program uses `DirectionalTable.side_far`,
-`DirectionalTable.side_near`, `DirectionalTable.side_within`. Programs: `fixed_duration_state`,
-`fixed_duration_general`; the wrong programs named above are kept in [`tests/attacks`](../tests/attacks/README.md).
+`Directional.feasible_iff`, and for a table of the furthest motions `DirectionalTable.side_far`, `DirectionalTable.side_near`,
+`DirectionalTable.side_within`.
 
 ## 8. Blends through a corner
 
@@ -1266,5 +1221,4 @@ jerk in the plane, is on [the page on blends](blends.md): the model, each result
 - **No jerk limit as the limit of a growing one:** a proof for moves with accelerations at the ends, and a bound on what a
   smaller jerk limit can gain for a start outside the limits.
 - **The way back in a narrow speed range:** an explicit fastest one. That one exists is proved.
-- **A given duration with limits per direction:** a proof that one of the roundings always passes the exact test.
 - **Blends:** [the list on their page](blends.md#open).

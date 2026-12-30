@@ -1,0 +1,134 @@
+#![dialect(Rust)]
+
+//! Joints of which some wait: each may start only after a time of its own, and then all arrive together.
+
+use pairs::exact::Pair;
+
+use crate::gaps;
+use crate::group::asked as sums;
+use crate::group_check::Move;
+use crate::plain::{self, Joint, MOST};
+use crate::plain_check;
+use crate::plain_group_near;
+use crate::plain_joint::Turn;
+use crate::pace::Pace;
+use crate::search::{led, meet};
+use crate::why;
+
+pub const NONE: Pair = Pair { high: 0.0, low: 0.0 };
+
+/// Whether each of n joints has a time from which on it may move: 0 or later, high and low.
+#[total]
+pub fn timed(waits: &[Pair], n: usize) -> bool
+    ensures long { result ≡ true → length waits.now ≡ n }
+{
+    let mut good = waits.len() == n;
+    for w in waits {
+        good = good & (w.high >= 0.0) & (w.high < f64::INFINITY) & (w.high + w.low == w.high);
+    }
+    good
+}
+
+/// Whether no joint waits.
+#[total]
+pub fn at_once(waits: &[Pair]) -> bool
+    ensures none { result ≡ true → specs.Waitless waits.now (length waits.now) }
+    ensures some { result ≡ false → ¬ (specs.Waitless waits.now (length waits.now)) }
+{
+    let mut i = 0;
+    while i < waits.len() {
+        if !((waits[i].high == 0.0) & (waits[i].low == 0.0)) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The same, for as many joints as fit here, and a motion of each to fill in.
+#[total]
+fn asked(joints: &[Joint], waits: &[Pair], out: usize) -> bool
+    ensures long { result ≡ true → (0 < length joints.now) × (length joints.now ≤ 16) × (out ≡ length joints.now) × (length waits.now ≡ length joints.now) }
+{
+    let n = joints.len();
+    (n > 0) & (n <= MOST) & (out == n) & timed(waits, n)
+}
+
+/// `led` for joints with a jerk limit.
+#[inline(always)]
+#[total]
+pub fn quick<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Move]) -> Option<(f64, f64, bool)>
+    where l >= 1, logic l
+    ensures group { (r : _) → result ≡ Some r → specs.Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
+    ensures few { (r : _) → result ≡ Some r → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    if !asked(joints, waits, out.len()) | !pace.fair() {
+        return None;
+    }
+    let n = joints.len();
+    let Ok(s) = sums(&joints[0]) else {
+        return None;
+    };
+    let mut all = [gaps::Near::new(&s); MOST];
+    let mut i = 1;
+    while i < n {
+        let Ok(s) = sums(&joints[i]) else {
+            return None;
+        };
+        all[i] = gaps::Near::new(&s);
+        i += 1;
+    }
+    led(&all[..n], waits, pace, out)
+}
+
+/// Joints with a jerk limit, each within its limits when its time in `waits` is over: how long all take together, and in `out` the
+/// motion of each from then on; and the whole number of cycles in that time. `until`: later ones do not count.
+#[inline(never)]
+#[total]
+pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, out: &mut [Move]) -> Result<(f64, f64), u32>
+    where l >= 1, logic l
+    ensures group { (r : _) → result ≡ Ok r → specs.Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
+    ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    if !asked(joints, waits, out.len()) | !pace.fair() {
+        return Err(why::INPUT);
+    }
+    let n = joints.len();
+    let mut all = [gaps::Near::new(&sums(&joints[0])?); MOST];
+    for i in 1..n {
+        all[i] = gaps::Near::new(&sums(&joints[i])?);
+    }
+    meet(&all[..n], waits, pace, until, out)
+}
+
+/// The same without a jerk limit.
+#[inline(never)]
+#[total]
+pub fn plain_group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, out: &mut [Turn]) -> Result<(f64, f64), u32>
+    where l >= 1, logic l
+    ensures group { (r : _) → result ≡ Ok r → specs.Plain-Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
+    ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    if !asked(joints, waits, out.len()) | !pace.fair() {
+        return Err(why::INPUT);
+    }
+    let n = joints.len();
+    let mut all = [plain_group_near::Near::new(&plain::EMPTY); MOST];
+    for i in 0..n {
+        let q = &joints[i];
+        if (q.mode != 0) | (q.control != 0) {
+            return Err(why::INPUT);
+        }
+        all[i] = plain_group_near::Near::new(&plain_check::accept(&q.current, &q.target, &q.limits)?);
+    }
+    let near = &all[..n];
+    if !at_once(waits) {
+        if let Some((time, none, _)) = led(near, waits, pace, out) {
+            return Ok((time, none));
+        }
+    }
+    meet(near, waits, pace, until, out)
+}

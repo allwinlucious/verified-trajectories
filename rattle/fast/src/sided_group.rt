@@ -1,0 +1,228 @@
+#![dialect(Rust)]
+
+//! A joint of a group whose limits differ by direction, with a jerk limit. Its motions of a given time are the mixes of the furthest one in each
+//! direction, each within the limits of its own; a mix keeps what both keep. When it is shut `gaps` says.
+
+use pairs::once::{self, by, plus, rounded, smaller};
+
+use crate::gaps::shortest;
+use crate::group::{lands, roughly, spanned};
+use crate::group_answer::{Sides, gently, moved, need};
+use crate::group_check::{Move, around, coasts, fair, glides, rests, rides, stays, whole};
+use crate::group_near::mixed_closely;
+use crate::level::{Row, view};
+use crate::gaps::{self, Seen, edge, seen_sided};
+use crate::search::{Checks, Reason};
+use crate::sided::Sided;
+use crate::twice::max;
+
+#[derive(Copy, Clone, Drop)]
+pub struct Near {
+    x: Sided,
+    q: Seen,
+}
+
+impl Near {
+    #[total]
+    pub fn new(x: &Sided) -> Near
+        requires { specs.Sided-Held x.now }
+        ensures { (result.x ≡ x.now) × specs.Viewed-sided x.now result.q }
+    {
+        Near { x: *x, q: seen_sided(x) }
+    }
+}
+
+/// A limit of the speed, times the jerk limit, with a room that is a share of the larger one: the words of a row are rounded, and so is the speed that
+/// they reach, by a share of the speeds at its ends. Those can be as large as the other limit.
+#[inline(always)]
+#[total]
+fn room(x: &Sided, top: f64) -> f64
+    requires { specs.Sided-Held x.now × specs.Upto 30 top × specs.At-most specs.nought (specs.val top) }
+    ensures room { specs.Sided-Room x.now top result }
+{
+    let most = rounded(x.wide.speed);
+    smaller(plus(by(top, x.jerk), by(most, 2.8e-14)), most)
+}
+
+/// The speeds of the joint itself, times the jerk limit: what it may miss is a share of them too, as for a joint planned alone.
+#[inline(always)]
+#[total]
+fn own(x: &Sided) -> f64
+    requires { specs.Sided-Held x.now }
+    ensures own { specs.Own result }
+    ensures share { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Own-by q result }
+{
+    let s = &x.wide;
+    smaller(plus(plus(once::size(s.u.high), once::size(s.w.high)), plus(s.q0.high, s.q1.high)), s.speed.high)
+}
+
+/// Whether both rows of the mix keep the limits of their directions.
+#[total]
+fn keeps<level l>(x: &Sided, time: f64, span: f64, q: &Move) -> bool
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures keeps { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' x.now.wide → specs.Sided-Fits q' x.now → specs.Is-time time → specs.Fair time → specs.Spans q' time span → specs.Sided-Keeps-mix time q' (specs.bounds x.now) q.now }
+{
+    let s = &x.wide;
+    ((q.mix == 1.0) || rides(s, true, time, span, &q.low, x.fall, x.rise, room(x, x.down)))
+        && ((q.mix == 0.0) || rides(s, false, time, span, &q.high, x.rise, x.fall, room(x, x.up)))
+}
+
+/// The limits, those of the speed times the jerk limit.
+#[inline(always)]
+#[total]
+fn sides(x: &Sided) -> Sides {
+    Sides { rise: x.rise, fall: x.fall, up: x.up * x.jerk, down: x.down * x.jerk }
+}
+
+/// The motion, if it gets to the target in the time and keeps the limits.
+#[total]
+fn driven<level l>(x: &Sided, time: f64, span: f64, mut q: Move) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    if lands(&x.wide, time, &mut q, own(x)) && keeps(x, time, span, &q) { Some(q) } else { None }
+}
+
+/// The motion of this time to the target.
+#[total]
+fn made<level l>(x: &Sided, time: f64, span: f64, start: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    let s = &x.wide;
+    let t = whole(s, span);
+    let (m, _) = gently(&t, around(s, span), start, &sides(x));
+    if m.fit == 0 {
+        return None;
+    }
+    driven(x, time, span, moved(time, s.cap, &m))
+}
+
+/// A motion of this time, within what may be missed.
+#[total]
+fn found<level l>(x: &Sided, time: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    let s = &x.wide;
+    if !fair(time) {
+        return None;
+    }
+    let span = spanned(s, time);
+    if rests(s) || coasts(s) && glides(s, time, span) {
+        return driven(x, time, span, stays(s, time, span));
+    }
+    if time == 0.0 {
+        let same = (s.a0 == s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high == 0.0);
+        if !same {
+            return None;
+        }
+        let row = Row { p: s.a0, z: -s.a0, h: 0.0, k: 0.0, c: 0.0 };
+        return driven(x, time, span, Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, kinds: 2 });
+    }
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    match made(x, time, span, need) {
+        Some(m) => Some(m),
+        None => made(x, time, span, s.cap),
+    }
+}
+
+/// `driven`, where there is a motion.
+#[inline(always)]
+#[total]
+fn tried<level l>(x: &Sided, time: f64, span: f64, m: Option<Move>) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    match m {
+        Some(m) => driven(x, time, span, m),
+        None => None,
+    }
+}
+
+/// The same next to a time at which the joint opens.
+#[total]
+fn beside<level l>(x: &Sided, q: &Seen, time: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Ready q.now }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    let s = &x.wide;
+    if (time == 0.0) | !fair(time) {
+        return None;
+    }
+    let (span, limits) = (spanned(s, time), sides(x));
+    if let Some(m) = tried(x, time, span, edge(s, q, time, own(x))) {
+        return Some(m);
+    }
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    tried(x, time, span, mixed_closely(s, &limits, time, span, need))
+}
+
+impl<level l> Checks<l> for Near where l >= 1 {
+    type Answer = Move;
+    type Best = ();
+    ghost holds = { specs.Asks-sided };
+    ghost says = { λ m. specs.jerked m };
+    ghost knows = { specs.Knows-uneven };
+
+    #[total]
+    fn least(&self) -> f64 {
+        shortest(&self.x.wide)
+    }
+
+    #[total]
+    fn gap(&self, time: f64) -> Option<(Reason, f64)> {
+        gaps::gap(&self.x.wide, &self.q, time)
+    }
+
+    #[total]
+    fn easy(&self, time: f64) -> bool {
+        gaps::easy(&self.x.wide, &self.q, time)
+    }
+
+    #[total]
+    fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool {
+        gaps::shut(&self.x.wide, &self.q, reason, from, to)
+    }
+
+    #[total]
+    fn moves(&self, time: f64) -> Option<Move> {
+        let x = &self.x;
+        match found(x, time) {
+            Some(m) => Some(m),
+            None => beside(x, &self.q, time),
+        }
+    }
+
+    #[total]
+    fn about(&self) -> f64 {
+        roughly(&self.x.wide)
+    }
+
+    // Of a motion of its own nothing is known.
+    #[total]
+    fn alone(&self) -> Option<(f64, (), bool)> {
+        None
+    }
+
+    #[total]
+    fn joins(&self, _best: &(), _time: f64) -> Option<Move> {
+        None
+    }
+
+    #[total]
+    fn comes(&self, time: f64) -> Option<Move> {
+        found(&self.x, time)
+    }
+
+    #[total]
+    fn bars(&self, _best: &(), _to: f64) -> bool {
+        false
+    }
+}

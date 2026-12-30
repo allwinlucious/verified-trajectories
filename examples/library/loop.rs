@@ -5,12 +5,12 @@
 #[repr(C)] struct Input { control: u32, current: State, target: State, limits: Limits }
 #[repr(C)] struct Move { shared: u32, spare: u32, words: [u64; 41], lead: u32, down: u32, way: [u64; 6] }
 impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words: [0; 41], lead: 0, down: 0, way: [0; 6] } } }
-#[repr(C)] #[derive(Default)]
-struct Controller {
-    cycle: f64, count: u64, passed_low: u64, passed_high: u64, least: f64, whole: u64,
-    mode: u32, control: u32, current: State, target: State, limits: Limits, motion: Move,
-}
 #[repr(C)] #[derive(Default)] struct Output { state: State, time: f64, finished: u32, new_calculation: u32, jerk: f64 }
+#[repr(C)] #[derive(Default)] struct Joint { mode: u32, control: u32, current: State, target: State, limits: Limits }
+#[repr(C)] #[derive(Default)] struct JointHeld { joint: Joint, motion: Move, count: u64, passed_low: u64, passed_high: u64 }
+#[repr(C)] #[derive(Default)] struct JointsHead { cycle: f64, mode: u64, size: u64, least: f64, whole: u64 }
+#[repr(C)] #[derive(Default)] struct JointPlace { now: JointHeld, next: JointHeld, answer: Output }
+#[repr(C)] #[derive(Default)] struct Controller { head: JointsHead, place: [JointPlace; 1] }
 
 #[link(name = "motion")]
 extern "C" {

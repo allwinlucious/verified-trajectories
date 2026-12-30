@@ -1,0 +1,191 @@
+-- The list of the motions that end in a window: none that ends there is shorter than all of the list. `Jerk.search` in
+-- lean/Trajectories/Window.lean is the same for windows of constant speeds; its list also has corners at the other end of the motions of their
+-- time, and motions with one peak that come in over any edge. Speeds that change and a later start are only here.
+from RattleGenerated.Prelude use Bool, ◌≡◌
+from Rattle.fast.specs.Clause use Ask, Window
+from Rattle.fast.specs.Group use Within
+from Rattle.fast.specs.LeastTime.Contract use real, signed
+from Rattle.fast.specs.LeastTime.Motion use distance, Motion
+from Rattle.ramps.specs use size
+from reals.Analysis.Continuous use Uniform
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, In, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+from std.Logic use ◌⊎◌
+
+-- The speeds from `slow` to `fast` at the end, and the places between two lines: after the time s from near + near-pace s to
+-- far + far-pace s.
+pub record Box : Type 0 where
+  pub slow : ℚ
+  pub fast : ℚ
+  pub near : ℚ
+  pub near-pace : ℚ
+  pub far : ℚ
+  pub far-pace : ℚ
+
+abbrev pub nearest : Box → ℝ → ℝ
+nearest B s = real B.near + real B.near-pace * s
+
+abbrev pub furthest : Box → ℝ → ℝ
+furthest B s = real B.far + real B.far-pace * s
+
+abbrev pub Inside : Box → (s x w : ℝ) → Type 0
+Inside B s x w = (real B.slow ≤ w) × (w ≤ real B.fast) × (nearest B s ≤ x) × (x ≤ furthest B s)
+
+-- What a request needs here: a start that can keep the limits, also while its acceleration is taken off at full jerk, and an acceleration of
+-- the target within them. `Sound` has it.
+abbrev pub Able : Ask → Type 0
+Able q =
+    (Q.𝟘 ≺ q.a) × (Q.𝟘 ≺ q.j) × (size q.b ≼ q.a) × (size q.f ≼ q.a) × (size q.u ≼ q.v)
+    × (size ((2 // 1) ⊠ q.j ⊠ q.u ⊞ q.b ⊠ size q.b) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+
+-- A target of the speed w and the acceleration of the request can keep the limits, as `Sound` asks of the request's own.
+abbrev pub Target : Ask → ℚ → Type 0
+Target q w = (size w ≼ q.v) × (size ((2 // 1) ⊠ q.j ⊠ w ⊟ q.f ⊠ size q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+
+-- The same of a speed that need not be rational.
+abbrev pub Keeps : Ask → ℝ → Type 0
+Keeps q w = (abs w ≤ real q.v) × (abs (real ((2 // 1) ⊠ q.j) * w - real (q.f ⊠ size q.f)) ≤ real ((2 // 1) ⊠ q.j ⊠ q.v))
+
+abbrev pub Window-of : Ask → Box → Type 0
+Window-of q B = Target q B.slow × Target q B.fast × (B.near ≼ B.far)
+
+-- The motion with one peak: at full jerk to the acceleration p, which is held for h if it is the limit, and at full jerk to that of the
+-- target. With `down` all signs are turned. It takes the time s, covers x and ends with the speed w. Units: j is 1, as in One.antt.
+abbrev pub Peak : Ask → Bool → (p h s x w : ℝ) → Type 1
+Peak q down p h s x w =
+    let turn = signed down in
+    let u = turn (real q.u * real q.j) in
+    let b = turn (real q.b) in
+    let f = turn (real q.f) in
+    let m = u + ½ * (p * p - b * b) in
+    (b ≤ p) × (f ≤ p) × (p ≤ real q.a) × (𝟘 ≤ h) × (real q.a * h ≡ p * h)
+    × (real q.j * s ≡ p - b + h + (p - f))
+    × (turn (w * real q.j) ≡ m + p * h + ½ * (p * p - f * f))
+    × (turn (x * (real q.j * real q.j)) ≡ distance u b 𝟙 (p - b) + distance m p 𝟘 h + distance (m + p * h) p (neg 𝟙) (p - f))
+
+-- A motion of the request that takes the time s, covers x and ends with the speed w.
+abbrev pub Takes-to : Ask → (s x w : ℝ) → Type 1
+Takes-to q s x w = Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) s
+
+-- No motion of the time s that ends with the speed w ends beyond x,
+abbrev pub Furthest : Ask → (s x w : ℝ) → Type 1
+Furthest q s x w = (x' : ℝ) → Takes-to q s x' w → x' ≤ x
+
+-- or before x.
+abbrev pub Nearest : Ask → (s x w : ℝ) → Type 1
+Nearest q s x w = (x' : ℝ) → Takes-to q s x' w → x ≤ x'
+
+-- The time of a single ramp at full jerk, the shortest of all.
+abbrev pub Ramp-time : Ask → ℝ → Type 1
+Ramp-time q s = real q.j * s ≡ abs (real q.f - real q.b)
+
+-- The speeds and the places at the end of a motion of the time s, each as a function of s.
+pub record Edges : Type 1 where
+  pub slow : ℝ → ℝ
+  pub fast : ℝ → ℝ
+  pub near : ℝ → ℝ
+  pub far : ℝ → ℝ
+
+abbrev pub Ends-in : Edges → (s x w : ℝ) → Type 0
+Ends-in M s x w = (M.slow s ≤ w) × (w ≤ M.fast s) × (M.near s ≤ x) × (x ≤ M.far s)
+
+abbrev pub lines : Box → Edges
+lines B = record { slow = λ _. real B.slow; fast = λ _. real B.fast; near = nearest B; far = furthest B }
+
+-- Where a motion with one peak comes into the window: the one upwards over the slowest speed or the first place, the one downwards over the
+-- fastest speed or the last place. Or it is a single ramp.
+abbrev pub Enters : Ask → Edges → Bool → (s x w : ℝ) → Type 1
+Enters q M down s x w = Ramp-time q s ⊎ ((w ≡ cond down (M.fast s) (M.slow s)) ⊎ (x ≡ cond down (M.far s) (M.near s)))
+
+-- No motion of the list is shorter than T: none to the corner "fast and near" that is the furthest of its time and speed, none to the corner
+-- "slow and far" that is the nearest, and none with one peak that comes into the window. The other two corners are not needed.
+abbrev pub Unlisted : Ask → Box → ℝ → Type 1
+Unlisted q B T =
+    ((s : ℝ) → Takes-to q s (nearest B s) (real B.fast) → Furthest q s (nearest B s) (real B.fast) → T ≤ s)
+    × ((s : ℝ) → Takes-to q s (furthest B s) (real B.slow) → Nearest q s (furthest B s) (real B.slow) → T ≤ s)
+    × ((down : Bool) (p h s x w : ℝ) → Peak q down p h s x w → Inside B s x w → Enters q (lines B) down s x w → T ≤ s)
+
+-- Then no motion that ends in the window is.
+abbrev pub Listed : Type 1
+Listed =
+    (q : Ask) (B : Box) (T : ℝ) → Able q → Window-of q B → Unlisted q B T
+    → (x w s : ℝ) → Takes-to q s x w → Inside B s x w → T ≤ s
+
+-- And each motion with one peak that ends with a speed that can keep the limits is one of the request.
+abbrev pub Peak-moves : Type 1
+Peak-moves = (q : Ask) (down : Bool) (p h s x w : ℝ) → Able q → Keeps q w → Peak q down p h s x w → Takes-to q s x w
+
+-- ---- A window that moves with the time, from a later start on
+
+-- A continuous function from the time o to s, with a rational value at each rational time.
+abbrev pub Steady : (o s : ℝ) → (ℝ → ℝ) → Type 1
+Steady o s F = Uniform o s F × ((q : ℚ) → In o s (rat q) → (y : ℚ) × (rat y ≡ F (rat q)))
+
+-- Between the times o and s the window is never empty, and its speeds can keep the limits.
+abbrev pub Moves-between : Ask → Edges → (o s : ℝ) → Type 1
+Moves-between q M o s =
+    Steady o s M.slow × Steady o s M.fast × Steady o s M.near × Steady o s M.far
+    × ((t : ℝ) → In o s t → Keeps q (M.slow t) × Keeps q (M.fast t) × (M.slow t ≤ M.fast t) × (M.near t ≤ M.far t))
+
+-- At the time o no motion ends in the window: o is no longer than the acceleration needs from the start's to the target's, or of the motions
+-- with a speed of the window not both some end at or beyond the first place and some at or before the last.
+abbrev pub Shut : Ask → Edges → ℝ → Type 1
+Shut q M o =
+    (real q.j * o ≤ abs (real q.f - real q.b))
+    ⊎ ((x w x' w' : ℝ) → Takes-to q o x w → M.slow o ≤ w → w ≤ M.fast o → M.near o ≤ x
+        → Takes-to q o x' w' → M.slow o ≤ w' → w' ≤ M.fast o → x' ≤ M.far o → ⊥)
+
+-- The same as `Unlisted` of the motions of the list that take the time o or longer: each corner is that of the motion's own time.
+abbrev pub Unlisted-from : Ask → Edges → (o T : ℝ) → Type 1
+Unlisted-from q M o T =
+    ((s : ℝ) → o ≤ s → Takes-to q s (M.near s) (M.fast s) → Furthest q s (M.near s) (M.fast s) → T ≤ s)
+    × ((s : ℝ) → o ≤ s → Takes-to q s (M.far s) (M.slow s) → Nearest q s (M.far s) (M.slow s) → T ≤ s)
+    × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Ends-in M s x w → Enters q M down s x w → T ≤ s)
+
+-- Then the first time from o on at which a motion ends in the window is on the list too. A joint that has to wait for others asks this. The
+-- window counts only up to the time T.
+abbrev pub Listed-from : Type 1
+Listed-from =
+    (q : Ask) (M : Edges) (o T : ℝ) → Able q → ((s : ℝ) → o ≤ s → s < T → Moves-between q M o s) → Shut q M o → Unlisted-from q M o T
+    → (x w s : ℝ) → o ≤ s → Takes-to q s x w → Ends-in M s x w → T ≤ s
+
+-- ---- The errors of a joint of a group
+
+-- A motion of the time s that misses the place by x and the speed by y, as `Reaches` has it.
+abbrev pub Misses-by : Ask → (s x y : ℝ) → Type 1
+Misses-by q s x y = Takes-to q s (real q.d + x) (real q.w + y)
+
+-- What a motion may miss by in the time s: `Within`, and a speed within the limit, as that of every motion is.
+abbrev pub Allowed : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 1
+Allowed W q θ s x y = Within W q θ s x y × (abs (real q.w + y) ≤ real q.v)
+
+-- As `Shut`: x0 and x0' are errors of the place that go with the speeds.
+abbrev pub Shut-group : Window → Ask → (θ : ℚ) → ℝ → Type 1
+Shut-group W q θ o =
+    (real q.j * o ≤ abs (real q.f - real q.b))
+    ⊎ ((x x0 y x' x0' y' : ℝ) → Misses-by q o x y → Allowed W q θ o x0 y → x0 ≤ x → Misses-by q o x' y' → Allowed W q θ o x0' y' → x' ≤ x0' → ⊥)
+
+-- As `Enters`, for the errors allowed in the time s: with `down` the largest one of the speed or the place, else the least.
+abbrev pub Enters-group : Window → Ask → (θ : ℚ) → Bool → (s x y : ℝ) → Type 1
+Enters-group W q θ down s x y =
+    Ramp-time q s
+    ⊎ (((x' y' : ℝ) → Allowed W q θ s x' y' → signed down y ≤ signed down y') ⊎ ((x' y' : ℝ) → Allowed W q θ s x' y' → signed down x ≤ signed down x'))
+
+-- As `Unlisted-from`: a corner misses by as much as is allowed in the time that its motion takes.
+abbrev pub Unlisted-group : Window → Ask → (θ : ℚ) → (o T : ℝ) → Type 1
+Unlisted-group W q θ o T =
+    ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y' ≤ y) × (x ≤ x')) → Misses-by q s x y
+        → ((x' : ℝ) → Misses-by q s x' y → x' ≤ x) → T ≤ s)
+    × ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y ≤ y') × (x' ≤ x)) → Misses-by q s x y
+        → ((x' : ℝ) → Misses-by q s x' y → x ≤ x') → T ≤ s)
+    × ((down : Bool) (p h s x y : ℝ) → o ≤ s → Peak q down p h s (real q.d + x) (real q.w + y) → Allowed W q θ s x y → Enters-group W q θ down s x y → T ≤ s)
+
+-- The list for the errors of a group: their part of the speed shrinks as 1 / s where the needed acceleration does as 1 / s².
+abbrev pub Listed-group : Type 1
+Listed-group =
+    (W : Window) (q : Ask) (θ : ℚ) (o T : ℝ) → Able q → Target q q.w → Q.𝟘 ≼ θ → 𝟘 ≤ o → Shut-group W q θ o → Unlisted-group W q θ o T
+    → (s x y : ℝ) → o ≤ s → Misses-by q s x y → Within W q θ s x y → T ≤ s

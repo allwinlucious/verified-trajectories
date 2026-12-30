@@ -1,0 +1,265 @@
+-- A row has room for its first and its last ramp: at the speed limit, where there is no gap, on either side of one, and behind a level that
+-- has it.
+from RattleGenerated.Prelude use Bool, cond, false, inl, inr, not, true, ◌⊎◌
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use Fits, Level-of, Ordered, Side, side, Sound
+from Rattle.fast.specs.Lemmas.Levels use no_hold, sign, sized, waits_free
+from Rattle.fast.specs.Lemmas.Rising use a0, ap_, limited, lr
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use negq
+from Rattle.fast.specs.Lemmas.LeastTime.Level use high
+from Rattle.fast.specs.Lemmas.LeastTime.Profile use equal_by
+from Rattle.fast.specs.Lemmas.LeastTime.Radical use leb_false, leb_true, which
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from Rattle.ramps.specs use size
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-≤_of_<, ≤_antisymm, ≤_of_<, ≤_of_not-≤
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub size_up : (y : ℚ) → 𝟘 ≤ real y → real (size y) ≡ real y
+size_up y up = elim (which (leb Q.𝟘 y)) [
+    | inl e ↦ ap (λ b. real (cond b y (Q.neg y))) e
+    | inr e ↦ absurd (not-≤_of_< _ _ (leb_false _ _ e) up)
+  ]
+
+pub size_down : (y : ℚ) → real y ≤ 𝟘 → real (size y) ≡ neg (real y)
+size_down y down = elim (which (leb Q.𝟘 y)) [
+    | inl e ↦
+        let z : real y ≡ 𝟘 = ≤_antisymm _ _ down (leb_true _ _ e) in
+        ap (λ b. real (cond b y (Q.neg y))) e ∙ to_≡ (lin (of_≡ z) (reify atom) unfold follows in tt)
+    | inr e ↦ ap (λ b. real (cond b y (Q.neg y))) e ∙ negq y
+  ]
+
+-- A sound speed x: with the change s that is left without its acceleration it is within the limit.
+left : (x s v j : ℚ) → size ((2 // 1) ⊠ j ⊠ x ⊞ s) ≼ (2 // 1) ⊠ j ⊠ v
+    → (neg (real (v ⊠ j)) ≤ real (x ⊠ j) + rat (1 // 2) * real s) × (real (x ⊠ j) + rat (1 // 2) * real s ≤ real (v ⊠ j))
+left x s v j h =
+    let (low, high) = sized ((2 // 1) ⊠ j ⊠ x ⊞ s) ((2 // 1) ⊠ j ⊠ v) h in
+    let e : real ((2 // 1) ⊠ j ⊠ x ⊞ s) ≡ rat (2 // 1) * real (x ⊠ j) + real s =
+      to_≡ (lin (of_≡ (rat-add ((2 // 1) ⊠ j ⊠ x) s) & of_≡ (rat-mul ((2 // 1) ⊠ j) x)
+        & multiple (real x) (of_≡ (rat-mul (2 // 1) j)) & multiple (rat (2 // 1)) (of_≡ (rat-mul x j))) (reify atom) unfold follows in tt) in
+    let e' : real ((2 // 1) ⊠ j ⊠ v) ≡ rat (2 // 1) * real (v ⊠ j) =
+      to_≡ (lin (of_≡ (rat-mul ((2 // 1) ⊠ j) v) & multiple (real v) (of_≡ (rat-mul (2 // 1) j)) & multiple (rat (2 // 1)) (of_≡ (rat-mul v j))) (reify atom) unfold follows in tt) in
+    (lin (low & of_≡ e & of_≡ e') (reify atom) unfold follows in tt, lin (high & of_≡ e & of_≡ e') (reify atom) unfold follows in tt)
+
+-- Of the start and of the target: from the acceleration b up, and from b down.
+abbrev Starts : Ask → Type 0
+Starts q =
+    let V = real (q.v ⊠ q.j) in
+    let half = rat (1 // 2) in
+    (𝟘 ≤ real q.b → real (q.u ⊠ q.j) + half * (real q.b * real q.b) ≤ V)
+    × (real q.b ≤ 𝟘 → neg (real (q.u ⊠ q.j)) + half * (real q.b * real q.b) ≤ V)
+    × (real q.f ≤ 𝟘 → real (q.w ⊠ q.j) + half * (real q.f * real q.f) ≤ V)
+    × (𝟘 ≤ real q.f → neg (real (q.w ⊠ q.j)) + half * (real q.f * real q.f) ≤ V)
+
+starts : (q : Ask) → Sound q → Starts q
+starts q sound =
+    let (u1, u2) = left q.u (q.b ⊠ size q.b) q.v q.j sound.12 in
+    let (w1, w2) = left q.w (Q.neg (q.f ⊠ size q.f)) q.v q.j sound.13 in
+    let b = rat-mul q.b (size q.b) in
+    let f : real (Q.neg (q.f ⊠ size q.f)) ≡ neg (real q.f * real (size q.f)) = negq (q.f ⊠ size q.f) ∙ ap neg (rat-mul q.f (size q.f)) in
+    let half = rat (1 // 2) in
+    (λ s. lin (u2 & multiple half (of_≡ b) & multiple (half * real q.b) (of_≡ (size_up q.b s))) (reify atom) unfold follows in tt,
+     λ s. lin (u1 & multiple half (of_≡ b) & multiple (half * real q.b) (of_≡ (size_down q.b s))) (reify atom) unfold follows in tt,
+     λ s. lin (w2 & multiple half (of_≡ f) & multiple (half * real q.f) (of_≡ (size_down q.f s))) (reify atom) unfold follows in tt,
+     λ s. lin (w1 & multiple half (of_≡ f) & multiple (half * real q.f) (of_≡ (size_up q.f s))) (reify atom) unfold follows in tt)
+
+abbrev pub Roomy : Ask → Bool → Bool → Type 0
+Roomy q down back =
+    let σ = side q down back in
+    (𝟘 ≤ real σ.b → real σ.l + real σ.b * real σ.b ≤ real σ.v) × (real σ.f ≤ 𝟘 → real σ.r + real σ.f * real σ.f ≤ real σ.v)
+
+-- The speed x without its acceleration y.
+base : (x y : ℚ) → real (x ⊟ (1 // 2) ⊠ (y ⊠ y)) ≡ real x - rat (1 // 2) * (real y * real y)
+base x y =
+    to_≡ (lin (of_≡ (rat-sub x ((1 // 2) ⊠ (y ⊠ y))) & of_≡ (rat-mul (1 // 2) (y ⊠ y)) & multiple (rat (1 // 2)) (of_≡ (rat-mul y y))) (reify atom) unfold follows in tt)
+
+base_down : (x y : ℚ) → real (Q.neg x ⊟ (1 // 2) ⊠ (Q.neg y ⊠ Q.neg y)) ≡ neg (real x) - rat (1 // 2) * (real y * real y)
+base_down x y =
+    let n = negq y in
+    to_≡ (lin (of_≡ (base (Q.neg x) (Q.neg y)) & of_≡ (negq x) & multiple (rat (1 // 2) * (real (Q.neg y) - real y)) (of_≡ n)) (reify atom) unfold follows in tt)
+
+pub roomy : (q : Ask) (down back : Bool) → Sound q → Roomy q down back
+roomy q false false sound =
+    let (u1, _, w1, _) = starts q sound in
+    (λ s. lin (u1 s & of_≡ (base (q.u ⊠ q.j) q.b)) (reify atom) unfold follows in tt,
+     λ s. lin (w1 s & of_≡ (base (q.w ⊠ q.j) q.f)) (reify atom) unfold follows in tt)
+roomy q false true sound =
+    let (u1, _, w1, _) = starts q sound in
+    let nf = negq q.f in
+    let nb = negq q.b in
+    (λ s. lin (w1 (lin (s & of_≡ nf) (reify atom) unfold follows in tt) & of_≡ (base (q.w ⊠ q.j) q.f)
+        & multiple (real (Q.neg q.f) - real q.f) (of_≡ nf)) (reify atom) unfold follows in tt,
+     λ s. lin (u1 (lin (s & of_≡ nb) (reify atom) unfold follows in tt) & of_≡ (base (q.u ⊠ q.j) q.b)
+        & multiple (real (Q.neg q.b) - real q.b) (of_≡ nb)) (reify atom) unfold follows in tt)
+roomy q true false sound =
+    let (_, u2, _, w2) = starts q sound in
+    let nf = negq q.f in
+    let nb = negq q.b in
+    (λ s. lin (u2 (lin (s & of_≡ nb) (reify atom) unfold follows in tt) & of_≡ (base_down (q.u ⊠ q.j) q.b)
+        & multiple (real (Q.neg q.b) - real q.b) (of_≡ nb)) (reify atom) unfold follows in tt,
+     λ s. lin (w2 (lin (s & of_≡ nf) (reify atom) unfold follows in tt) & of_≡ (base_down (q.w ⊠ q.j) q.f)
+        & multiple (real (Q.neg q.f) - real q.f) (of_≡ nf)) (reify atom) unfold follows in tt)
+roomy q true true sound =
+    let (_, u2, _, w2) = starts q sound in
+    let nf : real (Q.neg (Q.neg q.f)) ≡ real q.f = to_≡ (lin (of_≡ (negq (Q.neg q.f)) & of_≡ (negq q.f)) (reify atom) unfold follows in tt) in
+    let nb : real (Q.neg (Q.neg q.b)) ≡ real q.b = to_≡ (lin (of_≡ (negq (Q.neg q.b)) & of_≡ (negq q.b)) (reify atom) unfold follows in tt) in
+    (λ s. lin (w2 (lin (s & of_≡ nf) (reify atom) unfold follows in tt) & of_≡ (base_down (q.w ⊠ q.j) q.f)
+        & multiple (real (Q.neg (Q.neg q.f)) + real q.f) (of_≡ nf)) (reify atom) unfold follows in tt,
+     λ s. lin (u2 (lin (s & of_≡ nb) (reify atom) unfold follows in tt) & of_≡ (base_down (q.u ⊠ q.j) q.b)
+        & multiple (real (Q.neg (Q.neg q.b)) + real q.b) (of_≡ nb)) (reify atom) unfold follows in tt)
+
+-- Across a gap: in the other direction the level at its end has room for both ramps.
+pub turned_back : (q : Ask) (down back back' : Bool) (t : ℝ) → let σ = side q down back in let σ' = side q (not down) back' in
+    t * t ≡ real σ.b * real σ.b - (real σ.r - real σ.l) → 𝟘 ≤ real σ.b
+    → ((back' ≡ back) × (real σ'.b ≤ 𝟘) × (neg (real σ'.f) ≡ real σ.f))
+      ⊎ ((back' ≡ not back) × (t * t ≡ real σ'.b * real σ'.b - (real σ'.r - real σ'.l)) × (neg (real σ'.f) ≤ 𝟘) × (real σ'.b ≡ real σ.f))
+turned_back q false false false t square b0 =
+    inl (refl, lin (b0 & of_≡ (negq q.b)) (reify atom) unfold follows in tt, to_≡ (lin (of_≡ (negq q.f)) (reify atom) unfold follows in tt))
+turned_back q false true true t square b0 =
+    let nf = negq q.f in
+    let nb = negq q.b in
+    inl (refl, lin (b0 & of_≡ (negq (Q.neg q.f)) & of_≡ nf) (reify atom) unfold follows in tt,
+      to_≡ (lin (of_≡ (negq (Q.neg q.b)) & of_≡ nb) (reify atom) unfold follows in tt))
+turned_back q true false false t square b0 =
+    inl (refl, lin (b0 & of_≡ (negq q.b)) (reify atom) unfold follows in tt, to_≡ (lin (of_≡ (negq q.f)) (reify atom) unfold follows in tt))
+turned_back q true true true t square b0 =
+    let nf = negq q.f in
+    let nb = negq q.b in
+    inl (refl, lin (b0 & of_≡ (negq (Q.neg q.f)) & of_≡ nf) (reify atom) unfold follows in tt,
+      to_≡ (lin (of_≡ (negq (Q.neg q.b)) & of_≡ nb) (reify atom) unfold follows in tt))
+turned_back q false false true t square b0 =
+    let nf = negq q.f in
+    let nb = negq q.b in
+    let mb : real (Q.neg (Q.neg q.b)) ≡ real q.b = to_≡ (lin (of_≡ (negq (Q.neg q.b)) & of_≡ nb) (reify atom) unfold follows in tt) in
+    let mf : real (Q.neg (Q.neg q.f)) ≡ real q.f = to_≡ (lin (of_≡ (negq (Q.neg q.f)) & of_≡ nf) (reify atom) unfold follows in tt) in
+    inr (refl, to_≡ (lin (of_≡ square & of_≡ (base (q.u ⊠ q.j) q.b) & of_≡ (base (q.w ⊠ q.j) q.f) & of_≡ (base_down (q.u ⊠ q.j) q.b) & of_≡ (base_down (q.w ⊠ q.j) q.f) & multiple (real (Q.neg (Q.neg q.f)) + real q.f) (of_≡ mf)) (reify atom) unfold follows in tt),
+      lin (b0 & of_≡ mb) (reify atom) unfold follows in tt, mf)
+turned_back q false true false t square b0 =
+    let nf = negq q.f in
+    let nb = negq q.b in
+    inr (refl, to_≡ (lin (of_≡ square & of_≡ (base (q.u ⊠ q.j) q.b) & of_≡ (base (q.w ⊠ q.j) q.f) & of_≡ (base_down (q.u ⊠ q.j) q.b) & of_≡ (base_down (q.w ⊠ q.j) q.f) & multiple (real (Q.neg q.f) - real q.f) (of_≡ nf) & multiple (real (Q.neg q.b) - real q.b) (of_≡ nb)) (reify atom) unfold follows in tt),
+      lin (b0 & of_≡ nf) (reify atom) unfold follows in tt, refl)
+turned_back q true false true t square b0 =
+    let nf = negq q.f in
+    let nb = negq q.b in
+    inr (refl, to_≡ (lin (of_≡ square & of_≡ (base (q.u ⊠ q.j) q.b) & of_≡ (base (q.w ⊠ q.j) q.f) & of_≡ (base_down (q.u ⊠ q.j) q.b) & of_≡ (base_down (q.w ⊠ q.j) q.f) & multiple (real (Q.neg q.f) - real q.f) (of_≡ nf) & multiple (real (Q.neg q.b) - real q.b) (of_≡ nb)) (reify atom) unfold follows in tt),
+      lin (b0 & of_≡ nb) (reify atom) unfold follows in tt, refl)
+turned_back q true true false t square b0 =
+    let nf = negq q.f in
+    let nb = negq q.b in
+    let mb : real (Q.neg (Q.neg q.b)) ≡ real q.b = to_≡ (lin (of_≡ (negq (Q.neg q.b)) & of_≡ nb) (reify atom) unfold follows in tt) in
+    let mf : real (Q.neg (Q.neg q.f)) ≡ real q.f = to_≡ (lin (of_≡ (negq (Q.neg q.f)) & of_≡ nf) (reify atom) unfold follows in tt) in
+    inr (refl, to_≡ (lin (of_≡ square & of_≡ (base (q.u ⊠ q.j) q.b) & of_≡ (base (q.w ⊠ q.j) q.f) & of_≡ (base_down (q.u ⊠ q.j) q.b) & of_≡ (base_down (q.w ⊠ q.j) q.f) & multiple (real (Q.neg (Q.neg q.f)) + real q.f) (of_≡ mf)) (reify atom) unfold follows in tt),
+      lin (b0 & of_≡ mf) (reify atom) unfold follows in tt, sym mb)
+
+mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q down back)) where
+
+  abbrev σ : Side
+  σ = side q down back
+
+  abbrev l : ℝ
+  l = real σ.l
+  abbrev r : ℝ
+  r = real σ.r
+  abbrev a : ℝ
+  a = real σ.a
+  abbrev b : ℝ
+  b = real σ.b
+
+  -- What the first ramp takes of the speed is there.
+  pub full : (p h z k : ℝ) → Level-of σ p h z k → (𝟘 ≤ b → b * b ≤ p * p + p * h) → b ≤ p
+  full p h z k (p0, pa, h0, _, _, _, fh, _, _) enough = classical (b ≤ p) _ _ (λ s. s) (λ s.
+    let bp = ≤_of_not-≤ _ _ s in
+    let b0 = ≤_trans _ _ _ p0 bp in
+    let ba = (limited q down back sound).3 in
+    let none : h ≤ 𝟘 = mul_cancel ℝ_algebra h 𝟘 (a - p) (λ bad. s (lin (bad & ba) (reify atom) unfold follows in tt)) (lin (of_≡ fh) (reify atom) unfold follows in tt) in
+    ≤_of_squares ℝ_algebra b p p0 (lin (enough b0 & none ✕ p0) (reify atom) unfold follows in tt))
+
+  -- The last ramp fits from the level -f on.
+  pub last : (p h z k : ℝ) → Level-of σ p h z k → neg (real σ.f) ≤ z + k → neg (real σ.f) ≤ z
+  last p h z k L on = classical (a ≤ z) _ _
+      (λ s. lin (s & (limited q down back sound).0) (reify atom) unfold follows in tt)
+      (λ s. lin (on & of_≡ (no_hold l r a (ap_ q down back sound ordered) (lr q down back sound ordered) p h z k L s)) (reify atom) unfold follows in tt)
+
+  -- Up to level 0 there is no second hold.
+  pub flat : (p h z k : ℝ) → Level-of σ p h z k → z + k ≤ 𝟘 → k ≡ 𝟘
+  flat p h z k L low =
+      let k0 = L.5 in
+      equal_by (𝟘 ≤ z) k 𝟘 (λ up. ≤_antisymm _ _ (lin (low & up) (reify atom) unfold follows in tt) k0)
+        (waits_free l r a (ap_ q down back sound ordered) (lr q down back sound ordered) p h z k L)
+
+  pub cruising : (p h z k : ℝ) → Level-of σ p h z k → 𝟘 ≤ z → high r z k ≡ real σ.v → Fits σ p z
+  cruising p h z k L z0 top =
+      let (first, final) = roomy q down back sound in
+      let k0 = L.5 in
+      let e = L.8 in
+      (full p h z k L (λ b0. lin (first b0 & of_≡ e & of_≡ top) (reify atom) unfold follows in tt),
+       classical (real σ.f ≤ 𝟘) _ _
+         (λ s.
+           let e' = L.7 in
+           let za = L.4 in
+           classical (a ≤ z) _ _ (λ t. lin (t & (limited q down back sound).0) (reify atom) unfold follows in tt)
+             (λ t.
+               let none = no_hold l r a (ap_ q down back sound ordered) (lr q down back sound ordered) p h z k L t in
+               ≤_of_squares ℝ_algebra (neg (real σ.f)) z z0 (lin (final s & of_≡ top & multiple z (of_≡ none)) (reify atom) unfold follows in tt)))
+         (λ s. lin (z0 & ≤_of_not-≤ _ _ s) (reify atom) unfold follows in tt))
+
+  -- Behind a level from 0 on whose first ramp fits.
+  pub later : (p0 h0 z0 k0 p h z k : ℝ) → Level-of σ p0 h0 z0 k0 → Level-of σ p h z k → b ≤ p0 → 𝟘 ≤ z0 → z0 + k0 ≤ z + k → b ≤ p
+  later p0 h0 z0 k0 p h z k L0 L fits zz on =
+      let k00 = L0.5 in
+      let k1 = L.5 in
+      let z1 = sign l r a (ap_ q down back sound ordered) (lr q down back sound ordered) p h z k L (lin (on & zz & k00) (reify atom) unfold follows in tt) in
+      let p00 = L0.0 in
+      let h00 = L0.2 in
+      let e0 = L0.8 in
+      let e = L.8 in
+      full p h z k L (λ b0.
+        let d : 𝟘 ≤ p0 - b = lin fits (reify atom) unfold follows in tt in
+        let more : z0 * z0 + z0 * k0 ≤ z * z + z * k = grown z0 k0 z k zz z1 k00 k1 L0 L on in
+        lin (more & of_≡ e0 & of_≡ e & d ✕ d & d ✕ b0 & p00 ✕ h00) (reify atom) unfold follows in tt)
+    where
+      grown : (z0 k0 z k : ℝ) {p0 h0 p h : ℝ} → 𝟘 ≤ z0 → 𝟘 ≤ z → 𝟘 ≤ k0 → 𝟘 ≤ k → Level-of σ p0 h0 z0 k0 → Level-of σ p h z k → z0 + k0 ≤ z + k
+          → z0 * z0 + z0 * k0 ≤ z * z + z * k
+      grown z0 k0 z k zz z1 k00 k1 L0 L on = classical (a ≤ z) _ _
+        (λ s.
+          let za = L.4 in
+          let z0a = L0.4 in
+          let d : 𝟘 ≤ z - z0 = lin (s & z0a) (reify atom) unfold follows in tt in
+          let y0 : 𝟘 ≤ z0 + k0 = lin (zz & k00) (reify atom) unfold follows in tt in
+          lin (d ✕ y0 & z1 ✕ on) (reify atom) unfold follows in tt)
+        (λ s.
+          let e = no_hold l r a (ap_ q down back sound ordered) (lr q down back sound ordered) _ _ _ _ L s in
+          let y : z0 + k0 ≤ z = lin (on & of_≡ e) (reify atom) unfold follows in tt in
+          let d : z0 ≤ z = lin (y & k00) (reify atom) unfold follows in tt in
+          let y0 : 𝟘 ≤ z0 + k0 = lin (zz & k00) (reify atom) unfold follows in tt in
+          let d' : 𝟘 ≤ z - z0 = lin d (reify atom) unfold follows in tt in
+          let y' : 𝟘 ≤ z - (z0 + k0) = lin y (reify atom) unfold follows in tt in
+          lin (d' ✕ y0 & z1 ✕ y' & z1 ✕ k1) (reify atom) unfold follows in tt)
+
+  -- Before a gap, whose end is t.
+  pub earlier : (t p h z k : ℝ) → t * t ≡ b * b - (r - l) → 𝟘 ≤ t → Level-of σ p h z k → z ≤ neg t → k ≡ 𝟘 → b ≤ p
+  earlier t p h z k square t0 L low none =
+      let e = L.8 in
+      let d : 𝟘 ≤ neg t - z = lin low (reify atom) unfold follows in tt in
+      full p h z k L (λ _. lin (of_≡ square & of_≡ e & d ✕ d & d ✕ t0 & multiple z (of_≡ none)) (reify atom) unfold follows in tt)
+
+  -- Where there is no gap.
+  pub open_ : (p h z k : ℝ) → Level-of σ p h z k → (b ≤ 𝟘) ⊎ (b * b ≤ r - l) → b ≤ p
+  open_ p h z k L none =
+      let (p0, _, _, _, _, k0, _, fk, e) = L in
+      elim none [
+        | inl low ↦ ≤_trans _ _ _ low p0
+        | inr low ↦
+            full p h z k L (λ _.
+              let up : 𝟘 ≤ z * k = lin (of_≡ fk & a0 q down back sound ordered ✕ k0) (reify atom) unfold follows in tt in
+              lin (low & up & of_≡ e & square_nonneg ℝ_algebra z) (reify atom) unfold follows in tt)
+      ]

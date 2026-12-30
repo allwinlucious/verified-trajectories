@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import statements  # noqa: E402
 
-MOTION = "rattle/velocity/src/motion.rt"
-LIB = "rattle/velocity/specs/Lib.antt"
-CHECK = "rattle/velocity_state/src/check.rt"
+SOLVE = "rattle/recovery/src/solve.rt"
+LIB = "rattle/recovery/specs/Lib.antt"
+STOP = "rattle/outside/src/stop.rt"
 
 
-# The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
-OVER = ("motion", "controller", "joint_modes", "joint_loop", "ffi", "queries")
+# The libraries over the recovery: their promises are stated with its specs, so these lock them too.
+OVER = ("outside", "outside_joints", "controller", "joint_loop", "ffi", "queries")
 
 
 class Lock(unittest.TestCase):
@@ -103,45 +103,41 @@ class Lock(unittest.TestCase):
                 self.assertNotIn(f"Rattle.{name}.specs.Lemmas", contracts)
 
     def test_weakened_bound(self):
-        report = self.assert_fails(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best", "velocity", *OVER)
-        self.assertIn("-  abs (val t - best) ≤ 1 // (2 ^ 51) * best", report)
-        self.assertIn("+  abs (val t - best) ≤ 1 // (2 ^ 41) * best", report)
+        report = self.assert_fails(LIB, "(q.0 < 2 ^ 63) × (q.1 < 2 ^ 63)", "(q.0 < 2 ^ 64) × (q.1 < 2 ^ 63)", "recovery", *OVER)
+        self.assertIn("-  (q.0 < 2 ^ 63)", report)
+        self.assertIn("+  (q.0 < 2 ^ 64)", report)
 
     def test_added_precondition(self):
-        self.assert_fails(CHECK, "    ensures optimal {", "    requires { specs.Finite v0 }\n    ensures optimal {",
-                          "velocity_state")
+        self.assert_fails(STOP, "    ensures kept {", "    requires { specs.Finite 0 }\n    ensures kept {", "outside",
+                          "controller")
 
     def test_added_precondition_on_a_public_function(self):
-        self.assert_fails(MOTION, "requires { specs.Duration t_f }",
-                          "requires { specs.Duration t_f }\n    requires { specs.Velocity t_f }", "velocity")
+        self.assert_fails(SOLVE, "    ensures fastest {", "    requires { specs.Limit j }\n    ensures fastest {", "recovery")
 
     def test_dropped_claim(self):
-        self.assert_fails(MOTION, "    ensures optimal { specs.OptimalResult v0 vf a_max a_min result }\n", "",
-                          "velocity")
+        self.assert_fails(SOLVE, "    ensures plain { specs.Plain v0 a0 v_min v_max a_min a_max j result }\n", "",
+                          "recovery")
 
     def test_dropped_library_claim(self):
-        self.assert_fails("rattle/motion/src/plan.rt", "    ensures planned { specs.Planned input.now result }\n", "",
+        self.assert_fails("rattle/motion/src/plan.rt", "    ensures planned { Planned input.now result }\n", "",
                           "motion")
 
     def test_edited_spec_definition(self):
-        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", *OVER)
+        self.assert_fails(LIB, "1000000000 // 1", "100000000 // 1", "recovery", *OVER)
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
-                          "ramps", "durations", "velocity_state", "position_jerk_general",
-                          "position_jerk_directional",
-                          "fixed_duration_general", "fixed_duration_state", "moving_axes_general", "multi_axis",
-                          "recovery", "shared_motion", "unlimited", *OVER)
+                          "ramps", "fast", "motion", "recovery", "shared_motion", "group_motion", "joint_modes", *OVER)
 
     def test_edited_model(self):
-        self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")
+        self.assert_fails("rattle/recovery/src/close.rt", "λ at off exact. exact }", "λ at off exact. neg exact }", "recovery")
 
     def test_other_function_called(self):
-        self.assert_fails("rattle/velocity/src/main.rt", "match run_case(", "match motion::plan(", "velocity")
+        self.assert_fails("rattle/recovery/src/main.rt", "match solve::recover(", "match solve::recover_counted(", "recovery")
 
     def test_unproved_module(self):
-        self.assert_fails("rattle/velocity/BUILD.bazel", 'name = "velocity",',
-                          'name = "velocity",\n    unproved = ["motion"],', "velocity")
+        self.assert_fails("rattle/recovery/BUILD.bazel", 'name = "recovery",',
+                          'name = "recovery",\n    unproved = ["solve"],', "recovery")
 
     def test_unproved_module_of_a_shared_library(self):
         self.assert_fails("rattle/ramps/BUILD.bazel", 'name = "ramps",', 'name = "ramps",\n    unproved = ["motion"],',
@@ -152,19 +148,19 @@ class Lock(unittest.TestCase):
                           "ramps")
 
     def test_weakened_function_that_the_program_does_not_call(self):
-        path = self.root / "rattle/position_jerk_general/src/check.rt"
-        head, tail = path.read_text().split("pub fn fastest_between<", 1)
-        tail, count = re.subn(r"ensures optimal \{.*\}\n", "ensures optimal { ⊤ }\n", tail, count=1)
+        path = self.root / "rattle/recovery/src/solve.rt"
+        head, tail = path.read_text().split("pub fn recover_counted<", 1)
+        tail, count = re.subn(r"ensures fastest \{.*\}\n", "ensures fastest { ⊤ }\n", tail, count=1)
         self.assertEqual(count, 1)
-        path.write_text(head + "pub fn fastest_between<" + tail)
-        self.assert_refused("position_jerk_general")
+        path.write_text(head + "pub fn recover_counted<" + tail)
+        self.assert_refused("recovery")
 
     def test_changed_public_signature(self):
-        self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", *OVER)
+        self.assert_fails(SOLVE, "pub fn recover<level l>(", "pub fn recover<level l, const N: usize>(", "recovery", *OVER)
 
     def test_axiom_flag(self):
-        self.assert_fails("rattle/durations/BUILD.bazel", "proofs = [],",
-                          'proofs = [],\n    axioms = ["Prim.Axiom.lem"],', "durations")
+        self.assert_fails("rattle/recovery/BUILD.bazel", "proofs = [],",
+                          'proofs = [],\n    axioms = ["Prim.Axiom.lem"],', "recovery")
 
     def test_new_crate_without_a_record(self):
         self.plant("rattle/fresh/BUILD.bazel", 'rattle_library(name = "fresh", deps = ["//ramps"])\n')
@@ -178,15 +174,15 @@ class Lock(unittest.TestCase):
 
     def test_dropped_dependency(self):
         """ramps' record can change with it: it lists what a crate above it takes from ramps."""
-        self.edit("rattle/multi_axis/BUILD.bazel", '"//ramps",', "")
+        self.edit("rattle/recovery/BUILD.bazel", '"//ramps",', "")
         names, report = self.failing()
-        self.assertIn("multi_axis", names)
-        self.assertIn("-position_jerk ramps\n+position_jerk\n", report)
+        self.assertIn("recovery", names)
+        self.assertRegex(report, r"\n-(.*) ramps\n\+\1\n")
 
     def test_other_rattle_commit(self):
         workflow = ".github/workflows/rattle.yml"
         self.edit(workflow, "RATTLE_COMMIT: ", "RATTLE_COMMIT: 0")
-        self.assert_refused("rattle", "ramps", "velocity", "position", *OVER)
+        self.assert_refused("rattle", "ramps", "recovery", *OVER)
 
     def test_records_that_are_missing_empty_doubled_or_left_over(self):
         record = self.root / "statements/ramps.txt"
@@ -207,38 +203,38 @@ class Lock(unittest.TestCase):
     def plant_lemma(self, crate):
         self.plant(f"rattle/{crate}/lemmas/Extra.antt", "abbrev pub extra : ℕ\nextra = 1\n")
 
-    def assert_lemma(self, recorded, crate="velocity"):
+    def assert_lemma(self, recorded, crate="recovery"):
         """A change to the planted lemma of the crate is refused, or passes as proof does."""
         self.edit(f"rattle/{crate}/lemmas/Extra.antt", "extra = 1", "extra = 2")
         self.assertEqual(self.failing()[0], {crate} if recorded else set())
         self.edit(f"rattle/{crate}/lemmas/Extra.antt", "extra = 2", "extra = 1")
 
     def test_lemmas_that_no_contract_imports_are_left_out(self):
-        self.plant_lemma("velocity")
+        self.plant_lemma("recovery")
         self.assertEqual(self.failing()[0], set())
         self.plant(LIB, "pub mod Lemmas\n")  # Which, with the next, lists the folder and imports nothing from it.
-        self.plant("rattle/velocity/specs/Lemmas.antt", "-- The lemmas.\npub mod Extra\n")
+        self.plant("rattle/recovery/specs/Lemmas.antt", "-- The lemmas.\npub mod Extra\n")
         self.plant(LIB, "from Rattle.core.specs.Lemmas.Auto use auto\n")  # Rattle's lemmas, not the crate's.
-        self.plant("rattle/velocity/proofs/Lib.antt", "from Rattle.velocity.specs.Lemmas.Extra use extra\n")
+        self.plant("rattle/recovery/proofs/Lib.antt", "from Rattle.recovery.specs.Lemmas.Extra use extra\n")
         self.update()
         self.assert_lemma(recorded=False)
 
     def test_every_way_to_import_a_lemma(self):
-        self.plant_lemma("velocity")
-        use = "from Rattle.velocity.specs.Lemmas.Extra use extra\n"
-        ghost = "ghost { from Rattle.velocity.specs.Lemmas.Extra use extra };\n"
+        self.plant_lemma("recovery")
+        use = "from Rattle.recovery.specs.Lemmas.Extra use extra\n"
+        ghost = "ghost { from Rattle.recovery.specs.Lemmas.Extra use extra };\n"
         for name, file, text in (
                 ("its own spec", LIB, use),
-                ("a spec of another crate", "rattle/velocity_state/specs/Lib.antt", use),
+                ("a spec of another crate", "rattle/outside/specs/Lib.antt", use),
                 ("a short name", LIB, "use Lemmas.Extra as E\n"),
-                ("an alias", LIB, "use Rattle.velocity as V\nfrom V.specs.Lemmas.Extra use extra\n"),
+                ("an alias", LIB, "use Rattle.recovery as V\nfrom V.specs.Lemmas.Extra use extra\n"),
                 ("an alias that is another crate's name", LIB,
-                 "use Rattle.velocity as ramps\nfrom ramps.specs.Lemmas.Extra use extra\n"),
-                ("a definition in the folder's list, by a short name", "rattle/velocity/specs/Lemmas.antt",
+                 "use Rattle.recovery as ramps\nfrom ramps.specs.Lemmas.Extra use extra\n"),
+                ("a definition in the folder's list, by a short name", "rattle/recovery/specs/Lemmas.antt",
                  "pub mod Extra\nfrom Extra use extra\nabbrev pub same : ℕ\nsame = extra\n"),
-                ("a trait member", "rattle/velocity/proofs/Impls.antt", use),
-                ("a ghost import of a source", MOTION, ghost),
-                ("a clause", MOTION, "pub fn more() requires { specs.Lemmas.Extra.extra ≡ 1 } {}\n")):
+                ("a trait member", "rattle/recovery/proofs/Impls.antt", use),
+                ("a ghost import of a source", SOLVE, ghost),
+                ("a clause", SOLVE, "pub fn more() requires { specs.Lemmas.Extra.extra ≡ 1 } {}\n")):
             with self.subTest(name):
                 path = self.root / file
                 old = path.read_text() if path.exists() else None
@@ -258,11 +254,11 @@ class Lock(unittest.TestCase):
         self.assert_same_sources(self.root)
 
     def test_a_lemma_that_an_imported_lemma_imports(self):
-        self.plant_lemma("velocity")
-        self.plant("rattle/ramps/lemmas/Over.antt", "from Rattle.velocity.specs.Lemmas.Extra use extra\n")
+        self.plant_lemma("recovery")
+        self.plant("rattle/ramps/lemmas/Over.antt", "from Rattle.recovery.specs.Lemmas.Extra use extra\n")
         self.update()
         self.assert_lemma(recorded=False)
-        self.plant("rattle/velocity_state/specs/Lib.antt", "from Rattle.ramps.specs.Lemmas.Over use extra\n")
+        self.plant("rattle/outside/specs/Lib.antt", "from Rattle.ramps.specs.Lemmas.Over use extra\n")
         self.update()
         self.assert_lemma(recorded=True)
 
@@ -294,63 +290,63 @@ class Lock(unittest.TestCase):
                      "pub struct Weak { pub x: u64 }", "macro_rules! weak { () => { pub fn weak() {} } }",
                      "pub fn weak() -> Few<{ 3 }> ensures { ⊤ } { few() }"):
             with self.subTest(item):
-                path = self.root / "rattle/multi_axis/src/solve.rt"
+                path = self.root / "rattle/recovery/src/solve.rt"
                 text = path.read_text()
                 path.write_text(f"{text}\n{item}\n")
-                self.assertEqual(self.failing()[0], {"multi_axis"})
+                self.assertEqual(self.failing()[0], {"recovery"})
                 path.write_text(text)
 
     def test_method_bodies_are_ignored_and_their_contracts_are_not(self):
-        path = self.root / "rattle/multi_axis/src/solve.rt"
+        path = self.root / "rattle/recovery/src/solve.rt"
         text, method = path.read_text(), "\nimpl Joint { pub fn d(&self) -> f64 ensures { ⊤ } { self.distance } }\n"
         path.write_text(text + method)
         self.assertEqual(statements.main("update", self.root), 0)
         path.write_text(text + method.replace("{ self.distance }", "{ let d = self.distance; d }"))
         self.assertEqual(self.failing()[0], set())
         path.write_text(text + method.replace("ensures { ⊤ } ", ""))
-        self.assertEqual(self.failing()[0], {"multi_axis"})
+        self.assertEqual(self.failing()[0], {"recovery"})
 
     def test_select_and_extra_c_sources(self):
-        self.edit("rattle/velocity/BUILD.bazel", 'name = "velocity",',
-                  'name = "velocity",\n    proved = select({"//conditions:default": False}),')
+        self.edit("rattle/recovery/BUILD.bazel", 'name = "recovery",',
+                  'name = "recovery",\n    proved = select({"//conditions:default": False}),')
         self.edit("rattle/ffi/BUILD.bazel", "linkshared = True,", 'linkshared = True,\n    srcs = ["extra.c"],')
-        self.assertEqual(self.failing()[0], {"velocity", "ffi"})
+        self.assertEqual(self.failing()[0], {"recovery", "ffi"})
 
     def test_a_hash_in_a_string_hides_nothing(self):
-        build = "rattle/velocity/BUILD.bazel"
-        self.edit(build, 'name = "velocity",', 'name = "velocity", tags = ["#"],')
+        build = "rattle/recovery/BUILD.bazel"
+        self.edit(build, 'name = "recovery",', 'name = "recovery", tags = ["#"],')
         self.assertEqual(statements.main("update", self.root), 0)
-        self.assert_fails(build, 'tags = ["#"],', 'tags = ["#"], unproved = ["motion"],', "velocity")
+        self.assert_fails(build, 'tags = ["#"],', 'tags = ["#"], unproved = ["solve"],', "recovery")
 
     def test_dependencies_in_any_form(self):
-        path = self.root / "rattle/velocity_state/BUILD.bazel"
+        path = self.root / "rattle/fast/BUILD.bazel"
         text = path.read_text()
         for form in ("'//ramps'", '"//ramps:ramps"', '"@//ramps"', '"""//ramps"""',
                      '] + select({"//conditions:default": ["//ramps"]}) + ['):
             with self.subTest(form):
                 path.write_text(text.replace('"//ramps"', form))
-                self.assertEqual(statements.with_dependencies(self.root, "velocity_state"), ["velocity_state", "ramps"])
+                self.assertEqual(statements.with_dependencies(self.root, "fast"), ["fast", "pairs", "ramps"])
         path.write_text(text.replace('"//ramps"', '# "//ramps"'))
-        self.assertEqual(statements.with_dependencies(self.root, "velocity_state"), ["velocity_state"])
+        self.assertEqual(statements.with_dependencies(self.root, "fast"), ["fast", "pairs"])
 
     def test_other_sources_are_refused(self):
-        (self.root / "rattle/velocity/src/more.rs").write_text("pub fn weak() {}")
+        (self.root / "rattle/recovery/src/more.rs").write_text("pub fn weak() {}")
         with self.assertRaisesRegex(ValueError, "only .rt sources"):
             statements.statements(self.root)
 
     def test_update_accepts_a_change(self):
-        self.edit(LIB, "horizon = nat 7000", "horizon = nat 700")
+        self.edit(LIB, "1000000000 // 1", "100000000 // 1")
         self.assertEqual(statements.main("update", self.root), 0)
         self.assertEqual(self.failing()[0], set())
 
     def test_comments_layout_and_bodies_are_ignored(self):
-        self.edit(LIB, "-- Canonical", "{- a {- nested -} comment -}\n-- Another\n-- Canonical")
-        self.edit(LIB, "Between lo hi x = T (le lo x) × T (le x hi)",
-                  "Between lo hi x =\n      T (le lo x)   -- lower\n      × T (le  x hi)")
-        self.edit(MOTION, "requires { specs.Duration t_f }",
-                  "// Rust comment {\n    requires {\n        specs.Duration t_f -- AnTT comment }\n    }")
-        self.edit(MOTION, "let delta = vf - v0;", "/* { */ let delta = vf - v0; prove! {\n 1 // 2 ≡ 1 // 2\n };")
-        self.edit(CHECK, "return Err(Error::InvalidInput);", "{ return Err(Error::InvalidInput); }")
+        self.edit(LIB, "-- The valid inputs", "{- a {- nested -} comment -}\n-- Another\n-- The valid inputs")
+        self.edit(LIB, "    (low ≼ Q.neg (value x)) × (Q.neg (value x) ≺ 1000000000 // 1)",
+                  "      (low ≼ Q.neg (value x))   -- lower\n      × (Q.neg  (value x) ≺ 1000000000 // 1)")
+        self.edit(SOLVE, "    ensures plain { specs.Plain v0 a0 v_min v_max a_min a_max j result }",
+                  "    // Rust comment {\n    ensures plain {\n        specs.Plain v0 a0 v_min v_max a_min a_max j result -- AnTT comment }\n    }")
+        self.edit(SOLVE, "let v = decode(v0);", "/* { */ let v = decode(v0); prove! {\n 1 // 2 ≡ 1 // 2\n };")
+        self.edit(STOP, "return Err(Error::InvalidInput);", "{ return Err(Error::InvalidInput); }")
         self.assertEqual(self.failing()[0], set())
 
     def test_double_slash_is_division_in_a_clause(self):
@@ -381,7 +377,7 @@ class Lock(unittest.TestCase):
                                      ["fn", "impl" if public.startswith("impl") else "fn"])
 
     def test_a_swallowing_private_function_fails_the_lock(self):
-        for file, public, crate in (("rattle/multi_axis/src/solve.rt", "pub fn weak() {}", "multi_axis"),
+        for file, public, crate in (("rattle/recovery/src/solve.rt", "pub fn weak() {}", "recovery"),
                                     ("rattle/ffi/src/lib.rt", '#[unsafe(no_mangle)] pub extern "C" fn weak() {}', "ffi")):
             for form in ("ensures* { ⊤ }", "ensures { ok }"):
                 with self.subTest(file=file, form=form):

@@ -1,17 +1,16 @@
 -- The places that the caller gives, and the calls of the loop over them. `kept` says which motion the memory of a place keeps, `told` how an
 -- answer is stored, and `asks` which joint an entry of the request asks for.
-from Prim.Native.Nat use suc, zero as nought
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use
-    Bool, Err, false, List, None, Ok, Option, Result, Some, [], drop, length, take, true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+    Bool, Err, false, List, None, Ok, Option, Result, Some, [], drop, length, take, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.controller.types use control-Output, Stopping
 from Rattle.joint_loop.specs use
-    Arrived, Built, Calculated, Controller, Each, Halted, Limited, Output, Recycled, Sound, Stopped, Straight, Uncalculated, Updates, Within, all-finished, unnamed,
+    Arrived, Built, Calculated, Controller, Each, Halted, gone, Limited, Output, Recycled, Sound, Stopped, Uncalculated, Updates, Within, all-finished, unnamed,
     vacant-place
 from Rattle.joint_loop.specs.Cycle use Did-at
 from Rattle.joint_loop.types use places-Place, several-Done, several-Head, several-Held
-from Rattle.joint_modes.types use InvalidInput, joints-Fault, joints-Joint, timing-Timing
-from Rattle.motion.types use input-Limits
+from Rattle.joint_modes.types use InvalidInput, clock-Clock, joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion.types use input-Limits, input-State
 from Rattle.controller.specs use Paced
 from Rattle.motion.specs.Stop use still
 from native.List use get_elem?, replicate
@@ -91,6 +90,40 @@ Turns kept told δ whole fresh n src next out (Err f) =
     × (((f.joint ≡ None) × ((¬ (Paced δ × (0 < n))) ⊎ Broken kept n src))
        ⊎ ((i : ℕ) × (h : several-Held) × (f.joint ≡ Some i) × (i < n) × (get_elem? (shown kept src) i ≡ Some h) × Halted δ whole h))
 
+-- The motion of a at the state and the clock that `last` says of b.
+abbrev pub gone-to : Option several-Held → input-State × clock-Clock → Option several-Held
+gone-to (Some h) at = Some (gone h at.0 at.1)
+gone-to None at = None
+
+abbrev pub beyond : {S : Type 0} → (S → Option several-Held) → (S → input-State × clock-Clock) → Option S → Option S → Option several-Held
+beyond kept last (Some x) (Some y) = gone-to (kept x) (last y)
+beyond kept last (Some x) None = None
+beyond kept last None b = None
+
+-- The first n of xs keep the motions of `src` gone on to the marks in `next`.
+abbrev pub Onto : {S : Type 0} → (S → Option several-Held) → (S → input-State × clock-Clock) → ℕ → List S → List S → List S → Type 0
+Onto {S} kept last n src next xs =
+    (i : ℕ) (h : several-Held) → i < n → beyond kept last (get_elem? src i) (get_elem? next i) ≡ Some h
+    → (x : S) × (get_elem? xs i ≡ Some x) × (kept x ≡ Some h)
+
+-- One cycle of the first n motions in `src`: the state and the clock of each into `next`, and its answer into `out`.
+abbrev pub Runs : {S A : Type 0} → (S → Option several-Held) → (S → input-State × clock-Clock) → (control-Output → A) → Float → Bool → Bool → ℕ
+    → List S → List S → List A → Result Bool joints-Fault → Type 0
+Runs kept last told δ whole fresh n src next out (Ok fin) =
+    Paced δ × (0 < n) × Legible kept n src
+    × ((os : List control-Output) × (length os ≡ n) × (take n out ≡ mapped told os) × (fin ≡ all-finished os)
+       × ((i : ℕ) → i < n
+          → Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? os i) (beyond kept last (get_elem? src i) (get_elem? next i))))
+Runs kept last told δ whole fresh n src next out (Err f) = Turns kept told δ whole fresh n src next out (Err f)
+
+-- One cycle of the first n motions that are held, and what is held from then on, `new`. The places `mid` have the next motions beside those held.
+abbrev pub Turned : {S A : Type 0} → (S → Option several-Held) → (control-Output → A) → Float → Bool → ℕ → List (places-Place S A)
+    → List (places-Place S A) → Result Bool joints-Fault → Type 0
+Turned {S} {A} kept told δ whole n old new r =
+    (mid : List (places-Place S A)) × (nows mid ≡ nows old) × (length mid ≡ length old)
+    × Turns kept told δ whole false n (nows old) (nexts mid) (replies mid) r
+    × (elim r [ Ok _ ↦ (nows new ≡ take n (nexts mid) ++ drop n (nows mid)) × (replies new ≡ replies mid) | Err _ ↦ nows new ≡ nows old ])
+
 -- ---- The calls.
 
 -- `update` for the joints that the request asks for. During a stop every request, also one without a meaning, gets the one answer that all
@@ -138,7 +171,7 @@ Halts kept old xs ls new ys r =
     let c' = seen new (shown kept ys) in
     ◌⊎◌ {0, 1} (Broken kept old.size xs × (r ≡ Err unnamed))
         (Stopped c ls c' r × (Sound c → Sound c')
-         × (Straight c ls → (other : Controller) (r' : Result ⊤ joints-Fault) → Stopped c ls other r' → (other ≡ c') × (r' ≡ r)))
+         × ((other : Controller) (r' : Result ⊤ joints-Fault) → Stopped c ls other r' → (other ≡ c') × (r' ≡ r)))
 
 -- Another cycle time.
 abbrev pub Cycles : {S : Type 0} → (S → Option several-Held) → several-Head → List S → Float → several-Head → List S → Result ⊤ joints-Fault → Type 0
@@ -155,10 +188,3 @@ no-answer = record { state = still; finished = false; new_calculation = false; t
 abbrev pub Starts : Float → Result several-Head joints-Fault → Type 0
 Starts cycle (Ok c) = (n : ℕ) → let c' = seen c (replicate n vacant-place) in Built cycle n (Ok c') × Sound c'
 Starts cycle (Err f) = (n : ℕ) → Built cycle n (Err f)
-
--- A controller that has planned nothing, in the places given.
-abbrev pub Makes : {S : Type 0} → (S → Option several-Held) → Float → List S → Result several-Head joints-Fault → Type 0
-Makes kept cycle ys (Ok c) =
-    let c' = seen c (shown kept ys) in
-    Built cycle (length ys) (Ok c') × Sound c' × Legible kept (length ys) ys
-Makes kept cycle ys (Err f) = Built cycle (length ys) (Err f)

@@ -66,14 +66,14 @@ inline const char *text(Error error) noexcept {
     switch (error) {
         case Error::none: return "no error";
         case Error::invalid_input: return "a value, or the number of joints or values, is outside what is accepted, or no state was commanded yet";
-        case Error::trajectory_duration: return "the fastest motion takes more than 7000 s";
+        case Error::trajectory_duration: return "no motion of at most 7000 s was found";
         case Error::no_line: return "the joints have no motion on one line within their limits";
         case Error::speed_limit: return "after its own end a joint would pass v_max before the last joint ends";
         case Error::no_motion: return "a limit is zero, and no motion of any duration keeps to the limits";
         case Error::unbounded:
             return "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion";
         case Error::limit_range:
-            return "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
+            return "no motion was found that needs only numbers below 1e9 where there is no limit, or a zero limit keeps a speed or an "
                    "acceleration that is not from 1e-6 to below 1e9";
         case Error::float_settings:
             return "this thread does not round to nearest, or flushes subnormal numbers to zero";

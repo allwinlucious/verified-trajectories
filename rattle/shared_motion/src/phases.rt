@@ -3,22 +3,22 @@
 // The phases of a motion of a given duration, in exact numbers. Time is scaled by the limit j on the rate, as in
 // motion::sample: σ = j·t. A phase is its length in σ and the sign of its rate: 0 none, 1 up, 2 down.
 //
-// The numbers are those in buffers of fixed size (ramps::fixed), and so is the list of phases: an array of nine, as many
+// The numbers are those in buffers of fixed size (ramps::fixed), and so is the list of phases: an array of seven, as many
 // as a row has at most, and how many of them count. The caller lends the array and the scratch numbers, which
 // are the last arguments; nothing here asks for memory. The two
-// are not one struct, because building that would copy the array, 25 kB.
+// are not one struct, because building that would copy the array, 19 kB.
 
 use ramps::fixed::{F, at_most, negate, set_constant, set_copy, set_plus, set_sub};
 
 pub type Phase = (F, u32);
 
-/// Room for nine phases.
-pub type Room = [Phase; 9];
+/// Room for seven phases.
+pub type Room = [Phase; 7];
 
 // Writes one phase behind the first n, and returns how many there are then.
 #[total]
 fn add(out: &mut Room, n: usize, len: &F, code: u32, work: &mut u64) -> usize
-    requires { (n < 9) × specs.Sized (take n out.old) × specs.Held len.now }
+    requires { (n < 7) × specs.Sized (take n out.old) × specs.Held len.now }
     ensures { specs.strip (take result out.new) ≡ specs.strip (take n out.old) ++ ((len.now.0, code) ∷ []) }
     ensures size { specs.Sized (take result out.new) }
     ensures count { result ≡ n + 1 }
@@ -61,7 +61,7 @@ fn negative(x: &F, zero: &mut F, work: &mut u64) -> bool
 fn ends(first: &mut F, last: &mut F, rest: &mut F, down: bool, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
         u: &mut F, v: &mut F, w: &mut F, work: &mut u64)
     requires { specs.Word p.now × specs.Word z.now × specs.Word h.now × specs.Word k.now × specs.Word b.now × specs.Word f.now }
-    requires span { (s.now.1 ≤ 4296) × (s.now.2 ≤ 34) × (s.now.3 ≤ 35) }
+    requires span { (s.now.1 ≤ 2148) × (s.now.2 ≤ 34) × (s.now.3 ≤ 34) }
     ensures first { first.new.0 ≡ specs.first down p.now.0 b.now.0 }
     ensures last { last.new.0 ≡ specs.last down z.now.0 f.now.0 }
     ensures rest { rest.new.0 ≡ specs.rest down p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
@@ -83,21 +83,20 @@ fn ends(first: &mut F, last: &mut F, rest: &mut F, down: bool, p: &F, z: &F, h: 
 
 // The row numbered 1, with a cruise.
 #[total]
-fn cruise(out: &mut Room, n0: usize, down: bool, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
+fn cruise(out: &mut Room, down: bool, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
         first: &mut F, last: &mut F, rest: &mut F, u: &mut F, v: &mut F, w: &mut F, work: &mut u64) -> usize
     requires { specs.Word p.now × specs.Word z.now × specs.Word h.now × specs.Word k.now × specs.Word b.now × specs.Word f.now }
-    requires span { (s.now.1 ≤ 4296) × (s.now.2 ≤ 34) × (s.now.3 ≤ 35) }
-    requires sizes { specs.Sized (take n0 out.old) × (n0 ≤ 1) }
-    ensures { specs.strip (take result out.new) ≡ specs.strip (take n0 out.old) ++ specs.cruise down p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    requires span { (s.now.1 ≤ 2148) × (s.now.2 ≤ 34) × (s.now.3 ≤ 34) }
+    ensures { specs.strip (take result out.new) ≡ specs.cruise down p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
     ensures size { specs.Sized (take result out.new) }
-    ensures count { result ≤ n0 + 7 }
+    ensures few { result ≤ 7 }
     ensures steps { work.new ≤ work.old + 2495 }
     ensures grows { work.old ≤ work.new }
 {
     let up: u32 = if down { 2 } else { 1 };
     let back: u32 = if down { 1 } else { 2 };
     ends(first, last, rest, down, p, z, h, k, b, f, s, u, v, w, work);
-    let n1 = add(out, n0, first, up, work);
+    let n1 = add(out, 0, first, up, work);
     let n2 = add(out, n1, h, 0, work);
     let n3 = add(out, n2, p, back, work);
     let n4 = add(out, n3, rest, 0, work);
@@ -108,14 +107,13 @@ fn cruise(out: &mut Room, n0: usize, down: bool, p: &F, z: &F, h: &F, k: &F, b: 
 
 // A row without a cruise: the first hold is what is left, or the second one.
 #[total]
-fn turn(out: &mut Room, n0: usize, down: bool, start: bool, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
+fn turn(out: &mut Room, down: bool, start: bool, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
         first: &mut F, last: &mut F, rest: &mut F, u: &mut F, v: &mut F, w: &mut F, work: &mut u64) -> usize
     requires { specs.Word p.now × specs.Word z.now × specs.Word h.now × specs.Word k.now × specs.Word b.now × specs.Word f.now }
-    requires span { (s.now.1 ≤ 4296) × (s.now.2 ≤ 34) × (s.now.3 ≤ 35) }
-    requires sizes { specs.Sized (take n0 out.old) × (n0 ≤ 1) }
-    ensures { specs.strip (take result out.new) ≡ specs.strip (take n0 out.old) ++ specs.turn down start p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
+    requires span { (s.now.1 ≤ 2148) × (s.now.2 ≤ 34) × (s.now.3 ≤ 34) }
+    ensures { specs.strip (take result out.new) ≡ specs.turn down start p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
     ensures size { specs.Sized (take result out.new) }
-    ensures count { result ≤ n0 + 7 }
+    ensures few { result ≤ 7 }
     ensures steps { work.new ≤ work.old + 2560 }
     ensures grows { work.old ≤ work.new }
 {
@@ -123,74 +121,29 @@ fn turn(out: &mut Room, n0: usize, down: bool, start: bool, p: &F, z: &F, h: &F,
     let back: u32 = if down { 1 } else { 2 };
     ends(first, last, rest, down, p, z, h, k, b, f, s, u, v, w, work);
     set_plus(u, p, z, work);
-    let n1 = add(out, n0, first, up, work);
+    let n1 = add(out, 0, first, up, work);
     let n2 = add(out, n1, if start { rest } else { h }, 0, work);
     let n3 = add(out, n2, u, back, work);
     let n4 = add(out, n3, if start { k } else { rest }, 0, work);
     add(out, n4, last, up, work)
 }
 
-#[total]
-fn ramps(out: &mut Room, n0: usize, down: bool, n: u64, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
-        first: &mut F, last: &mut F, rest: &mut F, u: &mut F, v: &mut F, w: &mut F, work: &mut u64) -> usize
-    requires { specs.Word p.now × specs.Word z.now × specs.Word h.now × specs.Word k.now × specs.Word b.now × specs.Word f.now }
-    requires span { (s.now.1 ≤ 4296) × (s.now.2 ≤ 34) × (s.now.3 ≤ 35) }
-    requires sizes { specs.Sized (take n0 out.old) × (n0 ≤ 1) }
-    ensures { specs.strip (take result out.new) ≡ specs.strip (take n0 out.old) ++ specs.ramps down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
-    ensures size { specs.Sized (take result out.new) }
-    ensures count { result ≤ n0 + 7 }
-    ensures steps { work.new ≤ work.old + 2560 }
-    ensures grows { work.old ≤ work.new }
-{
-    if n == 1 {
-        cruise(out, n0, down, p, z, h, k, b, f, s, first, last, rest, u, v, w, work)
-    } else {
-        turn(out, n0, down, n == 0, p, z, h, k, b, f, s, first, last, rest, u, v, w, work)
-    }
-}
-
-// Between two ramps that remove b and build up f.
-#[total]
-fn apart(out: &mut Room, down: bool, n: u64, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
-        open: &mut F, close: &mut F, o: &mut F, inner: &mut F,
-        first: &mut F, last: &mut F, rest: &mut F, u: &mut F, v: &mut F, w: &mut F, work: &mut u64) -> usize
-    requires { specs.Word p.now × specs.Word z.now × specs.Word h.now × specs.Word k.now × specs.Word b.now × specs.Word f.now }
-    requires span { (s.now.1 ≤ 2148) × (s.now.2 ≤ 34) × (s.now.3 ≤ 34) }
-    ensures { specs.strip (take result out.new) ≡ specs.apart down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
-    ensures size { specs.Sized (take result out.new) }
-    ensures few { result ≤ 9 }
-    ensures steps { work.new ≤ work.old + 3479 }
-    ensures grows { work.old ≤ work.new }
-{
-    let low = negative(b, o, work);
-    let falls = negative(f, o, work);
-    signed(open, low, b, work);
-    signed(close, falls, f, work);
-    set_constant(o, 0, 0, work);
-    set_plus(u, open, close, work);
-    set_sub(inner, s, u, work);
-    let n1 = add(out, 0, open, if low { 1 } else { 2 }, work);
-    let n2 = ramps(out, n1, down, n, p, z, h, k, o, o, inner, first, last, rest, u, v, w, work);
-    add(out, n2, close, if falls { 2 } else { 1 }, work)
-}
-
 // The phases of the row n, p, z, h, k.
 #[total]
 pub fn row(out: &mut Room, down: bool, n: u64, p: &F, z: &F, h: &F, k: &F, b: &F, f: &F, s: &F,
-        open: &mut F, close: &mut F, o: &mut F, inner: &mut F,
         first: &mut F, last: &mut F, rest: &mut F, u: &mut F, v: &mut F, w: &mut F, work: &mut u64) -> usize
     requires { specs.Word p.now × specs.Word z.now × specs.Word h.now × specs.Word k.now × specs.Word b.now × specs.Word f.now }
     requires span { (s.now.1 ≤ 2148) × (s.now.2 ≤ 34) × (s.now.3 ≤ 34) }
     ensures { specs.strip (take result out.new) ≡ specs.row down n p.now.0 z.now.0 h.now.0 k.now.0 b.now.0 f.now.0 s.now.0 }
     ensures size { specs.Sized (take result out.new) }
-    ensures few { result ≤ 9 }
-    ensures steps { work.new ≤ work.old + 3479 }
+    ensures few { result ≤ 7 }
+    ensures steps { work.new ≤ work.old + 2560 }
     ensures grows { work.old ≤ work.new }
 {
-    if n < 3 {
-        ramps(out, 0, down, n, p, z, h, k, b, f, s, first, last, rest, u, v, w, work)
+    if n == 1 {
+        cruise(out, down, p, z, h, k, b, f, s, first, last, rest, u, v, w, work)
     } else {
-        apart(out, down, n - 3, p, z, h, k, b, f, s, open, close, o, inner, first, last, rest, u, v, w, work)
+        turn(out, down, n == 0, p, z, h, k, b, f, s, first, last, rest, u, v, w, work)
     }
 }
 
@@ -202,7 +155,7 @@ pub fn level(out: &mut Room, down: bool, x: &F, u: &F, w: &F, s: &F,
     requires span { (s.now.1 ≤ 2148) × (s.now.2 ≤ 34) × (s.now.3 ≤ 34) }
     ensures { specs.strip (take result out.new) ≡ specs.level down x.now.0 u.now.0 w.now.0 s.now.0 }
     ensures size { specs.Sized (take result out.new) }
-    ensures few { result ≤ 9 }
+    ensures few { result ≤ 7 }
     ensures steps { work.new ≤ work.old + 1416 }
     ensures grows { work.old ≤ work.new }
 {

@@ -1,0 +1,121 @@
+-- What a row has to show for its polynomial: its value, the error of its slope, and what the bend leaves of its higher derivatives.
+from RattleGenerated.Prelude use ThisTarget
+mod Described ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Rows.Apart use real_abs, real_apart
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Steps use at-point, Describes, Finite-at, Quartic
+from Rattle.fast.types use one_check-At
+from Rattle.pairs.specs use exact, part
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.ramps.specs use size
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat-add, rat-mul, rat_mono, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Value use val
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap₂, refl, subst, ◌∙◌, ◌≡◌
+
+plus_ : {x y : ℚ} {a b : ℝ} → real x ≡ a → real y ≡ b → real (x ⊞ y) ≡ a + b
+plus_ {x = x} {y = y} p q = rat-add x y ∙ ap₂ (λ a b. a + b) p q
+
+times_ : {x y : ℚ} {a b : ℝ} → real x ≡ a → real y ≡ b → real (x ⊠ y) ≡ a * b
+times_ {x = x} {y = y} p q = rat-mul x y ∙ ap₂ (λ a b. a * b) p q
+
+-- The polynomial at a rational number.
+abbrev pub point : Quartic → ℚ → ℚ
+point c x = (((c.c4 ⊠ x ⊞ c.c3) ⊠ x ⊞ c.c2) ⊠ x ⊞ c.c1) ⊠ x ⊞ c.c0
+
+point_is : (c : Quartic) (x : ℚ) → real (point c x) ≡ at-point c (real x)
+point_is c x = plus_ (times_ (plus_ (times_ (plus_ (times_ (plus_ (times_ refl refl) refl) refl) refl) refl) refl) refl) refl
+
+-- The slope there, and half the second and a sixth of the third derivative.
+abbrev pub slope_at : Quartic → ℚ → ℚ
+slope_at c x = (((4 // 1) ⊠ c.c4 ⊠ x ⊞ (3 // 1) ⊠ c.c3) ⊠ x ⊞ (2 // 1) ⊠ c.c2) ⊠ x ⊞ c.c1
+abbrev pub bend_at : Quartic → ℚ → ℚ
+bend_at c x = ((6 // 1) ⊠ c.c4 ⊠ x ⊞ (3 // 1) ⊠ c.c3) ⊠ x ⊞ c.c2
+abbrev pub twist_at : Quartic → ℚ → ℚ
+twist_at c x = (4 // 1) ⊠ c.c4 ⊠ x ⊞ c.c3
+
+two_sided : (x y a b : ℝ) → abs x ≤ a → abs y ≤ b → abs (x * y) ≤ a * b
+two_sided x y a b x_near y_near =
+    let (x1, x2) = of_abs_le _ _ x_near in
+    let (y1, y2) = of_abs_le _ _ y_near in
+    abs_le _ _ (lin (x1 ✕ y1 & x2 ✕ y2 & x1 ✕ y2 & x2 ✕ y1) (reify atom) unfold follows in tt) (lin (x1 ✕ y1 & x2 ✕ y2 & x1 ✕ y2 & x2 ✕ y1) (reify atom) unfold follows in tt)
+
+nonneg : (x y : ℝ) → abs x ≤ y → 𝟘 ≤ y
+nonneg x y near = let (a, b) = of_abs_le _ _ near in lin (a & b) (reify atom) unfold follows in tt
+
+-- The change of the polynomial over the step d, up to that of the slope s and the bend.
+change : (C4 C3 C2 C1 C0 X s d t w k1 k2 κ β α2 α3 α4 : ℝ)
+    → let P = λ (x : ℝ). (((C4 * x + C3) * x + C2) * x + C1) * x + C0 in
+      let B1 = ((rat (4 // 1) * C4 * X + rat (3 // 1) * C3) * X + rat (2 // 1) * C2) * X + C1 in
+      let B2 = (rat (6 // 1) * C4 * X + rat (3 // 1) * C3) * X + C2 in
+      let B3 = rat (4 // 1) * C4 * X + C3 in
+      abs (B1 - s) ≤ k1 → abs B2 ≤ α2 → abs B3 ≤ α3 → abs C4 ≤ α4 → α2 + α3 * w + α4 * (w * w) ≤ rat (9 // 8) * β + k2 → k1 + k2 * w ≤ κ → 𝟘 ≤ k2
+    → abs d ≡ t → t ≤ w → abs (P (X + d) - P X - s * d) ≤ rat (9 // 8) * β * (d * d) + κ * t
+change C4 C3 C2 C1 C0 X s d t w k1 k2 κ β α2 α3 α4 slope bend twist last bends whole k20 size_ small =
+    let B1 = ((rat (4 // 1) * C4 * X + rat (3 // 1) * C3) * X + rat (2 // 1) * C2) * X + C1 in
+    let B2 = (rat (6 // 1) * C4 * X + rat (3 // 1) * C3) * X + C2 in
+    let B3 = rat (4 // 1) * C4 * X + C3 in
+    let t0 : 𝟘 ≤ t = subst (λ z. 𝟘 ≤ z) size_ (O.abs_nonneg ℝ_algebra d) in
+    let d_near : abs d ≤ t = lin (of_≡ size_) (reify atom) unfold follows in tt in
+    let (d1, d2) = of_abs_le _ _ d_near in
+    let dd0 = O.square_nonneg ℝ_algebra d in
+    let dd : d * d ≤ t * t = lin (d1 ✕ d2) (reify atom) unfold follows in tt in
+    let tw : t * t ≤ w * t = lin (small ✕ t0) (reify atom) unfold follows in tt in
+    let ww : t * t ≤ w * w = lin (small ✕ t0 & small ✕ small & small) (reify atom) unfold follows in tt in
+    let w0 : 𝟘 ≤ w = lin (t0 & small) (reify atom) unfold follows in tt in
+    let (a1, a2) = of_abs_le _ _ (two_sided (B1 - s) d k1 t slope d_near) in
+    let (b1, b2) = of_abs_le _ _ bend in
+    let (c1, c2) = of_abs_le _ _ (two_sided B3 d α3 t twist d_near) in
+    let (e1, e2) = of_abs_le _ _ last in
+    let J = B2 + B3 * d + C4 * (d * d) in
+    let Jm = rat (9 // 8) * β + k2 in
+    let c3 : α3 * t ≤ α3 * w = lin (nonneg _ _ twist ✕ small) (reify atom) unfold follows in tt in
+    let e3 : α4 * (d * d) ≤ α4 * (w * w) = lin (nonneg _ _ last ✕ dd & nonneg _ _ last ✕ ww) (reify atom) unfold follows in tt in
+    let j1 : J ≤ Jm = lin (b2 & c2 & c3 & e2 ✕ dd0 & e3 & bends) (reify atom) unfold follows in tt in
+    let j2 : 𝟘 - Jm ≤ J = lin (b1 & c1 & c3 & e1 ✕ dd0 & e3 & bends) (reify atom) unfold follows in tt in
+    let rest : k1 * t + k2 * (d * d) ≤ κ * t = lin (whole ✕ t0 & k20 ✕ dd & k20 ✕ tw) (reify atom) unfold follows in tt in
+    let is : (((C4 * (X + d) + C3) * (X + d) + C2) * (X + d) + C1) * (X + d) + C0 - ((((C4 * X + C3) * X + C2) * X + C1) * X + C0) - s * d ≡ (B1 - s) * d + J * (d * d) =
+      ring (reify atom) (unfold alike in tt) in
+    abs_le _ _ (lin (of_≡ is & a1 & a2 & j1 ✕ dd0 & j2 ✕ dd0 & rest) (reify atom) unfold follows in tt) (lin (of_≡ is & a1 & a2 & j1 ✕ dd0 & j2 ✕ dd0 & rest) (reify atom) unfold follows in tt)
+
+pub described : (c : Quartic) (x : ℚ) (at : one_check-At) → Finite-at at → Q.abs (exact at.f ⊟ point c x) ≼ val at.off ⊞ part 900
+    → (kx ky kz k1 k2 : ℚ) → Q.𝟘 ≼ kx → Q.𝟘 ≼ ky → Q.𝟘 ≼ kz → kx ⊠ kx ≼ (1 // 4) ⊠ val at.bend ⊠ val at.off → ky ≼ part 48 ⊠ Q.abs (val at.slope) ⊞ part 900 → kz ⊠ val at.reach ≼ part 8 ⊠ val at.off
+    → let w = (2 // 1) ⊠ val at.reach in
+      Q.abs (slope_at c x ⊟ val at.slope) ≼ k1 → Q.abs (bend_at c x) ⊞ Q.abs (twist_at c x) ⊠ w ⊞ Q.abs c.c4 ⊠ (w ⊠ w) ≼ (9 // 8) ⊠ val at.bend ⊞ k2 → k1 ⊞ k2 ⊠ w ≼ kx ⊞ ky ⊞ kz → Q.𝟘 ≼ k2
+    → Describes c x at
+described c x at finite value kx ky kz k1 k2 kx0 ky0 kz0 cancels own pairs slope bend whole k20 =
+    let w = (2 // 1) ⊠ val at.reach in
+    let κ = kx ⊞ ky ⊞ kz in
+    let ky_ : ky ≼ part 48 ⊠ size (val at.slope) ⊞ part 900 = R.lin (own R.& same (val at.slope)) (reify R.atom) unfold R.follows in tt in
+    (finite,
+      subst (λ z. abs (real (exact at.f) - z) ≤ real (val at.off) + rat (part 900)) (point_is c x)
+        (subst (λ z. abs (real (exact at.f) - real (point c x)) ≤ z) (rat-add (val at.off) (part 900)) (real_apart (exact at.f) (point c x) (val at.off ⊞ part 900) value)),
+      (κ, (kx, ky, kz, refl, kx0, ky0, kz0, cancels, ky_, pairs), λ δ inside.
+        let s = val at.slope in
+        let A2 = Q.abs (bend_at c x) in
+        let A3 = Q.abs (twist_at c x) in
+        let A4 = Q.abs c.c4 in
+        let slope_is : real (slope_at c x) ≡ ((rat (4 // 1) * real c.c4 * real x + rat (3 // 1) * real c.c3) * real x + rat (2 // 1) * real c.c2) * real x + real c.c1 =
+          plus_ (times_ (plus_ (times_ (plus_ (times_ (times_ refl refl) refl) (times_ refl refl)) refl) (times_ refl refl)) refl) refl in
+        let bend_is : real (bend_at c x) ≡ (rat (6 // 1) * real c.c4 * real x + rat (3 // 1) * real c.c3) * real x + real c.c2 =
+          plus_ (times_ (plus_ (times_ (times_ refl refl) refl) (times_ refl refl)) refl) refl in
+        let twist_is : real (twist_at c x) ≡ rat (4 // 1) * real c.c4 * real x + real c.c3 = plus_ (times_ (times_ refl refl) refl) refl in
+        let bends_ : real A2 + real A3 * real w + real A4 * (real w * real w) ≤ rat (9 // 8) * real (val at.bend) + real k2 =
+          lin (rat_mono _ _ bend & of_≡ (plus_ {x = A2 ⊞ A3 ⊠ w} {y = A4 ⊠ (w ⊠ w)} (plus_ {x = A2} {y = A3 ⊠ w} refl (times_ refl refl)) (times_ refl (times_ refl refl)))
+            & of_≡ (plus_ {x = (9 // 8) ⊠ val at.bend} {y = k2} (times_ refl refl) refl)) (reify atom) unfold follows in tt in
+        let whole_ : real k1 + real k2 * real w ≤ real κ = lin (rat_mono _ _ whole & of_≡ (plus_ {x = k1} {y = k2 ⊠ w} refl (times_ refl refl))) (reify atom) unfold follows in tt in
+        change (real c.c4) (real c.c3) (real c.c2) (real c.c1) (real c.c0) (real x) (real s) δ (abs δ) (real w) (real k1) (real k2) (real κ) (real (val at.bend)) (real A2) (real A3) (real A4)
+          (subst (λ z. abs (z - real s) ≤ real k1) slope_is (real_apart (slope_at c x) s k1 slope))
+          (subst (λ z. abs z ≤ real A2) bend_is (real_abs (bend_at c x) A2 (O.≤_refl ℚ_algebra A2)))
+          (subst (λ z. abs z ≤ real A3) twist_is (real_abs (twist_at c x) A3 (O.≤_refl ℚ_algebra A3)))
+          (real_abs c.c4 A4 (O.≤_refl ℚ_algebra A4)) bends_ whole_ (rat_mono _ _ k20) refl
+          (lin (inside & of_≡ (rat-mul (2 // 1) (val at.reach))) (reify atom) unfold follows in tt)))

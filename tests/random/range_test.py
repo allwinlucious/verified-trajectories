@@ -1,55 +1,24 @@
-"""One shared range and optimality-edge test for the built binaries.
-
-    python tests/random/range_test.py range PROGRAM BINARY [-n N] [--seed S]
-    python tests/random/range_test.py edges PROGRAM BINARY
-    python tests/random/range_test.py corpus PROGRAM {ci,wide,edges} [-n N] [--seed S]
-    python tests/random/range_test.py oracle PROGRAM CASES BINARY_OUT RUCKIG_OUT --json FILE
-
-The range mode runs boundary, cap and random cases at the edges of the spec's
-accepted range and checks every row exactly. The edges mode runs the binary64
-optimality edge cases. The corpus mode writes cases for a binary and for
-tests/ruckig; the oracle mode strict-checks the binary on them and compares
-both programs on every case the binary solves, in both directions (tools/ruckig_range.sh runs the whole comparison).
+"""Cases at the edges of the accepted range: boundaries, caps, random ones and binary64 edges of the least time. `corpus` gives them as rows,
+for the measurements of tools/library_speed.py and tools/benchmark.py.
 """
-import argparse
-import json
 import math
 import random
 import struct
-import subprocess
 import sys
-import tempfile
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
-from decimal import Decimal, getcontext, localcontext
+from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import cases
 import check
-from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, down, general_case, jerk_t_r, jerk_t_star,
-                    log_uniform, numbers, pjgeneral_phases, pjgeneral_replay, position_jerk_general_error,
-                    position_jerk_state_t_star_dec, position_state_t_star, ramp_t_star, stop_optimum, up, velocity_error,
-                    velocity_state_t_star)
+from common import (L_LO, PJGENERAL_EXAMPLES, T_HI, T_LO, WIDE_L_HI, down, general_case, jerk_t_r, log_uniform, pjgeneral_phases,
+                    position_jerk_general_error, up, velocity_error)
 
 INF, NAN = math.inf, math.nan
 MAX, TINY = sys.float_info.max, 5e-324
 LO, HI = float(L_LO), float(WIDE_L_HI)
 CAP = 7000
-
-
-def invoke(binary, text):
-    run = subprocess.run([binary], input=text, text=True, capture_output=True, check=True)
-    return run.stdout
-
-
-def check_text(program, case_text, result_text):
-    with tempfile.TemporaryDirectory() as work:
-        case_path, result_path = Path(work) / "cases", Path(work) / "results"
-        case_path.write_text(case_text)
-        result_path.write_text(result_text)
-        return check.check(program, case_path, result_path)
 
 
 # ---------------------------------------------------------------------------
@@ -131,68 +100,6 @@ def velocity_random_cases(rng, n):
     return out
 
 
-def range_velocity(binary, n, seed):
-    rng = random.Random(seed)
-    rows = velocity_boundary_cases() + velocity_near_cap(rng, n // 4) + velocity_random_cases(rng, n)
-    text = "".join(f"{i} {kind} {' '.join(map(repr, x))}\n" for i, (kind, *x) in enumerate(rows))
-    run = invoke(binary, text)
-    parsed = {}
-    for line in run.splitlines():
-        i, status, t, a, v_end = line.split()
-        assert status in ("ok", "none", "ErrorInvalidInput", "ErrorTrajectoryDuration"), line
-        parsed[i] = (status == "ok", float(t), float(a), float(v_end), None, status)
-    assert parsed.keys() == {str(i) for i in range(len(rows))}
-    cases_map = {str(i): row for i, row in enumerate(rows)}
-    report, worst = check.check_velocity_results(cases_map, parsed)
-    print(check.velocity_markdown("velocity binary, whole range", report, worst, len(cases_map)))
-    statuses = [r[5] for r in parsed.values()]
-    print({s: statuses.count(s) for s in sorted(set(statuses))})
-    return 1 if any(report.failed.values()) else 0
-
-
-def edges_velocity(binary):
-    smallest = float(Q(1, 2**1074))
-    cases_list = [
-        ("zero change", (1.0, 1.0, 1e-6, -1e6)),
-        ("positive underflow", (0.0, smallest, 1e6, -1e-6)),
-        ("negative underflow", (smallest, 0.0, 1e-6, -1e6)),
-        ("tiny driving limit", (-2.0**-8, 2.0**-8, 2.0**-19, -1e6)),
-        ("tiny braking limit", (2.0**-8, -2.0**-8, 1e6, -2.0**-19)),
-        ("rounded-down driving time", (-2.0**-54, 1.0, 3.0, -1e-6)),
-        ("rounded-down braking time", (2.0**-54, -1.0, 1e-6, -3.0)),
-    ]
-
-    def run(kind, request_rows):
-        text = "".join(f"{i} {kind} {' '.join(map(str, row))}\n" for i, row in enumerate(request_rows))
-        result = invoke(binary, text)
-        rows_out = [line.split() for line in result.splitlines()]
-        assert [row[0] for row in rows_out] == list(map(str, range(len(request_rows)))), rows_out
-        return rows_out
-
-    fastest = run("fastest", [(*inputs, 0.0) for _, inputs in cases_list])
-    fixed = []
-    for (name, inputs), (_, status, time, _, _) in zip(cases_list, fastest):
-        assert status == "ok", name
-        time = float(time)
-        ideal = check.velocity_t_star(*inputs)
-        if name == "zero change":
-            assert time == ideal == 0, name
-        elif "underflow" in name:
-            assert time == 0 < ideal <= Q(1, 2**1074), name
-        elif "rounded-down" in name:
-            assert time < float(ideal), name
-        assert abs(Q(time) - ideal) <= Q(1, 2**51) * ideal + Q(1, 2**1074), name
-        fixed.append((*inputs, max(time, 1e-9)))
-    for (name, _), (_, status, time, _, _), request in zip(
-        cases_list, run("with_duration", fixed), fixed
-    ):
-        assert status == "ok" and float(time) == request[-1], name
-    for row in run("fastest", [(-1e6, 1e6, 1e-6, -1e6, 0.0), (1e6, -1e6, 1e6, -1e-6, 0.0)]):
-        assert row[1] == "ErrorTrajectoryDuration", row
-    print(f"{len(cases_list)} velocity optimality edge cases passed")
-    return 0
-
-
 # ---------------------------------------------------------------------------
 # S-curve velocity control and position control
 # ---------------------------------------------------------------------------
@@ -242,20 +149,6 @@ def velocity_state_cap_cases(rng, n):
         for _ in range(rng.randrange(4)):
             vf = rng.choice([up, down])(vf)
         out.append((v0, a0, vf, af, a, j))
-    return out
-
-
-def velocity_state_bad_cases():
-    out = []
-    good = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0]
-    outside = [down(LO), HI, 0.0, -0.0, -1.0, TINY, MAX, INF, -INF, NAN]
-    bad = {0: [INF, -INF, NAN], 1: [up(1.0), -up(1.0), MAX, INF, -INF, NAN], 2: [INF, -INF, NAN],
-           3: [up(1.0), -up(1.0), MAX, INF, -INF, NAN], 4: outside, 5: outside}
-    for k, values in bad.items():
-        for x in values:
-            row = list(good)
-            row[k] = x
-            out.append(tuple(row))
     return out
 
 
@@ -355,20 +248,6 @@ def position_state_cap_cases(rng, n):
         for _ in range(rng.randrange(4)):
             d = rng.choice([up, down])(d)
         out.append((d, v0, vf, v, a))
-    return out
-
-
-def position_state_bad_cases():
-    out = []
-    good = [1.0, 0.0, 0.0, 1.0, 1.0]
-    outside = [down(LO), HI, 0.0, -0.0, -1.0, TINY, MAX, INF, -INF, NAN]
-    velocity = [up(1.0), -up(1.0), MAX, INF, -INF, NAN]
-    bad = {0: [INF, -INF, NAN], 1: velocity, 2: velocity, 3: outside, 4: outside}
-    for k, values in bad.items():
-        for x in values:
-            row = list(good)
-            row[k] = x
-            out.append(tuple(row))
     return out
 
 
@@ -567,30 +446,6 @@ def brake_random_cases(rng, n):
 # ---------------------------------------------------------------------------
 # Jerk-limited position between moving states: cases for position_jerk_general, which answers them (`general_case`)
 # ---------------------------------------------------------------------------
-
-PJSTATE_EDGES = [
-    (0., 0., 0., 1., 1., 1.), (0., 1., 1., 1., 2., 1.), (0., 1., -1., 1., 1., 1.),
-    (-3., 1., 1., 2., 1., 1.), (7.125, 2., .5, 2., 1., 1.), (3.125, 2., .5, 2., 1., 1.),
-    (3., 1., 2., 3., 1., 1.), (math.nextafter(3., 0.), 1., 2., 3., 1., 1.),
-    (math.nextafter(3., 4.), 1., 2., 3., 1., 1.), (2/3, .5, 1.5, 3., 3., 9.),
-    (TINY, 0., 0., 1., 1., 1.), (-TINY, 0., 0., 1e-6, 1e6, 1e6),
-    (TINY, 1., 1., 2., 1., 1.), (0., 0., TINY, 1., 1., 1.),
-    (TINY, 0., 2*TINY, 1e-6, 1e-6, 1e-6), (0., TINY, -TINY, 1e6, 1e-6, 1e6),
-    (0., 1., math.nextafter(1., 2.), 2., 1., 1.), (2000., 1e-6, -1e-6, 1e-6, 1e-6, 1e-6),
-    (-2000., 1e6, 1e6, 1e6, 1e6, 1e6), (2000., -1e6, -1e6, 1e6, 1e-6, 1e-6),
-    (0., 1e6, -1e6, 1e6, 1e6, 1e6), (1e-300, -1., -1., 2., 1e-6, 1e6),
-]
-def pjstate_extremes(n):
-    rng = random.Random(2)
-    top = math.nextafter(1e9, 0.)
-    for _ in range(n):
-        v, a, j = (log_uniform(rng, 1e-6, top) for _ in range(3))
-        v = max(1e-6, min(v, top))
-        v0, vf = (rng.choice((rng.uniform(-v, v), v, -v, 0.)) for _ in range(2))
-        if rng.random() < .25:
-            vf = max(-v, min(v0 + rng.randint(-3, 3) * math.ulp(v0), v))
-        d = rng.choice((log_uniform(rng, 1e-12, 2000), log_uniform(rng, TINY, 1e-290), 0.)) * rng.choice((-1, 1))
-        yield d, v0, vf, v, a, j
 
 
 # Rounded phase by phase, this move would end 7 units in the last place below -v_max: vf = -v_max and a first ramp
@@ -803,39 +658,10 @@ PJGENERAL_EDGES = [
     # Travel at the speed limit for a time just above a word, and for less than one unit.
     (up(3.), 3, 0, 3, 0, 3, 1, 1), (TINY, 1.25, 0, 1.25, 0, 1.25, 1, 1),
 ]
-# At the speed cap the exact optimum is D/V. Halving either allowance fails.
-PJGENERAL_TIGHT = [
-    ("half the relative term", (up(up(1.99)), 1.99, 0, 1.99, 0, 1.99, 1, 1), Q(1, 2**53), Q(1, 2**1074)),
-    ("half the absolute term", (TINY, .9, 0, .9, 0, .9, 1, 1), Q(1, 2**52), Q(1, 2**1075)),
-]
 
 
 def pjgeneral_valid(case):
     return position_jerk_general_error(case) is None
-
-
-def pjgeneral_tick_cases(n=15000):
-    """Targets a single constant-jerk control interval ahead, rounded to binary64."""
-    rng = random.Random(20261221)
-    out = []
-    for i in range(n):
-        v, a, j = rng.uniform(.1, 5), rng.uniform(1, 20), rng.uniform(1, 1000)
-        t = rng.choice((.0001, .0005, .001, .002, .005, .01))
-        sign = rng.choice((-1, 1))
-        u, b = rng.uniform(-v, v), rng.uniform(-a, a)
-        slope = sign*j
-        if i % 5 == 0:
-            u, b = -sign*v, 0
-        elif i % 5 == 1:
-            b, slope = sign*a, 0
-        elif i % 5 == 2:
-            slope = rng.uniform(-j, j)
-        d = u*t + b*t*t/2 + slope*t*t*t/6
-        w, f = u + b*t + slope*t*t/2, b + slope*t
-        case = (d, u, b, w, f, v, a, j)
-        if abs(w) <= v and abs(f) <= a and pjgeneral_valid(case):
-            out.append(case)
-    return out
 
 
 def pjgeneral_random_cases(rng, n):
@@ -977,111 +803,6 @@ def pjgeneral_level_cases(rng, n, wide=False, cap=False):
     return out
 
 
-def pjgeneral_bad_cases():
-    good = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
-    outside = [down(LO), HI, 0.0, -0.0, -1.0, TINY, MAX, INF, -INF, NAN]
-    end = [up(1.0), -up(1.0), MAX, INF, -INF, NAN]
-    bad = {0: [INF, -INF, NAN], **{k: end for k in (1, 2, 3, 4)}, **{k: outside for k in (5, 6, 7)}}
-    out = [(*good[:k], x, *good[k+1:]) for k, values in bad.items() for x in values]
-    # No room to take the acceleration away.
-    out += [(1., 9., 0., 0., 0., 1., 1., 1.), (0., 9., 0., 9., 0., 1., 1., 1.), (0., 1., 1., 0., 0., 1., 1., 1.),
-            (0., 0., 0., 1., -1., 1., 1., 1.), (0., 1., TINY, 0., 0., 1., 1., 1.), (0., 0., 0., -1., TINY, 1., 1., 1.)]
-    return out
-
-
-def pjgeneral_chunk(job):
-    """The binary's answers on some cases: statuses, failures and the largest shares of the bounds."""
-    binary, cases_list = job
-    text = "".join(f"{i} pjgeneral {' '.join(map(repr, case))}\n" for i, case in enumerate(cases_list))
-    lines = invoke(binary, text).splitlines()
-    assert len(lines) == len(cases_list), f"{len(lines)} results for {len(cases_list)} cases"
-    statuses, failures, used = Counter(), [], [Q(0)]*4
-    for i, (case, line) in enumerate(zip(cases_list, lines)):
-        name, status, *tokens = line.split()
-        assert name == str(i) and len(tokens) == 6, line
-        statuses[status] += 1
-        try:
-            fields = numbers(tokens)
-            found = check.position_jerk_general_result(case, status, fields)
-        except ValueError as error:
-            failures.append(f"{error}: {case} -> {line}")
-            continue
-        if found is None:
-            continue
-        time, lo, hi = found
-        _, over, speed, place = pjgeneral_replay(case, fields)
-        v, j = Q(case[5]), Q(case[7])
-        shares = (over/(PJGENERAL_SLACK*v), speed/(PJGENERAL_SLACK*v),
-                  place/(PJGENERAL_SLACK*v*(time + Q(1, 2**1022)/j)),
-                  max(time-lo, hi-time)/(lo/2**52 + Q(1, 2**1074)/j))
-        used = list(map(max, used, shares))
-    return statuses, failures, used
-
-
-def pjgeneral_run(binary, cases_list, title):
-    # Spread the slow cases, which come in runs, over the parts.
-    parts = max(1, min(len(cases_list)//50, 256))
-    with ProcessPoolExecutor() as pool:
-        found = list(pool.map(pjgeneral_chunk, [(binary, cases_list[i::parts]) for i in range(parts)]))
-    statuses = sum((s for s, _, _ in found), Counter())
-    failures = [x for _, bad, _ in found for x in bad]
-    used = [max(shares) for shares in zip(*(u for _, _, u in found))]
-    names = ("speed limit", "final speed", "final position", "duration")
-    print(f"{title}: {len(cases_list)} cases, {len(failures)} failures, {dict(sorted(statuses.items()))}; largest share "
-          "of the bounds: " + ", ".join(f"{name} {float(x):.4f}" for name, x in zip(names, used)), flush=True)
-    for failure in failures[:10]:
-        print(failure)
-    return len(failures)
-
-
-def range_position_jerk_general(binary, n, seed):
-    rng = random.Random(seed)
-    failures = 0
-    for title, cases_list in (
-            ("one control interval ahead", pjgeneral_tick_cases()),
-            ("generated states", [args for _, args in cases.position_jerk_general_cases(n, seed)]),
-            ("gaps, speed saturation, small moves", pjgeneral_random_cases(rng, n // 4)),
-            ("changes of regime", pjgeneral_level_cases(rng, n // 4)),
-            ("changes of regime, whole range", pjgeneral_level_cases(rng, n // 8, wide=True)),
-            ("least time of about 7000 s", pjgeneral_level_cases(rng, n // 8, cap=True)),
-            ("whole range", pjgeneral_wide_cases(rng, n // 4)),
-            ("no acceleration at the ends", list(map(general_case, pjstate_boundary_cases() + pjstate_cap_cases(rng, n // 8)
-                + pjstate_shortcut_cases(rng, n // 8) + pjstate_floor_cases(rng, n // 8) + pjstate_random_cases(rng, n // 2)))),
-            ("ends of the range", pjgeneral_wide_cases(rng, n // 8, corners=True)),
-            ("invalid input", pjgeneral_bad_cases())):
-        failures += pjgeneral_run(binary, cases_list, title)
-    print(f"position_jerk_general binary: {failures} failures")
-    return 1 if failures else 0
-
-
-def pjgeneral_malformed_rows(binary):
-    """Rows that cannot be read are refused, and the next row is still answered."""
-    bad = ["nan 0 0 0 0 1 1 1", "inf 0 0 0 0 1 1 1", "1 0 0 0 0 -1 1 1", "0 0 0 0 0 0 0 0", "1 0 0",
-           "x 0 0 0 0 1 1 1", "0 0 0 0 0 1 1 1 1", ""]
-    text = "# a comment\n\n" + "".join(f"{i} pjgeneral {row}\n" for i, row in enumerate(bad))
-    text += "kind pjstate 0 0 0 0 0 1 1 1\nlong pjgeneral 1e300 0 0 0 0 1 1 1\nlast pjgeneral 0 0 0 0 0 1 1 1\n"
-    output = invoke(binary, text).splitlines()
-    zeros = " 0"*6
-    if (output[:-2] != [f"{i} ErrorInvalidInput{zeros}" for i in (*range(len(bad)), "kind")]
-            or output[-2] != f"long ErrorTrajectoryDuration{zeros}" or not output[-1].startswith("last ok ")):
-        raise ValueError(f"unexpected response to malformed rows: {output}")
-    print(len(bad) + 1, "malformed or invalid rows refused")
-
-
-def edges_position_jerk_general(binary):
-    moving = list(map(general_case, (*PJSTATE_EDGES, *pjstate_extremes(400))))
-    failures = pjgeneral_run(binary, PJGENERAL_EDGES + moving + [case for _, case, _, _ in PJGENERAL_TIGHT],
-                             "position_jerk_general edges")
-    pjgeneral_malformed_rows(binary)
-    text = "".join(f"{i} pjgeneral {' '.join(map(repr, case))}\n" for i, (_, case, _, _) in enumerate(PJGENERAL_TIGHT))
-    for (name, case, eps, eta), line in zip(PJGENERAL_TIGHT, invoke(binary, text).splitlines()):
-        time, best = pjgeneral_replay(case, numbers(line.split()[2:]))[0], Q(case[0])/Q(case[5])
-        if abs(time - best) <= eps*best + eta:
-            raise ValueError(f"not tight: {name}")
-        print(f"tight: {name} fails on {case}")
-    return 1 if failures else 0
-
-
 # ---------------------------------------------------------------------------
 # Comparison with Ruckig over the range both accept
 # ---------------------------------------------------------------------------
@@ -1101,19 +822,6 @@ def scurve_wide_cases(rng, n):
         yield v0, float(Q(v0) + rng.choice([-1, 1]) * Q(j) * ramp * (t - ramp)), a, j, 0.0
 
 
-# The rows that `range` and `edges` ask, in the columns of the program.
-RANGE = {
-    "position": lambda rng, n, seed: cases.ramp_duration_cases("position", n, seed, True),
-    "scurve": lambda rng, n, seed: cases.ramp_duration_cases("scurve", n, seed, True),
-    "velocity_state": lambda rng, n, _: (velocity_state_boundary_cases() + velocity_state_cap_cases(rng, n // 4)
-                                         + velocity_state_bad_cases() + velocity_state_random_cases(rng, n)),
-    "position_state": lambda rng, n, _: (position_state_boundary_cases() + position_state_cap_cases(rng, n // 4)
-                                         + position_state_bad_cases() + position_state_random_cases(rng, n)),
-    "position_jerk": lambda rng, n, _: [(*row, 0.0) for row in (position_jerk_boundary_cases()
-                                        + position_jerk_cases_near_cap(rng, n // 4) + position_jerk_random_cases(rng, n))],
-    "brake": lambda rng, n, _: [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20), *brake_random_cases(rng, n),
-                                *cases.brake_slowing_cases(rng, n // 4, LO, down(HI))],
-}
 EDGES = {
     "position_jerk": [(*row, 0.0) for row in [
         (0.0, 1e-6, 1e-6, 1e-6), (0.0, 1e6, 1e6, 1e6), (TINY, 1e-6, 1e-6, 1e6),
@@ -1164,20 +872,6 @@ EDGES = {
 }
 
 
-def ask(program, binary, rows, title):
-    """Every answer of the binary goes through the strict checker of tests/checks/check.py."""
-    text = "".join(f"{i} {KIND[program]} {' '.join(map(str, row))}\n" for i, row in enumerate(rows))
-    output = invoke(binary, text)
-    try:
-        count = check_text(program, text, output)
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(f"{program} binary, {title}: {count} cases passed all checks")
-    print(dict(sorted(Counter(line.split()[1] for line in output.splitlines()).items())))
-    return 0
-
-
 def corpus(program, name, n, seed):
     """The case lines of one corpus: ci (what CI feeds Ruckig), wide (random, whole range) or edges."""
     if name == "ci":
@@ -1218,42 +912,6 @@ def corpus(program, name, n, seed):
     return out
 
 
-def exact_optimum(program, kind, x):
-    """T* of the spec; for a prescribed duration, the duration asked for."""
-    if program == "velocity":
-        if kind == "with_duration":
-            return Decimal(x[4])
-        t = check.velocity_t_star(*x[:4])
-        return Decimal(t.numerator) / Decimal(t.denominator)
-    if program == "position":
-        return ramp_t_star(*x[:3])
-    if program == "scurve":
-        return ramp_t_star(abs(Decimal(x[1]) - Decimal(x[0])), x[2], x[3])
-    if program == "position_jerk":
-        return jerk_t_star(*x[:4])[0]
-    if program == "brake":
-        return stop_optimum(*x[:4])
-    if program == "velocity_state":
-        return velocity_state_t_star(*x)
-    if program == "position_state":
-        return position_state_t_star(*x)
-    d, v0, _, vf, _, *limits = x
-    return position_jerk_state_t_star_dec(d, v0, vf, *limits)
-
-
-def settled(optimum, t):
-    """`optimum()`, computed again with 1000 digits where it is far from the answer `t`.
-
-    At the edges of the range the closed forms cancel some 320 digits (a subnormal velocity next to an ordinary
-    one), so a reference computed with 100 can be wrong in every digit."""
-    best = optimum()
-    if abs(t - best) > abs(best) / 2**49 + 4 * Decimal(2) ** -1074:
-        with localcontext() as ctx:
-            ctx.prec = 1000
-            best = optimum()
-    return best
-
-
 def binary_answer(program, x, f):
     """(duration, {name: (end of the returned motion, target)}), replayed in exact arithmetic."""
     q = [Q(v) for v in x]
@@ -1291,23 +949,6 @@ def binary_answer(program, x, f):
     return t, {"position": (p, q[0]), "velocity": (v, q[3])}
 
 
-def ruckig_answer(program, x, a, b):
-    """{name: (end Ruckig reports, target)} from the harness's two state columns."""
-    if program == "velocity":
-        return {"velocity": (b, x[1])}
-    if program in ("position", "position_jerk"):
-        return {"position": (b, x[0])}
-    if program == "scurve":
-        return {"velocity": (b, x[1])}
-    if program == "brake":
-        return {"velocity": (b, 0.0), "acceleration": (a, 0.0)}
-    if program == "velocity_state":
-        return {"velocity": (b, x[2]), "acceleration": (a, x[3])}
-    if program == "position_state":
-        return {"position": (b, x[0]), "velocity": (a, x[2])}
-    return {"position": (b, x[0])}
-
-
 def misses(ends):
     """(absolute miss, whether it is over 1e-8 and over 1e-8 of the target) per end quantity."""
     out = {}
@@ -1321,188 +962,6 @@ def misses(ends):
     return out
 
 
-def compare_chunk(job):
-    program, rows = job
-    getcontext().prec = 100
-    out = []
-    for case_id, kind, x, fields, ruckig in rows:
-        t, ends = binary_answer(program, x, fields)
-        t = Decimal(t.numerator) / Decimal(t.denominator)
-        best = settled(lambda: exact_optimum(program, kind, x), t)
-        row = {"id": case_id, "kind": kind, "x": x, "best": float(best), "ours": float(t), "ours_miss": misses(ends)}
-        # A relative error says nothing next to underflow.
-        row["ours_error"] = float(abs(t - best) / best) * 2.0**52 if best > Decimal("1e-290") else None
-        if ruckig is None:
-            row["status"] = "unread"
-        else:
-            status, duration, a, b = ruckig
-            row["status"] = status
-            if status >= 0:
-                if not math.isfinite(duration):
-                    row["status"] = "not finite"
-                else:
-                    r = Decimal(duration)
-                    row["theirs"] = duration
-                    row["theirs_error"] = (float(abs(r - best) / best) * 2.0**52
-                                           if best > Decimal("1e-290") else None)
-                    far = abs(r - best) > Decimal("1e-8") * max(1, best)
-                    row["far"] = ("longer" if r > best else "shorter") if far else None
-                    row["theirs_miss"] = misses(ruckig_answer(program, x, a, b))
-        out.append(row)
-    return out
-
-
-def quantiles(values):
-    values = sorted(values)
-    if not values:
-        return None
-    return {"median": values[len(values) // 2], "p99": values[int(.99 * len(values))], "worst": values[-1]}
-
-
-def example(row, *extra):
-    return {key: row.get(key) for key in ("id", "x", "best", "ours", "theirs", *extra)}
-
-
-def summarize(rows):
-    solved = [r for r in rows if "theirs" in r]
-    both = [r for r in solved if r["ours_error"] is not None]
-    out = {
-        "compared": len(rows),
-        "ruckig_errors": dict(sorted(Counter(str(r["status"]) for r in rows if "theirs" not in r).items())),
-        # The first case of each: a code of Ruckig, -998 (crash), -999 (no answer in 10 s), "unread", "not finite".
-        "ruckig_error_examples": {str(r["status"]): {"id": r["id"], "x": r["x"], "best": r["best"]}
-                                  for r in reversed(rows) if "theirs" not in r},
-        "ruckig_solved": len(solved),
-        "ours_error": quantiles([r["ours_error"] for r in rows if r["ours_error"] is not None]),
-        "theirs_error": quantiles([r["theirs_error"] for r in both]),
-        "ours_worse_by_over_1": sum(r["ours_error"] > r["theirs_error"] + 1 for r in both),
-        "theirs_worse_by_over_1": sum(r["theirs_error"] > r["ours_error"] + 1 for r in both),
-        "theirs_longer": sum(r["far"] == "longer" for r in solved),
-        "theirs_shorter": sum(r["far"] == "shorter" for r in solved),
-        "examples": {},
-    }
-    for who in ("ours", "theirs"):
-        table = rows if who == "ours" else solved
-        names = table[0][f"{who}_miss"] if table else {}
-        out[f"{who}_miss"] = {name: {"cases": sum(r[f"{who}_miss"][name][1] for r in table),
-                                     "worst": max(r[f"{who}_miss"][name][0] for r in table)} for name in names}
-        out[f"{who}_any_miss"] = sum(any(big for _, big in r[f"{who}_miss"].values()) for r in table)
-    worse = [r for r in solved if any(r["ours_miss"][n][1] and r["ours_miss"][n][0] > 10 * r["theirs_miss"][n][0]
-                                      for n in r["theirs_miss"])]
-    out["ours_misses_where_ruckig_is_closer"] = len(worse)
-    if worse:
-        top = max(worse, key=lambda r: max(m for m, _ in r["ours_miss"].values()))
-        out["examples"]["our_miss"] = example(top, "ours_miss", "theirs_miss")
-    for direction in ("longer", "shorter"):
-        found = [r for r in solved if r["far"] == direction]
-        if found:
-            top = max(found, key=lambda r: abs(r["theirs"] - r["best"]))
-            out["examples"][f"theirs_{direction}"] = example(top, "theirs_miss")
-    behind = [r for r in both if r["ours_error"] > r["theirs_error"] + 1]
-    if behind:
-        out["examples"]["our_duration"] = example(max(behind, key=lambda r: r["ours_error"] - r["theirs_error"]),
-                                                  "ours_error", "theirs_error")
-    return out
-
-
-def read_fields(path):
-    out = {}
-    with open(path) as lines:
-        for line in lines:
-            if line.strip() and not line.startswith("#"):
-                case_id, *rest = line.split()
-                out[case_id] = rest
-    return out
-
-
-def oracle(program, case_path, ours_path, ruckig_path, json_path):
-    given = read_fields(case_path)
-    ours, theirs = read_fields(ours_path), read_fields(ruckig_path)
-    assert ours.keys() == given.keys(), "the binary did not answer every case"
-    # The strict checker: every row, the refusals included. It raises on the first failure.
-    if program == "velocity":
-        report = check.check_velocity_file(case_path, ours_path, ruckig=False)[0]
-        assert not any(report.failed.values()), dict(report.failed)
-    else:
-        check.check_profiles("position_jerk_general" if program == "position_jerk_state" else program, case_path, ours_path)
-    rows, statuses = [], Counter()
-    for case_id, (kind, *tokens) in given.items():
-        x = [float(v) for v in tokens]
-        status, *fields = ours[case_id]
-        statuses[status] += 1
-        # Ruckig's harness takes a prescribed duration only as a minimum for velocity control.
-        if status != "ok" or (program in ("position", "scurve") and x[4] != 0):
-            continue
-        answer = theirs.get(case_id)
-        if answer is not None:
-            answer = (int(answer[0]), float(answer[1]), float(answer[2]), float(answer[3]))
-        rows.append((case_id, kind, x, [float(v) for v in fields], answer))
-    with ProcessPoolExecutor() as pool:
-        jobs = [(program, rows[k:k + 500]) for k in range(0, len(rows), 500)]
-        done = [row for chunk in pool.map(compare_chunk, jobs) for row in chunk]
-    groups = {"fastest": [r for r in done if r["kind"] != "with_duration"],
-              "with_duration": [r for r in done if r["kind"] == "with_duration"]}
-    out = {"program": program, "cases": len(given), "answers": dict(sorted(statuses.items())),
-           "groups": {name: summarize(found) for name, found in groups.items() if found}}
-    Path(json_path).write_text(json.dumps(out, indent=1) + "\n")
-    for name, g in out["groups"].items():
-        print(f"{program} {Path(case_path).stem} {name}: {g['compared']} compared, errors {g['ruckig_errors']}, "
-              f"ours worst {g['ours_error'] and g['ours_error']['worst']:.3g}, theirs worst "
-              f"{g['theirs_error'] and g['theirs_error']['worst']:.3g}, longer {g['theirs_longer']}, "
-              f"shorter {g['theirs_shorter']}, misses ours {g['ours_any_miss']} theirs {g['theirs_any_miss']}")
-    return 0
-
-
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
-
-SPECIAL = {
-    "velocity": (range_velocity, edges_velocity),
-    "position_jerk_general": (range_position_jerk_general, edges_position_jerk_general),
-}
-
-
-def main(argv=None):
-    if not __debug__:
-        print("range_test.py decides with assert: run it without -O", file=sys.stderr)
-        return 2
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("range", "edges", "corpus", "oracle"):
-        argv = ["range", *argv]
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("range", "edges"):
-        command = commands.add_parser(name)
-        command.add_argument("program", choices=sorted({*SPECIAL, *(RANGE if name == "range" else EDGES)}))
-        command.add_argument("binary")
-        if name == "range":
-            command.add_argument("-n", type=int, default=20000)
-            command.add_argument("--seed", type=int, default=1)
-    corpus_command = commands.add_parser("corpus")
-    corpus_command.add_argument("program", choices=sorted(KIND))
-    corpus_command.add_argument("name", choices=("ci", "wide", "edges"))
-    corpus_command.add_argument("-n", type=int, default=20000)
-    corpus_command.add_argument("--seed", type=int, default=1)
-    oracle_command = commands.add_parser("oracle")
-    oracle_command.add_argument("program", choices=sorted(KIND))
-    oracle_command.add_argument("cases")
-    oracle_command.add_argument("binary_out")
-    oracle_command.add_argument("ruckig_out")
-    oracle_command.add_argument("--json", required=True)
-    args = parser.parse_args(argv)
-    if args.command == "corpus":
-        print("\n".join(corpus(args.program, args.name, args.n, args.seed)))
-        return 0
-    if args.command == "oracle":
-        return oracle(args.program, args.cases, args.binary_out, args.ruckig_out, args.json)
-    if args.program in SPECIAL:
-        run = SPECIAL[args.program][args.command == "edges"]
-        return run(args.binary) if args.command == "edges" else run(args.binary, args.n, args.seed)
-    if args.command == "edges":
-        return ask(args.program, args.binary, EDGES[args.program], "optimality edges")
-    return ask(args.program, args.binary, RANGE[args.program](random.Random(args.seed), args.n, args.seed), "whole range")
-
-
-if __name__ == "__main__":
-    sys.exit(main())

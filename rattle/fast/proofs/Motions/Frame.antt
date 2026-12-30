@@ -1,0 +1,223 @@
+-- The motions of a request are those of each of its directions, where the jerk limit is 1.
+from RattleGenerated.Prelude use ThisTarget
+mod Frame ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, false, true
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use backward, Side, side, Sound
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use negq
+from Rattle.fast.specs.Lemmas.LeastTime.Mirror use negate, rename, unnegate, unreverse
+from Rattle.fast.specs.Lemmas.LeastTime.Rescale use stretch
+from Rattle.fast.specs.Lemmas.LeastTime.Settle use displacement, start_speed
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use reverse
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-≤_of_<, rat-pos, <_of_<_of_≤
+from std.Logic use inr
+from Prim.Native.Nat use ◌^◌
+from reals.Solver.Order use mul_cancel
+from RattleFloats.Proofs.Fractions use //_pos
+from reals.Rational.Rat use ◌//◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The motions of a direction whose level equation asks for the area W.
+abbrev pub Drive : Side → ℝ → ℝ → Type 1
+Drive σ W t =
+    Motion (displacement W (real σ.l) (real σ.r) (real σ.b) (real σ.f)) (start_speed (real σ.l) (real σ.b)) (real σ.b)
+      (start_speed (real σ.r) (real σ.f)) (real σ.f) (real σ.v) (real σ.a) 𝟙 t
+
+abbrev half : ℝ
+half = rat (1 // 2)
+
+-- The numbers of a direction before it is read backwards, as reals: s is 1 or -1.
+abbrev pub Plain : ℝ → Ask → Bool → Type 1
+Plain s q down =
+    let σ = side q down false in
+    let u = real q.u * real q.j in
+    let w = real q.w * real q.j in
+    let b = real q.b in
+    let f = real q.f in
+    (real σ.l ≡ s * u - ½ * b * b) × (real σ.r ≡ s * w - ½ * f * f) × (real σ.b ≡ s * b) × (real σ.f ≡ s * f)
+    × (real σ.x ≡ rat (2 // 1) * (s * (real q.d * real q.j * real q.j) + u * b - w * f - s * rat (1 // 3) * (b * b * b - f * f * f)))
+    × (real σ.v ≡ real q.v * real q.j) × (real σ.a ≡ real q.a)
+
+pub plain_up : (q : Ask) → Plain 𝟙 q false
+plain_up q =
+    (simp (rat-add, rat-sub, rat-mul, negq) (ring (reify atom) (unfold alike in tt)),
+     simp (rat-add, rat-sub, rat-mul, negq) (ring (reify atom) (unfold alike in tt)),
+     ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt),
+     simp (rat-add, rat-sub, rat-mul, negq) (ring (reify atom) (unfold alike in tt)),
+     rat-mul q.v q.j, refl)
+
+pub plain_down : (q : Ask) → Plain (neg 𝟙) q true
+plain_down q =
+    (simp (rat-add, rat-sub, rat-mul, negq) (ring (reify atom) (unfold alike in tt)),
+     simp (rat-add, rat-sub, rat-mul, negq) (ring (reify atom) (unfold alike in tt)),
+     negq q.b ∙ ring (reify atom) (unfold alike in tt), negq q.f ∙ ring (reify atom) (unfold alike in tt),
+     simp (rat-add, rat-sub, rat-mul, negq) (ring (reify atom) (unfold alike in tt)),
+     rat-mul q.v q.j, refl)
+
+abbrev sign : Bool → ℝ
+sign false = 𝟙
+sign true = neg 𝟙
+
+-- The area that a motion covers which goes the way x.
+abbrev pub aim : Ask → Bool → ℝ → ℝ
+aim q down x =
+    let u = real q.u * real q.j in
+    let w = real q.w * real q.j in
+    let b = real q.b in
+    let f = real q.f in
+    sign down * (x * real q.j * real q.j) + u * b - w * f - sign down * rat (1 // 3) * (b * b * b - f * f * f)
+
+-- Any area is the aim of some way.
+pub aimed : (q : Ask) → Sound q → (i : ℝ) → real q.j * i ≡ 𝟙 → (down : Bool) (W : ℝ) → (x : ℝ) × (aim q down x ≡ W)
+aimed q _ i inverse down W =
+    let rest = aim q down 𝟘 in
+    let y = sign down * (W - rest) in
+    let whole : y * i * i * real q.j * real q.j ≡ y =
+      to_≡ (lin (multiple (y * i * real q.j) (of_≡ inverse) & multiple y (of_≡ inverse)) (reify atom) unfold follows in tt) in
+    (y * i * i, by down whole)
+  where
+    by : (down : Bool) → let y = sign down * (W - aim q down 𝟘) in y * i * i * real q.j * real q.j ≡ y → aim q down (y * i * i) ≡ W
+    by false whole = to_≡ (lin (of_≡ whole) (reify atom) unfold follows in tt)
+    by true whole = to_≡ (lin (of_≡ whole) (reify atom) unfold follows in tt)
+
+-- The motions with the jerk limit 1.
+abbrev pub Unit : Ask → ℝ → ℝ → Type 1
+Unit q x t =
+    Motion (real q.j * real q.j * x) (real q.j * real q.u) (real q.b) (real q.j * real q.w) (real q.f) (real q.j * real q.v) (real q.a) 𝟙 t
+
+pub limits_as : (d u b w f v a j v' a' j' t t' : ℝ) → v ≡ v' → a ≡ a' → j ≡ j' → t ≡ t' → Motion d u b w f v a j t → Motion d u b w f v' a' j' t'
+limits_as d u b w f v a j v' a' j' t t' ev ea ej et path =
+    subst (λ y. Motion d u b w f v' a' j' y) et (subst (λ y. Motion d u b w f v' a' y t) ej
+      (subst (λ y. Motion d u b w f v' y j t) ea (subst (λ y. Motion d u b w f y a j t) ev path)))
+
+pub j0 : (q : Ask) → Sound q → 𝟘 ≤ real q.j
+j0 q sound = lin (rat_mono _ _ sound.2.0) (reify atom) unfold follows in tt
+
+mod _ (q : Ask) (j' : 𝟘 ≤ real q.j) (i : ℝ) (i' : 𝟘 ≤ i) (inverse : real q.j * i ≡ 𝟙) where
+
+  one0 : 𝟘 ≤ 𝟙 {R = ℝ}
+  one0 = lin tt (reify atom) unfold follows in tt
+
+  -- With any speed at the end.
+  pub scaled_in : (x w s : ℝ) → Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) s
+      → Motion (real q.j * real q.j * x) (real q.j * real q.u) (real q.b) (real q.j * w) (real q.f) (real q.j * real q.v) (real q.a) 𝟙 (real q.j * s)
+  scaled_in x w s path =
+      rename _ _ _ _ _ _ _ _ _ _ (real q.j * real q.v) (real q.a) 𝟙 (real q.j * s)
+        (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+        (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+        (limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+          (to_≡ (lin (of_≡ inverse) (reify atom) unfold follows in tt)) refl
+          (stretch (real q.j) i j' i' inverse 𝟙 _ _ _ _ _ _ _ _ _ one0 path))
+
+  pub scaled_out : (x w t : ℝ)
+      → Motion (real q.j * real q.j * x) (real q.j * real q.u) (real q.b) (real q.j * w) (real q.f) (real q.j * real q.v) (real q.a) 𝟙 t
+      → Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) (i * t)
+  scaled_out x w t path =
+      let turn : i * real q.j ≡ 𝟙 = to_≡ (lin (of_≡ inverse) (reify atom) unfold follows in tt) in
+      let back : (y : ℝ) → 𝟙 * i * (real q.j * y) ≡ y = λ y. to_≡ (lin (multiple y (of_≡ inverse)) (reify atom) unfold follows in tt) in
+      rename _ _ _ _ _ _ _ _ _ _ (real q.v) (real q.a) (real q.j) (i * t)
+        (to_≡ (lin (multiple x (of_≡ inverse) & multiple (x * (real q.j * i)) (of_≡ inverse)) (reify atom) unfold follows in tt))
+        (back (real q.u)) (ring (reify atom) (unfold alike in tt)) (back w) (ring (reify atom) (unfold alike in tt))
+        (limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (back (real q.v)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) refl
+          (stretch i (real q.j) i' j' turn 𝟙 _ _ _ _ _ _ _ _ _ one0 path))
+
+mod _ (q : Ask) (sound : Sound q) (i : ℝ) (inverse : real q.j * i ≡ 𝟙) where
+
+  pub i0 : 𝟘 ≤ i
+  i0 =
+      let j1 = rat_mono _ _ sound.2.0 in
+      mul_cancel ℝ_algebra 𝟘 i (real q.j) (λ bad. false_by (lin (bad & j1) (reify atom) unfold follows in tt)) (lin (of_≡ inverse) (reify atom) unfold follows in tt)
+    where
+      false_by : 𝟙 {R = ℝ} ≤ 𝟘 → ⊥
+      false_by it = not-≤_of_< _ _ (rat-pos ℝ (1 // 1) (//_pos 1 1 omega omega)) (lin it (reify atom) unfold follows in tt)
+
+  pub paced_in : (x w s : ℝ) → Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) s
+      → Motion (real q.j * real q.j * x) (real q.j * real q.u) (real q.b) (real q.j * w) (real q.f) (real q.j * real q.v) (real q.a) 𝟙 (real q.j * s)
+  paced_in = scaled_in q (j0 q sound) i i0 inverse
+
+  pub paced_out : (x w t : ℝ)
+      → Motion (real q.j * real q.j * x) (real q.j * real q.u) (real q.b) (real q.j * w) (real q.f) (real q.j * real q.v) (real q.a) 𝟙 t
+      → Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) (i * t)
+  paced_out = scaled_out q (j0 q sound) i i0 inverse
+
+  pub unit_in : (x s : ℝ) → Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s → Unit q x (real q.j * s)
+  unit_in x = paced_in x (real q.w)
+
+  pub unit_out : (x t : ℝ) → Unit q x t → Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) (i * t)
+  unit_out x = paced_out x (real q.w)
+
+forward_in : (q : Ask) (down : Bool) (x t : ℝ) → Unit q x t → Drive (side q down false) (aim q down x) t
+forward_in q false x t path =
+    let (el, er, eb, ef, _, ev, ea) = plain_up q in
+    limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ev) (reify atom) unfold follows in tt)) refl refl refl
+      (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+        (rw (el, er) (ring (reify atom) (unfold alike in tt))) (rw el (ring (reify atom) (unfold alike in tt))) refl
+        (rw er (ring (reify atom) (unfold alike in tt))) refl path)
+forward_in q true x t path =
+    let (el, er, eb, ef, _, ev, ea) = plain_down q in
+    let b : neg (real q.b) ≡ real (side q true false).b = sym (negq q.b) in
+    let f : neg (real q.f) ≡ real (side q true false).f = sym (negq q.f) in
+    limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ev) (reify atom) unfold follows in tt)) refl refl refl
+      (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+        (rw (el, er, negq q.b, negq q.f) (ring (reify atom) (unfold alike in tt))) (rw (el, negq q.b) (ring (reify atom) (unfold alike in tt))) b
+        (rw (er, negq q.f) (ring (reify atom) (unfold alike in tt))) f (negate _ _ _ _ _ _ _ 𝟙 t path))
+
+forward_out : (q : Ask) (down : Bool) (x t : ℝ) → Drive (side q down false) (aim q down x) t → Unit q x t
+forward_out q false x t path =
+    let (el, er, eb, ef, _, ev, ea) = plain_up q in
+    limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ev) (reify atom) unfold follows in tt)) refl refl refl
+      (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+        (rw (el, er) (ring (reify atom) (unfold alike in tt))) (rw el (ring (reify atom) (unfold alike in tt))) refl
+        (rw er (ring (reify atom) (unfold alike in tt))) refl path)
+forward_out q true x t path =
+    let (el, er, eb, ef, _, ev, ea) = plain_down q in
+    limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ev) (reify atom) unfold follows in tt)) refl refl refl
+      (unnegate _ _ _ _ _ _ _ 𝟙 t (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+        (rw (el, er, negq q.b, negq q.f) (ring (reify atom) (unfold alike in tt))) (rw (el, negq q.b) (ring (reify atom) (unfold alike in tt))) (negq q.b)
+        (rw (er, negq q.f) (ring (reify atom) (unfold alike in tt))) (negq q.f) path))
+
+backwards : (σ : Side) (W t : ℝ) → Drive σ W t → Drive (backward true σ) W t
+backwards σ W t path =
+    let b = negq σ.b in
+    let f = negq σ.f in
+    rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+      (rw (b, f) (ring (reify atom) (unfold alike in tt))) (rw f (ring (reify atom) (unfold alike in tt))) (sym f)
+      (rw b (ring (reify atom) (unfold alike in tt))) (sym b) (reverse _ _ _ _ _ _ _ 𝟙 t path)
+
+forwards : (σ : Side) (W t : ℝ) → Drive (backward true σ) W t → Drive σ W t
+forwards σ W t path =
+    let b = negq σ.b in
+    let f = negq σ.f in
+    unreverse _ _ _ _ _ _ _ 𝟙 t (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+      (rw (b, f) (ring (reify atom) (unfold alike in tt))) (rw f (ring (reify atom) (unfold alike in tt))) f
+      (rw b (ring (reify atom) (unfold alike in tt))) b path)
+
+pub turn_in : (q : Ask) (down back : Bool) (x t : ℝ) → Unit q x t → Drive (side q down back) (aim q down x) t
+turn_in q down false x t path = forward_in q down x t path
+turn_in q false true x t path = backwards (side q false false) _ t (forward_in q false x t path)
+turn_in q true true x t path = backwards (side q true false) _ t (forward_in q true x t path)
+
+pub turn_out : (q : Ask) (down back : Bool) (x t : ℝ) → Drive (side q down back) (aim q down x) t → Unit q x t
+turn_out q down false x t path = forward_out q down x t path
+turn_out q false true x t path = forward_out q false x t (forwards (side q false false) _ t path)
+turn_out q true true x t path = forward_out q true x t (forwards (side q true false) _ t path)
+
+-- Twice the area is what the level has to cover.
+pub target : (q : Ask) (down back : Bool) → real (side q down back).x ≡ rat (2 // 1) * aim q down (real q.d)
+target q false false = (plain_up q).4 ∙ ring (reify atom) (unfold alike in tt)
+target q false true = (plain_up q).4 ∙ ring (reify atom) (unfold alike in tt)
+target q true false = (plain_down q).4 ∙ ring (reify atom) (unfold alike in tt)
+target q true true = (plain_down q).4 ∙ ring (reify atom) (unfold alike in tt)
+
+pub inverse_of : (q : Ask) → Sound q → (i : ℝ) × (real q.j * i ≡ 𝟙)
+inverse_of q sound =
+    let jp : 𝟘 < real q.j = <_of_<_of_≤ _ _ _ (rat-pos ℝ (1 // (2 ^ 20)) (//_pos 1 (2 ^ 20) omega omega)) (rat_mono _ _ sound.2.0) in
+    (inv (real q.j) (inr jp), mul-inv (real q.j) (inr jp))

@@ -1,0 +1,58 @@
+-- Sums and products as the program takes them, finite and rounded once each, and the speed at the crest.
+from RattleGenerated.Prelude use ThisTarget
+mod FaultsFloats ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Request.Bounds use plain_sum
+from Rattle.fast.crate.proofs.Rows.FaultsNear use Sum
+from Rattle.fast.crate.proofs.Rows.FreeSlope use By
+from Rattle.fast.crate.proofs.Rows.Steps use Op
+from Rattle.fast.specs.Lemmas.Floats use fused, sizes, times, triangle
+from Rattle.pairs.specs use power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, canonicalize, Float
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use abs, nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ap, ◌≡◌
+
+pub back : (r y : ℚ) → abs r ≤ abs (r - y) + abs y
+back r y =
+    let is : (r - y) + y ≡ r = ring (reify atom) unfold alike in tt in
+    lin (triangle (r - y) y & ap abs is) (reify atom) unfold follows in tt
+
+pub total_by : (x y r : Float) → Good x → Good y → (m n : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n → Op F.add r x y → m + n ≤ power 1000
+    → Good r × Sum (val r) (val x + val y) × (abs (val r) ≤ nat 2 * (m + n))
+total_by x y r X Y m n xm yn is top =
+    let t = triangle (val x) (val y) in
+    let (R, near) = plain_sum x y r X Y is (lin (t & xm & yn & top) (reify atom) unfold follows in tt) in
+    (R, near, lin (back (val r) (val x + val y) & near & t & xm & yn & (sizes (val x)).2 & (sizes (val y)).2) (reify atom) unfold follows in tt)
+
+pub fused_by : (x y z r : Float) → Good x → Good y → Good z → (m n o : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n → abs (val z) ≤ o → canonicalize r ≡ F.mul_add binary64 x y z
+    → m * n + o ≤ power 1000 → Good r × By (val r) (val x * val y + val z) × (abs (val r) ≤ nat 2 * (m * n + o) + nat 1)
+fused_by x y z r X Y Z m n o xm yn zo is top =
+    let q = val x * val y + val z in
+    let t = triangle (val x * val y) (val z) in
+    let p = times (val x) (val y) m n xm yn in
+    let (R, near) = fused x y z r X Y Z is (lin (t & p & zo & top) (reify atom) unfold follows in tt) in
+    (R, near, lin (back (val r) q & near & t & p & zo & (sizes q).2) (reify atom) unfold follows in tt)
+
+abbrev pub Fma : Float → Float → Float → Float → Type 0
+Fma r x y z = canonicalize r ≡ F.mul_add binary64 x y z
+
+pub record Speeds (p h l s g : Float) : Type 0 where
+  pub S : Good s
+  pub s_by : Sum (val s) (val p + val h)
+  pub s_most : abs (val s) ≤ power 202
+  pub G : Good g
+  pub g_by : By (val g) (val p * val s + val l)
+  pub g_most : abs (val g) ≤ power 404
+
+mod _ (p h l : Float) (P : Good p) (H : Good h) (L : Good l) (pm : abs (val p) ≤ power 200) (hm : abs (val h) ≤ power 200) (lm : abs (val l) ≤ power 400) where
+  -- The speed at the crest.
+  pub speeds : (s g : Float) → Op F.add s p h → Fma g p s l → Speeds p h l s g
+  speeds s g s_is g_is =
+      let (S, s_by, s_most) = total_by p h s P H (power 200) (power 200) pm hm s_is (lin tt (reify atom) unfold follows in tt) in
+      let s_most' : abs (val s) ≤ power 202 = lin s_most (reify atom) unfold follows in tt in
+      let (G, g_by, g_most) = fused_by p s l g P S L (power 200) (power 202) (power 400) pm s_most' lm g_is (lin tt (reify atom) unfold follows in tt) in
+      record { S = S; s_by = s_by; s_most = s_most'; G = G; g_by = g_by; g_most = lin g_most (reify atom) unfold follows in tt; }

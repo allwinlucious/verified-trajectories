@@ -1,0 +1,319 @@
+-- The limits that the start needs where they differ by direction (`wider_sides`).
+from RattleGenerated.Prelude use ThisTarget
+mod WiderSides ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, lt, neg as fneg, inf
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use lt_iff, neg_val
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌%◌, ◌+◌ as ◌+ₙ◌, ◌-◌ as ◌-ₙ◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use plain, sizes, times
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.crate.needs use
+    checked-lifted-returns-goal, checked-lifted-returns-clause-finite-goal, checked-needed-returns-goal, checked-needed-returns-clause-finite-goal, checked-wider_sides-returns-clause-finite-goal, checked-wider_sides-returns-clause-raised-goal,
+    checked-wider_sides-returns-then-to_bits-eq9218868437227405312-clause-raised-goal
+from Rattle.motion.crate.proofs.Wider use from-T, is-true, lifted-by
+from Rattle.motion.specs use infinity, mag, value
+from Rattle.motion.specs.Lemmas.FiniteWords use far-room, finite-is, small-finite
+from Rattle.motion.specs.Lemmas.Floats use abs-mag, word
+from Rattle.motion.specs.Lemmas.Formed use good-finite
+from Rattle.motion.specs.Lemmas.Limits use cancel
+from Rattle.motion.specs.Lemmas.Uneven use neg-finite
+from Rattle.motion.specs.Lemmas.Words use close, either, high, mag-pos, nonneg, tiny
+from Rattle.motion.specs.Seen use Lifted-to, Ordinary, Rate-raised-up, settled-speed, Speed-raised-up
+from Rattle.motion.specs.Sides use Enough, left
+from Rattle.pairs.specs use part, power, size
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from native.Rat use stable, total, ≤_antisymm
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- The larger one of two numbers.
+pub larger-one : (x y r : Float) → r ≡ cond (lt x y) y x → IsFinite x → IsFinite y → IsFinite r × (val x ≤ val r) × (val y ≤ val r) × ((r ≡ x) ⊎ (r ≡ y))
+larger-one x y r is X Y = of (lt x y) refl
+  where
+    of : (b : Bool) → lt x y ≡ b → IsFinite r × (val x ≤ val r) × (val y ≤ val r) × ((r ≡ x) ⊎ (r ≡ y))
+    of true h =
+        let same : r ≡ y = is ∙ ap (λ b. cond b y x) h in
+        let less = total _ _ ((lt_iff x y X Y).0 (is-true h)) in
+        (subst IsFinite (sym same) Y, lin (less & ap val same) (reify atom) unfold follows in tt, lin (ap val same) (reify atom) unfold follows in tt, inr same)
+    of false h =
+        let same : r ≡ x = is ∙ ap (λ b. cond b y x) h in
+        (subst IsFinite (sym same) X, lin (ap val same) (reify atom) unfold follows in tt,
+         stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff x y X Y).1 (λ back. no' (lin (back & ap val same) (reify atom) unfold follows in tt))))),
+         inl same)
+
+minus : (x : Float) → IsFinite (fneg x) → IsFinite x × (val (fneg x) ≡ 𝟘 - val x)
+minus x X = let Y = neg-finite x X in (Y, lin (neg_val x Y).1 (reify atom) unfold follows in tt)
+
+nothing : part 20 ≤ 𝟘 → ⊥
+nothing h = lin h (reify atom) unfold follows in tt
+
+-- ---- The exact step
+
+-- The number of the word r, in terms of its word.
+of-word : (x : Float) (w : ℕ) → w <ₙ 2 ^ 64 → x ≡ from_bits w → T (F.fits binary64 x) → (IsFinite x → val x ≡ value w) × (w % (2 ^ 63) <ₙ 9218868437227405312 → IsFinite x)
+of-word x w small is fits =
+    let back : to_bits x ≡ w = ap to_bits is ∙ to_bits-of_bits binary64 w small in
+    (λ X. sym (word x (X, fits)) ∙ ap value back, λ low. finite-is x fits (subst (λ w. w % (2 ^ 63) <ₙ 9218868437227405312) (sym back) low))
+
+-- What `enough` compares, in numbers: `left` and twice the jerk limit.
+left-word : (u a j : Float) → Good u → Good a → Good j → left (to_bits u) (to_bits a) (to_bits j) ≡ settled-speed (val u) (val a) (val j)
+left-word u a j U A J =
+    let e : left (to_bits u) (to_bits a) (to_bits j) ≡ (2 // (2 ^ 0)) * val j * val u + val a * mag (val a) =
+          ap (λ x. (2 // (2 ^ 0)) * x * value (to_bits u) + value (to_bits a) * mag (value (to_bits a))) (word j J)
+          ∙ ap (λ x. (2 // (2 ^ 0)) * val j * x + value (to_bits a) * mag (value (to_bits a))) (word u U)
+          ∙ ap (λ x. (2 // (2 ^ 0)) * val j * val u + x * mag x) (word a A) in
+    lin (e & multiple (val a) (abs-mag (val a))) (reify atom) unfold follows in tt
+
+twice-word : (j : Float) → Good j → (2 // (2 ^ 0)) * value (to_bits j) ≡ nat 2 * val j
+twice-word j J = lin (multiple (nat 2) (word j J)) (reify atom) unfold follows in tt
+
+-- A number of at least a part of 1 that is more than what the word before it stands for.
+barely : (r : ℕ) (T y : ℚ) → 0 <ₙ r → r ≤ₙ 9218868437227405312 → 𝟘 < y → part 20 ≤ value r → value (r -ₙ 1) * y < T → value r * y ≤ T + (1 // (2 ^ 51)) * T
+barely r T y some small y0 low before =
+    let step : value (r -ₙ 1 +ₙ 1) ≤ value (r -ₙ 1) + value (r -ₙ 1) * (1 // (2 ^ 52)) + tiny = close (r -ₙ 1) (omega only (some, small)) in
+    let back : r -ₙ 1 +ₙ 1 ≡ r = omega only some in
+    let step' : value r ≤ value (r -ₙ 1) + value (r -ₙ 1) * (1 // (2 ^ 52)) + tiny = subst (λ n. value n ≤ value (r -ₙ 1) + value (r -ₙ 1) * (1 // (2 ^ 52)) + tiny) back step in
+    let near : 𝟘 ≤ (nat 1 + (1 // (2 ^ 51))) * value (r -ₙ 1) - value r = lin (step' & low) (reify atom) unfold follows in tt in
+    lin (near ✕ total y 𝟘 y0 & total _ _ before) (reify atom) unfold follows in tt
+
+-- A word that stands for a number above 0 has no sign.
+unsigned : (w : ℕ) → 𝟘 < value w → w <ₙ 2 ^ 63
+unsigned w more = elim (either (2 ^ 63) w) [
+    | inl upper ↦ absurd (more (high w upper))
+    | inr lower ↦ lower
+  ]
+
+-- The words of `enough`.
+bounded : (T y : ℚ) (o r : ℕ) → o ≤ₙ 9218868437227405312 → Enough T y o r → r ≤ₙ 9218868437227405312
+bounded T y o r small (inl (_, is)) = omega only (small, is)
+bounded T y o r small (inr (_, _, most, _, _)) = most
+
+-- What the exact step says, in numbers.
+lifted-step : (U B l j own : ℚ) (o r : ℕ) (T y : ℚ) → T ≡ settled-speed U B j → y ≡ nat 2 * j → part 20 ≤ l → part 20 ≤ j → value o ≡ own → l ≤ own → U ≤ own → (own ≡ l) ⊎ (own ≡ U)
+    → r <ₙ infinity → Enough T y o r → Lifted-to (1 // (2 ^ 51)) U B l j (value r)
+lifted-step U B l j own o r T y T-is y-is l0 j0 own-is lo uo which-own few (inl (enough, r-is)) =
+    let same : value r ≡ own = ap value r-is ∙ own-is in
+    (lin (lo & same) (reify atom) unfold follows in tt, lin (uo & same) (reify atom) unfold follows in tt,
+     lin (enough & T-is & multiple (value o) y-is & multiple (nat 2 * j) (own-is ∙ sym same)) (reify atom) unfold follows in tt,
+     elim which-own [ | inl e ↦ inl (same ∙ e) | inr e ↦ inr (inl (same ∙ e)) ])
+lifted-step U B l j own o r T y T-is y-is l0 j0 own-is lo uo which-own few (inr (over, some, small, before, fits)) =
+    let y0 : 𝟘 < y = λ back. absurd (nothing (lin (back & y-is & j0) (reify atom) unfold follows in tt)) in
+    let enough : T ≤ value r * y = fits few in
+    let more : own ≤ value r = cancel own (value r) y y0 (lin (total _ _ over & multiple y own-is & enough) (reify atom) unfold follows in tt) in
+    let near = barely r T y some small y0 (lin (more & lo & l0) (reify atom) unfold follows in tt) before in
+    let lo-gap : 𝟘 ≤ own - l = lin lo (reify atom) unfold follows in tt in
+    let short : nat 2 * (j * l) < settled-speed U B j = λ back.
+          over (lin (back & T-is & multiple (value o) y-is & multiple (nat 2 * j) own-is & lo-gap ✕ j0 & lo-gap) (reify atom) unfold follows in tt) in
+    (lin (lo & more) (reify atom) unfold follows in tt, lin (uo & more) (reify atom) unfold follows in tt,
+     lin (enough & T-is & multiple (value r) y-is) (reify atom) unfold follows in tt,
+     inr (inr (short, lin (near & T-is & multiple (value r) y-is) (reify atom) unfold follows in tt)))
+
+pub checked-needed-returns {𝓁} : checked-needed-returns-goal {𝓁}
+checked-needed-returns k X U A L J =
+    let a = k.args in
+    let R = k.ranges in
+    let (O, o-limit, o-u, which-own) = larger-one _ _ _ k.most.ensures.value L.0 U in
+    let O' : Good k.most.result = (O, k.most.range.0) in
+    let r = k.enough.result in
+    let o-is = word k.most.result O' in
+    let own-low : to_bits k.most.result <ₙ 2 ^ 63 = unsigned _ (λ back. nothing (lin (back & o-is & o-limit & L.1) (reify atom) unfold follows in tt)) in
+    let own-word = good-finite _ O k.most.range.0 in
+    let y0 : 𝟘 < (2 // (2 ^ 0)) * value (to_bits a.jerk) = λ back. nothing (lin (back & word a.jerk (J.0, R.jerk.0) & J.1) (reify atom) unfold follows in tt) in
+    let e = subst (λ o. Enough (left (to_bits a.u) (to_bits a.a) (to_bits a.jerk)) ((2 // (2 ^ 0)) * value (to_bits a.jerk)) o r) k.to_bits.ensures.value
+          (subst₂ (λ u b. Enough (left u b (to_bits a.jerk)) ((2 // (2 ^ 0)) * value (to_bits a.jerk)) k.to_bits.result r) k.to_bits-2.ensures.value k.to_bits-3.ensures.value
+            (subst (λ j. Enough (left k.to_bits-2.result k.to_bits-3.result j) ((2 // (2 ^ 0)) * value j) k.to_bits.result r) k.to_bits-4.ensures.value
+              (k.enough.ensures.value (omega only (own-low, k.to_bits.ensures.value)) (subst (λ j. 𝟘 < (2 // (2 ^ 0)) * value j) (sym k.to_bits-4.ensures.value) y0)))) in
+    let most = bounded _ _ _ r (omega only (own-low, own-word)) e in
+    let small : r <ₙ 2 ^ 64 = omega only most in
+    let r-is = (of-word _ r small k.from_bits.ensures.value k.from_bits.range.0).0 X in
+    let few : r <ₙ infinity =
+          let some : r % (2 ^ 63) <ₙ 9218868437227405312 = subst (λ w. w % (2 ^ 63) <ₙ 9218868437227405312) (ap to_bits k.from_bits.ensures.value ∙ to_bits-of_bits binary64 r small) (good-finite _ X k.from_bits.range.0) in
+          omega only (some, most) in
+    subst (Lifted-to (1 // (2 ^ 51)) (val a.u) (val a.a) (val a.limit) (val a.jerk)) (sym r-is)
+      (lifted-step _ _ _ _ _ (to_bits k.most.result) r _ _ (left-word _ _ _ (U, R.u.0) (A, R.a.0) (J.0, R.jerk.0)) (twice-word _ (J.0, R.jerk.0))
+        (lin L.1 (reify atom) unfold follows in tt) (lin J.1 (reify atom) unfold follows in tt) (word _ O') o-limit o-u
+        (elim which-own [ | inl e ↦ inl (ap val e) | inr e ↦ inr (ap val e) ]) few e)
+
+pub checked-needed-returns-clause-finite {𝓁} : checked-needed-returns-clause-finite-goal {𝓁}
+checked-needed-returns-clause-finite k (U, u-most) (A, a-most) L J =
+    let a = k.args in
+    let R = k.ranges in
+    let (O, o-limit, _, _) = larger-one _ _ _ k.most.ensures.value L.0 U in
+    let O' : Good k.most.result = (O, k.most.range.0) in
+    let r = k.enough.result in
+    let o-is = word k.most.result O' in
+    let own-low : to_bits k.most.result <ₙ 2 ^ 63 = unsigned _ (λ back. nothing (lin (back & o-is & o-limit & L.1) (reify atom) unfold follows in tt)) in
+    let own-word = good-finite _ O k.most.range.0 in
+    let y0 : 𝟘 < (2 // (2 ^ 0)) * value (to_bits a.jerk) = λ back. nothing (lin (back & word a.jerk (J.0, R.jerk.0) & J.1) (reify atom) unfold follows in tt) in
+    let e = subst (λ o. Enough (left (to_bits a.u) (to_bits a.a) (to_bits a.jerk)) ((2 // (2 ^ 0)) * value (to_bits a.jerk)) o r) k.to_bits.ensures.value
+          (subst₂ (λ u b. Enough (left u b (to_bits a.jerk)) ((2 // (2 ^ 0)) * value (to_bits a.jerk)) k.to_bits.result r) k.to_bits-2.ensures.value k.to_bits-3.ensures.value
+            (subst (λ j. Enough (left k.to_bits-2.result k.to_bits-3.result j) ((2 // (2 ^ 0)) * value j) k.to_bits.result r) k.to_bits-4.ensures.value
+              (k.enough.ensures.value (omega only (own-low, k.to_bits.ensures.value)) (subst (λ j. 𝟘 < (2 // (2 ^ 0)) * value j) (sym k.to_bits-4.ensures.value) y0)))) in
+    let most = bounded _ _ _ r (omega only (own-low, own-word)) e in
+    let small : r <ₙ 2 ^ 64 = omega only most in
+    (of-word _ r small k.from_bits.ensures.value k.from_bits.range.0).1 (elim e [
+      | inl (_, r-is) ↦ subst (λ r. r % (2 ^ 63) <ₙ 9218868437227405312) (sym r-is) (good-finite _ O k.most.range.0)
+      | inr (over, some, small, before, _) ↦
+        let j0 : part 20 ≤ val a.jerk = lin J.1 (reify atom) unfold follows in tt in
+        let t-is = left-word _ _ _ (U, R.u.0) (A, R.a.0) (J.0, R.jerk.0) in
+        let y-is = twice-word _ (J.0, R.jerk.0) in
+        let sq = times (val a.a) (size (val a.a)) (power 31) (power 31) (lin a-most (reify atom) unfold follows in tt)
+              (lin (a-most & plain (abs (val a.a)) (sizes (val a.a)).2) (reify atom) unfold follows in tt) in
+        let j1 : val a.jerk ≤ nat 1000000000 = lin (total _ _ J.2) (reify atom) unfold follows in tt in
+        let u-gap : 𝟘 ≤ nat (2 ^ 31) - val a.u = lin ((sizes (val a.u)).0 & u-most) (reify atom) unfold follows in tt in
+        let before' : value (r -ₙ 1) * (nat 2 * val a.jerk) ≤ nat (2 ^ 100) * (nat 2 * val a.jerk) =
+              lin (total _ _ before & t-is & multiple (value (r -ₙ 1)) y-is & (sizes (val a.a * size (val a.a))).0 & sq & u-gap ✕ j0 & u-gap & j0 & j1) (reify atom) unfold follows in tt in
+        let less : value (r -ₙ 1) ≤ nat (2 ^ 100) =
+              cancel (value (r -ₙ 1)) (nat (2 ^ 100)) (nat 2 * val a.jerk) (λ back. nothing (lin (back & j0) (reify atom) unfold follows in tt)) (lin before' (reify atom) unfold follows in tt) in
+        let step : value (r -ₙ 1 +ₙ 1) ≤ value (r -ₙ 1) + value (r -ₙ 1) * (1 // (2 ^ 52)) + tiny = close (r -ₙ 1) (omega only (some, most)) in
+        let back : r -ₙ 1 +ₙ 1 ≡ r = omega only some in
+        let r-most : value r ≤ nat (2 ^ 101) = lin (subst (λ n. value n ≤ value (r -ₙ 1) + value (r -ₙ 1) * (1 // (2 ^ 52)) + tiny) back step & less) (reify atom) unfold follows in tt in
+        let r-low = nonneg r (omega only most) in
+        small-finite r (λ far. nothing (lin (far & mag-pos _ r-low & r-most & far-room) (reify atom) unfold follows in tt))
+    ])
+
+-- What is less than another number, by its sign.
+no-more : (x y : Float) → IsFinite x → IsFinite y → lt x y ≡ false → val y ≤ val x
+no-more x y X Y no' = stable _ _ (λ back. false≢true (sym no' ∙ from-T _ ((lt_iff x y X Y).1 back)))
+
+pub checked-lifted-returns {𝓁} : checked-lifted-returns-goal {𝓁}
+checked-lifted-returns k X U A L J =
+    let a = k.args in
+    let j0 : part 20 ≤ val a.jerk = lin J.1 (reify atom) unfold follows in tt in
+    let (O, own-l, own-u, which-own) = larger-one _ _ _ k.most.ensures.value L.0 U in
+    elim k.if-most-m.branch [
+      | inl w ↦
+        let (M, up-is) = w.up.ensures.value (subst IsFinite w.value-is X) in
+        let m = val k.needed-m.result in
+        let (m-l, m-u, m-left, how) = k.needed-m.ensures.value M U A L J in
+        let more : val k.most.result < m = (lt_iff _ _ O M).0 (is-true w.if-most-m.is) in
+        let r0 : 𝟘 ≤ val w.up.result = elim up-is [ | inl e ↦ lin (ap val e & m-l & L.1) (reify atom) unfold follows in tt | inr (_, lo, _) ↦ lin (lo & m-l & L.1) (reify atom) unfold follows in tt ] in
+        let (lo, hi) = lifted-by _ _ up-is r0 in
+        let hi-gap : 𝟘 ≤ (nat 1 + part 47) * m - val w.up.result = lin hi (reify atom) unfold follows in tt in
+        let lo-gap : 𝟘 ≤ val w.up.result - m = lin lo (reify atom) unfold follows in tt in
+        subst (λ r. Lifted-to (1 // (2 ^ 46)) (val a.u) (val a.a) (val a.limit) (val a.jerk) (val r)) (sym w.value-is)
+          (lin (m-l & lo) (reify atom) unfold follows in tt, lin (m-u & lo) (reify atom) unfold follows in tt,
+           lin (m-left & lo-gap ✕ j0 & lo-gap) (reify atom) unfold follows in tt,
+           elim how [
+             | inl e ↦ absurd (more (lin (e & own-l) (reify atom) unfold follows in tt))
+             | inr (inl e) ↦ absurd (more (lin (e & own-u) (reify atom) unfold follows in tt))
+             | inr (inr (past, near)) ↦
+               let l0 : part 20 ≤ val a.limit = lin L.1 (reify atom) unfold follows in tt in
+               let some : 𝟘 ≤ settled-speed (val a.u) (val a.a) (val a.jerk) = lin (total _ _ past & l0 ✕ j0 & l0 & j0) (reify atom) unfold follows in tt in
+               inr (inr (past, lin (near & some & hi-gap ✕ j0 & hi-gap) (reify atom) unfold follows in tt))
+           ])
+      | inr w ↦
+        let M = subst IsFinite w.value-is X in
+        let (m-l, m-u, m-left, _) = k.needed-m.ensures.value M U A L J in
+        let less = no-more _ _ O M w.if-most-m.is in
+        subst (λ r. Lifted-to (1 // (2 ^ 46)) (val a.u) (val a.a) (val a.limit) (val a.jerk) (val r)) (sym w.value-is)
+          (m-l, m-u, m-left, elim which-own [
+            | inl o ↦ inl (≤_antisymm _ _ (lin (less & ap val o) (reify atom) unfold follows in tt) m-l)
+            | inr o ↦ inr (inl (≤_antisymm _ _ (lin (less & ap val o) (reify atom) unfold follows in tt) m-u))
+          ])
+    ]
+
+pub checked-lifted-returns-clause-finite {𝓁} : checked-lifted-returns-clause-finite-goal {𝓁}
+checked-lifted-returns-clause-finite k U A L J =
+    let M = k.needed-m.ensures.finite U A L J in
+    elim k.if-most-m.branch [
+      | inl w ↦ subst IsFinite (sym w.value-is) (w.up.ensures.finite M)
+      | inr w ↦ subst IsFinite (sym w.value-is) M
+    ]
+
+-- The acceleration limit for one direction.
+rate-by : (x y r : Float) → r ≡ cond (lt x y) y x → IsFinite x → IsFinite y → (val y ≤ val r) × Rate-raised-up (val x) (val y) (val r)
+rate-by x y r is X Y =
+    let (_, hi, lo, which-one) = larger-one x y r is X Y in
+    (lo, (hi, elim which-one [ | inl e ↦ inl (ap val e) | inr e ↦ inr (ap val e) ]))
+
+-- The same from the numbers below 0.
+turned-rate : (x y r z : Float) → r ≡ cond (lt (fneg x) (fneg y)) (fneg y) (fneg x) → IsFinite (fneg x) → IsFinite y → z ≡ fneg r
+    → (𝟘 - val y ≤ 𝟘 - val z) × Rate-raised-up (𝟘 - val x) (𝟘 - val y) (𝟘 - val z)
+turned-rate x y r z is X Y z-is =
+    let (_, x-is) = minus x X in
+    let y-is = neg_val y Y in
+    let (lo, (hi, which-one)) = rate-by (fneg x) (fneg y) r is X y-is.0 in
+    let (R, _, _, _) = larger-one (fneg x) (fneg y) r is X y-is.0 in
+    let e : val r ≡ 𝟘 - val z = lin (ap val z-is & (neg_val r R).1) (reify atom) unfold follows in tt in
+    let y-val : val (fneg y) ≡ 𝟘 - val y = lin y-is.1 (reify atom) unfold follows in tt in
+    (lin (lo & e & y-val) (reify atom) unfold follows in tt, (lin (hi & e & x-is) (reify atom) unfold follows in tt,
+     elim which-one [ | inl h ↦ inl (lin (h & e & x-is) (reify atom) unfold follows in tt) | inr h ↦ inr (lin (h & e & y-val) (reify atom) unfold follows in tt) ]))
+
+pub checked-wider_sides-returns-clause-raised {𝓁} : checked-wider_sides-returns-clause-raised-goal {𝓁}
+checked-wider_sides-returns-clause-raised k (LV, Lv, LA, La, LJ) ((RV, Rv, _, _), _, _, _, _) S rate =
+    let s = k.args.start.now in
+    let l = k.args.l.now in
+    let J : Limit l.j_max = elim LJ [ | inl J ↦ J | inr e ↦ absurd (k.if-to_bits-eq9218868437227405312.is (k.to_bits.ensures.value ∙ ap to_bits e)) ] in
+    let A = rate J in
+    let j = val l.j_max in
+    let down-is : val (fneg l.v_min) ≡ 𝟘 - val l.v_min = (minus l.v_min Lv.0).1 in
+    let (S-, S-is) = turned s.v S in
+    let (A-, A-is) = turned s.a A in
+    let r2 = k.lifted-2.result in
+    let R2 = (minus r2 Rv).0 in
+    let twice : 𝟘 - val (fneg r2) ≡ val r2 = lin (minus r2 Rv).1 (reify atom) unfold follows in tt in
+    let (up-l, up-s, up-t, up) = k.lifted.ensures.value RV S A LV J in
+    let (dn-l, dn-s, dn-t, dn) = subst₂ (λ u b. Lifted-to (1 // (2 ^ 46)) u b (𝟘 - val l.v_min) j (𝟘 - val (fneg r2))) S-is A-is
+          (subst₂ (λ l r. Lifted-to (1 // (2 ^ 46)) (val (fneg s.v)) (val (fneg s.a)) l j r) down-is (sym twice) (k.lifted-2.ensures.value R2 S- A- Lv J)) in
+    let (_, a-up) = rate-by _ _ _ k.most-2.ensures.value LA.0 A in
+    let (_, a-down) = turned-rate l.a_min s.a k.most-3.result _ k.most-3.ensures.value La.0 A refl in
+    ((up-l, given J.0 up), (dn-l, given J.0 dn), a-up, a-down, refl,
+     (up-s, dn-s, λ _. (up-t, lin (dn-t & other-way j (val s.v) (val s.a)) (reify atom) unfold follows in tt)))
+  where
+    turned : (x : Float) → IsFinite x → IsFinite (fneg x) × (val (fneg x) ≡ 𝟘 - val x)
+    turned x X = let (X', e) = neg_val x X in (X', lin e (reify atom) unfold follows in tt)
+    given : {l u m : ℚ} {S N : Type 0} {j : Float} → IsFinite j → (m ≡ l) ⊎ ((m ≡ u) ⊎ (S × N)) → (m ≡ l) ⊎ ((m ≡ u) ⊎ (IsFinite j × S × N))
+    given J (inl e) = inl e
+    given J (inr (inl e)) = inr (inl e)
+    given J (inr (inr (h, g))) = inr (inr (J, h, g))
+    other-way : (j u b : ℚ) → settled-speed (𝟘 - u) (𝟘 - b) j ≡ 𝟘 - settled-speed u b j
+    other-way j u b =
+        let same : abs (𝟘 - b) ≡ abs b = subst (λ z. abs z ≡ abs b) (ring (reify atom) (unfold alike in tt)) (O.abs-neg ℚ_algebra b) in
+        lin (multiple (𝟘 - b) same) (reify atom) unfold follows in tt
+
+-- Without a jerk limit only the start's own speed can raise a limit.
+own-speed : (l U B M : ℚ) (j : Float) → Rate-raised-up l U M → Speed-raised-up l U B j M
+own-speed l U B M j (over, which-one) = (over, elim which-one [ | inl e ↦ inl e | inr e ↦ inr (inl e) ])
+
+pub checked-wider_sides-returns-then-to_bits-eq9218868437227405312-clause-raised {𝓁} : checked-wider_sides-returns-then-to_bits-eq9218868437227405312-clause-raised-goal {𝓁}
+checked-wider_sides-returns-then-to_bits-eq9218868437227405312-clause-raised k (LV, Lv, _, _, LJ) _ S _ =
+    let s = k.args.start.now in
+    let l = k.args.l.now in
+    let (up-s, up) = rate-by _ _ _ k.most.ensures.value LV.0 S in
+    let (down-s, down) = turned-rate l.v_min s.v k.most-then-to_bits-eq9218868437227405312.result _ k.most-then-to_bits-eq9218868437227405312.ensures.value Lv.0 S refl in
+    (own-speed _ _ _ _ _ up, own-speed _ _ _ _ _ down, same (val l.a_max) (val s.a), same (𝟘 - val l.a_min) (𝟘 - val s.a), refl,
+     (up-s, down-s, λ some. absurd (subst IsFinite (free LJ) some)))
+  where
+    free : Limit k.args.l.now.j_max ⊎ (k.args.l.now.j_max ≡ inf false) → k.args.l.now.j_max ≡ inf false
+    free (inr none) = none
+    free (inl J) =
+        let ends = good-finite k.args.l.now.j_max J.0 k.ranges.l-j_max.0 in
+        absurd (omega only (ends, k.to_bits.ensures.value, k.if-to_bits-eq9218868437227405312.is))
+    same : (x y : ℚ) → Rate-raised-up x y x
+    same x y = (lin (sizes x).2 (reify atom) unfold follows in tt, inl refl)
+
+pub checked-wider_sides-returns-clause-finite {𝓁} : checked-wider_sides-returns-clause-finite-goal {𝓁}
+checked-wider_sides-returns-clause-finite k (LV, Lv, LA, La, LJ) S ordinary =
+    let s = k.args.start.now in
+    let l = k.args.l.now in
+    let J : Limit l.j_max = elim LJ [ | inl J ↦ J | inr e ↦ absurd (k.if-to_bits-eq9218868437227405312.is (k.to_bits.ensures.value ∙ ap to_bits e)) ] in
+    let A = ordinary J in
+    (k.lifted.ensures.finite S A LV J, (neg_val _ (k.lifted-2.ensures.finite (turned s.v S) (turned s.a A) Lv J)).0,
+     (larger-one _ _ _ k.most-2.ensures.value LA.0 A.0).0, (neg_val _ (larger-one _ _ _ k.most-3.ensures.value La.0 (neg_val s.a A.0).0).0).0)
+  where
+    turned : (x : Float) → Ordinary x → Ordinary (fneg x)
+    turned x (X, most) =
+        let (X', e) = neg_val x X in
+        (X', lin (ap abs e & O.abs-neg ℚ_algebra (val x) & most) (reify atom) unfold follows in tt)

@@ -1,0 +1,197 @@
+-- A row of the planner in which no phase is negative is one of a motion as it stands, and the other direction then has time for the ramp between the ends.
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleGenerated.Prelude use Bool, List, [], eqb, false, inl, inr, ltb, not, true, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌∸◌, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌, ⊤
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.FixedTime.Contract use left, phases
+from Rattle.fast.specs.Group use course, kind, words
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.LeastTime.Motion use Follows
+from Rattle.fast.types use level-Row
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.shared_motion.specs use Fills, Onward, Phase, lengths, negative, row
+use Rattle.shared_motion.specs as S
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects
+from reals.Dedekind use ℝ
+from reals.Solver.Ring use rat-neg
+from RattleFloats.Solve.Real use ℝ_algebra
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Field.CompleteField use ◌*◌ as ◌*r◌, ◌+◌ as ◌+r◌, ◌-◌ as ◌-r◌
+use Rattle.fast.specs.LeastTime.Contract as FC
+from reals.Rational.Rat use abs, leb, ℚ, 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.fast.specs.Lemmas.Floats use both, sizes
+from native.Rat.Dec use T
+from native.Rat use total, leb→≤
+from reals.Solver.Order use abs_of_nonneg, abs_of_nonpos
+from Rattle.motion.specs.Seen use facing
+from Rattle.motion.specs.Lemmas.Facts use leb_yes
+from std.Bool use cond, false≢true, ◌&&◌
+from RattleFloats.Value use val
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The lengths of the phases, times the rate.
+abbrev Lengths : Bool → ℕ → (p z h k b f s : ℚ) → Type 0
+Lengths down n p z h k b f s = Onward (row down n p z h k b f s)
+
+-- i is 1 / j: a time that is not negative is a length that is not.
+length-of : (j x : ℚ) (i X : ℝ) → 𝟘 < j → C.◌*◌ (real j) i ≡ C.𝟙 → X ≡ real x → C.◌≤◌ C.𝟘 (C.◌*◌ i X) → 𝟘 ≤ x
+length-of j x i X up one is h =
+    let j0 : C.◌≤◌ C.𝟘 (real j) = rat_mono _ _ (total _ _ (λ back. up back)) in
+    rat_reflects _ _ (RL.lin (RL.multiple X (RL.of_≡ one) RL.& RL.of_≡ is RL.& j0 RL.✕ h) (reify RL.atom) unfold RL.follows in tt)
+
+-- No phase takes a negative time.
+abbrev pub Timed : List (ℝ × ℝ) → Type 0
+Timed [] = ⊤
+Timed (p ∷ ps) = (C.◌≤◌ C.𝟘 p.1) × Timed ps
+
+pub timed : (v a : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → Follows v a ps x u b End → Timed ps
+timed v a [] x u b End h = tt
+timed v a ((k, t) ∷ ps) x u b End h = (h.0.0, timed v a ps _ _ _ End h.1)
+
+-- A number with the sign of the direction.
+turned-is : (down : Bool) (x : ℚ) → FC.signed down (real x) ≡ real (S.signed down x)
+turned-is true x = sym (rat-neg ℝ_algebra x)
+turned-is false x = refl
+
+abbrev Parts : (down : Bool) (p z h k b f s : ℚ) (W B F : ℝ) → Type 1
+Parts down p z h k b f s W B F =
+    (real p -r FC.signed down B ≡ real (S.first down p b)) × (real z +r FC.signed down F ≡ real (S.last down z f))
+    × (real p +r real z ≡ real (p + z))
+    × (W -r ((real p -r FC.signed down B) +r real h +r (real p +r real z) +r real k +r (real z +r FC.signed down F)) ≡ real (S.rest down p z h k b f s))
+
+parts : (down : Bool) (p z h k b f s : ℚ) (W B F : ℝ) → B ≡ real b → F ≡ real f → W ≡ real s → Parts down p z h k b f s W B F
+parts down p z h k b f s W B F b-is f-is s-is =
+    let b' = S.signed down b in
+    let f' = S.signed down f in
+    let one = RL.of_≡ (ap (FC.signed down) b-is ∙ turned-is down b) RL.& RL.of_≡ (rat-sub p b') in
+    let two = RL.of_≡ (ap (FC.signed down) f-is ∙ turned-is down f) RL.& RL.of_≡ (rat-add z f') in
+    let mid = RL.of_≡ (rat-add p z) in
+    (RL.to_≡ (RL.lin one (reify RL.atom) unfold RL.follows in tt), RL.to_≡ (RL.lin two (reify RL.atom) unfold RL.follows in tt), RL.to_≡ (RL.lin mid (reify RL.atom) unfold RL.follows in tt),
+     RL.to_≡ (RL.lin (one RL.& two RL.& mid RL.& RL.of_≡ s-is RL.& RL.of_≡ (rat-sub s (p - b' + h + (p + z) + k + (z + f')))
+             RL.& RL.of_≡ (rat-add (p - b' + h + (p + z) + k) (z + f')) RL.& RL.of_≡ (rat-add (p - b' + h + (p + z)) k)
+             RL.& RL.of_≡ (rat-add (p - b' + h) (p + z)) RL.& RL.of_≡ (rat-add (p - b') h)) (reify RL.atom) unfold RL.follows in tt))
+
+-- The row between row, or by itself, in the time s times the rate. T is the time that it has, and b and f are the accelerations that it goes from and to.
+pub onward : (down : Bool) (n P Z H K : ℕ) (b f s j : ℚ) (i T B F : ℝ) → 𝟘 < j → real j *r i ≡ C.𝟙 → B ≡ real b → F ≡ real f → real j *r T ≡ real s
+    → Timed (phases down (n, P, Z, H, K) B F (real j) i T)
+    → Onward (row down n (value P) (value Z) (value H) (value K) b f s)
+onward down n P Z H K b f s j i T B F up one b-is f-is s-is = go (eqb n 1) (eqb n 0)
+  where
+    p : ℚ
+    p = value P
+    z : ℚ
+    z = value Z
+    h : ℚ
+    h = value H
+    k : ℚ
+    k = value K
+    X : (x : ℚ) (Y : ℝ) → Y ≡ real x → C.◌≤◌ C.𝟘 (i *r Y) → 𝟘 ≤ x
+    X x Y = length-of j x i Y up one
+    is : Parts down p z h k b f s (real j *r T) B F
+    is = parts down p z h k b f s (real j *r T) B F b-is f-is s-is
+    go : (c e : Bool)
+        → Timed (let L = left down (n, P, Z, H, K) B F (real j) T in let J = FC.signed down (real j) in
+             cond c
+              ((J, i *r (real p -r FC.signed down B)) ∷ (C.𝟘, i *r real h) ∷ (C.neg J, i *r real p) ∷ (C.𝟘, i *r L) ∷ (C.neg J, i *r real z) ∷ (C.𝟘, i *r real k)
+                ∷ (J, i *r (real z +r FC.signed down F)) ∷ [])
+              ((J, i *r (real p -r FC.signed down B)) ∷ (C.𝟘, i *r cond e L (real h)) ∷ (C.neg J, i *r (real p +r real z))
+                ∷ (C.𝟘, i *r cond e (real k) L) ∷ (J, i *r (real z +r FC.signed down F)) ∷ []))
+        → Onward (cond c (S.cruise down p z h k b f s) (S.turn down e p z h k b f s))
+    go true e t = (X _ _ is.0 t.0, (X h _ refl t.1.0, (X p _ refl t.1.1.0, (X _ _ is.3 t.1.1.1.0, (X z _ refl t.1.1.1.1.0, (X k _ refl t.1.1.1.1.1.0, (X _ _ is.1 t.1.1.1.1.1.1.0, tt)))))))
+    go false true t = (X _ _ is.0 t.0, (X _ _ is.3 t.1.0, (X _ _ is.2 t.1.1.0, (X k _ refl t.1.1.1.0, (X _ _ is.1 t.1.1.1.1.0, tt)))))
+    go false false t = (X _ _ is.0 t.0, (X h _ refl t.1.0, (X _ _ is.2 t.1.1.0, (X _ _ is.3 t.1.1.1.0, (X _ _ is.1 t.1.1.1.1.0, tt)))))
+
+-- The word of the hold that is left says nothing.
+abbrev pub Unsaid : (n : ℕ) (h k : ℚ) → Type 0
+Unsaid n h k = cond (eqb n 1) ⊤ (cond (eqb n 0) (h ≡ 𝟘) (k ≡ 𝟘))
+
+-- Together the phases of a row last what it has.
+all-of : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → Unsaid n h k → lengths (row down n p z h k b f s) ≡ s
+all-of down n p z h k b f s = go (eqb n 1) (eqb n 0)
+  where
+    go : (c e : Bool) → cond c ⊤ (cond e (h ≡ 𝟘) (k ≡ 𝟘)) → lengths (cond c (S.cruise down p z h k b f s) (S.turn down e p z h k b f s)) ≡ s
+    go true e none = lin tt (reify atom) unfold follows in tt
+    go false true none = lin none (reify atom) unfold follows in tt
+    go false false none = lin none (reify atom) unfold follows in tt
+
+-- Such a row has the time for one ramp from b to f.
+pub between : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → Unsaid n h k → Onward (row down n p z h k b f s) → abs (b - f) ≤ s
+between down n p z h k b f s = go (eqb n 1) (eqb n 0)
+  where
+    Room : (d : Bool) → Type 0
+    Room d = 𝟘 ≤ S.first d p b → 𝟘 ≤ S.last d z f → 𝟘 ≤ p + z → S.first d p b + (p + z) + S.last d z f ≤ s → abs (b - f) ≤ s
+    room : (d : Bool) → Room d
+    room true x y w le = both _ _ (lin (x & y & w & le) (reify atom) unfold follows in tt) (lin (x & y & w & le) (reify atom) unfold follows in tt)
+    room false x y w le = both _ _ (lin (x & y & w & le) (reify atom) unfold follows in tt) (lin (x & y & w & le) (reify atom) unfold follows in tt)
+    go : (c e : Bool) → cond c ⊤ (cond e (h ≡ 𝟘) (k ≡ 𝟘)) → Onward (cond c (S.cruise down p z h k b f s) (S.turn down e p z h k b f s)) → abs (b - f) ≤ s
+    go true e none t =
+        room down t.0 t.1.1.1.1.1.1.0 (lin (t.1.1.0 & t.1.1.1.1.0) (reify atom) unfold follows in tt) (lin (t.1.0 & t.1.1.1.0 & t.1.1.1.1.1.0) (reify atom) unfold follows in tt)
+    go false true none t = room down t.0 t.1.1.1.1.0 t.1.1.0 (lin (none & t.1.0 & t.1.1.1.0) (reify atom) unfold follows in tt)
+    go false false none t = room down t.0 t.1.1.1.1.0 t.1.1.0 (lin (none & t.1.0 & t.1.1.1.0) (reify atom) unfold follows in tt)
+
+-- Its first and its last ramp.
+ends-of : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → Onward (row down n p z h k b f s) → (𝟘 ≤ S.first down p b) × (𝟘 ≤ S.last down z f)
+ends-of down n p z h k b f s = go (eqb n 1) (eqb n 0)
+  where
+    go : (c e : Bool) → Onward (cond c (S.cruise down p z h k b f s) (S.turn down e p z h k b f s)) → (𝟘 ≤ S.first down p b) × (𝟘 ≤ S.last down z f)
+    go true e t = (t.0, t.1.1.1.1.1.1.0)
+    go false true t = (t.0, t.1.1.1.1.0)
+    go false false t = (t.0, t.1.1.1.1.0)
+
+peaks : (down : Bool) (p z b f : ℚ) → (𝟘 ≤ S.first down p b) × (𝟘 ≤ S.last down z f) → (facing down b ≤ p) × (𝟘 - facing down f ≤ z)
+peaks true p z b f h = (lin (h.0) (reify atom) unfold follows in tt, lin (h.1) (reify atom) unfold follows in tt)
+peaks false p z b f h = (lin (h.0) (reify atom) unfold follows in tt, lin (h.1) (reify atom) unfold follows in tt)
+
+-- The number of a row is 0, 1 or 2.
+pub few : (r : level-Row) → ltb (kind r) 3 ≡ true
+few r = go (not (leb (val r.c) 𝟘)) (not (not (leb (val r.h) 𝟘)) && (not (not (leb (val r.k) 𝟘)) && (leb 𝟘 (val r.p) && leb 𝟘 (val r.z)))) (leb (val r.k) (val r.h))
+  where
+    go : (a b c : Bool) → ltb (cond a 1 (cond b 1 (cond c 0 2))) 3 ≡ true
+    go true b c = refl
+    go false true c = refl
+    go false false true = refl
+    go false false false = refl
+
+pub unsaid : (r : level-Row) → Unsaid (kind r) (value (words r).3) (value (words r).4)
+unsaid r = go (not (leb (val r.c) 𝟘)) (not (not (leb (val r.h) 𝟘)) && (not (not (leb (val r.k) 𝟘)) && (leb 𝟘 (val r.p) && leb 𝟘 (val r.z)))) (leb (val r.k) (val r.h)) (to_bits r.h) (to_bits r.k)
+  where
+    go : (a b c : Bool) (h k : ℕ) → let n = cond a 1 (cond b 1 (cond c 0 2)) in Unsaid n (value (cond (eqb n 0) 0 h)) (value (cond (eqb n 2) 0 k))
+    go true b c h k = tt
+    go false true c h k = tt
+    go false false true h k = zero-word
+    go false false false h k = zero-word
+
+-- The planner's course in the time T, as the row of a motion: every phase of it goes on, and together they last that time. The other direction has the time for one ramp.
+pub filled : (q : Ask) (T s : ℚ) (down : Bool) (r : level-Row) (i : ℝ) → 𝟘 < q.j → real q.j *r i ≡ C.𝟙 → s ≡ q.j * T
+    → Unsaid (kind r) (value (words r).3) (value (words r).4)
+    → Timed (course q T down r i)
+    → let w = words r in
+      Fills s (S.row down w.0 (value w.1) (value w.2) (value w.3) (value w.4) q.b q.f s) × (abs (q.b - q.f) ≤ s)
+        × (facing down q.b ≤ value w.1) × (𝟘 - facing down q.f ≤ value w.2)
+filled q T s down r i up one s-is none t =
+    let w = words r in
+    let on = onward down w.0 w.1 w.2 w.3 w.4 q.b q.f s q.j i (real T) (real q.b) (real q.f) up one refl refl (sym (rat-mul q.j T) ∙ ap real (sym s-is)) t in
+    let all = all-of down w.0 (value w.1) (value w.2) (value w.3) (value w.4) q.b q.f s none in
+    let faced = peaks down (value w.1) (value w.2) q.b q.f (ends-of down w.0 (value w.1) (value w.2) (value w.3) (value w.4) q.b q.f s on) in
+    ((on, all),
+     between down w.0 (value w.1) (value w.2) (value w.3) (value w.4) q.b q.f s none on, faced.0, faced.1)
+
+-- The direction that has no part in the motion: one ramp and then nothing.
+pub ramp-fills : (down : Bool) (p z h k b f s : ℚ) → (p ≡ facing down b) ⊎ (p ≡ facing down f) → facing down b ≤ p → facing down f ≤ p → z ≡ 𝟘 - facing down f → h ≡ 𝟘 → k ≡ 𝟘
+    → abs (b - f) ≤ s → Fills s (row down 2 p z h k b f s)
+ramp-fills down p z h k b f s one up over z-is h0 k0 room =
+    ((go down one up over z-is), all-of down 2 p z h k b f s k0)
+  where
+    go : (d : Bool) → (p ≡ facing d b) ⊎ (p ≡ facing d f) → facing d b ≤ p → facing d f ≤ p → z ≡ 𝟘 - facing d f → Onward (row d 2 p z h k b f s)
+    go true (inl e) x y w = (lin x (reify atom) unfold follows in tt, (lin h0 (reify atom) unfold follows in tt, (lin (y & w) (reify atom) unfold follows in tt,
+        (lin (e & w & h0 & k0 & room & sizes (b - f)) (reify atom) unfold follows in tt, (lin w (reify atom) unfold follows in tt, tt)))))
+    go true (inr e) x y w = (lin x (reify atom) unfold follows in tt, (lin h0 (reify atom) unfold follows in tt, (lin (y & w) (reify atom) unfold follows in tt,
+        (lin (e & w & h0 & k0 & room & sizes (b - f)) (reify atom) unfold follows in tt, (lin w (reify atom) unfold follows in tt, tt)))))
+    go false (inl e) x y w = (lin x (reify atom) unfold follows in tt, (lin h0 (reify atom) unfold follows in tt, (lin (y & w) (reify atom) unfold follows in tt,
+        (lin (e & w & h0 & k0 & room & sizes (b - f)) (reify atom) unfold follows in tt, (lin w (reify atom) unfold follows in tt, tt)))))
+    go false (inr e) x y w = (lin x (reify atom) unfold follows in tt, (lin h0 (reify atom) unfold follows in tt, (lin (y & w) (reify atom) unfold follows in tt,
+        (lin (e & w & h0 & k0 & room & sizes (b - f)) (reify atom) unfold follows in tt, (lin w (reify atom) unfold follows in tt, tt)))))

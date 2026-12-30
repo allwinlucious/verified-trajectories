@@ -1,0 +1,304 @@
+-- The two tests of the words: how long they last, and what they keep.
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.fast.crate.needs use
+    one_check-lasts-returns-clause-lasts-goal, one_check-lasts-two_sum-all-requires-goal, one_check-lasts-two_sum-holds-requires-goal,
+    one_check-lasts-two_sum-peaks-requires-goal, one_check-lasts-two_sum-some-requires-goal
+from Rattle.fast.crate.proofs.Gaps.Near use and_true, bits
+from Rattle.fast.crate.proofs.Motions.Finite use difference_even, finite_below, finite_most, finite_sum, off_units, pair_parts, Parts, parts_of, product_is, sum_even
+from Rattle.fast.crate.proofs.Motions.Lasting use lost
+from Rattle.fast.crate.proofs.Reads use at_least
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Lemmas.Floats use added, both, eta, multiplied, off, operand, plain, settled, sizes, triangle, u
+from Rattle.fast.specs.Steps use Bounded, full, Under
+from Rattle.fast.types use level-Row
+from Rattle.pairs.specs use exact, IsSum, Pair, part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, fin, inf, nan, binary64, canonicalize, rounded
+from RattleFloats.Proofs.ErrorFree use Good, twice_exact
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, IsFinite, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Sum : Float → Float → Float → Type 0
+Sum r x y = canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+
+abbrev Difference : Float → Float → Float → Type 0
+Difference r x y = canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+
+abbrev Product : Float → Float → Float → Type 0
+Product r x y = canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+
+-- Twice a word loses nothing.
+pub twofold : (n x : Float) → Good x → abs (val x) ≤ power 200 → Sum n x x → Good n × (val n ≡ val x + val x)
+twofold n x X most is =
+    let (N, v) = twice_exact x X (lin (triangle (val x) (val x) & most) (reify atom) unfold follows in tt) in
+    let at = settled n _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand x X)) N in
+    (subst Good (sym at) N, ap val at ∙ v)
+
+within : (x y e : ℚ) → x ≤ e → neg x ≤ e → e ≤ y → abs x ≤ y
+within x y e up down most = both x y (lin (up & most) (reify atom) unfold follows in tt) (lin (down & most) (reify atom) unfold follows in tt)
+
+large : (x y : Float) (h l : Float) (n : ℚ) → Parts (val x) (val y) h l → abs (val x) + abs (val y) ≤ n → abs (val h) ≤ nat 2 * n
+large x y h l n sum most =
+    let near = sum.near in
+    let t = triangle (val x) (val y) in
+    let alone : (val h - (val x + val y)) + (val x + val y) ≡ val h = ring (reify atom) unfold alike in tt in
+    let n0 : 𝟘 ≤ n = lin (most & (sizes (val x)).2 & (sizes (val y)).2) (reify atom) unfold follows in tt in
+    lin (triangle (val h - (val x + val y)) (val x + val y) & ap abs alone & near & t & most & n0) (reify atom) unfold follows in tt
+
+-- The words, with the sums of the program that are exact.
+mod _ (r : level-Row) (B : Bounded r) (pf : T (F.fits binary64 r.p)) (zf : T (F.fits binary64 r.z)) (hf : T (F.fits binary64 r.h)) (kf : T (F.fits binary64 r.k))
+      (cf : T (F.fits binary64 r.c)) where
+
+  mod _ (n1 n2 : Float) (by1 : Sum n1 r.p r.p) (by2 : Sum n2 r.z r.z) where
+
+    pub one : Good n1 × (val n1 ≡ val r.p + val r.p)
+    one = twofold n1 r.p (B.0.0, pf) B.0.1 by1
+
+    pub two : Good n2 × (val n2 ≡ val r.z + val r.z)
+    two = twofold n2 r.z (B.1.0, zf) B.1.1 by2
+
+    pub twice_most : (abs (val n1) ≤ power 201) × (abs (val n2) ≤ power 201)
+    twice_most =
+        (lin (ap abs one.1 & triangle (val r.p) (val r.p) & B.0.1) (reify atom) unfold follows in tt,
+         lin (ap abs two.1 & triangle (val r.z) (val r.z) & B.1.1) (reify atom) unfold follows in tt)
+
+    mod _ (p : Pair) (p0 p1 : Float) (p_is : p ≡ (p0, p1)) (p0f : T (F.fits binary64 p0)) (p1f : T (F.fits binary64 p1)) (p_sum : IsSum n1 n2 p) where
+
+      pub peaks : Parts (val n1) (val n2) p0 p1
+      peaks = parts_of n1 n2 p p0 p1 one.0 two.0 p_is p0f p1f p_sum
+
+      pub peak_most : abs (val p0) ≤ power 203
+      peak_most = lin (large n1 n2 p0 p1 (power 202) peaks (lin (twice_most.0 & twice_most.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+      mod _ (s : Pair) (s0 s1 : Float) (s_is : s ≡ (s0, s1)) (s0f : T (F.fits binary64 s0)) (s1f : T (F.fits binary64 s1)) (s_sum : IsSum p0 r.c s) where
+
+        pub some : Parts (val p0) (val r.c) s0 s1
+        some = parts_of p0 r.c s s0 s1 peaks.high (B.4.0, cf) s_is s0f s1f s_sum
+
+        pub some_most : abs (val s0) ≤ power 205
+        some_most = lin (large p0 r.c s0 s1 (power 204) some (lin (peak_most & B.4.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+  mod _ (h : Pair) (h0 h1 : Float) (h_is : h ≡ (h0, h1)) (h0f : T (F.fits binary64 h0)) (h1f : T (F.fits binary64 h1)) (h_sum : IsSum r.h r.k h) where
+
+    pub holds : Parts (val r.h) (val r.k) h0 h1
+    holds = parts_of r.h r.k h h0 h1 (B.2.0, hf) (B.3.0, kf) h_is h0f h1f h_sum
+
+    pub hold_most : abs (val h0) ≤ power 202
+    hold_most = lin (large r.h r.k h0 h1 (power 201) holds (lin (B.2.1 & B.3.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+pub one_check-lasts-two_sum-holds-requires {𝓁} : one_check-lasts-two_sum-holds-requires-goal {𝓁}
+one_check-lasts-two_sum-holds-requires k =
+    let (_, _, H, K, _) = k.requires in
+    ((H.0, lin H.1 (reify atom) unfold follows in tt), (K.0, lin K.1 (reify atom) unfold follows in tt))
+
+pub one_check-lasts-two_sum-peaks-requires {𝓁} : one_check-lasts-two_sum-peaks-requires-goal {𝓁}
+one_check-lasts-two_sum-peaks-requires k =
+    let r = k.args.q.now in
+    let g = k.ranges in
+    let N1 = one r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
+    let N2 = two r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
+    let (m1, m2) = twice_most r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
+    ((N1.0.0, lin m1 (reify atom) unfold follows in tt), (N2.0.0, lin m2 (reify atom) unfold follows in tt))
+
+pub one_check-lasts-two_sum-some-requires {𝓁} : one_check-lasts-two_sum-some-requires-goal {𝓁}
+one_check-lasts-two_sum-some-requires k =
+    let r = k.args.q.now in
+    let g = k.ranges in
+    let (_, _, _, _, C) = k.requires in
+    let P = peaks r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value
+      k.two_sum-peaks.result k.fields_of-peaks.high k.fields_of-peaks.low k.fields_of-peaks.is k.ranges-fields_of-peaks.peaks-high.0 k.ranges-fields_of-peaks.peaks-low.0 k.two_sum-peaks.ensures.sum in
+    let m = peak_most r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value
+      k.two_sum-peaks.result k.fields_of-peaks.high k.fields_of-peaks.low k.fields_of-peaks.is k.ranges-fields_of-peaks.peaks-high.0 k.ranges-fields_of-peaks.peaks-low.0 k.two_sum-peaks.ensures.sum in
+    ((P.high.0, lin m (reify atom) unfold follows in tt), (C.0, lin C.1 (reify atom) unfold follows in tt))
+
+pub one_check-lasts-two_sum-all-requires {𝓁} : one_check-lasts-two_sum-all-requires-goal {𝓁}
+one_check-lasts-two_sum-all-requires k =
+    let r = k.args.q.now in
+    let g = k.ranges in
+    let S = some r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value
+      k.two_sum-peaks.result k.fields_of-peaks.high k.fields_of-peaks.low k.fields_of-peaks.is k.ranges-fields_of-peaks.peaks-high.0 k.ranges-fields_of-peaks.peaks-low.0 k.two_sum-peaks.ensures.sum
+      k.two_sum-some.result k.fields_of-some.high k.fields_of-some.low k.fields_of-some.is k.ranges-fields_of-some.some-high.0 k.ranges-fields_of-some.some-low.0 k.two_sum-some.ensures.sum in
+    let m = some_most r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value
+      k.two_sum-peaks.result k.fields_of-peaks.high k.fields_of-peaks.low k.fields_of-peaks.is k.ranges-fields_of-peaks.peaks-high.0 k.ranges-fields_of-peaks.peaks-low.0 k.two_sum-peaks.ensures.sum
+      k.two_sum-some.result k.fields_of-some.high k.fields_of-some.low k.fields_of-some.is k.ranges-fields_of-some.some-high.0 k.ranges-fields_of-some.some-low.0 k.two_sum-some.ensures.sum in
+    let H = holds r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.two_sum-holds.result k.fields_of-holds.high k.fields_of-holds.low k.fields_of-holds.is
+      k.ranges-fields_of-holds.holds-high.0 k.ranges-fields_of-holds.holds-low.0 k.two_sum-holds.ensures.sum in
+    let n = hold_most r k.requires g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.two_sum-holds.result k.fields_of-holds.high k.fields_of-holds.low k.fields_of-holds.is
+      k.ranges-fields_of-holds.holds-high.0 k.ranges-fields_of-holds.holds-low.0 k.two_sum-holds.ensures.sum in
+    ((S.high.0, lin m (reify atom) unfold follows in tt), (H.high.0, lin n (reify atom) unfold follows in tt))
+
+-- What is allowed is small beside the whole, and the lost part beside what is allowed.
+four_is : val (bits 4616189618054758400) ≡ nat 4
+four_is = unfold val computes in refl
+
+share_is : val (bits 4372713763200040960) ≡ (31 // 16) * part 53
+share_is = at ∙ lin tt (reify atom) unfold follows in tt
+  where
+    at : val (bits 4372713763200040960) ≡ 31 // (2 ^ 57)
+    at = unfold val computes in refl
+
+least_is : part 964 ≤ val (bits 268231017195544690)
+least_is = unfold val computes in tt
+
+none_is : val (bits 0) ≡ 𝟘
+none_is = unfold val computes in refl
+
+-- The whole w is 0 or far above the least float.
+abbrev Clear : ℚ → Type 0
+Clear w = (part 964 ≤ w) ⊎ (w ≡ 𝟘)
+
+-- A constant times w, rounded.
+share_of : (c w m : ℚ) → 𝟘 ≤ c → part 53 ≤ c → Clear w → m ≡ fl binary64 (c * w) → abs (m - c * w) ≤ part 52 * (c * w)
+share_of c w m c0 some clear is = elim clear [
+    | inl far ↦
+        let cw : part 1018 ≤ c * w = lin (some ✕ far & some & far) (reify atom) unfold follows in tt in
+        lin (subst (λ z. abs (z - c * w) ≤ u * abs (c * w) + eta) (sym is) (off (c * w)) & plain (c * w) (lin cw (reify atom) unfold follows in tt) & cw) (reify atom) unfold follows in tt
+    | inr none ↦
+        let z : c * w ≡ 𝟘 = lin (multiple c none) (reify atom) unfold follows in tt in
+        let near = subst (λ y. abs (y - c * w) ≤ u * abs (c * w)) (sym is) (off_units (c * w) (0, 0, lin z (reify atom) unfold follows in tt)) in
+        lin (near & ap abs z & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘) & z) (reify atom) unfold follows in tt
+  ]
+
+-- What is lost is small beside the whole: K are the words, T is the time and o what the test measures.
+enough : (K T w o : ℚ) → 𝟘 ≤ K → 𝟘 ≤ w → abs (K - T) ≤ abs o + part 50 * abs (K - T) + part 98 * (K + abs T) → abs o ≤ (31 // 16) * part 53 * (nat 1 + part 50) * w
+    → (T ≤ nat 5 * w) ⊎ (K ≤ part 100 * w) → abs (K - T) ≤ (249 // 256) * part 52 * w
+enough K T w o K0 w0 lost_ test room =
+    let (d1, d2, d0) = sizes (K - T) in
+    let T_most : abs T ≤ abs (K - T) + nat 5 * w = elim room [
+        | inl short ↦ both _ _ (lin (short & d0) (reify atom) unfold follows in tt) (lin (d1 & K0 & w0) (reify atom) unfold follows in tt)
+        | inr small ↦ both _ _ (lin (small & d2 & w0) (reify atom) unfold follows in tt) (lin (d1 & K0 & w0) (reify atom) unfold follows in tt)
+      ] in
+    let K_most : K ≤ nat 2 * abs (K - T) + nat 5 * w = lin (d1 & (sizes T).0 & T_most) (reify atom) unfold follows in tt in
+    lin (lost_ & test & T_most & K_most & w0 & d0) (reify atom) unfold follows in tt
+
+nonneg : (x : ℚ) → (𝟘 ≤ x) ⊎ (x ≤ 𝟘)
+nonneg x = elim (≤_dec 𝟘 x) [ | inl up ↦ inl up | inr down ↦ inr (lin down (reify atom) unfold follows in tt) ]
+
+-- The time is at most five times the whole, by its first float.
+short_time : (T t w m : ℚ) → 𝟘 ≤ w → abs (t - T) ≤ u * abs T → t ≤ m → abs (m - nat 4 * w) ≤ part 52 * (nat 4 * w) → T ≤ nat 5 * w
+short_time T t w m w0 near test most = elim (nonneg T) [
+    | inr low ↦ lin (low & w0) (reify atom) unfold follows in tt
+    | inl up ↦ lin (near & (sizes (t - T)).1 & plain T up & test & most & (sizes (m - nat 4 * w)).0 & w0) (reify atom) unfold follows in tt
+  ]
+
+-- A sum of small numbers is finite, and small.
+small_sum : (r x y : Float) (n : ℚ) → Good x → Good y → T (F.fits binary64 r) → Sum r x y → abs (val x) + abs (val y) ≤ n → n ≤ power 300
+    → Good r × (abs (val r - (val x + val y)) ≤ u * abs (val x + val y)) × (abs (val r) ≤ nat 2 * n)
+small_sum r x y n X Y rf is most n_most =
+    let t = triangle (val x) (val y) in
+    let R = (added x y X Y r is (lin (t & most & n_most) (reify atom) unfold follows in tt)).0 in
+    let near = sum_even x y X Y r R.0 is in
+    let alone : (val r - (val x + val y)) + (val x + val y) ≡ val r = ring (reify atom) unfold alike in tt in
+    let n0 : 𝟘 ≤ n = lin (most & (sizes (val x)).2 & (sizes (val y)).2) (reify atom) unfold follows in tt in
+    (R, near, lin (triangle (val r - (val x + val y)) (val x + val y) & ap abs alone & near & t & most & n0) (reify atom) unfold follows in tt)
+
+low_most : (x y h l : Float) (n : ℚ) → Parts (val x) (val y) h l → abs (val x) + abs (val y) ≤ n → abs (val l) ≤ n
+low_most x y h l n sum most =
+    let t = triangle (val x) (val y) in
+    let near = sum.near in
+    let turn : abs (val l) ≡ abs (val h - (val x + val y)) =
+      let e : val l ≡ neg (val h - (val x + val y)) = lin sum.whole (reify atom) unfold follows in tt in
+      ap abs e ∙ O.abs-neg ℚ_algebra (val h - (val x + val y)) in
+    lin (turn & near & t & most & (sizes (val x)).2 & (sizes (val y)).2) (reify atom) unfold follows in tt
+
+pub one_check-lasts-returns-clause-lasts {𝓁} : one_check-lasts-returns-clause-lasts-goal {𝓁}
+one_check-lasts-returns-clause-lasts k normal under forward passed =
+    let r = k.args.q.now in
+    let B = k.requires in
+    let g = k.ranges in
+    let w = val k.args.whole in
+    let N1 = one r B g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
+    let N2 = two r B g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
+    let (m1, m2) = twice_most r B g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
+    let P = parts_of k.add.result k.add-2.result k.two_sum-peaks.result _ _ N1.0 N2.0 k.fields_of-peaks.is k.ranges-fields_of-peaks.peaks-high.0 k.ranges-fields_of-peaks.peaks-low.0
+      k.two_sum-peaks.ensures.sum in
+    let P_most = large _ _ _ _ (power 202) P (lin (m1 & m2) (reify atom) unfold follows in tt) in
+    let P_low = low_most _ _ _ _ (power 202) P (lin (m1 & m2) (reify atom) unfold follows in tt) in
+    let H = parts_of r.h r.k k.two_sum-holds.result _ _ (B.2.0, g.q-h.0) (B.3.0, g.q-k.0) k.fields_of-holds.is k.ranges-fields_of-holds.holds-high.0 k.ranges-fields_of-holds.holds-low.0
+      k.two_sum-holds.ensures.sum in
+    let H_most = large r.h r.k _ _ (power 201) H (lin (B.2.1 & B.3.1) (reify atom) unfold follows in tt) in
+    let H_low = low_most r.h r.k _ _ (power 201) H (lin (B.2.1 & B.3.1) (reify atom) unfold follows in tt) in
+    let S = parts_of k.fields_of-peaks.high r.c k.two_sum-some.result _ _ P.high (B.4.0, g.q-c.0) k.fields_of-some.is k.ranges-fields_of-some.some-high.0 k.ranges-fields_of-some.some-low.0
+      k.two_sum-some.ensures.sum in
+    let S_most = large _ _ _ _ (power 204) S (lin (P_most & B.4.1) (reify atom) unfold follows in tt) in
+    let S_low = low_most _ _ _ _ (power 204) S (lin (P_most & B.4.1) (reify atom) unfold follows in tt) in
+    let A = parts_of k.fields_of-some.high k.fields_of-holds.high k.two_sum-all.result _ _ S.high H.high k.fields_of-all.is k.ranges-fields_of-all.all-high.0 k.ranges-fields_of-all.all-low.0
+      k.two_sum-all.ensures.sum in
+    let A_low = low_most _ _ _ _ (power 206) A (lin (S_most & H_most) (reify atom) unfold follows in tt) in
+    let (T0, T1, t_near) = pair_parts k.args.time _ _ normal k.fields_of-time.is k.ranges-fields_of-time.time-high.0 k.ranges-fields_of-time.time-low.0 in
+    let (sized, test) = and_true _ _ passed in
+    let (clear_test, time_test) = and_true _ _ (sym k.sized.is ∙ sized) in
+    let W = whole_by k.args.whole under clear_test in
+    let W' : Good k.args.whole = (W, g.whole.0) in
+    let clear : Clear w = clear_by k.args.whole W clear_test in
+    let w0 : 𝟘 ≤ w = elim clear [ | inl far ↦ lin far (reify atom) unfold follows in tt | inr none ↦ lin none (reify atom) unfold follows in tt ] in
+    let w_most = finite_most k.args.whole W' in
+    let share_good : Good (bits 4372713763200040960) = (tt, of_bits-fits binary64 4372713763200040960) in
+    let four_good : Good (bits 4616189618054758400) = (tt, of_bits-fits binary64 4616189618054758400) in
+    let M2 = (multiplied (bits 4372713763200040960) k.args.whole share_good W' k.mul-2.result k.mul-2.ensures.value
+      (both _ _ (lin (multiple w share_is & w_most & w0) (reify atom) unfold follows in tt) (lin (multiple w share_is & w0) (reify atom) unfold follows in tt))).0 in
+    let m2_is = product_is (bits 4372713763200040960) k.args.whole k.mul-2.result share_good W' k.mul-2.ensures.value M2.0 in
+    let m2_near = share_of _ w _ (lin share_is (reify atom) unfold follows in tt) (lin share_is (reify atom) unfold follows in tt) clear m2_is in
+    let test' : F.le (F.with_sign false k.add-off.result) k.mul-2.result ≡ true = subst (λ z. F.le z k.mul-2.result ≡ true) k.abs.ensures.value test in
+    let O_fin = finite_below k.add-off.result k.mul-2.result test' M2.0 in
+    let (D_fin, G_fin) = finite_sum k.sub.result k.sub-2.result k.add-off.result k.add-off.ensures.value O_fin in
+    let d_near = difference_even k.fields_of-all.high k.fields_of-time.high A.high T0 k.sub.result D_fin k.sub.ensures.value in
+    let (A3, a3_near, a3_most) = small_sum k.add-3.result _ _ (power 207) A.low S.low k.add-3.range.0 k.add-3.ensures.value (lin (A_low & S_low) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let (A4, a4_near, a4_most) = small_sum k.add-4.result _ _ (power 209) A3 P.low k.add-4.range.0 k.add-4.ensures.value (lin (a3_most & P_low) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let (A5, a5_near, a5_most) = small_sum k.add-5.result _ _ (power 211) A4 H.low k.add-5.range.0 k.add-5.ensures.value (lin (a4_most & H_low) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let g_near = difference_even k.add-5.result k.fields_of-time.low A5 T1 k.sub-2.result G_fin k.sub-2.ensures.value in
+    let o_near = sum_even k.sub.result k.sub-2.result (D_fin, k.sub.range.0) (G_fin, k.sub-2.range.0) k.add-off.result O_fin k.add-off.ensures.value in
+    let (f1, fh, fk, fc) = forward in
+    let K = val k.add.result + val k.add-2.result + (val r.h + val r.k) + val r.c in
+    let P0 : 𝟘 ≤ val k.add.result + val k.add-2.result = lin (N1.1 & N2.1 & f1) (reify atom) unfold follows in tt in
+    let J0 : 𝟘 ≤ val r.h + val r.k = lin (fh & fk) (reify atom) unfold follows in tt in
+    let K0 : 𝟘 ≤ K = lin (P0 & J0 & fc) (reify atom) unfold follows in tt in
+    let lost_ = lost _ _ (val r.c) (exact k.args.time) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ P0 J0 fc P.whole P.near H.whole H.near S.whole S.near A.whole A.near
+      (sym (ap exact k.fields_of-time.is)) t_near d_near a3_near a4_near a5_near g_near o_near in
+    let (Ab, ab_val) = abs_val k.add-off.result O_fin in
+    let o_most : abs (val k.add-off.result) ≤ (31 // 16) * part 53 * (nat 1 + part 50) * w =
+      lin (at_least {a = F.with_sign false k.add-off.result} Ab M2.0 test' & ab_val & (sizes (val k.mul-2.result - val (bits 4372713763200040960) * w)).0 & m2_near & multiple w share_is & w0)
+        (reify atom) unfold follows in tt in
+    let room : (exact k.args.time ≤ nat 5 * w) ⊎ (K ≤ part 100 * w) = elim (≤_dec w (power 900)) [
+        | inl low ↦
+            let M1 = (multiplied (bits 4616189618054758400) k.args.whole four_good W' k.mul.result k.mul.ensures.value
+              (both _ _ (lin (multiple w four_is & low & w0) (reify atom) unfold follows in tt) (lin (multiple w four_is & w0) (reify atom) unfold follows in tt))).0 in
+            let m1_near = share_of _ w _ (lin four_is (reify atom) unfold follows in tt) (lin four_is (reify atom) unfold follows in tt) clear
+              (product_is (bits 4616189618054758400) k.args.whole k.mul.result four_good W' k.mul.ensures.value M1.0) in
+            inl (short_time _ _ w _ w0 t_near (at_least T0.0 M1.0 time_test) (subst (λ z. abs (val k.mul.result - z * w) ≤ part 52 * (z * w)) four_is m1_near))
+        | inr high ↦
+            inr (lin (high & (sizes (val k.add.result)).0 & (sizes (val k.add-2.result)).0 & m1 & m2 & (sizes (val r.h)).0 & (sizes (val r.k)).0 & (sizes (val r.c)).0 & B.2.1 & B.3.1 & B.4.1)
+              (reify atom) unfold follows in tt)
+      ] in
+    let whole : full r - exact k.args.time ≡ K - exact k.args.time = lin (N1.1 & N2.1) (reify atom) unfold follows in tt in
+    (W, w0, lin (same (full r - exact k.args.time) & ap abs whole & enough K (exact k.args.time) w _ K0 w0 lost_ o_most room) (reify atom) unfold follows in tt)
+  where
+    whole_by : (x : Float) → Under x → F.le (bits 268231017195544690) x || F.eq x (bits 0) ≡ true → IsFinite x
+    whole_by (fin _ _ _) _ _ = tt
+    whole_by (inf false) (fin _ _ _, _, less) _ = absurd (false≢true less)
+    whole_by (inf false) (inf _, never, _) _ = absurd never
+    whole_by (inf false) (nan _ _ _, never, _) _ = absurd never
+    whole_by (inf true) _ it = absurd (false≢true it)
+    whole_by (nan _ _ _) _ it = absurd (false≢true it)
+
+    clear_by : (x : Float) → IsFinite x → F.le (bits 268231017195544690) x || F.eq x (bits 0) ≡ true → Clear (val x)
+    clear_by x X it = elim (or_true _ _ it) [
+        | inl far ↦ inl (lin (at_least {a = bits 268231017195544690} tt X far & least_is) (reify atom) unfold follows in tt)
+        | inr none ↦ inr ((eq_iff x (bits 0) X tt).0 (subst T (sym none) tt) ∙ none_is)
+      ]
+      where
+        or_true : (x y : Bool) → x || y ≡ true → (x ≡ true) ⊎ (y ≡ true)
+        or_true true _ _ = inl refl
+        or_true false _ is = inr is

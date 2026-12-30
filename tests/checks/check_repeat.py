@@ -5,7 +5,8 @@
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Each job is one sequence of C calls from
 fixed inputs: a plan with its duration and samples, plans of several joints, a stop, a run of the controller
 with a change of target and a protective stop, and calls with arbitrary bit patterns. Among the plans are small
-moves under limits near 1e9 and changes down to 5e-324, and infinite and zero limits. A job returns every byte
+moves under limits near 1e9 and changes down to 5e-324, infinite and zero limits, limits that differ by direction,
+and groups with and without a jerk limit together, with a wished duration and in whole cycles. A job returns every byte
 that the library wrote, and every result code. The jobs run once on one thread, and then on several threads at
 the same time, each thread in its own order. Any byte that differs is a failure. So is a run in which no two
 jobs were under way at the same time, since it tested no threads, and a kind of job in which no job had every
@@ -287,6 +288,46 @@ def jobs(library):
             out.append((f"loop {i}", joint_loop_job(library, joints, 2.0 ** -7, (0.25, 0.0, 0.0))))
     for i in range(40):
         out.append((f"words {i}", words_job(library, [rng.getrandbits(64) for _ in range(25)])))
+    return out + ordinary(library)
+
+
+def drawn(rng, jerk, sided, start):
+    """The state, the target and the limits of one joint. `start` is "rest", "moving", or "outside" for one past its speed limit."""
+    v, a, j = rng.uniform(0.5, 3), rng.uniform(1, 10), rng.uniform(5, 100) if jerk else math.inf
+    speed = {"rest": 0.0, "moving": rng.uniform(0.1, 0.8), "outside": rng.uniform(1.05, 1.6)}[start] * v * rng.choice((-1, 1))
+    lower = (-rng.uniform(0.4, 1) * v, -rng.uniform(0.4, 1) * a) if sided else (None, None)
+    if sided:
+        speed *= 0.4
+    turn = rng.uniform(-0.3, 0.3) * a if jerk and start == "moving" and not sided else 0.0
+    return dict(current=(rng.uniform(-2, 2), speed, turn), target=(rng.uniform(-9, 9), 0.0, 0.0), v_max=v, a_max=a, j_max=j,
+                v_min=lower[0], a_min=lower[1])
+
+
+def ordinary(library):
+    """Requests in units of a machine: stops, one joint whose limits differ by direction, and groups, each with its own settings and loop."""
+    rng = random.Random(342)
+    out = []
+    for jerk, sided, start in itertools.product((True, False), (False, True), ("rest", "moving", "outside")):
+        if sided and (start == "outside" or not jerk):  # both are refused (chapter 2 of spec/motion.md)
+            continue
+        tag = f"{'jerk' if jerk else 'no jerk'} {'sided' if sided else 'even'} {start}"
+        for i in range(6):
+            c = drawn(rng, jerk, sided, start)
+            limits = tuple(x or 0.0 for x in (c["v_max"], c["a_max"], c["j_max"], c["v_min"], c["a_min"]))
+            out.append((f"halt {tag} {i}", stop_job(library, c["current"], limits)))
+            if sided:
+                out.append((f"sided {tag} {i}", plan_job(library, dict(c, control=("position", "velocity")[i % 2]))))
+                if i < 2:
+                    out.append((f"sided loop {tag} {i}", controller_job(library, dict(c, control="position"), 2.0 ** -6, (0.5, 0.0, 0.0), limits)))
+    # The joints of a group: which have a jerk limit, which have limits that differ by direction, and how the first one starts.
+    kinds = {"jerk": (lambda n: True, lambda n: False), "no jerk": (lambda n: False, lambda n: False),
+             "both": (lambda n: n % 2 == 0, lambda n: False), "sided": (lambda n: n % 2 == 0 or n == 1, lambda n: n == 1)}
+    for (kind, (jerk, sided)), count, start in itertools.product(kinds.items(), (2, 7), ("rest", "moving", "outside")):
+        for i, settings in enumerate(((0.0, 0.0), (20.0, 0.0), (0.0, 2.0 ** -7), (20.0, 2.0 ** -7))):
+            joints = [motion.Joint(**drawn(rng, jerk(n), sided(n), "moving" if start == "outside" and n else start)) for n in range(count)]
+            out.append((f"group {kind} {count} {start} {i}", joints_job(library, joints, *settings)))
+            if i == 0:
+                out.append((f"group loop {kind} {count} {start}", joint_loop_job(library, joints, 2.0 ** -7, (0.25, 0.0, 0.0))))
     return out
 
 
@@ -424,13 +465,13 @@ def one_answer(library, made, rng):
         record.call(library.motion_controller_init(ctypes.byref(memory), 2.0 ** -7))
         for k in range(12):
             if k == 9:
-                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.motion)
+                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.place[0].now.motion)
             out, timing, asked = room(online._Output), online._Timing(least, whole), junk(rng, now)
-            if rng and memory.mode == online._STOPPING:  # then nothing is read
+            if rng and memory.head.mode == online._STOPPING:  # then nothing is read
                 ctypes.memmove(ctypes.byref(asked), rng.randbytes(ctypes.sizeof(asked)), ctypes.sizeof(asked))
                 timing = online._Timing(math.nan, rng.getrandbits(64))
             code = library.motion_controller_update_timed(ctypes.byref(memory), ctypes.byref(asked), ctypes.byref(timing), ctypes.byref(out))
-            if record.call(code, out, memory.motion) == 0 and memory.mode != online._STOPPING:
+            if record.call(code, out, memory.place[0].now.motion) == 0 and memory.head.mode != online._STOPPING:
                 now.current = out.state
     return *record.done(), planned, not any(record.codes[loops:])
 
@@ -552,7 +593,7 @@ def answered(first):
 def one_sided(counts):
     """A kind of job in which no job had every call succeed, or none had a refusal where refusals are its point."""
     failures = []
-    for kind in ("plan", "open", "small", "axes", "joints", "loop", "controller", "stop"):
+    for kind in ("plan", "open", "small", "axes", "joints", "loop", "controller", "stop", "halt", "sided", "group"):
         if counts.get(kind, (0, 0))[0] == 0:
             failures.append(f"in no job of the kind '{kind}' did every call succeed")
     for kind in ("refusal", "words", "open", "axes", "joints"):

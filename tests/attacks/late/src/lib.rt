@@ -1,43 +1,43 @@
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 
-// Planners that raise the limits where a start misses one by its rounding, and do it wrongly: without need, further than the least raise,
-// beyond the cap, not where it saves a detour, for a start acceleration that is not read, and never, where a group could be faster. The library's rule is in
-// spec/motion.md, "a start next to a jump".
+// Planners that raise the limits next to a jump, and do it wrongly: by another number than 1024, from rest, where too little is saved, and for a
+// start acceleration that is not read. The library's rule is in spec/motion.md, "a start next to a jump".
 
+pub mod hasty;
 pub mod wrong;
 
 #[cfg(test)]
 mod tests {
-    use super::wrong::{above, group_above, group_heeds, group_keeps, group_largest, group_needless, hasty, heeds, largest, marked, needless};
+    use super::hasty::{group_hasty, hasty};
+    use super::wrong::{above, group_above, group_heeds, group_needless, group_vain, heeds, needless, vain};
+    use fast::{group_all, group_check, one, one_check, pace};
+    use fast::plain::Joint;
     use group_motion::group::{Pace, Plan};
     use group_motion::line::{Error as Refusal, Fault, Member};
-    use group_motion::raise::{arrange, lifted_all, solves};
     use group_motion::line;
+    use pairs::exact::Pair;
     use motion::input::{Control, Error, Input, Limits, State};
-    use motion::plan::{near, plan, relaxed, settled};
-    use motion::plan::solves as solves_alone;
-    use motion::raise::{contained, goes, lifted, roomy, starts};
-    use motion::sample::{Trajectory, duration, length, sample};
-    use motion::sides::sided;
-    use position_jerk_general::check::{Error as Unsolved, fastest_between};
-    use ramps::input::{limit, within};
-    use ramps::nat::{at_most, constant, decode, times};
+    use motion::plan::plan;
+    use motion::sample::{Trajectory, duration};
 
-    fn state(p: u64, v: u64, a: u64) -> State {
-        State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }
+    const NOW: Pair = Pair { high: 0.0, low: 0.0 };
+    const WAITS: [Pair; 2] = [NOW, NOW];
+
+    fn arrange(members: &[Member], pace: Pace) -> Result<Plan, Fault> {
+        line::arrange(members, &WAITS[..members.len()], pace)
     }
 
-    const JERK: u64 = 0x4013e246c4765243;
+    // 1.0
+    const JERK: u64 = 0x3ff0000000000000;
 
-    // A state sampled on the way of a motion for this target, 0.42 s before its end. Under the limits as given the target takes
-    // 1.45 s from there, and 3 units in the last place save the detour.
+    // From 1 m/s to 2 m/s under a jerk limit of 1 m/s³: 3 m take 2 s, and 1.3e-12 m less take 5.6 s under the limits as given.
     fn late() -> Input {
         Input {
             control: Control::Position,
-            current: state(0xbff70408b58a3889, 0xbfee3c8563736623, 0x4000abaa320fb800),
-            target: state(0xbffb667a022d5eb5, 0xbfe04287b3e2384a, 0),
-            limits: Limits { v_max: f64::from_bits(0x4010ef0d5f71941c), a_max: f64::from_bits(0x40217b04433d229b), j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 },
+            current: State { p: 0.0, v: 1.0, a: 0.0 },
+            target: State { p: f64::from_bits(0x4007fffffffff448), v: 2.0, a: 0.0 },
+            limits: Limits { v_max: 5.0, a_max: 5.0, j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 },
         }
     }
 
@@ -49,266 +49,45 @@ mod tests {
     }
 
     #[test]
-    fn the_least_raise() {
-        assert!(marked(&late()));
+    fn a_raise_that_saves_a_detour() {
         let (j, t) = of(plan(&late()));
-        assert_eq!(j, JERK + 3);
-        assert!(0.419 < t && t < 0.4193);
-    }
-
-    #[test]
-    fn further_than_the_least() {
-        let (j, t) = of(largest(&late()));
         assert_eq!(j, JERK + 1024);
-        assert!(0.419 < t && t < 0.4193);
+        assert!(1.999 < t && t < 2.001);
+    }
+
+    // In motion at both ends, and with no detour to save.
+    fn direct() -> Input {
+        let limits = Limits { v_max: 2.0, a_max: 4.0, j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 };
+        Input { control: Control::Position, current: State { p: 0.0, v: 0.5, a: 0.5 }, target: State { p: 1.0, v: 0.25, a: 0.0 }, limits }
     }
 
     #[test]
-    fn a_detour_that_is_kept() {
-        let (j, t) = of(hasty(&late()));
-        assert_eq!(j, JERK);
-        assert!(1.44 < t && t < 1.46);
+    fn where_nothing_is_saved() {
+        assert_eq!(of(plan(&direct())).0, JERK);
+        assert_eq!(of(vain(&direct())).0, JERK + 1024);
+        let members = [Member { input: direct(), line: false }];
+        assert_eq!(first(&arrange(&members, Pace::Fastest)).0, JERK);
+        assert_eq!(first(&group_vain(&members, &WAITS[..members.len()], Pace::Fastest)).0, JERK + 1024);
     }
 
-    // A state 0.35 s before the end of the same motion. The detour takes 1.46 s, so the raised motion arrives in a quarter of that, and `hasty`
-    // sees it as `plan` does.
+    // The planner's own word on it, for the same request: nothing was saved, though `hasty` says so.
     #[test]
-    fn a_detour_of_four_times_the_time() {
-        let mut later = late();
-        later.current = state(0xbff802b3f0641087, 0xbfe9e660f1b2d5d1, 0x3ffbb0975de76bba);
-        for answer in [plan(&later), hasty(&later)] {
-            let (j, t) = of(answer);
-            assert_eq!(j, JERK + 3);
-            assert!(0.348 < t && t < 0.3483);
-        }
-    }
-
-    // `plan` for a start and a target in motion, in position control with a jerk limit, where every raise that is tried is solved and none is
-    // given up by a test.
-    fn solved(input: &Input) -> Result<Trajectory, Error> {
-        let (p0, v0, a0) = (input.current.p.to_bits(), input.current.v.to_bits(), input.current.a.to_bits());
-        let (pf, vf, af) = (input.target.p.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
-        let (v, a, j) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
-        if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) || !near(v0, v) {
-            return Err(Error::InvalidInput);
-        }
-        let speed = settled(v0, a0, v, j, relaxed(v0, v));
-        match fastest_between(p0, pf, v0, a0, vf, af, speed, relaxed(a0, a), j) {
-            Ok((down, q)) => {
-                let flip = if down { 1 } else { 0 };
-                Ok(Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4 })
-            }
-            Err(Unsolved::InvalidInput) => Err(Error::InvalidInput),
-            Err(Unsolved::TrajectoryDuration) => Err(Error::TrajectoryDuration),
-        }
-    }
-
-    fn tried(k: u64, input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory> {
-        if k > 1024 {
-            return None;
-        }
-        let wider = lifted(k, input);
-        if !contained(&wider) {
-            return None;
-        }
-        let Ok(quick) = solved(&wider) else { return None; };
-        match slow {
-            Ok(held) => {
-                let less = times(&constant(1025, 0), &times(&length(&quick), &decode(held.j)));
-                let more = times(&constant(1024, 0), &times(&length(held), &decode(quick.j)));
-                if at_most(&less, &more) { Some(quick) } else { None }
-            }
-            Err(Error::TrajectoryDuration) => Some(quick),
-            Err(_) => None,
-        }
-    }
-
-    fn untested(input: &Input) -> Result<Trajectory, Error> {
-        let slow = solved(input);
-        if !starts(input) || !goes(input) || !roomy(input) {
-            return slow;
-        }
-        let mut best = match tried(1024, input, &slow) {
-            Some(quick) => quick,
-            None => return slow,
-        };
-        let mut low: u64 = 0;
-        for width in [512, 256, 128, 64, 32, 16, 8, 4, 2, 1] {
-            let k = low.wrapping_add(width);
-            match tried(k, input, &slow) {
-                Some(quick) => best = quick,
-                None => low = k,
-            }
-        }
-        Ok(best)
-    }
-
-    fn words(tr: &Trajectory) -> [u64; 15] {
-        [tr.row as u64, tr.flip as u64, tr.p0, tr.v0, tr.a0, tr.pf, tr.vf, tr.af, tr.j, tr.lim, tr.w0, tr.w1, tr.w2, tr.w3, tr.w4]
-    }
-
-    fn reason(error: &Error) -> u64 {
-        match error {
-            Error::InvalidInput => 1,
-            Error::TrajectoryDuration => 2,
-            Error::NoMotion => 3,
-            Error::Unbounded => 4,
-            Error::LimitRange => 5,
-        }
-    }
-
-    // Whether the limits were raised, for an input that `plan` has to answer with the words of `untested`, or refuse for the same reason.
-    fn same(input: &Input) -> bool {
-        // What `solved` is for.
-        let limits = &input.limits;
-        assert!(matches!(input.control, Control::Position) && goes(input) && !sided(input));
-        assert!(limit(limits.v_max.to_bits()) && limit(limits.a_max.to_bits()) && limit(limits.j_max.to_bits()));
-        match (plan(input), untested(input)) {
-            (Ok(x), Ok(y)) => {
-                assert_eq!(words(&x), words(&y));
-                x.j != input.limits.j_max.to_bits()
-            }
-            (Err(x), Err(y)) => {
-                assert_eq!(reason(&x), reason(&y));
-                false
-            }
-            _ => {
-                assert!(false);
-                false
-            }
-        }
-    }
-
-    // The next number of a fixed sequence, from 0 to 1.
-    fn next(seed: &mut u64) -> f64 {
-        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        (*seed >> 12) as f64 / 4503599627370496.0
-    }
-
-    // The number n places after x, for the difference n - 4.
-    fn beside(x: f64, n: u64) -> f64 {
-        f64::from_bits(x.to_bits().wrapping_add(n).wrapping_sub(4))
-    }
-
-    #[test]
-    fn no_other_answer_next_to_a_jump() {
-        let limits = |v_max, a_max, j_max| Limits { v_max, a_max, j_max, v_min: 0.0, a_min: 0.0 };
-        let known = [
-            (State { p: 4000.0, v: 1.0, a: 0.0 }, State { p: 4000.875, v: 0.75, a: 0.0 }, limits(512.0, 1.0, 1.0)),
-            (State { p: 1048576.0, v: -10.75, a: 1.5 }, State { p: 1048483.75, v: -13.0, a: 0.0 }, limits(512.0, 1.5, 0.5)),
-            (late().current, late().target, late().limits),
-        ];
-        for (current, target, limits) in known {
-            for n in 0..9 {
-                let mut input = Input { control: Control::Position, current, target, limits };
-                input.target.p = beside(target.p, n);
-                same(&input);
-                input.target.p = target.p;
-                input.current.v = beside(current.v, n);
-                same(&input);
-            }
-        }
-    }
-
-    fn uniform(d: f64, v0: f64, vf: f64, limits: (f64, f64, f64)) -> Input {
-        plain(Control::Position, (0.0, v0), (d, vf), limits).input
-    }
-
-    // Not even the largest raise gets there within 7000 s, and a target beyond a limit is invalid, also where the start is as far beyond it and is
-    // tolerated.
-    #[test]
-    fn no_other_reason_for_a_refusal() {
-        let far = uniform(8000.0, 1.0, 1.0, (1.0, 1.0, 1.0));
-        same(&far);
-        assert!(matches!(plan(&far), Err(Error::TrajectoryDuration)));
-        let fast = uniform(1.0, 0.5, 2.0, (1.0, 1.0, 1.0));
-        same(&fast);
-        assert!(matches!(plan(&fast), Err(Error::InvalidInput)));
-        let past = f64::from_bits(0x3ff0000000000001);
-        let coasting = uniform(past, past, past, (1.0, 1.0, 1.0));
-        same(&coasting);
-        assert!(matches!(plan(&coasting), Err(Error::InvalidInput)));
-        let mut pushing = uniform(0.5 * past, 0.0, past, (10.0, 1.0, 1.0));
-        pushing.current.a = past;
-        pushing.target.a = past;
-        same(&pushing);
-        assert!(matches!(plan(&pushing), Err(Error::InvalidInput)));
-    }
-
-    // At 2^-32 more than 7000 s at full speed only a raised limit gets there in time. Above 999999999 there is no raise, though one would get there too.
-    #[test]
-    fn a_raise_where_there_was_no_motion() {
-        let far = uniform(7000.0 + 1.0 / 4294967296.0, 1.0, 1.0, (1.0, 1.0, 1.0));
-        assert!(same(&far));
-        assert!(matches!(solved(&far), Err(Error::TrajectoryDuration)));
-        let quick = uniform(6999999996500.25, 999999999.5, 999999999.5, (999999999.5, 1.0, 1.0));
-        assert!(!same(&quick));
-        assert!(matches!(plan(&quick), Err(Error::TrajectoryDuration)));
-        assert!(matches!(solved(&lifted(1024, &quick)), Ok(_)));
-    }
-
-    // The words are the same with and without the test before the second solve, so what it saves is read from the number of solves.
-    #[test]
-    fn no_second_solve_for_a_joint_that_cannot_be_early() {
-        for (d, v0, vf) in [(1.0, 0.5, 0.25), (0.5, -0.5, 0.5), (-3.0, 1.0, -1.0)] {
-            let input = uniform(d, v0, vf, (2.0, 4.0, 40.0));
-            assert!(!same(&input));
-            assert_eq!(solves_alone(&input).1, 1);
-        }
-    }
-
-    // Of the ten raises after the largest, that by 2 is not solved, since the test tells that nothing arrives early enough. A group has no such test and
-    // solves it too, in `a_second_plan_where_it_counts`.
-    #[test]
-    fn a_second_solve_where_it_counts() {
-        let (answer, count) = solves_alone(&late());
-        assert_eq!(of(answer).0, JERK + 3);
-        assert_eq!(count, 11);
-    }
-
-    // The target is where one to three ramps of the acceleration at full jerk end, near 0 or far from it, up to 4 numbers off. Then the same from
-    // states on the way there.
-    #[test]
-    fn no_other_answer_at_ends_of_ramps() {
-        let mut seed = 1;
-        let mut raised: u64 = 0;
-        for case in 0..400 {
-            let a = 1.0 + 9.0 * next(&mut seed);
-            let j = 1.0 + 30.0 * next(&mut seed);
-            let v = if case % 2 == 0 { 1000.0 } else { 60.0 };
-            let start = State { p: 0.0, v: 4.0 * next(&mut seed) - 2.0, a: a * (next(&mut seed) - 0.5) };
-            let mut end = start;
-            let mut jerk = if next(&mut seed) < 0.5 { j } else { -j };
-            for _ in 0..1 + case % 3 {
-                let t = 0.25 * a / j * next(&mut seed);
-                end.p = end.p + t * (end.v + t * (end.a / 2.0 + t * jerk / 6.0));
-                end.v = end.v + t * (end.a + t * jerk / 2.0);
-                end.a = end.a + t * jerk;
-                jerk = -jerk;
-            }
-            let far = if case % 4 < 2 { 0.0 } else { 100000.0 * next(&mut seed) };
-            let mut input = Input {
-                control: Control::Position,
-                current: State { p: far, v: start.v, a: start.a },
-                target: State { p: beside(far + end.p, case % 9), v: end.v, a: end.a },
-                limits: Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 },
-            };
-            if same(&input) {
-                raised = raised.wrapping_add(1);
-            }
-            if let Ok(tr) = plan(&input) {
-                let time = duration(&tr).unwrap_or(0.0);
-                for share in [0.25, 0.5, 0.75] {
-                    if let Ok(state) = sample(&tr, share * time) {
-                        input.current = state;
-                        if same(&input) {
-                            raised = raised.wrapping_add(1);
-                        }
-                    }
-                }
-            }
-        }
-        assert!(raised >= 100);
+    fn a_saving_that_is_none() {
+        let start = one_check::State { p: 0.0, v: 0.5, a: 0.5 };
+        let target = one_check::State { p: 1.0, v: 0.25, a: 0.0 };
+        let limits = one_check::Limits { v_max: 2.0, a_max: 4.0, j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 };
+        let mut tries = 9;
+        let own = one::plan_raised(&start, &target, &limits, &mut tries).ok();
+        assert!(tries < 2);
+        let (p, said) = hasty(&start, &target, &limits).unwrap();
+        assert_eq!((p.jerk.to_bits(), said), (JERK + 1024, 2));
+        assert!(own.is_some_and(|q| q.time - p.time < q.time / 1024.0));
+        let joints = [Joint { mode: 0, control: 0, current: start, target, limits }];
+        let (mut out, mut cycles) = ([group_check::NO_MOVE; 1], 0.0);
+        assert_eq!(group_all::plan_paced(&joints, &pace::SOON, &mut out, &mut cycles, &mut tries), 0);
+        assert!(tries < 2);
+        assert_eq!(group_hasty(&joints, &pace::SOON, &mut out, &mut cycles, &mut tries), 0);
+        assert_eq!(tries, 2);
     }
 
     #[test]
@@ -322,9 +101,9 @@ mod tests {
         rest.current.v = 0.0;
         rest.current.a = 0.0;
         rest.target.a = 0.5;
-        assert!(marked(&rest));
         assert_eq!(of(plan(&rest)).0, JERK);
         assert_eq!(of(needless(&rest)).0, JERK + 1);
+        assert_eq!(of(vain(&rest)).0, JERK + 1024);
     }
 
     // Up to 999999999 a speed limit keeps the rule. Beyond that a raised motion could have speeds that `plan` refuses, so there is no raise.
@@ -334,19 +113,19 @@ mod tests {
         for v in [999999998.0, 999999999.0] {
             wide.limits.v_max = v;
             let (j, t) = of(plan(&wide));
-            assert_eq!(j, JERK + 3);
-            assert!(0.419 < t && t < 0.4193);
+            assert_eq!(j, JERK + 1024);
+            assert!(1.999 < t && t < 2.001);
         }
         for v in [999999999.0000001, 999999999.9998, 999999999.9999999] {
             wide.limits.v_max = v;
             let (j, t) = of(plan(&wide));
             assert_eq!(j, JERK);
-            assert!(1.45 < t && t < 1.46);
+            assert!(5.6 < t && t < 5.61);
         }
         // The other two limits have no such bound: a raise of them stops below 1e9.
         wide = late();
         wide.limits.a_max = 999999999.9998;
-        assert_eq!(of(plan(&wide)).0, JERK + 3);
+        assert_eq!(of(plan(&wide)).0, JERK + 1024);
     }
 
     // Without a jerk limit, at the speed 0, whatever the start acceleration is: 7000 s and one rounding step to a target in motion.
@@ -361,15 +140,19 @@ mod tests {
 
     #[test]
     fn an_acceleration_that_is_not_read() {
+        // A group may be a rounding error of the target faster, so there the target is a little further.
+        let group = |a: f64| {
+            let mut far = unread(a);
+            far.target.p = 6999.50000000001;
+            [Member { input: quick(), line: false }, Member { input: far, line: false }]
+        };
         for a in [0.0, -0.0, 1.0, -1e300, f64::INFINITY, f64::NAN] {
             assert!(matches!(plan(&unread(a)), Err(Error::TrajectoryDuration)));
-            let still = [Member { input: quick(), line: false }, Member { input: unread(a), line: false }];
-            assert!(matches!(arrange(&still, Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration)));
+            assert!(matches!(arrange(&group(a), Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration)));
         }
         for a in [1.0, -1e300, f64::INFINITY, f64::NAN] {
             assert!(matches!(heeds(&unread(a)), Ok(tr) if tr.lim == 1.0f64.to_bits() + 1));
-            let still = [Member { input: quick(), line: false }, Member { input: unread(a), line: false }];
-            assert_eq!(first(&group_heeds(&still, Pace::Fastest)).0, JERK + 1);
+            assert_eq!(first(&group_heeds(&group(a), &WAITS, Pace::Fastest)).0, JERK + 1024);
         }
     }
 
@@ -381,7 +164,7 @@ mod tests {
         }
     }
 
-    // Another joint of the same mode, from rest to rest, that needs less time and can take more.
+    // Another joint, from rest to rest, that needs less time and can take more.
     fn quick() -> Input {
         let mut other = late();
         other.current = State { p: 0.0, v: 0.0, a: 0.0 };
@@ -394,10 +177,10 @@ mod tests {
         let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
         let answer = arrange(&members, Pace::Fastest);
         let (j, t) = first(&answer);
-        assert_eq!(j, JERK + 3);
-        assert!(0.419 < t && t < 0.4193);
+        assert_eq!(j, JERK + 1024);
+        assert!(1.999 < t && t < 2.001);
         match &answer {
-            Ok(p) => assert_eq!(p.motions[1].j, JERK + 3),
+            Ok(p) => assert_eq!(p.motions[1].j, JERK + 1024),
             Err(_) => assert!(false),
         }
     }
@@ -405,108 +188,13 @@ mod tests {
     #[test]
     fn wrong_raises_for_a_group() {
         let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
-        let (j, t) = first(&group_largest(&members, Pace::Fastest));
-        assert_eq!(j, JERK + 1024);
-        assert!(0.419 < t && t < 0.4193);
-        assert_eq!(first(&group_above(&members, Pace::Fastest)).0, JERK + 2048);
-        let (j, t) = first(&group_keeps(&members, Pace::Fastest));
-        assert_eq!(j, JERK);
-        assert!(1.45 < t && t < 1.46);
+        assert_eq!(first(&group_above(&members, &WAITS[..members.len()], Pace::Fastest)).0, JERK + 2048);
         let mut rest = late();
         rest.current.v = 0.0;
         rest.current.a = 0.0;
         let still = [Member { input: rest, line: false }];
         assert_eq!(first(&arrange(&still, Pace::Fastest)).0, JERK);
-        assert_eq!(first(&group_needless(&still, Pace::Fastest)).0, JERK + 1);
-    }
-
-    fn alike(x: &Result<Plan, Fault>, y: &Result<Plan, Fault>) -> bool {
-        let (Ok(x), Ok(y)) = (x, y) else { return false; };
-        let mut same = x.cycles == y.cycles && x.duration == y.duration && x.motions.len() == y.motions.len();
-        for i in 0..x.motions.len() {
-            let (p, q) = (&x.motions[i], &y.motions[i]);
-            same = same && p.kind == q.kind && p.down == q.down && p.t == q.t && p.j == q.j && p.weight == q.weight;
-            same = same && [p.p0, p.v0, p.a0, p.pf, p.vf, p.af] == [q.p0, q.v0, q.a0, q.pf, q.vf, q.af];
-            same = same && [p.l0, p.l1, p.l2, p.l3, p.l4] == [q.l0, q.l1, q.l2, q.l3, q.l4] && [p.h0, p.h1, p.h2, p.h3, p.h4] == [q.h0, q.h1, q.h2, q.h3, q.h4];
-            same = same && [p.rp, p.rv, p.ra, p.rvf, p.raf, p.num, p.den] == [q.rp, q.rv, q.ra, q.rvf, q.raf, q.num, q.den];
-        }
-        same
-    }
-
-    // Whether the group is solved once. The second plan is made here, and has to show that it would not count.
-    fn once(members: &[Member], pace: Pace) -> bool {
-        let slow = line::arrange(members, pace);
-        let (answer, count) = solves(members, pace);
-        assert!(alike(&answer, &slow) && alike(&arrange(members, pace), &slow));
-        let raised = line::arrange(&lifted_all(1024, members).unwrap(), pace);
-        assert!(first(&raised).1 * 1025.0 > first(&slow).1 * 1024.0);
-        count == 1
-    }
-
-    fn plain(control: Control, current: (f64, f64), target: (f64, f64), limits: (f64, f64, f64)) -> Member {
-        let input = Input {
-            control,
-            current: State { p: current.0, v: current.1, a: 0.0 },
-            target: State { p: target.0, v: target.1, a: 0.0 },
-            limits: Limits { v_max: limits.0, a_max: limits.1, j_max: limits.2, v_min: 0.0, a_min: 0.0 },
-        };
-        Member { input, line: false }
-    }
-
-    // Two joints in motion under a jerk limit.
-    #[test]
-    fn no_second_plan_for_a_group_that_cannot_be_early() {
-        let x = plain(Control::Position, (0.0, 0.5), (1.0, 0.25), (2.0, 4.0, 40.0));
-        let y = plain(Control::Position, (0.0, -0.5), (0.5, 0.5), (2.0, 4.0, 40.0));
-        for pace in [Pace::Fastest, Pace::AtLeast(0.25), Pace::AtLeast(5.0), Pace::Cycles((0.004, 0.0))] {
-            assert!(once(&[x, y], pace));
-        }
-    }
-
-    // The speeds take 0.5 s, and one cycle is the least.
-    #[test]
-    fn no_second_plan_if_the_cycles_leave_no_earlier_time() {
-        let up = plain(Control::Velocity, (0.0, 1.0), (0.0, 2.0), (f64::INFINITY, 2.0, f64::INFINITY));
-        let down = plain(Control::Velocity, (0.0, -1.0), (0.0, -2.0), (f64::INFINITY, 2.0, f64::INFINITY));
-        assert_eq!(first(&arrange(&[up, down], Pace::Cycles((1.0, 0.0)))).1, 1.0);
-        assert!(once(&[up, down], Pace::Cycles((1.0, 0.0))));
-        assert!(once(&[up, down], Pace::Cycles((0.3, 0.7))));
-    }
-
-    // The first joint has an acceleration limit of 0 and arrives after 1 s.
-    #[test]
-    fn no_second_plan_if_a_joint_sets_the_time() {
-        let held = plain(Control::Position, (0.0, 1.0), (1.0, 1.0), (2.0, 0.0, 4.0));
-        let free = plain(Control::Position, (0.0, 1.0), (1.0, 1.0), (2.0, 2.0, 4.0));
-        assert_eq!(first(&arrange(&[held, free], Pace::Fastest)).1, 1.0);
-        assert!(once(&[held, free], Pace::Fastest));
-    }
-
-    #[test]
-    fn a_second_plan_where_it_counts() {
-        let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
-        let raised = line::arrange(&lifted_all(1024, &members).unwrap(), Pace::Fastest);
-        let (answer, count) = solves(&members, Pace::Fastest);
-        assert_eq!(count, 12);
-        assert_eq!(first(&answer).0, JERK + 3);
-        assert!(first(&raised).1 < 0.4193 && first(&answer).1 < 0.4193);
-    }
-
-    // Both plans take more than 7000 s.
-    #[test]
-    fn no_second_plan_for_a_group_that_takes_too_long() {
-        let up = plain(Control::Velocity, (0.0, 1.0), (0.0, 2.0), (f64::INFINITY, 0.0001, f64::INFINITY));
-        let down = plain(Control::Velocity, (0.0, -1.0), (0.0, -2.0), (f64::INFINITY, 0.0001, f64::INFINITY));
-        let held = plain(Control::Position, (0.0, 0.0001), (1.0, 0.0001), (2.0, 0.0, 4.0));
-        let raised = lifted_all(1024, &[up, down]).unwrap();
-        assert!(matches!(line::arrange(&raised, Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration)));
-        for pace in [Pace::Fastest, Pace::AtLeast(1.0), Pace::Cycles((1.0, 0.0))] {
-            for members in [[up, down], [held, up]] {
-                let (answer, count) = solves(&members, pace);
-                assert!(matches!(answer, Err(f) if matches!(f.error, Refusal::TrajectoryDuration)));
-                assert_eq!(count, 1);
-            }
-        }
+        assert_eq!(first(&group_needless(&still, &WAITS[..still.len()], Pace::Fastest)).0, JERK + 1);
     }
 
     #[test]
@@ -515,7 +203,7 @@ mod tests {
         wide.limits.v_max = 999999999.9998;
         let members = [Member { input: late(), line: false }, Member { input: wide, line: false }];
         let answer = arrange(&members, Pace::Fastest);
-        assert_eq!(first(&answer).0, JERK + 3);
+        assert_eq!(first(&answer).0, JERK + 1024);
         assert_eq!(second(&answer), JERK);
     }
 
@@ -531,13 +219,13 @@ mod tests {
     fn a_joint_without_room_for_a_raise() {
         let mut past = quick();
         past.current.v = 1.0;
-        past.target = State { p: 0.4, v: 0.95, a: 0.0 };
-        past.limits = Limits { v_max: 1.0 / (1.0 + 5e-13), a_max: 5.0, j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 };
+        past.target = State { p: 0.25, v: 0.95, a: 0.0 };
+        past.limits = Limits { v_max: 1.0 / (1.0 + 5e-13), a_max: 5.0, j_max: 50.0, v_min: 0.0, a_min: 0.0 };
         assert!(plan(&past).is_ok());
         let members = [Member { input: late(), line: false }, Member { input: past, line: false }];
         let answer = arrange(&members, Pace::Fastest);
-        assert_eq!(first(&answer).0, JERK + 3);
-        assert_eq!(second(&answer), JERK);
+        assert_eq!(first(&answer).0, JERK + 1024);
+        assert_eq!(second(&answer), 50.0f64.to_bits());
     }
 
     // Without a speed limit the rule stays, alone and in a group: the infinite limit is not raised, the other two are.
@@ -546,12 +234,12 @@ mod tests {
         let mut free = late();
         free.limits.v_max = f64::INFINITY;
         let (j, t) = of(plan(&free));
-        assert_eq!(j, JERK + 3);
-        assert!(0.419 < t && t < 0.4193);
+        assert_eq!(j, JERK + 1024);
+        assert!(1.999 < t && t < 2.001);
         let members = [Member { input: free, line: false }, Member { input: quick(), line: false }];
         let (j, t) = first(&arrange(&members, Pace::Fastest));
-        assert_eq!(j, JERK + 3);
-        assert!(0.419 < t && t < 0.4193);
+        assert_eq!(j, JERK + 1024);
+        assert!(1.999 < t && t < 2.001);
     }
 
     // With an acceleration limit of 0 there is at most one motion, so nothing to raise.

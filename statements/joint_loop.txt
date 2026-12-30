@@ -28,16 +28,25 @@ pub mod slices;
 == rattle/joint_loop/src/places.rt
 #![dialect(Rattle)]
 use controller::control::Output as Answer;
+use joint_modes::clock::Clock;
 use joint_modes::joints::Joint;
+use motion::input::State;
 use crate::several::Held;
 ghost { from Rattle.controller.types use control-Output as OutputOf };
+ghost { from Rattle.joint_loop.specs use gone };
 ghost { from Rattle.joint_loop.types use several-Held as HeldOf };
-ghost { from Rattle.joint_modes.types use joints-Joint as JointOf };
-pub trait Keep: Copy + Drop { ghost kept: { Self → Option HeldOf }; fn held(&self) -> Option<Held>
+ghost { from Rattle.joint_modes.types use clock-Clock as ClockOf, joints-Joint as JointOf };
+ghost { from Rattle.motion.types use input-State as StateOf };
+pub trait Keep: Copy + Drop { ghost kept: { Self → Option HeldOf }; ghost last: { Self → StateOf
+  × ClockOf }
+  ; fn held(&self) -> Option<Held>
   ensures { result ≡ kept self.now }; fn keep(held: &Held) -> Self
   ensures { kept result ≡ Some held.now }; fn request(&self) -> Option<Joint>
   ensures { (h : _) → kept self.now ≡ Some h → result ≡ Some h.joint } { match self.held() { Some(held) => Some(
-    held.joint), None => None, } } }
+    held.joint), None => None, } } fn go(&mut self, state: &State, clock: &Clock)
+  ensures { (h : _) → kept self.old ≡ Some h → kept self.new ≡ Some (gone h state.now clock.now) }
+  ensures last { last self.new ≡ (state.now, clock.now) }; fn went(&self) ->(State, Clock)
+  ensures { result ≡ last self.now }; }
 pub trait Tell: Copy + Drop { ghost told: { OutputOf → Self }; fn tell(answer: &Answer) -> Self
   ensures { result ≡ told answer.now }; }
 pub trait Ask: Drop { ghost asks: { Bool → Self → Option JointOf }; fn ask(&self, moving: bool) -> Option<
@@ -47,9 +56,13 @@ pub trait Ask: Drop { ghost asks: { Bool → Self → Option JointOf }; fn ask(&
 impl Keep for Held {
   ghost kept =
      { λ h. Some h };
+  ghost last =
+     { λ h. (h.joint.input.current, h.clock) };
   #[total] fn held(&self) -> Option<Held>
   #[total] fn request(&self) -> Option<Joint>
   #[total] fn keep(held: &Held) -> Held
+  #[total] fn go(&mut self, state: &State, clock: &Clock)
+  #[total] fn went(&self) ->(State, Clock)
 }
 impl Tell for Answer {
   ghost told =
@@ -85,9 +98,10 @@ ghost { from Rattle.joint_modes.specs.Clock use Regular };
 ghost { from Rattle.outside_joints.specs.Clock use Reads, Seen };
 ghost { from Rattle.joint_loop.specs.Cycle use Read-on as Read_on };
 ghost { from Rattle.controller.types use Stopping };
+ghost { from Rattle.joint_loop.specs use gone };
 ghost
-  { from Rattle.joint_loop.specs.Places use Broken, Cycles, Halts, Heard, Legible, Left, Makes, Plans, Serves,
-  Starts, Turns, no-answer as no_answer, Unheard, nexts, nows, replies, seen, shown, source }
+  { from Rattle.joint_loop.specs.Places use Broken, Cycles, Halts, Heard, Legible, Left, Plans, Serves, Starts,
+  Turns, no-answer as no_answer, Unheard, nexts, nows, replies, seen, shown, source, Turned, Onto, Runs }
   ;
 #[derive(Copy, Clone, Drop)] pub struct Held { pub joint: Joint, pub motion: Motion, pub clock: Clock, }
 #[derive(Copy, Clone, Drop)] pub struct Head { pub cycle: f64, pub mode: Mode, pub timing: Timing, pub size:
@@ -97,23 +111,8 @@ ghost
   ensures { result ≡ specs.unchanged x.now y.now }
 #[total] pub fn keeps(held: &Held, joint: &Joint, now: bool, group: bool) -> bool
   ensures { result ≡ specs.keeps now group held.now joint.now }
-#[total] pub fn advance(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) ->
-  Option<(control::Output, Held)>
-  requires { Paced cycle }
-  requires told { (out : _) → told ≡ Some out → specs.Ahead cycle whole h.now out }
-  ensures
-    { elim result [Some step ↦ specs.Goes cycle whole fresh h.now step.0 step.1
-  | None ↦ specs.Halted cycle whole h.now] }
-  ensures within { elim result [Some step ↦ specs.Within cycle whole step.1 step.0
-  | None ↦ ⊤] }
-  ensures arrives { elim result [Some step ↦ specs.Lands cycle whole h.now step.0
-  | None ↦ ⊤] }
 #[total] pub fn start(cycle: f64) -> Result<Head, Fault>
   ensures { Starts cycle result }
-#[total] pub fn controller<S: Keep, A: Tell>(places: &mut [Place<S, A>], cycle: f64) -> Result<Head, Fault>
-  ensures { Makes S-Keep.kept cycle (nows places.new) result }
-  ensures room { length places.new ≡ length places.old }
-  ensures unchanged { (f : _) → result ≡ Err f → places.new ≡ places.old }
 #[total] pub fn place<S: Keep, A: Tell>() -> Place<S, A>
   ensures
     { (S-Keep.kept result.now ≡ Some specs.vacant-place)
@@ -192,8 +191,12 @@ Read-on { S } kept δ whole src n i k held told =
   × Bool
   × Float) → get_elem? held j ≡ Some (Some h) → get_elem? told j ≡ Some (Some out) → Ahead δ whole h out)
 
+== rattle/joint_loop/specs/Lemmas.antt
+pub mod OneCycle
+
 == rattle/joint_loop/specs/Lib.antt
 pub mod Cycle
+pub mod Lemmas
 pub mod Places
 pub mod Runs
 pub mod Slices
@@ -419,8 +422,8 @@ Calculates old js w (Ok base) =
   Calculated old js w base
 Calculates old js w (Err f) =
   Uncalculated old js w f
-abbrev pub onward : Float → several-Held → input-State → several-Held
-onward δ h s =
+abbrev pub gone : several-Held → input-State → clock-Clock → several-Held
+gone h s c =
   record { joint =
   record { mode =
   h.joint.mode; input =
@@ -430,7 +433,10 @@ onward δ h s =
   h.joint.input.target; limits =
   h.joint.input.limits; }; }; motion =
   h.motion; clock =
-  stepped δ h.clock; }
+  c; }
+abbrev pub onward : Float → several-Held → input-State → several-Held
+onward δ h s =
+  gone h s (stepped δ h.clock)
 abbrev pub is-new : clock-Clock → Bool
 is-new c =
   eqb c.count 0 && eqb c.passed 0
@@ -660,11 +666,6 @@ Stoppable c ls =
   × (0 < c.size)
   × (c.size ≤ length c.held)
   × (length ls ≡ c.size)
-abbrev pub Straight : Controller → List input-Limits → Type 0
-Straight c ls =
-  (n : ℕ) (h : several-Held) (l : input-Limits) → get_elem? c.held n ≡ Some h → get_elem? ls n ≡ Some l → (
-  even l ≡ true)
-  × (¬ (O.Out (halt h.joint.input.current l)))
 abbrev pub Stopped : Controller → List input-Limits → Controller → Result ⊤ joints-Fault → Type 1
 Stopped old ls new (Ok _) =
   Stoppable old ls
@@ -753,17 +754,16 @@ Recycled old cycle new (Err f) =
   × All-turned old.cycle old.size old.held None))
 
 == rattle/joint_loop/specs/Places.antt
-from Prim.Native.Nat use suc, zero as nought
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, false, List, None, Ok, Option, Result, Some, [], drop, length, take
-  , true, ℕ, ⊤, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+  , true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.controller.types use control-Output, Stopping
-from Rattle.joint_loop.specs use Arrived, Built, Calculated, Controller, Each, Halted, Limited, Output,
-  Recycled, Sound, Stopped, Straight, Uncalculated, Updates, Within, all-finished, unnamed, vacant-place
+from Rattle.joint_loop.specs use Arrived, Built, Calculated, Controller, Each, Halted, gone, Limited, Output,
+  Recycled, Sound, Stopped, Uncalculated, Updates, Within, all-finished, unnamed, vacant-place
 from Rattle.joint_loop.specs.Cycle use Did-at
 from Rattle.joint_loop.types use places-Place, several-Done, several-Head, several-Held
-from Rattle.joint_modes.types use InvalidInput, joints-Fault, joints-Joint, timing-Timing
-from Rattle.motion.types use input-Limits
+from Rattle.joint_modes.types use InvalidInput, clock-Clock, joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion.types use input-Limits, input-State
 from Rattle.controller.specs use Paced
 from Rattle.motion.specs.Stop use still
 from native.List use get_elem?, replicate
@@ -871,6 +871,52 @@ Turns kept told δ whole fresh n src next out (Err f) =
   × (i < n)
   × (get_elem? (shown kept src) i ≡ Some h)
   × Halted δ whole h))
+abbrev pub gone-to : Option several-Held → input-State
+  × clock-Clock → Option several-Held
+gone-to (Some h) at =
+  Some (gone h at.0 at.1)
+gone-to None at =
+  None
+abbrev pub beyond : { S : Type 0 } → (S → Option several-Held) → (S → input-State
+  × clock-Clock) → Option S → Option S → Option several-Held
+beyond kept last (Some x) (Some y) =
+  gone-to (kept x) (last y)
+beyond kept last (Some x) None =
+  None
+beyond kept last None b =
+  None
+abbrev pub Onto : { S : Type 0 } → (S → Option several-Held) → (S → input-State
+  × clock-Clock) → ℕ → List S → List S → List S → Type 0
+Onto { S } kept last n src next xs =
+  (i : ℕ) (h : several-Held) → i < n → beyond kept last (get_elem? src i) (get_elem? next i) ≡ Some h → (x : S
+  )
+  × (get_elem? xs i ≡ Some x)
+  × (kept x ≡ Some h)
+abbrev pub Runs : { S A : Type 0 } → (S → Option several-Held) → (S → input-State
+  × clock-Clock) → (control-Output → A) → Float → Bool → Bool → ℕ → List S → List S → List A → Result Bool
+  joints-Fault → Type 0
+Runs kept last told δ whole fresh n src next out (Ok fin) =
+  Paced δ
+  × (0 < n)
+  × Legible kept n src
+  × ((os : List control-Output)
+  × (length os ≡ n)
+  × (take n out ≡ mapped told os)
+  × (fin ≡ all-finished os)
+  × ((i : ℕ) → i < n → Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? os i) (beyond kept last (
+  get_elem? src i) (get_elem? next i))))
+Runs kept last told δ whole fresh n src next out (Err f) =
+  Turns kept told δ whole fresh n src next out (Err f)
+abbrev pub Turned : { S A : Type 0 } → (S → Option several-Held) → (control-Output → A) → Float → Bool → ℕ →
+  List (places-Place S A) → List (places-Place S A) → Result Bool joints-Fault → Type 0
+Turned { S } { A } kept told δ whole n old new r =
+  (mid : List (places-Place S A))
+  × (nows mid ≡ nows old)
+  × (length mid ≡ length old)
+  × Turns kept told δ whole false n (nows old) (nexts mid) (replies mid) r
+  × (elim r [Ok _ ↦ (nows new ≡ take n (nexts mid) ++ drop n (nows mid))
+  × (replies new ≡ replies mid)
+  | Err _ ↦ nows new ≡ nows old])
 abbrev pub Goes-on : { Q : Type 0 } → (Q → Option joints-Joint) → Controller → List Q → timing-Timing →
   Controller → Result Output joints-Fault → Type 1
 Goes-on asks c qs w new r =
@@ -940,7 +986,7 @@ Halts kept old xs ls new ys r =
   ◌⊎◌ { 0, 1 } (Broken kept old.size xs
   × (r ≡ Err unnamed)) (Stopped c ls c' r
   × (Sound c → Sound c')
-  × (Straight c ls → (other : Controller) (r' : Result ⊤ joints-Fault) → Stopped c ls other r' → (other ≡ c')
+  × ((other : Controller) (r' : Result ⊤ joints-Fault) → Stopped c ls other r' → (other ≡ c')
   × (r' ≡ r)))
 abbrev pub Cycles : { S : Type 0 } → (S → Option several-Held) → several-Head → List S → Float → several-Head →
   List S → Result ⊤ joints-Fault → Type 0
@@ -969,16 +1015,6 @@ Starts cycle (Ok c) =
   × Sound c'
 Starts cycle (Err f) =
   (n : ℕ) → Built cycle n (Err f)
-abbrev pub Makes : { S : Type 0 } → (S → Option several-Held) → Float → List S → Result several-Head
-  joints-Fault → Type 0
-Makes kept cycle ys (Ok c) =
-  let c' =
-  seen c (shown kept ys) in
-  Built cycle (length ys) (Ok c')
-  × Sound c'
-  × Legible kept (length ys) ys
-Makes kept cycle ys (Err f) =
-  Built cycle (length ys) (Err f)
 
 == rattle/joint_loop/specs/Runs.antt
 from RattleFloats.Ieee use Float

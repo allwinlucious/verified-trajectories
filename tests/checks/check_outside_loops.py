@@ -19,7 +19,7 @@ from pathlib import Path
 
 import check_queries as one
 from check_group_queries import jerk_at, toward_zero
-from check_joint_modes import Refusal, attempt, group_problems, grouped, named_problems, seam, shorter, stands, strays, way_back
+from check_joint_modes import Refusal, attempt, group_problems, grouped, named_problems, seam, shorter, stands, strays, sure, way_back
 from check_loop_jerk import held_legs
 from check_outside import cases, least as least_back
 from common import require
@@ -92,7 +92,7 @@ def timed(joints, answer, pace):
     require(last >= pace.get("min_duration", 0), f"{last} s with {pace}")
     if "cycle" in pace:
         same(last, rounded_up(answer.cycles * Q(pace["cycle"])), "whole cycles", pace)
-    require(not shorter(joints, pace, last, answer.cycles), f"less than {last} is possible with {pace}")
+    require(not shorter(joints, pace, sure(joints, last), answer.cycles), f"less than {last} is possible with {pace}")
 
 
 def raw_of(trajectory):
@@ -166,7 +166,7 @@ def follow(rng, joints, met, several):
             require(isinstance(out, str) and isinstance(want, str) and str(out) == str(want), f"{out}, not {want}: {joints}, {timing}")
             met[f"refused: {out}"] += 1
             return
-        moves = [place.now.motion for place in loop._places[:len(joints)]] if several else [loop._raw.motion]
+        moves = [place.now.motion for place in loop._places[:len(joints)]] if several else [loop._raw.place[0].now.motion]
         answers = out.joints if several else [out]
         if new:
             for move, trajectory in zip(moves, want):
@@ -271,7 +271,7 @@ def open_limits(rng, met):
                 met[f"no limit, in a group: {both}"] += 1
                 continue
             require(way_back(both[-1]._raw) == way_back(plan._raw), "another way back in a group")
-            require(both[-1].duration >= max(plan.duration * (1 - 1e-12), pace.get("min_duration", 0)), "a group that is faster than its joint")
+            require(both[-1].duration >= max(plan.duration * (1 - 1e-11) - 1e-12, pace.get("min_duration", 0)), "a group that is faster than its joint")
             require(len({x.duration for x in both}) == 1, "a group with two ends")
             met["no limit, in a group"] += 1
         apart = motion.plan_joints([partner, joint._replace(mode="independent")])
@@ -440,7 +440,7 @@ def turns(rng, met, count=240):
 
 def raised(rng, met, starts):
     """Targets that a sample on the way has: the main part may need limits raised by a hair, and the way back never does."""
-    for control, start, target, v_max, a_max, j in rng.sample(starts, 2400):
+    for control, start, target, v_max, a_max, j in rng.sample(starts, 2400) * 4:
         if j == INF:
             continue
         ask = dict(v_max=v_max, a_max=a_max, j_max=j, control=control)

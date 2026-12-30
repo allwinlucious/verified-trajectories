@@ -23,7 +23,7 @@ U = Q(1, 2**53)
 EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
 POSITION_PEAK, PJERK_PEAK = 1 + 8*U, 1 + 5*U
-POSITION_STILL = Q(1) / 2**74  # below this, rattle/position may miss a distance by as much if a duration is requested
+POSITION_STILL = Q(1) / 2**74  # below this, a distance may be missed by as much if a duration is requested
 INVALID, TOO_LONG = "ErrorInvalidInput", "ErrorTrajectoryDuration"
 ERRORS = (INVALID, TOO_LONG)
 REL_TOL = Decimal(1000 * ULP)
@@ -439,7 +439,7 @@ def compare_velocity_state_time(t, v0, a0, vf, af, limit, jerk):
 
 
 def velocity_state_error(case):
-    """The error that the contract of rattle/velocity_state asks for, or None."""
+    """The error that the contract asks for, or None."""
     if not all(map(math.isfinite, case)):
         return INVALID
     v0, a0, vf, af, limit, jerk = map(Q, case)
@@ -899,7 +899,7 @@ PJGENERAL_SLACK = Q(1, 2**43)
 
 
 def position_jerk_general_error(case):
-    """ErrorInvalidInput where the contract of rattle/position_jerk_general asks for it, or None.
+    """ErrorInvalidInput where the contract asks for it, or None.
 
     ErrorTrajectoryDuration depends on T*, see `pjgeneral_bounds`."""
     if not all(map(math.isfinite, case)):

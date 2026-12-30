@@ -1,0 +1,62 @@
+-- The number before a duration, and the durations that count, in scaled units.
+from Rattle.fast.specs.FixedTime.Contract use Only
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use 𝕣
+from Rattle.fast.specs.Lemmas.LeastTime.Grid use F0, spacing, ε, ε0
+from RattleFloats.Proofs.Real use rat-mul, ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<
+from reals.Solver.Order use mul_cancel
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌
+from Prim.Native.Nat use ◌^◌
+from native.Bool use ltb
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌, refl
+
+-- The durations of S are those above n and up to t, and t itself, and n is not far from t.
+abbrev pub Steps : ℚ → ℚ → (ℝ → Type 0) → Type 1
+Steps t n S =
+    (𝕣 t - 𝕣 n ≤ ε * 𝕣 t + rat (1 // (2 ^ 1074)))
+    × ((T : ℝ) → S T → (T ≤ 𝕣 t) × ((𝕣 t ≤ T) ⊎ (T ≤ 𝕣 n → ⊥)))
+    × ((T : ℝ) → (T ≤ 𝕣 t) × ((𝕣 t ≤ T) ⊎ (T ≤ 𝕣 n → ⊥)) → S T)
+
+bit : 𝟘 ≤ rat {R = ℝ} (1 // (2 ^ 1074))
+bit = lin ((spacing 0 omega).1 & (spacing 0 omega).2 & of_≡ F0 & multiple ε (of_≡ F0)) (reify atom) unfold follows in tt
+
+-- A duration alone.
+pub only_steps : (t : ℚ) → 𝟘 ≤ 𝕣 t → Steps t t (Only (𝕣 t))
+only_steps t t0 =
+    (lin (ε0 ✕ t0 & bit) (reify atom) unfold follows in tt,
+     (λ T st. (st.0, inl st.1)),
+     (λ T st. (st.0, elim st.1 [ | inl h ↦ h | inr h ↦ absurd (h st.0) ])))
+
+-- The durations in a step, times c, are those that the program tests.
+mod _ (t n : ℚ) (S : ℝ → Type 0) (steps : Steps t n S) (c : ℝ) (cp : 𝟘 < c) (tq mq : ℚ) (et : 𝕣 tq ≡ c * 𝕣 t) (em : 𝕣 mq ≡ c * 𝕣 n) where
+
+  c0 : 𝟘 ≤ c
+  c0 = ≤_of_< _ _ cp
+
+  cut : (x y : ℝ) → c * x ≤ c * y → x ≤ y
+  cut x y h = mul_cancel ℝ_algebra x y c (λ bad. not-lt_of_≤ _ _ bad cp) (lin h (reify atom) unfold follows in tt)
+
+  abbrev pub Tested : ℝ → Type 0
+  Tested s = (s ≤ 𝕣 tq) × ((𝕣 tq ≤ s) ⊎ (s ≤ 𝕣 mq → ⊥))
+
+  pub tested : (T : ℝ) → S T → Tested (c * T)
+  tested T st =
+      let (le, side) = steps.1 T st in
+      (lin (c0 ✕ le & of_≡ et) (reify atom) unfold follows in tt,
+       elim side [
+         | inl h ↦ inl (lin (c0 ✕ h & of_≡ et) (reify atom) unfold follows in tt)
+         | inr h ↦ inr (λ bad. h (cut _ _ (lin (bad & of_≡ em) (reify atom) unfold follows in tt)))
+       ])
+
+  pub stepped : (T : ℝ) → Tested (c * T) → S T
+  stepped T (le, side) = steps.2 T
+      (cut _ _ (lin (le & of_≡ et) (reify atom) unfold follows in tt),
+       elim side [
+         | inl h ↦ inl (cut _ _ (lin (h & of_≡ et) (reify atom) unfold follows in tt))
+         | inr h ↦ inr (λ bad. h (lin (c0 ✕ bad & of_≡ em) (reify atom) unfold follows in tt))
+       ])

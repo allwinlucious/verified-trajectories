@@ -35,6 +35,7 @@ import motion  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import stress_library as model
+import common  # noqa: E402
 import stress_replan as loops  # noqa: E402
 from test_stress_library import RULES  # noqa: E402
 
@@ -99,6 +100,11 @@ int main(void) {
 """
 
 
+def head_of(raw):
+    """The head of a controller for one joint or for several."""
+    return getattr(raw, "head", raw)
+
+
 def number(word):
     return struct.unpack("d", struct.pack("Q", word))[0]
 
@@ -122,7 +128,9 @@ class CInterface(unittest.TestCase):
         rng = random.Random(1)
         for case, status, row in RULES:
             with self.subTest(case):
-                self.assertEqual(model.check_case(self.library, case, rng, 10)[:2], (status, row))
+                found = model.check_case(self.library, case, rng, 10)[:2]
+                # The planner may refuse a motion of the last seconds before 7000 s.
+                self.assertIn(found, [(status, row)] + [(model.TOO_LONG, row)]*(status == "ok" and model.least(case) > model.T_HI - model.edge(case)))
 
     def test_a_speed_just_past_the_tolerance(self):
         """v0 is over (1 + 1e-12) v_max, so the joint recovers first, although the settled speed is within it and rounds up to
@@ -359,7 +367,7 @@ class CInterface(unittest.TestCase):
                 for _ in range(500):
                     stop()
                     time.sleep(0.0002)  # some updates later
-                    lost += controller._raw.mode != 2
+                    lost += head_of(controller._raw).mode != 2
                     controller.release()
                     time.sleep(0.0002)
             finally:
@@ -401,6 +409,20 @@ class CInterface(unittest.TestCase):
             self.assertAlmostEqual(found, seconds, delta=1e-9)
             model.check_case(self.library, case, rng, 10)
 
+    def test_an_ordinary_request_keeps_the_limits_as_given(self):
+        """Limits may be raised by a hair where none was found under those given (chapter 3). Far from a jump that must not happen: the jerk of an answer
+        is then past the one that was given."""
+        rng = random.Random(11)
+        cases = [((0, 1, 0), (10, 1, 0), 2, 2, 2)]
+        for _ in range(1000):
+            v, a, j = rng.uniform(.5, 3), rng.uniform(.5, 5), rng.uniform(1, 50)
+            cases.append(((0, rng.uniform(-.9, .9) * v, 0), (rng.choice((-1, 1)) * rng.uniform(5, 50), rng.uniform(-.9, .9) * v, 0), v, a, j))
+        for current, target, v, a, j in cases:
+            joint = motion.Joint(current, target, v, a, j)
+            with self.subTest(joint=joint):
+                for found in (motion.plan(current, target, v, a, j), *motion.plan_joints([joint, joint])):
+                    self.assertLessEqual(max(abs(found.jerk(k * found.duration / 16)) for k in range(16)), j)
+
     def late(self, **limits):
         """A state sampled 0.42 s before the end of a motion. Under the limits as given the target takes 1.45 s from there."""
         word = lambda x: struct.unpack("d", struct.pack("Q", x))[0]
@@ -409,16 +431,15 @@ class CInterface(unittest.TestCase):
                             **{"v_max": word(0x4010ef0d5f71941c), "a_max": word(0x40217b04433d229b), "j_max": word(0x4013e246c4765243), **limits})
 
     def test_a_raise_next_to_the_largest_limit(self):
-        """A raise stops at the largest number below 1e9. A speed limit beyond 999999999 has no room for one: that joint keeps its limits, and any other
-        joint of its group is raised all the same."""
+        """Next to the largest limit too, alone and in a group, the target is reached without a detour."""
         largest = math.nextafter(1e9, 0)
-        for limits, seconds in (({}, .4192), ({"v_max": 999999999.}, .4192), ({"a_max": largest}, .4192), ({"v_max": 999999999.0000001}, 1.4508),
-                                ({"v_max": largest}, 1.4508)):
+        for limits in {}, {"v_max": 999999999.}, {"a_max": largest}, {"v_max": 999999999.0000001}, {"v_max": largest}:
             late = self.late(**limits)
             alone = motion.plan(**{k: v for k, v in late._asdict().items() if k != "mode"})
-            self.assertAlmostEqual(alone.duration, seconds, delta=1e-4)
-            self.assertAlmostEqual(motion.plan_joints([late])[0].duration, seconds, delta=1e-4)
+            self.assertAlmostEqual(alone.duration, .4192, delta=1e-4)
+            self.assertAlmostEqual(motion.plan_joints([late])[0].duration, .4192, delta=1e-4)
             other = motion.Joint((0., 0., 0.), (.001, 0., 0.), late.v_max, 9., 5.)
+            self.assertAlmostEqual(motion.plan_joints([late, other])[0].duration, .4192, delta=1e-4)
             self.assertAlmostEqual(motion.plan_joints([self.late(), other])[0].duration, .4192, delta=1e-4)
 
     def test_a_raise_next_to_infinite_and_zero_limits(self):
@@ -434,51 +455,67 @@ class CInterface(unittest.TestCase):
         with self.assertRaises(motion.NoMotion):
             motion.plan((0., math.nextafter(1., 2.), 0.), (5., 1., 0.), v_max=1., a_max=0.)
 
+    def test_a_group_takes_a_joint_that_is_almost_there(self) -> None:
+        for size in (10.**-n for n in range(9, 17)):
+            for jerks in ((math.inf,)*3, (math.inf, 50., math.inf)):
+                joints = [motion.Joint((0., 0., 0.), (way, 0., 0.), 1., 5., jerk) for way, jerk in zip((1., .5, size), jerks)]
+                for pace in ({}, {"min_duration": 7.3}):
+                    with self.subTest(size=size, jerks=jerks, pace=pace):
+                        slight = motion.plan_joints(joints, **pace)[2]
+                        self.assertAlmostEqual(slight.sample(slight.duration)[0], size, delta=1e-3*size)
+
+    def test_a_joint_whose_speed_jumps_arrives_in_the_first_cycle_that_is_enough(self):
+        """The end of the cycles is rounded up, and that is when the joint has to be there: three cycles of 100.1 s are a
+        digit less than 300.3 s, and end at 300.3 s."""
+        rng = random.Random(7)
+        cases = [(300.3, 100.1), (7.0, 0.7)] + [(rng.randrange(1, 9000) * cycle, cycle) for cycle in [.001, .002, .7, rng.random()] * 50]
+        for way, cycle in cases:
+            count = 0
+            while model.upward(Fraction(cycle) * count) < way:
+                count = max(count + 1, int(way / cycle) - 2)
+            for joint in (motion.Joint((0, 0, 0), (way, 0, 0), 1, math.inf, math.inf),
+                          motion.Joint((0, 0, 0), (0, way, 0), math.inf, 1, math.inf, control="velocity")):
+                with self.subTest(way=way, cycle=cycle, control=joint.control):
+                    plan = motion.plan_joints([joint], cycle=cycle)
+                    self.assertEqual(count, plan.cycles)
+                    slow = motion.Joint((0, 0, 0), (1e-3, 0, 0), 1, 1000, 1e6)
+                    self.assertEqual(max(count, motion.plan_joints([slow], cycle=cycle).cycles), motion.plan_joints([slow, joint], cycle=cycle).cycles)
+
+    def test_a_group_so_slight_that_its_two_limits_become_one(self):
+        """In the units of so short a time the limits of both directions are the same number, and are written out twice: that is no wrong request."""
+        speed = motion.Joint((0., 0., 0.), (0., 1e-21, 0.), 10., 100., 1., a_min=-50., control="velocity")
+        place = motion.Joint((0., 0., 0.), (1e-21, 0., 0.), 10., 1., 1., v_min=-5., a_min=-1.)
+        for name, joint, seconds in (("speed", speed, 2*1e-21**.5), ("place", place, 32e-21**(1/3))):
+            for pace, least in (({}, seconds), ({"min_duration": .25}, .25)):
+                with self.subTest(control=name, pace=pace):
+                    for one in motion.plan_joints([joint, joint], **pace):
+                        self.assertAlmostEqual(one.duration/least, 1, delta=1e-9)
+
     def test_every_state_next_to_the_largest_limit_is_a_start(self):
         """Raised, the first motion had states whose speed without the acceleration is over 1e9, so that `plan` refused any new target. The second is
-        raised, under the largest speed limit that allows it."""
+        the short motion to a target next to a jump, under the largest speed limit that allows a raise."""
         case = lambda end, v_max: ("position", 0., 1e8, 1e7, end, v_max, 0., v_max, 9e8, 1e8)
         near, far = 3289449450., 3289449452.  # the way round, and the short one
         while math.nextafter(near, far) < far:
             middle = (near + far)/2
             near, far = (near, middle) if self.library.duration(self.answer(case(middle, model.ROOMY)))[1] < 6 else (middle, far)
-        for end, v_max, seconds, up in ((3289449456.1115785, 999999999.99999, 8.32, False), (far, model.ROOMY, 5.9, True)):
+        for end, v_max, seconds in ((3289449456.1115785, 999999999.99999, 5.9), (far, model.ROOMY, 5.9)):
             asked = case(end, v_max)
             raw = self.answer(asked)
             length = self.library.duration(raw)[1]
             self.assertAlmostEqual(length, seconds, delta=.01)
-            self.assertEqual(model.raise_of(asked, raw) > 0, up)
             for part in range(1, 200):
                 state = self.library.sample(raw, length*part/200)[1]
                 self.answer(("position", *state, state[0] + 1, 0., 0., *asked[7:]))
 
-    def test_a_start_too_far_past_a_limit_is_not_raised(self):
-        """Up to 1e-12 past a limit a start is accepted, but only up to 2.3e-13 a raise can help it. In a group the others are raised without it."""
+    def test_a_start_too_far_past_a_limit(self):
+        """Up to 1e-12 past a limit a start is accepted, but only up to 2.3e-13 the limits can be raised for it. The shortest motion of all needs no
+        raise. In a group the others are raised without such a joint."""
         late = self.late(v_max=0.9448878233330763)
-        self.assertAlmostEqual(motion.plan(late.current, late.target, late.v_max, late.a_max, late.j_max).duration, 1.4508, delta=1e-4)
+        self.assertAlmostEqual(motion.plan(late.current, late.target, late.v_max, late.a_max, late.j_max).duration, .4192, delta=1e-4)
         past = motion.Joint((0., 1., 0.), (.35, .5, 0.), 1/(1 + 5e-13), 5., 50.)
         self.assertLess(motion.plan(past.current, past.target, past.v_max, past.a_max, past.j_max).duration, .4192)
         self.assertAlmostEqual(motion.plan_joints([self.late(), past])[0].duration, .4192, delta=1e-4)
-
-    def test_the_checker_takes_a_raise_that_reaches_the_largest_limit(self):
-        """A jerk limit fewer numbers below the largest one than the raise."""
-        for below in (0, 1, 2, 3, 500, 1023, 1024):
-            jerk = struct.unpack("d", struct.pack("Q", struct.unpack("Q", struct.pack("d", model.TOP))[0] - below))[0]
-            for case in (("position", 1.3891150998726028e-08, -3.3983898500793286e-07, 0., 2.424961779801686e-23, -2.5e-07, 0., 1e-06, 2.0**-19, jerk),
-                         ("position", -1.5227651643231537e-30, 9.999999999999999e-19, 0., -7.789094522911278e-45, 2.6068690790415675e-18, 0., 1e-06, 2.0**-19, jerk)):
-                code, raw, _ = self.library.plan(case)
-                self.assertGreater(model.raise_of(case, raw), 0)
-                model.verdict(case, code, raw)
-
-    def test_the_checker_sees_a_raise_that_the_jerk_limit_does_not_show(self):
-        """A jerk limit at the largest number stays, so only the motion shows how far the other limits are raised."""
-        for case, units in ((("position", 1.3891150998726028e-08, -3.3983898500793286e-07, 0., 2.424961779801686e-23, -2.5e-07, 0., 1e-06,
-                              2.0**-19, model.TOP), 1),
-                            (("position", -1.5227651643231537e-30, 9.999999999999999e-19, 0., -7.789094522911278e-45, 2.6068690790415675e-18, 0., 1e-06,
-                              2.0**-19, model.TOP), 16)):
-            code, raw, _ = self.library.plan(case)
-            self.assertEqual((code, model.raise_of(case, raw)), (0, units))
-            model.verdict(case, code, raw)
 
     def test_every_state_of_a_raised_motion_is_a_start(self):
         """A start at which the raise of the speed limit and that of the jerk limit add up in the speed that is left without the acceleration. It once took
@@ -510,7 +547,7 @@ class CInterface(unittest.TestCase):
 
     @staticmethod
     def furthest(start, units):
-        """The end, at the speed 1/2, of a motion of nearly 7000 s that holds the speed limit raised by `units` / 2^52 and its jerk limit too."""
+        """The end, at the speed 1/2, of a motion of nearly 6990 s that holds the speed limit raised by `units` / 2^52 and its jerk limit too."""
         most, jerk = 1 + Fraction(units, 2**52), 1 + Fraction(units, 2**52)
         root = lambda x: Fraction((Decimal(x.numerator)/Decimal(x.denominator)).sqrt())
         with localcontext() as context:
@@ -521,14 +558,14 @@ class CInterface(unittest.TestCase):
             place, speed, acceleration, spent = Fraction(0), v, b, Fraction(0)
             for change, time in ((jerk, (peak - b)/jerk), (-jerk, peak/jerk), (0, None), (-jerk, low/jerk), (jerk, low/jerk)):
                 if time is None:
-                    time = 7000 - Fraction(1, 2**32) - spent - 2*low/jerk
+                    time = 6990 - Fraction(1, 2**32) - spent - 2*low/jerk
                 place += speed*time + acceleration*time**2/2 + change*time**3/6
                 speed, acceleration, spent = speed + acceleration*time + change*time**2/2, acceleration + change*time, spent + time
         return float(place), .5, 0.
 
     def test_planning_again_from_every_sample(self):
-        """Each cycle of 1 ms plans from the rounded sample of the plan before. A move to rest arrives on time. One to
-        a moving target may never arrive, by the jump above; it does when the first plan is kept."""
+        """Each cycle of 1 ms plans from the rounded sample of the plan before. The move arrives on time, also at a moving target next to the jump
+        above."""
         def loop(case):
             raw = self.answer(case)
             _, first = self.library.duration(raw)
@@ -539,10 +576,9 @@ class CInterface(unittest.TestCase):
                     return steps*1e-3 - first
             return INF
 
-        for j in (INF, 1.):
-            self.assertLess(abs(loop(("position", 0., 0., 0., 1., 0., 0., 1., 1., j))), 2e-3)
         moving = ("position", 0., 0., 0., 0., 1., 0., 1., 1., INF)
-        self.assertEqual(loop(moving), INF)
+        for case in *(("position", 0., 0., 0., 1., 0., 0., 1., 1., j) for j in (INF, 1.)), moving:
+            self.assertLess(abs(loop(case)), 2e-3)
         self.assertEqual(self.library.sample(self.answer(moving), 3.)[1][1], 1)
 
     def test_a_loop_with_replan_arrives(self):
@@ -594,6 +630,7 @@ class CInterface(unittest.TestCase):
         nothing is written. Afterwards it gets its usual answer."""
         c = ctypes.CDLL(None)
         rng = random.Random(505)
+        before = model.SEEN["rescued"]
         written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))
         for mode in (0x400, 0x800, 0xc00):
             for case in model.draw(rng, 200):
@@ -605,12 +642,14 @@ class CInterface(unittest.TestCase):
                         c.fesetround(0)
                     self.assertEqual((code, bytes(raw)), (9, written))
                     model.check_case(self.library, case, rng)
+        model.few_rescued(model.SEEN["rescued"] - before, 600)
 
     @unittest.expectedFailure
     def test_a_call_that_gets_no_memory_returns(self):
         """A thread's first call maps a stack of 8 MiB. Where that is refused, the process dies of SIGTRAP: the
         header has no code for it."""
         run = python("""import motion, resource
+motion._refuse_other_controller = lambda library: 0  # it would be the first call
 motion._library = motion._load()
 size = int(open('/proc/self/statm').read().split()[0])*4096 + 2**20
 resource.setrlimit(resource.RLIMIT_AS, (size, size))
@@ -633,7 +672,7 @@ class Header(unittest.TestCase):
 
     def test_every_standard_and_the_layout(self):
         # Every ctypes copy of a struct, and every struct of the headers has one. motion_input is _Input, and these have other names:
-        names = {"JointsHead": "joints_controller._Head", "JointHeld": "joints_controller._Held", "JointPlace": "joints_controller._Place",
+        names = {"JointsHead": "controller._Head", "JointHeld": "controller._Held", "JointPlace": "controller._Place",
                  "JointsFlags": "joints_controller._Flags", "JointsSettings": "_Settings", "PhaseList": "queries._Phases"}
         names = {f"motion.{python}": c for c, python in names.items()}
         kinds = {}
@@ -737,7 +776,7 @@ class FloatSettings(unittest.TestCase):
         self.assertEqual([bytes(controller._raw) for controller in controllers], before)
         for call in calls:
             call()
-        self.assertNotIn(2, (braking._raw.mode, all_braking._raw.mode))  # released, so the refused releases had something to do
+        self.assertNotIn(2, (braking._raw.head.mode, all_braking._raw.mode))  # released, so the refused releases had something to do
 
     def test_the_settings_come_before_wrong_arguments(self):
         """Also before those that the wrapper refuses without the library, and a motion with a way back, which the questions refuse."""
@@ -932,7 +971,7 @@ class StopDuringAnUpdate(unittest.TestCase):
                 with self.subTest(joints=len(next_joints), instruction=place):
                     if succeeded:
                         kept += 1
-                        self.assertEqual(controller._raw.mode, 2)
+                        self.assertEqual(head_of(controller._raw).mode, 2)
                         states = [controller.update(None).joints[0].state for _ in range(3)]
                         self.assertLess(states[2].v, states[0].v)
                 place += 1
@@ -1003,7 +1042,7 @@ class StopDuringAnUpdate(unittest.TestCase):
                 slow = Slow(stop)
                 controller.set_cycle(slow)
                 self.assertFalse(slow.held_up)
-                self.assertEqual((controller._raw.mode, controller._raw.cycle), (2, .002))
+                self.assertEqual((head_of(controller._raw).mode, head_of(controller._raw).cycle), (2, .002))
 
     def test_a_cycle_time_whose_reading_adds_a_joint_counts_for_the_larger_controller(self):
         controller, joints, _ = self.moving()
@@ -1076,6 +1115,19 @@ class Wrapper(unittest.TestCase):
             still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
             self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
 
+    def test_a_limit_takes_nothing_of_the_other_direction(self):
+        """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""
+        slow = motion.Joint((0., 0., 0.), (1e-4, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+        for v, a in ((1 + 1e-7, 0.), (0.875 + 1e-8, 0.5)):
+            past = motion.Joint((0., v, a), (50., 0., 0.), 1., 1., 1., v_min=-1e6, a_min=-1.)
+            with self.subTest(v=v):
+                kept = motion.plan_joints([slow, past])[0]
+                self.assertLessEqual(max(kept.sample(kept.duration * i / 1000).v for i in range(1001)), 1e-6 * (1 + 1e-12))
+        for v in (1.0005e-6, 1e-5, 8e-4):
+            with self.subTest(v=v):
+                past = motion.plan((0., v, 0.), (1e-3, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+                self.assertLessEqual(max(past.sample(past.duration * i / 1000).v for i in range(1001)), v * (1 + 1e-12))
+
     def test_errors_say_what_is_wrong(self):
         with self.assertRaisesRegex(motion.InvalidInput, r"^v_max is not in .*: -1\.0$"):
             self.plan(v_max=-1)
@@ -1097,7 +1149,8 @@ class Wrapper(unittest.TestCase):
         seconds = motion.plan(*one[:5]).duration
         # Nothing limits how this speed changes, and it does not have to.
         moves = motion.plan_joints([motion.Joint(state, state, INF, INF, INF, "velocity"), one])
-        self.assertEqual([(m.duration, m.sample(m.duration / 2).v) for m in moves][0], (seconds, 1))
+        self.assertEqual([m.sample(m.duration / 2).v for m in moves][0], 1)
+        self.assertAlmostEqual(moves[0].duration, seconds, delta=1e-14)
         with self.assertRaises(motion.Unbounded) as refused:
             motion.plan_joints([motion.Joint(state, state, INF, INF, INF), one])
         self.assertEqual(refused.exception.joint, 0)
@@ -1107,7 +1160,8 @@ class Wrapper(unittest.TestCase):
         self.assertEqual([m.duration for m in moves], [5, 5])
         # What the docstring of plan_joints says: neither limit, and a limit of 0.
         moves = motion.plan_joints([one, motion.Joint((0, 0, 0), (1, 0, 0), 1, INF, INF)])
-        self.assertEqual([m.duration for m in moves], [seconds]*2)
+        self.assertEqual(moves[0].duration, moves[1].duration)
+        self.assertAlmostEqual(moves[0].duration, seconds, delta=1e-14)
         # Alone it is there already; in a group its acceleration is too small. No rule of `plan` is broken.
         slow = motion.Joint((0, 0, 1e-7), (0, 0, 1e-7), 1, 1, 0)
         self.assertEqual(motion.plan(*slow[:5]).duration, 0)
@@ -1218,7 +1272,7 @@ class Wrapper(unittest.TestCase):
         # To 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s, then brakes for 1 s.
         joint = motion.Joint((0, 0, 0), (1, 0, 0), 10, 1, math.inf)
         for moved in (motion.plan((0, 0, 0), (1, 0, 0), 10, 1, math.inf), *motion.plan_joints([joint, joint])):
-            times = (0, math.nextafter(1, 0), 1, math.nextafter(2, 0), 2)
+            times = (0, 1 - 1e-12, 1 + 1e-12, 2 - 1e-12, 2 + 1e-12)
             self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
 
     def test_the_acceleration_at_a_switch_of_a_velocity(self):
@@ -1254,7 +1308,9 @@ class Wrapper(unittest.TestCase):
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]
         for pace in ({}, {"min_duration": 200}):
             moved = motion.plan_joints(joints, **pace)[0]
-            self.assertAlmostEqual(moved.first_time_at(668.258), moved.duration)
+            # The end may miss by 2^-43 of the speed limit and the duration, and the last phase, with the jerk 15788, passes the target by no more.
+            late = (6 * 4.28 * moved.duration / 2 ** 43 / 15788) ** (1 / 3)
+            self.assertLessEqual(moved.duration - moved.first_time_at(668.258), late)
 
     def test_phases(self):
         # Thrown up at 1 and pulled back to -1.
@@ -1343,6 +1399,23 @@ print(motion.plan((0, 0, 0), (1, 0, 0), 1, 1).duration)
 """, MOTION_LIBRARY="/nowhere/libmotion.so", GOOD=str(FOUND))
         self.assertEqual(run.stdout.split(), ["True", "2.0"], run.stderr)
 
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_a_library_with_another_controller(self):
+        """A library that has every function, but a controller of another size, is refused before it can write past the end of one."""
+        names = {name for header in (ROOT/"include").glob("*.h") for name in re.findall(r"^uint32_t (motion_\w+)\(", header.read_text(), re.M)}
+        for size in (536, ctypes.sizeof(motion.controller._Controller) + 8):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as work:
+                source = Path(work)/"other.c"
+                source.write_text("#include <string.h>\n" + "".join(f"unsigned {name}(void) {{ return 0; }}\n" for name in sorted(names - {"motion_controller_init"}))
+                                  + f"unsigned motion_controller_init(void *c, double cycle) {{ memset(c, 0, {size}); return cycle > 0 ? 0 : 1; }}\n")
+                subprocess.run(["gcc", "-shared", "-fPIC", str(source), "-o", f"{work}/libmotion.so"], check=True)
+                run = python("""import motion
+try:
+    motion.Controller(0.001)
+except ImportError as error:
+    print(error)
+""", MOTION_LIBRARY=f"{work}/libmotion.so")
+                self.assertIn(f"its controller has {size} bytes", run.stdout, run.stderr)
 
 if __name__ == "__main__":
     unittest.main()

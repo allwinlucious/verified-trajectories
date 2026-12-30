@@ -3,7 +3,7 @@
 // Each names joint 1, or the last one, where it has the error, though a joint before it may have it too. Else each answers as the library does.
 
 use group_motion::group::Pace;
-use group_motion::line::Member;
+use group_motion::line::{Error as Refusal, Member, arrange};
 use joint_modes::clock::START;
 use joint_modes::joints::{Error, Fault, Joint, Mode, crowd, each_alone, free, passed_on};
 use joint_modes::motion::Motion as Main;
@@ -14,7 +14,10 @@ use outside_joints::joints::{Plan, first_leaves, gone, plan_joints_at, some_stra
 use outside_joints::line::draw;
 use outside_joints::motion::{Motion, leaves};
 use outside_joints::timing::{plan_joints_each, plan_timed};
+use pairs::exact::Pair;
 use crate::wrong::by_itself;
+
+ghost { from RattleFloats.Ieee use eq };
 
 #[total]
 fn fails_alone<level l>(joint: &Joint) -> Option<Error>
@@ -114,16 +117,24 @@ pub fn second_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize>
     first_leaves(joints, planned)
 }
 
-/// The last joint on the line that begins at another time than after `front`.
 #[total]
-pub fn last_split(members: &[Member], leads: &[Lead], front: &Lead) -> Option<usize>
-    requires { length leads.now ≡ length members.now }
-    ensures { specs.Some-split members.now leads.now front.now result }
+fn other_time(own: Pair, front: Pair) -> bool
+    ensures { result ≡ true → ¬ ((eq own.0 front.0 ≡ true) × (eq own.1 front.1 ≡ true)) }
+    ensures back { result ≡ false → (eq own.0 front.0 ≡ true) × (eq own.1 front.1 ≡ true) }
+{
+    !(own.high == front.high && own.low == front.low)
+}
+
+/// The last joint on the line that starts at another time than joint n.
+#[total]
+pub fn last_split(members: &[Member], waits: &[Pair], n: usize) -> Option<usize>
+    requires { (length waits.now ≡ length members.now) × (n < length members.now) }
+    ensures { specs.Some-apart members.now waits.now n result }
 {
     let mut found = None;
     let mut i = 0;
     while i < members.len() {
-        if members[i].line && !(leads[i].d1 == front.d1 && leads[i].d2 == front.d2) { found = Some(i); }
+        if members[i].line && other_time(waits[i], waits[n]) { found = Some(i); }
         i += 1;
     }
     found
@@ -226,8 +237,9 @@ fn both_leave_their_speed() {
 #[test]
 fn both_split() {
     let member = Member { line: true, input: going(Mode::Line, 0.0, 1.0).input };
-    let front = Lead { kind: 1, down: 1, p0: 0, v0: 0, a0: 0, rate: 1, d1: 1, d2: 0 };
-    assert!(matches!(last_split(&[member, member], &[none(), none()], &front), Some(1)));
-    assert!(matches!(last_split(&[member, member], &[none(), front], &front), Some(0)));
-    assert!(last_split(&[member, member], &[front, front], &front).is_none());
+    let after = |high: f64| Pair { high, low: 0.0 };
+    let waits = [after(0.0), after(1.0), after(2.0)];
+    assert!(matches!(last_split(&[member, member, member], &waits, 0), Some(2)));
+    assert!(matches!(arrange(&[member, member, member], &waits, Pace::Fastest), Err(f) if matches!(f.error, Refusal::Line) && matches!(f.joint, Some(1))));
+    assert!(last_split(&[member, member], &[after(1.0), after(1.0)], 0).is_none());
 }

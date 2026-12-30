@@ -1,0 +1,302 @@
+-- Whether some motion of a time to one speed at the end gets as far as a place, where the jerk limit is 1: decided where the numbers are
+-- rational.
+from RattleGenerated.Prelude use ThisTarget
+mod Along ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Motions.Corner use cruises, gains, Gate, goes, l, no_further, no_further_cruise, over_limit, r, x0
+from Rattle.fast.crate.proofs.Motions.Corner use capped, gain, loss
+from Rattle.fast.crate.proofs.Motions.Crosses use known_add, known_mul, known_neg, known_rat, Rational
+from Rattle.fast.specs.LeastTime.Model use atleast, cruise_ge
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.fast.specs.Lemmas.LeastTime.Attain use Calm
+from Rattle.fast.specs.Lemmas.LeastTime.Compete use times_nonneg
+from Rattle.fast.specs.Lemmas.LeastTime.Cruising use cruise_no, cruise_yes
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use less_by
+from Rattle.fast.specs.Lemmas.LeastTime.Level use area, high, Level, time, wanted
+from Rattle.fast.specs.Lemmas.LeastTime.Profile use area_of, speed_of, time_of
+from Rattle.fast.specs.Lemmas.LeastTime.Radical use atleast_false, atleast_true, leb_false, leb_true, which
+from RattleFloats.Proofs.Real use rat-mul, rat_mono, ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg, sqrt_unique
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-lt_of_≤, ≤_antisymm, ≤_of_<
+from reals.Field.Strict use inv-pos, inv_unique, zero-lt-one
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb, ◌//◌
+from native.Rat use mul-inv_of_pos
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Two rational values compare.
+pub compare : (x y : ℝ) → Rational x → Rational y → (x ≤ y) ⊎ (y < x)
+compare x y (p, ep) (q, eq) = elim (which (leb p q)) [
+    | inl le ↦ inl (lin (leb_true _ _ le & of_≡ ep & of_≡ eq) (reify atom) unfold follows in tt)
+    | inr gt ↦ inr (subst (λ z. z < x) eq (subst (λ z. rat q < z) ep (leb_false _ _ gt)))
+  ]
+
+pub known_inv : (x : ℝ) (xp : 𝟘 < x) → Rational x → Rational (inv x (inr xp))
+known_inv x xp (q, e) =
+    (Q.inv q, sym (inv_unique x (rat (Q.inv q)) (inr xp)
+      (ap (λ y. y * rat (Q.inv q)) (sym e) ∙ sym (rat-mul q (Q.inv q)) ∙ ap rat (mul-inv_of_pos q (λ bad. not-lt_of_≤ _ _ (lin (rat_mono _ _ bad & of_≡ e) (reify atom) unfold follows in tt) xp)))))
+
+pub no : 𝟙 {R = ℝ} ≤ 𝟘 → ⊥
+no bad = not-lt_of_≤ _ _ bad (zero-lt-one ℝ)
+
+-- The sign of a number with one square root.
+root_sign : (q s g ρ : ℝ) → Rational q → Rational s → Rational g → 𝟘 ≤ ρ → ρ * ρ ≡ g → (𝟘 ≤ q + s * ρ) ⊎ (q + s * ρ < 𝟘)
+root_sign q s g ρ (q', eq) (s', es) (g', eg) ρ0 ρρ =
+    let root : sqrt (rat g') ≡ ρ = sqrt_unique _ _ ρ0 (ρρ ∙ sym eg) in
+    let is : rat q' + rat s' * sqrt (rat g') ≡ q + s * ρ = ap (λ y. y + rat s' * sqrt (rat g')) eq ∙ ap (λ y. q + y * sqrt (rat g')) es ∙ ap (λ y. q + s * y) root in
+    let g0 : 𝟘 ≤ rat g' = lin (ρ0 ✕ ρ0 & of_≡ ρρ & of_≡ eg) (reify atom) unfold follows in tt in
+    elim (which (atleast q' s' g')) [
+      | inl e ↦ inl (subst (λ y. 𝟘 ≤ y) is (atleast_true q' s' g' g0 e))
+      | inr e ↦ inr (subst (λ y. y < 𝟘) is (atleast_false q' s' g' g0 e))
+    ]
+
+-- What a test says of the area W and of the ramps to the speed limit with a cruise, all within the time τ.
+abbrev Says : (W l r v a τ : ℝ) → Bool → Type 1
+Says W l r v a τ e =
+    (ap_ : 𝟘 < a) (lr : l ≤ r) (κ : ℝ) → 𝟘 ≤ κ → speed_of l r a ap_ lr κ ≡ v →
+      let reach = area_of l r a ap_ lr κ + v * (τ - time_of l r a ap_ lr κ) in (e ≡ true → W ≤ reach) × (e ≡ false → reach < W)
+
+cruise_says : (W l r v a τ : ℝ) → Rational W → Rational l → Rational r → Rational v → Rational a → Rational τ → (e : Bool) × Says W l r v a τ e
+cruise_says W l r v a τ (W', eW) (l', el) (r', er) (v', ev) (a', ea) (τ', eτ) =
+    let e = cruise_ge W' l' r' v' a' τ' in
+    let known : Says (rat W') (rat l') (rat r') (rat v') (rat a') (rat τ') e = λ ap_ lr κ κ0 top.
+          (cruise_yes W' l' r' v' a' τ' ap_ lr κ κ0 top, cruise_no W' l' r' v' a' τ' ap_ lr κ κ0 top) in
+    (e, subst (λ y. Says W l r v a y e) eτ (subst (λ y. Says W l r v y (rat τ') e) ea (subst (λ y. Says W l r y (rat a') (rat τ') e) ev
+      (subst (λ y. Says W l y (rat v') (rat a') (rat τ') e) er (subst (λ y. Says W y (rat r') (rat v') (rat a') (rat τ') e) el
+        (subst (λ y. Says y (rat l') (rat r') (rat v') (rat a') (rat τ') e) eW known))))))
+
+-- Some motion of the time t gets as far as g.
+abbrev pub Beyond : (u b w f v a t g : ℝ) → Type 1
+Beyond u b w f v a t g = ((D : ℝ) → Motion D u b w f v a 𝟙 t → g ≤ D → ⊥) → ⊥
+
+mod _ (u b w f v a t g : ℝ) (ku : Rational u) (kb : Rational b) (kw : Rational w) (kf : Rational f) (kv : Rational v) (ka : Rational a)
+      (kt : Rational t) (kg : Rational g) (ap_ : 𝟘 < a) (cb : Calm u b v a) (cf : Calm w (neg f) v a)
+      (sb : (b ≤ 𝟘) ⊎ (𝟘 ≤ b)) (sf : (neg f ≤ 𝟘) ⊎ (𝟘 ≤ neg f)) (gate : Gate u b w f a t) where
+
+  abbrev l' : ℝ
+  l' = l u b w f v a
+
+  abbrev r' : ℝ
+  r' = r u b w f v a
+
+  abbrev W : ℝ
+  W = g + wanted 𝟘 u b w f
+
+  known_square : (x : ℝ) → Rational x → Rational (½ * x * x)
+  known_square x k = known_mul _ _ (known_mul _ _ (known_rat (1 // 2)) k) k
+
+  less : (x y : ℝ) → Rational x → Rational y → Rational (x - y)
+  less x y kx ky = known_add _ _ kx (known_neg _ ky)
+
+  kl : Rational l'
+  kl = less _ _ ku (known_square b kb)
+
+  kr : Rational r'
+  kr = less _ _ kw (known_square f kf)
+
+  kW : Rational W
+  kW =
+      let cube : (x : ℝ) → Rational x → Rational (x * x * x) = λ x k. known_mul _ _ (known_mul _ _ k k) k in
+      known_add _ _ kg (known_add _ _ (less _ _ (known_add _ _ (known_rat Q.𝟘) (known_mul _ _ kl kb)) (known_mul _ _ kr kf))
+        (known_mul _ _ (known_rat (1 // 6)) (less _ _ (cube b kb) (cube f kf))))
+
+  -- Half of the time of the level, and what it gains.
+  abbrev x : ℝ
+  x = ½ * (t - f + b)
+
+  abbrev c : ℝ
+  c = r' - l'
+
+  kx : Rational x
+  kx = known_mul _ _ (known_rat (1 // 2)) (known_add _ _ (less _ _ kt kf) kb)
+
+  kc : Rational c
+  kc = less _ _ kr kl
+
+  abbrev Decided : Type 1
+  Decided = Beyond u b w f v a t g ⊎ (Beyond u b w f v a t g → ⊥)
+
+  mod _ (lr : l' ≤ r') where
+
+    nothing : gains u b w f v a t 𝟘 𝟘 ≡ 𝟘
+    nothing = ring (reify atom) (unfold alike in tt)
+
+    same : t ≡ t + 𝟘
+    same = ring (reify atom) (unfold alike in tt)
+
+    more : (y : ℝ) → y ≤ y + 𝟘
+    more y = lin tt (reify atom) unfold follows in tt
+
+    -- By the level of the time.
+    by_level : (p h z k : ℝ) → Level l' r' a p h z k → b ≤ p → neg f ≤ z → t ≡ time p h z k + f - b
+        → ((z ≤ 𝟘) ⊎ (high r' z k ≤ v)) ⊎ ((𝟘 ≤ z) × (v ≤ high r' z k)) → (W ≤ area l' r' p h z k) ⊎ (area l' r' p h z k < W) → Decided
+    by_level p h z k level bp fz et (inl slow) (inl far) =
+        inl (λ none. none _ (goes u b w f v a ap_ lr cb cf sb sf t p h z k level bp fz et slow) (lin far (reify atom) unfold follows in tt))
+    by_level p h z k level bp fz et (inl slow) (inr short) =
+        inr (λ some. some (λ D path gD.
+          let most = no_further u b w f v a D u w t path 𝟘 (≤_refl _) (more u) (more w) t 𝟘 (≤_refl _) same p h z k lr level bp fz et in
+          not-lt_of_≤ _ _ (lin (most & gD & of_≡ nothing) (reify atom) unfold follows in tt) short))
+    by_level p h z k level bp fz et (inr (z0, fast)) _ =
+        let (e, says) = cruise_says W l' r' v a (t - f + b) kW kl kr kv ka (known_add _ _ (less _ _ kt kf) kb) in
+        by e says
+      where
+        by : (e : Bool) → Says W l' r' v a (t - f + b) e → Decided
+        by true says = inl (λ none. no (over_limit u b w f v a ap_ lr cb cf sb sf t p h z k level et z0 fast 𝟙 𝟘 (λ κ C κ0 level' bp' fz' z0' C0 top et'.
+            absurd (none _ (cruises u b w f v a ap_ lr cb cf sb sf t _ _ _ _ C level' bp' fz' z0' C0 top et')
+              (lin ((says ap_ lr κ κ0 top).0 refl & multiple v (of_≡ et')) (reify atom) unfold follows in tt)))))
+        by false says = inr (λ some. some (λ D path gD.
+            no (over_limit u b w f v a ap_ lr cb cf sb sf t p h z k level et z0 fast 𝟙 𝟘 (λ κ C κ0 level' bp' fz' z0' C0 top et'.
+              let most = no_further_cruise u b w f v a D u w t path 𝟘 (≤_refl _) (more u) (more w) t 𝟘 (≤_refl _) same _ _ _ _ C level' bp' fz' z0' C0 top et' in
+              absurd (not-lt_of_≤ _ _ (lin (most & gD & of_≡ nothing & multiple v (of_≡ et')) (reify atom) unfold follows in tt) ((says ap_ lr κ κ0 top).1 refl))))))
+
+    abbrev Slow : (z k : ℝ) → Type 0
+    Slow z k = ((z ≤ 𝟘) ⊎ (high r' z k ≤ v)) ⊎ ((𝟘 ≤ z) × (v ≤ high r' z k))
+
+    -- With a rational level.
+    by_rational : (p h z k : ℝ) → Rational p → Rational h → Rational z → Rational k → Level l' r' a p h z k → b ≤ p → neg f ≤ z
+        → t ≡ time p h z k + f - b → Decided
+    by_rational p h z k kp kh kz kk level bp fz et =
+        let khigh : Rational (high r' z k) = known_add _ _ (known_add _ _ kr (known_mul _ _ kz kz)) (known_mul _ _ kz kk) in
+        let karea : Rational (area l' r' p h z k) = known_mul _ _ (known_rat (1 // 2)) (known_add _ _
+              (known_mul _ _ (known_add _ _ khigh kl) (known_add _ _ (known_add _ _ kp kp) kh))
+              (known_mul _ _ (known_add _ _ khigh kr) (known_add _ _ (known_add _ _ kz kz) kk))) in
+        let slow : Slow z k = elim (compare z 𝟘 kz (known_rat Q.𝟘)) [
+              | inl down ↦ inl (inl down)
+              | inr up ↦ elim (compare (high r' z k) v khigh kv) [
+                  | inl within ↦ inl (inr within)
+                  | inr fast ↦ inr (≤_of_< _ _ up, ≤_of_< _ _ fast)
+                ]
+            ] in
+        by_level p h z k level bp fz et slow (compare W _ kW karea)
+
+    mod _ (xp : 𝟘 < x) where
+
+      a0 : 𝟘 ≤ a
+      a0 = ≤_of_< _ _ ap_
+
+      c0 : 𝟘 ≤ c
+      c0 = lin lr (reify atom) unfold follows in tt
+
+      nx : x ≤ 𝟘 → ⊥
+      nx bad = not-lt_of_≤ _ _ bad xp
+
+      na : a ≤ 𝟘 → ⊥
+      na bad = not-lt_of_≤ _ _ bad ap_
+
+      gained : c ≤ x * (x + f + f)
+      gained = gain u b w f v a t gate
+
+      -- Without a hold.
+      ramp : x * x + c ≤ a * (x + x) → Decided
+      ramp short =
+          let i = inv x (inr xp) in
+          let ei : x * i ≡ 𝟙 = mul-inv x (inr xp) in
+          let q = c * i in
+          let xq : x * q ≡ c = to_≡ (lin (multiple c (of_≡ ei)) (reify atom) unfold follows in tt) in
+          let q0 : 𝟘 ≤ q = times_nonneg _ _ c0 (≤_of_< _ _ (inv-pos x (inr xp) xp)) in
+          let small : x + q ≤ a + a = mul_cancel ℝ_algebra _ _ x nx (lin (short & of_≡ xq) (reify atom) unfold follows in tt) in
+          let up : q ≤ x + f + f = mul_cancel ℝ_algebra _ _ x nx (lin (gained & of_≡ xq) (reify atom) unfold follows in tt) in
+          let dn : b + b - x ≤ q = mul_cancel ℝ_algebra _ _ x nx (lin (loss u b w f v a t gate & of_≡ xq) (reify atom) unfold follows in tt) in
+          let x' = x0 u b w f v a t gate in
+          let kq = known_mul _ _ kc (known_inv x xp kx) in
+          let halved = λ (y : ℝ) (k : Rational y). known_mul ½ y (known_rat (1 // 2)) k in
+          let zero = known_rat Q.𝟘 in
+          by_rational (½ * (x + q)) 𝟘 (½ * (x - q)) 𝟘 (halved _ (known_add _ _ kx kq)) zero (halved _ (less _ _ kx kq)) zero
+            (lin (x' & q0) (reify atom) unfold follows in tt, lin small (reify atom) unfold follows in tt, ≤_refl _,
+              lin (small & x') (reify atom) unfold follows in tt, lin (small & q0) (reify atom) unfold follows in tt, ≤_refl _,
+              ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt), to_≡ (lin (of_≡ xq) (reify atom) unfold follows in tt))
+            (lin dn (reify atom) unfold follows in tt) (lin up (reify atom) unfold follows in tt) (ring (reify atom) (unfold alike in tt))
+
+      abbrev G : ℝ
+      G = a * (x + x) - c
+
+      kG : Rational G
+      kG = less _ _ (known_mul _ _ ka (known_add _ _ kx kx)) kc
+
+      -- With the first peak held.
+      mod _ (held : a * (x + x) ≤ x * x + c) where
+
+        long : a - f ≤ x
+        long = mul_cancel ℝ_algebra _ _ x nx (lin (held & gained) (reify atom) unfold follows in tt)
+
+        Gf : (a - f) * (a - f) ≤ G
+        Gf = lin (capped u b w f v a t gate long) (reify atom) unfold follows in tt
+
+        G0 : 𝟘 ≤ G
+        G0 = lin (Gf & square_nonneg ℝ_algebra (a - f)) (reify atom) unfold follows in tt
+
+        first_hold : G ≤ rat (4 // 1) * (a * a) → Decided
+        first_hold low =
+            let ρ = sqrt G in
+            let ρ0 = sqrt_nonneg G in
+            let ρρ : ρ * ρ ≡ G = sqrt-mul-sqrt_of_nonneg G G0 in
+            let ρa : ρ ≤ a + a = ≤_of_squares ℝ_algebra _ _ (lin a0 (reify atom) unfold follows in tt) (lin (low & of_≡ ρρ) (reify atom) unfold follows in tt) in
+            let ρx : ρ ≤ x = ≤_of_squares ℝ_algebra _ _ (x0 u b w f v a t gate) (lin (held & of_≡ ρρ) (reify atom) unfold follows in tt) in
+            let fρ : a - f ≤ ρ = ≤_of_squares ℝ_algebra _ _ ρ0 (lin (Gf & of_≡ ρρ) (reify atom) unfold follows in tt) in
+            let kaa = known_mul _ _ ka ka in
+            let slow : Slow (ρ - a) 𝟘 = elim (root_sign a (neg 𝟙) G ρ ka (known_neg _ (known_rat (1 // 1))) kG ρ0 ρρ) [
+                  | inl down ↦ inl (inl (lin down (reify atom) unfold follows in tt))
+                  | inr up ↦ elim (root_sign (v - (r' + G + a * a)) (a + a) G ρ (less _ _ kv (known_add _ _ (known_add _ _ kr kG) kaa)) (known_add _ _ ka ka) kG ρ0 ρρ) [
+                      | inl within ↦ inl (inr (lin (within & of_≡ ρρ) (reify atom) unfold follows in tt))
+                      | inr fast ↦ inr (lin (≤_of_< _ _ up) (reify atom) unfold follows in tt, lin (≤_of_< _ _ fast & of_≡ ρρ) (reify atom) unfold follows in tt)
+                    ]
+                ] in
+            let m0 = r' + G + a * a in
+            let is : area l' r' a (x + x - ρ - ρ) (ρ - a) 𝟘 - W ≡ (m0 + l') * x - c * a - W + neg G * ρ =
+                  to_≡ (lin (multiple x (of_≡ ρρ)) (reify atom) unfold follows in tt) in
+            let far : (W ≤ area l' r' a (x + x - ρ - ρ) (ρ - a) 𝟘) ⊎ (area l' r' a (x + x - ρ - ρ) (ρ - a) 𝟘 < W) =
+                  elim (root_sign ((m0 + l') * x - c * a - W) (neg G) G ρ
+                    (less _ _ (less _ _ (known_mul _ _ (known_add _ _ (known_add _ _ (known_add _ _ kr kG) kaa) kl) kx) (known_mul _ _ kc ka)) kW) (known_neg _ kG) kG ρ0 ρρ) [
+                    | inl yes' ↦ inl (lin (yes' & of_≡ is) (reify atom) unfold follows in tt)
+                    | inr no' ↦ inr (less_by _ _ _ _ no' (lin (of_≡ is) (reify atom) unfold follows in tt))
+                  ] in
+            by_level a (x + x - ρ - ρ) (ρ - a) 𝟘
+              (a0, ≤_refl _, lin ρx (reify atom) unfold follows in tt, lin ρ0 (reify atom) unfold follows in tt, lin ρa (reify atom) unfold follows in tt,
+                ≤_refl _, refl, ring (reify atom) (unfold alike in tt), to_≡ (lin (of_≡ ρρ) (reify atom) unfold follows in tt))
+              cb.1 (lin fρ (reify atom) unfold follows in tt) (ring (reify atom) (unfold alike in tt)) slow far
+
+        both_holds : rat (4 // 1) * (a * a) ≤ G → Decided
+        both_holds top =
+            let ia = inv a (inr ap_) in
+            let ea : a * ia ≡ 𝟙 = mul-inv a (inr ap_) in
+            let e = c * ia in
+            let ae : a * e ≡ c = to_≡ (lin (multiple c (of_≡ ea)) (reify atom) unfold follows in tt) in
+            let e0 : 𝟘 ≤ e = times_nonneg _ _ c0 (≤_of_< _ _ (inv-pos a (inr ap_) ap_)) in
+            let k = ½ * (x + x - rat (4 // 1) * a - e) in
+            let k0 : 𝟘 ≤ k = mul_cancel ℝ_algebra _ _ a na (lin (top & of_≡ ae) (reify atom) unfold follows in tt) in
+            let ke = known_mul _ _ kc (known_inv a ap_ ka) in
+            let kk = known_mul _ _ (known_rat (1 // 2)) (less _ _ (less _ _ (known_add _ _ kx kx) (known_mul _ _ (known_rat (4 // 1)) ka)) ke) in
+            by_rational a (k + e) a k ka (known_add _ _ kk ke) ka kk
+              (a0, ≤_refl _, lin (k0 & e0) (reify atom) unfold follows in tt, lin a0 (reify atom) unfold follows in tt,
+                ≤_refl _, k0, refl, refl, to_≡ (lin (of_≡ ae) (reify atom) unfold follows in tt))
+              cb.1 (lin cf.1 (reify atom) unfold follows in tt) (ring (reify atom) (unfold alike in tt))
+
+      some_time : Decided
+      some_time = elim (compare (x * x + c) (a * (x + x)) (known_add _ _ (known_mul _ _ kx kx) kc) (known_mul _ _ ka (known_add _ _ kx kx))) [
+          | inl short ↦ ramp short
+          | inr held ↦ elim (compare G (rat (4 // 1) * (a * a)) kG (known_mul _ _ (known_rat (4 // 1)) (known_mul _ _ ka ka))) [
+              | inl low ↦ first_hold (≤_of_< _ _ held) low
+              | inr top ↦ both_holds (≤_of_< _ _ held) (≤_of_< _ _ top)
+            ]
+        ]
+
+    pub decided : (x ≤ 𝟘 → 𝟘 ≤ f) → Decided
+    decided tie = elim (compare x 𝟘 kx (known_rat Q.𝟘)) [
+        | inr xp ↦ some_time xp
+        | inl none ↦
+          let xz : x ≡ 𝟘 = ≤_antisymm _ _ none (x0 u b w f v a t gate) in
+          let flat : c ≡ 𝟘 = ≤_antisymm _ _ (lin (gain u b w f v a t gate & multiple (x + f + f) (of_≡ xz)) (reify atom) unfold follows in tt)
+                (lin lr (reify atom) unfold follows in tt) in
+          let zero = known_rat Q.𝟘 in
+          by_rational f 𝟘 (neg f) 𝟘 kf zero (known_neg _ kf) zero
+            (tie none, lin cf.0 (reify atom) unfold follows in tt, ≤_refl _, lin cf.0 (reify atom) unfold follows in tt, lin cf.1 (reify atom) unfold follows in tt, ≤_refl _,
+              ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt), to_≡ (lin (of_≡ flat) (reify atom) unfold follows in tt))
+            (lin (of_≡ xz & gate.0.1) (reify atom) unfold follows in tt) (≤_refl _) (to_≡ (lin (of_≡ xz) (reify atom) unfold follows in tt))
+      ]

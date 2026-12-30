@@ -2,20 +2,20 @@
 pub mod Lemmas
 pub mod Cycling
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
 from RattleGenerated.Prelude use
     ⊤, Bool, Err, None, Ok, Option, Result, Some, eqb, false, leb, ltb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 pub from Rattle.motion.specs use
-    value, Finite, Limit, Within, Scale, Size, Wellformed, Proper, State3, full, phase, reached, infinity, mag, Rounded, Toward
-from Rattle.motion.specs use one, exact, initial, length-of, served, Given, Beyond, six-jj, over
-from Rattle.motion.specs use Sampled as Sampled-main, Fit-target, Holds-exact, Accelerates, Speeds, Unramped, At-place, a-target, v-target, p-target,
-    Lasts as Lasts-main
-from Rattle.motion.specs.Raise use Always, Jerk-on, TOP, Planned as Planned-main, Safe as Safe-main
+    SampledAt, value, Finite, Limit, Within, Scale, Size, Wellformed, Proper, State3, full, phase, reached, infinity, mag, Rounded, Toward
+from Rattle.motion.specs use one, exact, initial, length-of, Beyond, six-jj
+from Rattle.motion.specs use Sampled as Sampled-main
+from Rattle.motion.specs.Answer use Always, Jerk-on, Planned as Planned-main, Safe as Safe-main
 from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main, unlimited as free
-from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Stop use Halts, Stoppable, Stops, halt, still
+from Rattle.motion.specs.Braking use Soonest as Least
 from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use
@@ -65,15 +65,13 @@ begins l = value l.d1 ⊞ value l.d2
 abbrev pub Reached : parts-Lead → ℚ → Type 0
 Reached l t = begins l ≼ t
 
--- The state of the main part at the time t of the whole.
-abbrev pub onward : parts-Motion → ℚ → State3
-onward m t = exact m.main (t ⊟ value m.lead.d1 ⊟ value m.lead.d2)
+-- The time of the main part at the time t of the whole.
+abbrev pub onward-time : parts-Motion → ℚ → ℚ
+onward-time m t = t ⊟ value m.lead.d1 ⊟ value m.lead.d2
 
+-- The state of the main part at the time t of the whole.
 abbrev pub Later : parts-Motion → ℚ → Result input-State input-Error → Type 0
-Later m t (Ok out) = Scale m.main × Given out m.main (onward m t) × Proper m.main
-Later m t (Err InvalidInput) =
-    (¬ (Proper m.main)) ⊎ ((¬ (Scale m.main)) ⊎ Beyond m.main (onward m t))
-Later m t (Err _) = ⊥
+Later m t r = SampledAt m.main (onward-time m t) r
 
 -- Before the main part the way back is read, and from its start on the main part.
 abbrev pub Parted : parts-Motion → ℚ → Result input-State input-Error → Type 0 → Type 0
@@ -135,29 +133,6 @@ Recovers m (Err e) = Lasts m (Err e) ⊎ (((t : Float) × Lasts m (Ok t)) × Unt
 abbrev pub PartOf : parts-Motion → Result Float input-Error → Type 0
 PartOf m r = m.lead.kind ≢ 0 → Q0 ≼ length-of m.main → (d t : Float) → Lasts m (Ok d) → r ≡ Ok t → value (to_bits t) ≼ value (to_bits d)
 
--- ---- What a cycle keeps to
-
--- The time of the main part at the time t of the whole.
-abbrev pub onward-time : parts-Motion → ℚ → ℚ
-onward-time m t = t ⊟ value m.lead.d1 ⊟ value m.lead.d2
-
--- A state read at the time t of the whole, from the main part, is within every bound that the main part keeps to.
-abbrev pub BoundsOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
-BoundsOn m t (Ok out) =
-    ((A : ℚ) → Accelerates m.main A → Size (value (to_bits out.a)) A)
-    × ((V : ℚ) → Speeds m.main V → Unramped m.main (onward-time m t) → Size (value (to_bits out.v)) V)
-BoundsOn m t (Err e) = ⊤
-
--- At a time t past the start of the main part, at or past its end, the state read is the target of a request that it was planned for.
-abbrev pub ArrivesOn : parts-Motion → ℚ → Result input-State input-Error → Type 0
-ArrivesOn m t (Ok out) =
-    (i : input-Input) → Fit-target i → Holds-exact i m.main → begins m.lead ≺ t → length-of m.main ≼ value m.main.j ⊠ onward-time m t
-    → (value (to_bits out.a) ≡ a-target i)
-      × (a-target i ≡ Q0
-         → (value (to_bits out.v) ≡ v-target i)
-           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
-ArrivesOn m t (Err e) = ⊤
-
 -- ---- The way back
 
 abbrev pub p-word : input-Input → ℕ
@@ -203,6 +178,9 @@ steered Velocity v = Velocity
 steered Position v = cond (eqb v infinity) Velocity Position
 
 -- For an acceleration limit it is the largest number below 1e9.
+abbrev pub TOP : ℕ
+TOP = 4741671816366391295
+
 abbrev pub capped : Float → Float
 capped a = cond (eqb (to_bits a) infinity) (from_bits TOP) a
 
@@ -512,6 +490,10 @@ abbrev pub Returning : input-Input → Result (parts-Lead × input-State) input-
 Returning i (Ok r) = (r.0.kind ≢ 0) × ((tr : sample-Trajectory) → Keeps (Ok (record { main = tr; lead = r.0 }))) × Rides i r.0
 Returning i (Err e) = ⊤
 
+-- A time from 0 to 7000 s.
+abbrev pub Brief : ℕ → Type 0
+Brief d = (d < 2 ^ 63) × Finite d × (value d ≼ 7000 // (2 ^ 0))
+
 -- ---- A way back that follows another joint
 
 -- |x - y| ≤ 2⁻²⁰ b
@@ -566,6 +548,11 @@ Planned i (Ok m) =
 Planned i (Err e) =
     ◌⊎◌ {1, 1} (Planned-main i (Err e) × Lift {0, 1} (e ≡ InvalidInput → ¬ (Out i))) (Lift {0, 1} (Out i) × Recovered i (Err e))
 
+-- The main part of an answer, or its error.
+abbrev pub main-of : Result parts-Motion input-Error → Result sample-Trajectory input-Error
+main-of (Ok m) = Ok m.main
+main-of (Err e) = Err e
+
 -- What `plan` promises of the motion itself: the main part keeps to the limits, to each of them where they differ by direction, and ends on the target, and
 -- before it `Keeps` and `Rides` hold.
 abbrev pub Safe : input-Input → Result parts-Motion input-Error → Type 0
@@ -593,16 +580,28 @@ Jerks m t r =
 
 -- ---- The stop
 
--- The stop of motion, or the recovery and the fastest change to rest if the start is outside. From any other start motion's answer is
--- the one that the contract admits, also a refusal. An infinite or a zero speed limit is one that motion's stop takes.
+-- The numbers of a state are numbers of binary64.
+abbrev pub Fit-state : input-State → Type 0
+Fit-state s = T (fits binary64 s.p) × T (fits binary64 s.v) × T (fits binary64 s.a)
+
+-- The way back, and then the stop of motion from the state s' in which it ends. No stop from there is shorter.
+abbrev pub Caught : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Caught s l (Ok m) =
+    (s' : input-State) × Returned (halt s l) (Ok (m.lead, s')) × Lift {0, 1} (Fit-state s')
+    × Stops s' l (Ok m.main) × Lift {0, 1} (Halts s' l (Ok m.main)) × (Stoppable s' l → Least s' still l (Ok m.main))
+Caught s l (Err e) =
+    ◌⊎◌ {1, 1} (Returned (halt s l) (Err e))
+      ((w : parts-Lead × input-State) × Returned (halt s l) (Ok w) × Lift {0, 1} (Fit-state w.1)
+       × Stops w.1 l (Err e) × (Stoppable w.1 l → Least w.1 still l (Err e)))
+
+-- The stop of motion, or the way back and then a stop, if the start is outside. An infinite or a zero speed limit is one that motion's stop takes.
 abbrev pub Stopped : input-State → input-Limits → Result parts-Motion input-Error → Type 1
 Stopped s l (Ok m) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (m.lead ≡ none) × Stops s l (Ok m.main) × Lift {0, 1} (Halts s l (Ok m.main)))
-      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Planned (halt s l) (Ok m)
-       × Lift {0, 1} (Safe (halt s l) (Ok m)))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Caught s l (Ok m))
 Stopped s l (Err e) =
     ◌⊎◌ {1, 1} (Stops s l (Err e) × Lift {0, 1} (((e ≡ InvalidInput) → ⊥) ⊎ ((¬ Speed-allowed l) ⊎ (¬ (Out (halt s l))))))
-      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Planned (halt s l) (Err e))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Caught s l (Err e))
 
 -- ---- A plan in every cycle
 

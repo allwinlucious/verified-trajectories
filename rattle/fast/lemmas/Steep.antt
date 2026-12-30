@@ -1,0 +1,439 @@
+-- The rate of the waiting levels bends upwards everywhere: it lies above two parabolas at each level. So a line that is known at one level says
+-- on which side of it the way grows, and how far the way can rise below a level with a small rate.
+from Rattle.fast.specs.Lemmas.Waiting use
+    at_limit, bend, Below, border, both_ends, by_mode, Early, free_side, grows_late, Grows, held_from, held_is, held_side, HeldUp, Late, late_goes, n0, no_mode, pace, pace_held, pace_is, pos_peak, rising,
+    same_whole, simpson, square, u0, u_up, Waiting, way, way_is, weak, whole
+from Rattle.fast.specs.Lemmas.Around use grows_free
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (r a E : ℝ) (ap_ : Below 𝟘 a) (Ep : Below 𝟘 E) where
+
+  aw : 𝟘 ≤ a
+  aw = weak _ _ ap_
+
+  Ew : 𝟘 ≤ E
+  Ew = weak _ _ Ep
+
+  abbrev Wait : (x p h : ℝ) → Type 1
+  Wait x p h = Waiting a E x p h
+
+  abbrev half : ℝ
+  half = rat (1 // 2)
+
+  -- ---- The two parabolas
+
+  -- With the held peak, at any y.
+  pub line_held : (x p h y : ℝ) → Wait x p h → r + y * y - half * (a * y) + (y + y - half * a) * (x - y) + half * ((x - y) * (x - y)) ≤ pace r x p
+  line_held x p h y (x0, _, _, pa, _, _, _) = lin (pa ✕ x0 & square_nonneg ℝ_algebra (x - y)) (reify atom) unfold follows in tt
+
+  -- Without a hold, by the peak n that y has then.
+  pub line_free : (x p h y n : ℝ) → Wait x p h → 𝟘 ≤ y → 𝟘 ≤ n → n * n ≡ E + y * y
+      → n * (r + y * y - half * (n * y)) + (rat (2 // 1) * (y * n) - half * (n * n + y * y)) * (x - y) + half * (n * ((x - y) * (x - y))) ≤ n * pace r x p
+  line_free x p h y n (x0, _, p0, _, h0, _, e) y0 n0' nn =
+      let P = sqrt (E + x * x) in
+      let P0 = sqrt_nonneg (E + x * x) in
+      let PP : P * P ≡ E + x * x = sqrt-mul-sqrt_of_nonneg _ (lin (Ew & square_nonneg ℝ_algebra x) (reify atom) unfold follows in tt) in
+      let pP : p ≤ P = ≤_of_squares ℝ_algebra p P P0 (lin (of_≡ PP & of_≡ e & p0 ✕ h0) (reify atom) unfold follows in tt) in
+      let yn : y ≤ n = ≤_of_squares ℝ_algebra y n n0' (lin (of_≡ nn & Ew) (reify atom) unfold follows in tt) in
+      let cross : E + x * y ≤ n * P = ≤_of_squares ℝ_algebra _ _ (lin (n0' ✕ P0) (reify atom) unfold follows in tt)
+        (lin (Ew ✕ square_nonneg ℝ_algebra (x - y) & multiple (P * P) (of_≡ nn) & multiple (E + y * y) (of_≡ PP)) (reify atom) unfold follows in tt) in
+      let U = P - x in
+      let V = n - y in
+      let V0 : 𝟘 ≤ V = lin yn (reify atom) unfold follows in tt in
+      let C0 : 𝟘 ≤ n * P - E - x * y = lin cross (reify atom) unfold follows in tt in
+      let low : 𝟘 ≤ n * (x - y) * (x - y) + n * n * x + (x - y) * (y * y) - n * P * x =
+        lin (square_nonneg ℝ_algebra (U - V) ✕ n0' & C0 ✕ V0 & multiple (half * n) (of_≡ PP) & multiple (half * n) (of_≡ nn) & multiple V (of_≡ nn)) (reify atom) unfold follows in tt in
+      lin (low & pP ✕ x0 ✕ n0') (reify atom) unfold follows in tt
+
+  -- Between two levels the rate is below the line through them.
+  pub chord : (x p h m pm hm y q k : ℝ) → Wait x p h → Wait m pm hm → Wait y q k → x ≤ m → m ≤ y
+      → (y - x) * pace r m pm + half * ((y - m) * (m - x) * (y - x)) ≤ (y - m) * pace r x p + (m - x) * pace r y q
+  chord x p h m pm hm y q k L M R xm my = classical (_ ≤ _) _ _ (λ yes. yes) (λ bad'. absurd (
+      let one : 𝟘 ≤ m - x = lin xm (reify atom) unfold follows in tt in
+      let two : 𝟘 ≤ y - m = lin my (reify atom) unfold follows in tt in
+      no_mode r a E ap_ Ep m pm hm M
+        (λ free.
+          let (m0, _, pm0, _, _, _, _) = M in
+          let nn = square r a E ap_ Ep m pm hm M free in
+          let l1 = line_free x p h m pm L m0 pm0 nn in
+          let l2 = line_free y q k m pm R m0 pm0 nn in
+          let all : pm * ((y - x) * pace r m pm + half * ((y - m) * (m - x) * (y - x))) ≤ pm * ((y - m) * pace r x p + (m - x) * pace r y q) =
+            lin (l1 ✕ two & l2 ✕ one) (reify atom) unfold follows in tt in
+          bad' (mul_cancel ℝ_algebra _ _ pm (pos_peak r a E ap_ Ep m pm hm M) (lin all (reify atom) unfold follows in tt)))
+        (λ is.
+          let l1 = line_held x p h m L in
+          let l2 = line_held y q k m R in
+          bad' (lin (l1 ✕ two & l2 ✕ one & multiple ((y - x) * m * half) (of_≡ is)) (reify atom) unfold follows in tt))))
+
+  -- So it is no greater than G if it is no greater at both.
+  pub between : (x p h m pm hm y q k G : ℝ) → Wait x p h → Wait m pm hm → Wait y q k → x ≤ m → m ≤ y → pace r x p ≤ G → pace r y q ≤ G → Below x y → pace r m pm ≤ G
+  between x p h m pm hm y q k G L M R xm my g1 g2 on =
+      let one : 𝟘 ≤ m - x = lin xm (reify atom) unfold follows in tt in
+      let two : 𝟘 ≤ y - m = lin my (reify atom) unfold follows in tt in
+      mul_cancel ℝ_algebra _ _ (y - x) (λ no_. on (lin no_ (reify atom) unfold follows in tt))
+        (lin (chord x p h m pm hm y q k L M R xm my & g1 ✕ two & g2 ✕ one & one ✕ two ✕ one & one ✕ two ✕ two) (reify atom) unfold follows in tt)
+
+  -- ---- How much the way changes
+
+  -- Two levels, the later one first in the way.
+  mod _ (x p h x' p' h' : ℝ) (L : Wait x p h) (L' : Wait x' p' h') (on : x' ≤ x) where
+
+    d0 : 𝟘 ≤ x - x'
+    d0 = lin on (reify atom) unfold follows in tt
+
+    free_both : h ≡ 𝟘 → h' ≡ 𝟘 → (G : ℝ) → 𝟘 ≤ G
+        → (pace r x p ≤ G → pace r x' p' ≤ G → way r E x' p' h' ≤ way r E x p h + rat (4 // 1) * (G * (x - x')))
+        × (neg G ≤ pace r x p → neg G ≤ pace r x' p' → way r E x p h ≤ way r E x' p' h' + (x - x') * (rat (4 // 1) * G + (x - x') * (x - x')))
+    free_both k k' G G0 =
+        let u = p - x in
+        let U = p' - x' in
+        let t = U - u in
+        let (x0, _, p0, _, _, _, _) = L in
+        let (x0', _, _, _, _, _, _) = L' in
+        let one = u0 r a E ap_ Ep x p h L k in
+        let uw = weak _ _ one in
+        let Uw = weak _ _ (u0 r a E ap_ Ep x' p' h' L' k') in
+        let t0 : 𝟘 ≤ t = lin (u_up r a E ap_ Ep x p h x' p' h' L k L' k' on) (reify atom) unfold follows in tt in
+        let pp : p' ≤ p = ≤_of_squares ℝ_algebra p' p p0
+          (lin (of_≡ (square r a E ap_ Ep x p h L k) & of_≡ (square r a E ap_ Ep x' p' h' L' k') & on ✕ x0 & on ✕ x0') (reify atom) unfold follows in tt) in
+        let tD : t ≤ x - x' = lin pp (reify atom) unfold follows in tt in
+        let sum : u + U ≤ 𝟘 → ⊥ = λ bad. one (lin (bad & Uw) (reify atom) unfold follows in tt) in
+        let S0 : 𝟘 ≤ u + U = lin (uw & Uw) (reify atom) unfold follows in tt in
+        let I = u * (rat (4 // 1) * pace r x p) + U * (rat (4 // 1) * pace r x' p') - (u + U) * (t * t) in
+        let e : (u + U) * (way r E x' p' h' - way r E x p h) ≡ t * I =
+          ap (λ z. (u + U) * z) (to_≡ (lin (of_≡ (way_is r a E ap_ Ep x p h L k) & of_≡ (way_is r a E ap_ Ep x' p' h' L' k')) (reify atom) unfold follows in tt))
+            ∙ both_ends r _ _ _ _ (same_whole r a E ap_ Ep x p h x' p' h' L k L' k')
+            ∙ to_≡ (lin (multiple (t * u) (of_≡ (pace_is r a E ap_ Ep x p h L k)) & multiple (t * U) (of_≡ (pace_is r a E ap_ Ep x' p' h' L' k'))) (reify atom) unfold follows in tt) in
+        let SG : 𝟘 ≤ (u + U) * G = lin (S0 ✕ G0) (reify atom) unfold follows in tt in
+        ((λ g g'.
+            let hi : I ≤ (u + U) * (rat (4 // 1) * G) = lin (uw ✕ g & Uw ✕ g' & S0 ✕ square_nonneg ℝ_algebra t) (reify atom) unfold follows in tt in
+            mul_cancel ℝ_algebra _ _ (u + U) sum (lin (of_≡ e & t0 ✕ hi & tD ✕ SG) (reify atom) unfold follows in tt)),
+          (λ g g'.
+            let D = x - x' in
+            let tt_ : t * t ≤ D * D = lin (tD ✕ t0 & tD ✕ d0) (reify atom) unfold follows in tt in
+            let lo : neg ((u + U) * (rat (4 // 1) * G + D * D)) ≤ I = lin (uw ✕ g & Uw ✕ g' & S0 ✕ tt_) (reify atom) unfold follows in tt in
+            let SB : 𝟘 ≤ (u + U) * (rat (4 // 1) * G + D * D) = lin (SG & S0 ✕ square_nonneg ℝ_algebra D) (reify atom) unfold follows in tt in
+            mul_cancel ℝ_algebra _ _ (u + U) sum (lin (of_≡ e & t0 ✕ lo & tD ✕ SB) (reify atom) unfold follows in tt)))
+
+    held_both : p ≡ a → p' ≡ a → (G : ℝ) → 𝟘 ≤ G
+        → (((y : ℝ) → x' ≤ y → y ≤ x → bend r a E ap_ Ep y ≤ G) → way r E x' p' h' ≤ way r E x p h + rat (4 // 1) * (G * (x - x')))
+        × (((y : ℝ) → x' ≤ y → y ≤ x → neg G ≤ bend r a E ap_ Ep y) → way r E x p h ≤ way r E x' p' h' + rat (4 // 1) * (G * (x - x')))
+    held_both k k' G G0 =
+        let (x0, xa, _, _, _, _, _) = L in
+        let (x0', xa', _, _, _, _, _) = L' in
+        let m = half * (x + x') in
+        let m1 : x' ≤ m = lin on (reify atom) unfold follows in tt in
+        let m2 : m ≤ x = lin on (reify atom) unfold follows in tt in
+        let one : 𝟘 ≤ a - x = lin xa (reify atom) unfold follows in tt in
+        let two : 𝟘 ≤ a - x' = lin xa' (reify atom) unfold follows in tt in
+        let S0 : 𝟘 ≤ a + a - x - x' = lin (one & two) (reify atom) unfold follows in tt in
+        let I = (a - x) * bend r a E ap_ Ep x + (a - x') * bend r a E ap_ Ep x' + (a + a - x - x') * (bend r a E ap_ Ep m + bend r a E ap_ Ep m) in
+        let e : rat (3 // 2) * (a * (way r E x' p' h' - way r E x p h)) ≡ (x - x') * I =
+          to_≡ (lin (of_≡ (held_is r a E ap_ Ep x p h L k) & of_≡ (held_is r a E ap_ Ep x' p' h' L' k') & of_≡ (simpson r a E ap_ Ep x x')) (reify atom) unfold follows in tt) in
+        let xG : 𝟘 ≤ x * G = lin (x0 ✕ G0) (reify atom) unfold follows in tt in
+        let xG' : 𝟘 ≤ x' * G = lin (x0' ✕ G0) (reify atom) unfold follows in tt in
+        ((λ all.
+            let hm : (a + a - x - x') * bend r a E ap_ Ep m ≤ (a + a - x - x') * G = lin (S0 ✕ all m m1 m2) (reify atom) unfold follows in tt in
+            let h1 : (a - x) * bend r a E ap_ Ep x ≤ (a - x) * G = lin (one ✕ all x on (≤_refl _)) (reify atom) unfold follows in tt in
+            let h2 : (a - x') * bend r a E ap_ Ep x' ≤ (a - x') * G = lin (two ✕ all x' (≤_refl _) on) (reify atom) unfold follows in tt in
+            let hi : I ≤ rat (6 // 1) * (a * G) = lin (h1 & h2 & hm & xG & xG') (reify atom) unfold follows in tt in
+            mul_cancel ℝ_algebra _ _ a ap_ (lin (of_≡ e & d0 ✕ hi) (reify atom) unfold follows in tt)),
+          (λ all.
+            let hm : neg ((a + a - x - x') * G) ≤ (a + a - x - x') * bend r a E ap_ Ep m = lin (S0 ✕ all m m1 m2) (reify atom) unfold follows in tt in
+            let h1 : neg ((a - x) * G) ≤ (a - x) * bend r a E ap_ Ep x = lin (one ✕ all x on (≤_refl _)) (reify atom) unfold follows in tt in
+            let h2 : neg ((a - x') * G) ≤ (a - x') * bend r a E ap_ Ep x' = lin (two ✕ all x' (≤_refl _) on) (reify atom) unfold follows in tt in
+            let lo : neg (rat (6 // 1) * (a * G)) ≤ I = lin (h1 & h2 & hm & xG & xG') (reify atom) unfold follows in tt in
+            mul_cancel ℝ_algebra _ _ a ap_ (lin (of_≡ e & d0 ✕ lo) (reify atom) unfold follows in tt)))
+
+  -- Each level up to the limit has a peak.
+  mod _ (found : (x : ℝ) → 𝟘 ≤ x → x ≤ a → (p : ℝ) × (h : ℝ) × Wait x p h) where
+
+    bend_at : (y : ℝ) → 𝟘 ≤ y → y ≤ a → a * a ≤ E + y * y → (p : ℝ) × (h : ℝ) × Wait y p h × (pace r y p ≡ bend r a E ap_ Ep y)
+    bend_at y y0 ya high = let (p, h, L) = found y y0 ya in (p, h, L, pace_held r a E ap_ Ep y p (at_limit r a E ap_ Ep y p h L high))
+
+    high_on : (x y : ℝ) → 𝟘 ≤ x → x ≤ y → a * a ≤ E + x * x → a * a ≤ E + y * y
+    high_on x y x0 on high = lin (high & on ✕ x0 & on ✕ ≤_trans _ _ _ x0 on) (reify atom) unfold follows in tt
+
+    mod _ (G : ℝ) (G0 : 𝟘 ≤ G) (x p h x' p' h' : ℝ) (L : Wait x p h) (L' : Wait x' p' h') (on : x' ≤ x) where
+
+      x0' : 𝟘 ≤ x'
+      x0' = let (x0', _, _, _, _, _, _) = L' in x0'
+
+      xa : x ≤ a
+      xa = let (_, xa, _, _, _, _, _) = L in xa
+
+      GD : 𝟘 ≤ G * (x - x')
+      GD = lin (G0 ✕ on) (reify atom) unfold follows in tt
+
+      abbrev Between : (ℝ → Type 0) → Type 1
+      Between P = (y q k : ℝ) → Wait y q k → x' ≤ y → y ≤ x → P (pace r y q)
+
+      by_modes : (P : ℝ → Type 0) → Between P → (u v : ℝ)
+          → (h ≡ 𝟘 → h' ≡ 𝟘 → u ≤ v)
+          → (p ≡ a → p' ≡ a → ((y : ℝ) → x' ≤ y → y ≤ x → P (bend r a E ap_ Ep y)) → u ≤ v)
+          → ((b : ℝ) → Wait b a 𝟘 → x' ≤ b → b ≤ x → p ≡ a → h' ≡ 𝟘 → ((y : ℝ) → b ≤ y → y ≤ x → P (bend r a E ap_ Ep y)) → u ≤ v)
+          → u ≤ v
+      by_modes P all u v one two three = classical (u ≤ v) u v (λ yes. yes) (λ bad. absurd (
+        no_mode r a E ap_ Ep x' p' h' L'
+          (λ f'. no_mode r a E ap_ Ep x p h L (λ f. bad (one f f'))
+            (λ is.
+              let (b, bb, B) = border r a E ap_ Ep x' p' h' L' f' in
+              let b1 = free_side r a E ap_ Ep x' p' h' L' f' (b, bb, B) in
+              let b2 = held_side r a E ap_ Ep x p h L is (b, bb, B) in
+              let (b0, _, _, _, _, _, _) = B in
+              bad (three b B b1 b2 is f' (λ y by yx.
+                let (q, k, Y, e) = bend_at y (≤_trans _ _ _ b0 by) (≤_trans _ _ _ yx xa) (high_on b y b0 by (lin (of_≡ bb) (reify atom) unfold follows in tt)) in
+                subst P e (all y q k Y (≤_trans _ _ _ b1 by) yx)))))
+          (λ is'.
+            let high = held_from r a E ap_ Ep x' p' h' L' is' in
+            let is = at_limit r a E ap_ Ep x p h L (high_on x' x x0' on high) in
+            bad (two is is' (λ y xy yx.
+              let (q, k, Y, e) = bend_at y (≤_trans _ _ _ x0' xy) (≤_trans _ _ _ yx xa) (high_on x' y x0' xy high) in
+              subst P e (all y q k Y xy yx))))))
+
+      -- With a rate of at most G the way rises by no more than this towards the lower level, and with one of at least -G it falls by no more.
+      pub rise : Between (λ g. g ≤ G) → way r E x' p' h' ≤ way r E x p h + rat (4 // 1) * (G * (x - x'))
+      rise all = by_modes (λ g. g ≤ G) all _ _
+        (λ f f'. (free_both x p h x' p' h' L L' on f f' G G0).0 (all x p h L on (≤_refl _)) (all x' p' h' L' (≤_refl _) on))
+        (λ k k' held. (held_both x p h x' p' h' L L' on k k' G G0).0 held)
+        (λ b B b1 b2 k f' held.
+          lin ((held_both x p h b a 𝟘 L B b2 k refl G G0).0 held
+            & (free_both b a 𝟘 x' p' h' B L' b1 refl f' G G0).0 (all b a 𝟘 B b1 b2) (all x' p' h' L' (≤_refl _) on)) (reify atom) unfold follows in tt)
+
+      pub fall : Between (λ g. neg G ≤ g) → way r E x p h ≤ way r E x' p' h' + (x - x') * (rat (4 // 1) * G + (x - x') * (x - x'))
+      fall all =
+          let D0 : 𝟘 ≤ x - x' = lin on (reify atom) unfold follows in tt in
+          let cube : 𝟘 ≤ (x - x') * ((x - x') * (x - x')) = lin (D0 ✕ square_nonneg ℝ_algebra (x - x')) (reify atom) unfold follows in tt in
+          by_modes (λ g. neg G ≤ g) all _ _
+            (λ f f'. (free_both x p h x' p' h' L L' on f f' G G0).1 (all x p h L on (≤_refl _)) (all x' p' h' L' (≤_refl _) on))
+            (λ k k' held. lin ((held_both x p h x' p' h' L L' on k k' G G0).1 held & cube) (reify atom) unfold follows in tt)
+            (λ b B b1 b2 k f' held.
+              let e0 : 𝟘 ≤ b - x' = lin b1 (reify atom) unfold follows in tt in
+              let e1 : b - x' ≤ x - x' = lin b2 (reify atom) unfold follows in tt in
+              let sq : (b - x') * (b - x') ≤ (x - x') * (x - x') = lin (e1 ✕ e0 & e1 ✕ D0) (reify atom) unfold follows in tt in
+              let less : (b - x') * ((b - x') * (b - x')) ≤ (x - x') * ((x - x') * (x - x')) = lin (sq ✕ e0 & e1 ✕ square_nonneg ℝ_algebra (x - x')) (reify atom) unfold follows in tt in
+              lin ((held_both x p h b a 𝟘 L B b2 k refl G G0).1 held
+                & (free_both b a 𝟘 x' p' h' B L' b1 refl f' G G0).1 (all b a 𝟘 B b1 b2) (all x' p' h' L' (≤_refl _) on) & less) (reify atom) unfold follows in tt)
+
+    -- ---- Where the way grows
+
+    -- The free level at which the rate is least.
+    record Lowest : Type 1 where
+      t : ℝ
+      w : ℝ
+      t0 : 𝟘 ≤ t
+      w0 : 𝟘 ≤ w
+      three : t * t ≡ rat (3 // 1)
+      whole_is : t * (w * w) ≡ E
+
+    lowest : Lowest
+    lowest =
+        let c0 : 𝟘 ≤ rat (3 // 1) = lin tt (reify atom) unfold follows in tt in
+        let t = sqrt (rat (3 // 1)) in
+        let t0 = sqrt_nonneg (rat (3 // 1)) in
+        let e0 : 𝟘 ≤ rat (1 // 3) * (E * t) = lin (Ew ✕ t0) (reify atom) unfold follows in tt in
+        let w = sqrt (rat (1 // 3) * (E * t)) in
+        let ww : w * w ≡ rat (1 // 3) * (E * t) = sqrt-mul-sqrt_of_nonneg _ e0 in
+        let tt_ : t * t ≡ rat (3 // 1) = sqrt-mul-sqrt_of_nonneg _ c0 in
+        record { t = t; w = w; t0 = t0; w0 = sqrt_nonneg _; three = tt_; whole_is = to_≡ (lin (multiple t (of_≡ ww) & multiple (rat (1 // 3) * E) (of_≡ tt_)) (reify atom) unfold follows in tt); }
+
+    -- The way grows wherever the rate is above 0.
+    pub grows : (c f : ℝ) → 𝟘 ≤ c → f ≤ a → ((x p h : ℝ) → Wait x p h → c ≤ x → x ≤ f → Below 𝟘 (pace r x p)) → Grows r a E c f
+    grows c f c0 fa up = rising r a E ap_ Ep c f held free where
+
+      held : HeldUp r a E ap_ Ep c f
+      held y cy yf high =
+          let (p, h, L, e) = bend_at y (≤_trans _ _ _ c0 cy) (≤_trans _ _ _ yf fa) high in
+          subst (λ g. Below 𝟘 g) e (up y p h L cy yf)
+
+      free : (x p h x' p' h' : ℝ) → Wait x p h → h ≡ 𝟘 → Wait x' p' h' → h' ≡ 𝟘 → c ≤ x' → Below x' x → x ≤ f → Below (way r E x p h) (way r E x' p' h')
+      free x p h x' p' h' L k L' k' cx on xf bad =
+          let up_ = weak _ _ on in
+          let after : (m pm hm : ℝ) → Wait m pm hm → hm ≡ 𝟘 → c ≤ m → m ≤ x → Early (pm - m) (pm + m) → Grows r a E m f = λ m pm hm M km cm mx early.
+            grows_free r a E ap_ Ep m pm hm f M km (λ y my yf high. held y (≤_trans _ _ _ cm my) yf high) early (up m pm hm M cm (≤_trans _ _ _ mx xf)) in
+          let not_late : Late (p - x) (p + x) → ⊥ = λ late. grows_late r a E ap_ Ep x p h x' p' h' L k L' k' on late (up x p h L (≤_trans _ _ _ cx up_) xf) bad in
+          let not_early : Early (p' - x') (p' + x') → ⊥ = λ early. after x' p' h' L' k' cx up_ early x p h x' p' h' L L' (≤_refl _) on xf bad in
+          let o = lowest in
+          let u = p - x in
+          let n = p + x in
+          let u_pos = u0 r a E ap_ Ep x p h L k in
+          let uw = weak _ _ u_pos in
+          let nw = n0 r a E ap_ Ep x p h L k in
+          let un : u * n ≡ E = whole r a E ap_ Ep x p h L k in
+          let early : rat (3 // 1) * (u * u) ≤ n * n = weak _ _ not_late in
+          let ww = square_nonneg ℝ_algebra o.w in
+          let w_pos : o.w ≤ 𝟘 → ⊥ = λ no_. Ep (lin (of_≡ o.whole_is & no_ ✕ o.w0 ✕ o.t0) (reify atom) unfold follows in tt) in
+          let w4 : rat (3 // 1) * (o.w * o.w * (o.w * o.w)) ≡ E * E = to_≡ (lin (multiple (E + o.t * (o.w * o.w)) (of_≡ o.whole_is) & multiple (o.w * o.w * (o.w * o.w)) (of_≡ o.three)) (reify atom) unfold follows in tt) in
+          let u4 : u * u * (u * u) ≤ o.w * o.w * (o.w * o.w) =
+            lin (early ✕ square_nonneg ℝ_algebra u & of_≡ w4 & multiple (E + u * n) (of_≡ un)) (reify atom) unfold follows in tt in
+          let u2 : u * u ≤ o.w * o.w = ≤_of_squares ℝ_algebra _ _ ww (lin u4 (reify atom) unfold follows in tt) in
+          let u1 : u ≤ o.w = ≤_of_squares ℝ_algebra _ _ o.w0 (lin u2 (reify atom) unfold follows in tt) in
+          let n1 : o.t * o.w ≤ n = mul_cancel ℝ_algebra _ _ o.w w_pos (lin (of_≡ o.whole_is & of_≡ un & u1 ✕ nw) (reify atom) unfold follows in tt) in
+          let t1 : rat (1 // 1) ≤ o.t = ≤_of_squares ℝ_algebra _ _ o.t0 (lin (of_≡ o.three) (reify atom) unfold follows in tt) in
+          let m = half * (o.t * o.w - o.w) in
+          let pm = half * (o.t * o.w + o.w) in
+          let m0 : 𝟘 ≤ m = lin (t1 ✕ o.w0) (reify atom) unfold follows in tt in
+          let mx : m ≤ x = lin (n1 & u1) (reify atom) unfold follows in tt in
+          let (x0, xa_, p0, pa, _, _, _) = L in
+          let pm0 : 𝟘 ≤ pm = lin (o.t0 ✕ o.w0 & o.w0) (reify atom) unfold follows in tt in
+          let mm : pm * pm ≡ E + m * m = to_≡ (lin (of_≡ o.whole_is) (reify atom) unfold follows in tt) in
+          let pp : pm ≤ p = ≤_of_squares ℝ_algebra pm p p0 (lin (of_≡ mm & of_≡ (square r a E ap_ Ep x p h L k) & mx ✕ m0 & mx ✕ x0) (reify atom) unfold follows in tt) in
+          let M : Wait m pm 𝟘 = (m0, ≤_trans _ _ _ mx xa_, pm0, ≤_trans _ _ _ pp pa, ≤_refl _, to_≡ (lin tt (reify atom) unfold follows in tt), to_≡ (lin (of_≡ mm) (reify atom) unfold follows in tt)) in
+          let same : (pm + m) * (pm + m) ≡ rat (3 // 1) * ((pm - m) * (pm - m)) = to_≡ (lin (multiple (o.w * o.w) (of_≡ o.three)) (reify atom) unfold follows in tt) in
+          let e_m : Early (pm - m) (pm + m) = lin (of_≡ same) (reify atom) unfold follows in tt in
+          let l_m : Late (pm - m) (pm + m) = lin (of_≡ same) (reify atom) unfold follows in tt in
+          let xm : Below x' m = λ no_.
+            let v1 = u_up r a E ap_ Ep x' p' h' m pm 𝟘 L' k' M refl no_ in
+            let (x0', _, p0', _, _, _, _) = L' in
+            let q1 : pm ≤ p' = ≤_of_squares ℝ_algebra pm p' p0' (lin (of_≡ mm & of_≡ (square r a E ap_ Ep x' p' h' L' k') & no_ ✕ m0 & no_ ✕ x0') (reify atom) unfold follows in tt) in
+            let v0 = weak _ _ (u0 r a E ap_ Ep x' p' h' L' k') in
+            let v0' = weak _ _ (u0 r a E ap_ Ep m pm 𝟘 M refl) in
+            let more : pm + m ≤ p' + x' = lin (q1 & no_) (reify atom) unfold follows in tt in
+            not_early (lin (e_m & v1 ✕ v0 & v1 ✕ v0' & more ✕ n0 r a E ap_ Ep x' p' h' L' k' & more ✕ n0 r a E ap_ Ep m pm 𝟘 M refl) (reify atom) unfold follows in tt) in
+          let cm = ≤_trans _ _ _ cx (weak _ _ xm) in
+          let on2 : Below m x = λ no_. not_late (late_goes r a E ap_ Ep m pm 𝟘 x p h M refl L k no_ l_m).0 in
+          let one = after m pm 𝟘 M refl cm mx e_m x p h m pm 𝟘 L M (≤_refl _) on2 xf in
+          let two = grows_late r a E ap_ Ep m pm 𝟘 x' p' h' M refl L' k' xm l_m (up m pm 𝟘 M cm (≤_trans _ _ _ mx xf)) in
+          two (≤_trans _ _ _ bad (weak _ _ one))
+
+    -- ---- Below a level with a small rate
+
+    -- The level q has a rate of at most G, and none up to t = q - B with q - t <= B and a rate of at most 0 is within 2 B: then none is anywhere.
+    pub none_below : (G B q pq hq t : ℝ) → Wait q pq hq → pace r q pq ≤ G → 𝟘 ≤ G → 𝟘 ≤ B → rat (2 // 1) * G ≤ B * B → t ≤ q → q ≤ t + B
+        → ((x p h : ℝ) → Wait x p h → x ≤ t → q ≤ x + (B + B) → Below 𝟘 (pace r x p))
+        → (x p h : ℝ) → Wait x p h → x ≤ t → Below 𝟘 (pace r x p)
+    none_below G B q pq hq t Q g G0 B0 BB tq qt near x p h L xt down =
+        let far : Below (x + (B + B)) q = λ no_. near x p h L xt no_ down in
+        let (x0, _, _, _, _, _, _) = L in
+        let (_, qa, _, _, _, _, _) = Q in
+        let m = q - B in
+        let fw = weak _ _ far in
+        let xm : x + B ≤ m = lin fw (reify atom) unfold follows in tt in
+        let one : 𝟘 ≤ m - x = lin (xm & B0) (reify atom) unfold follows in tt in
+        let mq : m ≤ q = lin B0 (reify atom) unfold follows in tt in
+        let (pm, hm, M) = found m (lin (x0 & one) (reify atom) unfold follows in tt) (lin (qa & B0) (reify atom) unfold follows in tt) in
+        let c = chord x p h m pm hm q pq hq L M Q (lin one (reify atom) unfold follows in tt) mq in
+        let wide : 𝟘 ≤ (q - x) - (B + B) = lin fw (reify atom) unfold follows in tt in
+        near m pm hm M (lin qt (reify atom) unfold follows in tt) (lin B0 (reify atom) unfold follows in tt)
+          (mul_cancel ℝ_algebra _ _ (q - x) (λ no_. far (lin (no_ & B0) (reify atom) unfold follows in tt))
+            (lin (c & down ✕ B0 & one ✕ g & one ✕ BB & one ✕ wide ✕ B0 & one ✕ square_nonneg ℝ_algebra B) (reify atom) unfold follows in tt))
+
+  -- ---- A line that was computed at the level y
+
+  -- The product of an error of at most n e with a distance d.
+  bent_by : (n X e d : ℝ) → 𝟘 ≤ n → X ≤ n * e → neg X ≤ n * e → neg (n * (rat (1 // 4) * (d * d) + e * e)) ≤ X * d
+  bent_by n X e d n0' up down =
+      classical (𝟘 ≤ d) _ _
+        (λ d0. lin (down ✕ d0 & square_nonneg ℝ_algebra (half * d - e) ✕ n0') (reify atom) unfold follows in tt)
+        (λ no_. let d0 = weak _ _ no_ in lin (up ✕ d0 & square_nonneg ℝ_algebra (half * d + e) ✕ n0') (reify atom) unfold follows in tt)
+
+  -- With the peak P that was computed for a level without a hold: its square is off by at most j, the slope k by at most e, and A leaves room for both.
+  pub computed_free : (x p h y P K k A e j g : ℝ) → Wait x p h → 𝟘 ≤ y → Below 𝟘 P → K * P ≡ y * y → y ≤ rat (6 // 5) * P
+      → P * P ≤ E + y * y + j → E + y * y ≤ P * P + j → 𝟘 ≤ e → 𝟘 ≤ g → 𝟘 ≤ j → j * j ≤ g * (P * P)
+      → k ≤ y + y - half * P - half * K + e → y + y - half * P - half * K ≤ k + e
+      → A + half * j + g + rat (2 // 1) * (e * e) ≤ r + y * y - half * (P * y)
+      → A + k * (x - y) + rat (1 // 4) * ((x - y) * (x - y)) ≤ pace r x p
+  computed_free x p h y P K k A e j g L y0 Pp KP yP hi lo e0 g0 j0 jj k1 k2 room =
+      let P0 = weak _ _ Pp in
+      let nn0 : 𝟘 ≤ E + y * y = lin (Ew & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt in
+      let n = sqrt (E + y * y) in
+      let n0' : 𝟘 ≤ n = sqrt_nonneg (E + y * y) in
+      let nn : n * n ≡ E + y * y = sqrt-mul-sqrt_of_nonneg _ nn0 in
+      let np : n ≤ 𝟘 → ⊥ = λ no_. Ep (lin (of_≡ nn & no_ ✕ n0' & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt) in
+      let yn : y ≤ n = ≤_of_squares ℝ_algebra y n n0' (lin (of_≡ nn & Ew) (reify atom) unfold follows in tt) in
+      let line = line_free x p h y n L y0 n0' nn in
+      let d = x - y in
+      let K0 : 𝟘 ≤ K = mul_cancel ℝ_algebra _ _ P Pp (lin (of_≡ KP & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt) in
+      let Ky : K ≤ rat (6 // 5) * n =
+        ≤_trans _ _ _ (mul_cancel ℝ_algebra K (rat (6 // 5) * y) P Pp (lin (of_≡ KP & yP ✕ y0) (reify atom) unfold follows in tt)) (lin yn (reify atom) unfold follows in tt) in
+      -- The rest, by the size s of what P is off by.
+      let rest : (s : ℝ) → 𝟘 ≤ s → n - P ≤ s → P - n ≤ s → s * (n + P) ≤ j → A + k * d + rat (1 // 4) * (d * d) ≤ pace r x p = λ s s0 one two whole_.
+        let sP : s * P ≤ j = lin (whole_ & s0 ✕ n0') (reify atom) unfold follows in tt in
+        let sP0 : 𝟘 ≤ s * P = lin (s0 ✕ P0) (reify atom) unfold follows in tt in
+        let ss : s * s ≤ g = mul_cancel ℝ_algebra _ _ (P * P) (λ no_. Pp (≤_of_squares ℝ_algebra P 𝟘 (≤_refl _) (lin no_ (reify atom) unfold follows in tt)))
+          (lin (sP ✕ sP0 & sP ✕ j0 & jj) (reify atom) unfold follows in tt) in
+        let ys : y * s ≤ j = lin (whole_ & yn ✕ s0 & sP0) (reify atom) unfold follows in tt in
+        let X = half * ((n - P) * (n - K)) + n * (k - (y + y - half * P - half * K)) in
+        let t = rat (6 // 10) * s + e in
+        let w1 : n - K ≤ rat (6 // 5) * n = lin (K0 & n0') (reify atom) unfold follows in tt in
+        let w2 : neg (rat (6 // 5) * n) ≤ n - K = lin (Ky & n0') (reify atom) unfold follows in tt in
+        let c1 : 𝟘 ≤ s - (n - P) = lin one (reify atom) unfold follows in tt in
+        let c2 : 𝟘 ≤ s + (n - P) = lin two (reify atom) unfold follows in tt in
+        let c3 : 𝟘 ≤ rat (6 // 5) * n - (n - K) = lin w1 (reify atom) unfold follows in tt in
+        let c4 : 𝟘 ≤ rat (6 // 5) * n + (n - K) = lin w2 (reify atom) unfold follows in tt in
+        let X1 : X ≤ n * t = lin (c1 ✕ c4 & c2 ✕ c3 & n0' ✕ k1) (reify atom) unfold follows in tt in
+        let X2 : neg X ≤ n * t = lin (c1 ✕ c3 & c2 ✕ c4 & n0' ✕ k2) (reify atom) unfold follows in tt in
+        let cost = bent_by n (neg X) t d n0' X2 (lin X1 (reify atom) unfold follows in tt) in
+        let t2 : t * t ≤ g + rat (2 // 1) * (e * e) = lin (ss & square_nonneg ℝ_algebra (rat (6 // 10) * s - e) & square_nonneg ℝ_algebra s) (reify atom) unfold follows in tt in
+        let top : A + g + rat (2 // 1) * (e * e) ≤ r + y * y - half * (n * y) =
+          lin (room & ys & one ✕ y0) (reify atom) unfold follows in tt in
+        mul_cancel ℝ_algebra _ _ n np (lin (line & cost & t2 ✕ n0' & top ✕ n0' & multiple (half * d) (of_≡ KP) & multiple (half * d) (of_≡ nn)) (reify atom) unfold follows in tt) in
+      classical (P ≤ n) _ _
+        (λ yes. rest (n - P) (lin yes (reify atom) unfold follows in tt) (≤_refl _) (lin yes (reify atom) unfold follows in tt) (lin (of_≡ nn & lo) (reify atom) unfold follows in tt))
+        (λ no_. let less = weak _ _ no_ in
+          rest (P - n) (lin less (reify atom) unfold follows in tt) (lin less (reify atom) unfold follows in tt) (≤_refl _) (lin (of_≡ nn & hi) (reify atom) unfold follows in tt))
+
+  -- With the held peak.
+  pub computed_held : (x p h y k A e : ℝ) → Wait x p h → 𝟘 ≤ e → k ≤ y + y - half * a + e → y + y - half * a ≤ k + e
+      → A + e * e ≤ r + y * y - half * (a * y) → A + k * (x - y) + rat (1 // 4) * ((x - y) * (x - y)) ≤ pace r x p
+  computed_held x p h y k A e L e0 k1 k2 room =
+      let one : 𝟘 ≤ rat (1 // 1) = lin tt (reify atom) unfold follows in tt in
+      let X = y + y - half * a - k in
+      let cost = bent_by (rat (1 // 1)) X e (x - y) one (lin k2 (reify atom) unfold follows in tt) (lin k1 (reify atom) unfold follows in tt) in
+      lin (line_held x p h y L & room & cost) (reify atom) unfold follows in tt
+
+  -- The rate at y itself is not much greater than the one with the computed peak.
+  pub computed_at : (y p h P j : ℝ) → Wait y p h → Below 𝟘 P → 𝟘 ≤ j → y ≤ rat (6 // 5) * P → P * P ≤ a * a + j → P * P ≤ E + y * y + j
+      → (pace r y p ≤ r + y * y - half * (P * y) + rat (6 // 10) * j) × (P * P ≤ p * P + j)
+  computed_at y p h P j L Pp j0 yP one two =
+      let (y0, _, p0, pa, h0, _, e) = L in
+      let P0 = weak _ _ Pp in
+      let j0' : P * P ≤ p * p + j = by_mode r a E ap_ Ep y p h _ _ L
+        (λ free. lin (two & of_≡ (square r a E ap_ Ep y p h L free)) (reify atom) unfold follows in tt)
+        (λ is. lin (one & multiple (p + a) (of_≡ is)) (reify atom) unfold follows in tt) in
+      let both : P * P ≤ p * P + j = classical (p ≤ P) _ _
+        (λ less. lin (j0' & less ✕ p0) (reify atom) unfold follows in tt)
+        (λ no_. lin (weak _ _ no_ ✕ P0 & j0) (reify atom) unfold follows in tt) in
+      let cost : (P - p) * y ≤ rat (6 // 5) * j = classical (p ≤ P) _ _
+        (λ less. lin (both & yP ✕ less) (reify atom) unfold follows in tt)
+        (λ no_. lin (weak _ _ no_ ✕ y0 & j0) (reify atom) unfold follows in tt) in
+      (lin cost (reify atom) unfold follows in tt, both)
+
+  -- Where the rate falls at y and is above 0, it is above 0 at each level below: 2 y is at most half of the peak.
+  pub falls_above : (y p h x p' h' : ℝ) → Wait y p h → Wait x p' h' → x ≤ y → y + y ≤ half * p → pace r y p ≤ pace r x p'
+  falls_above y p h x p' h' L L' on steep =
+      let (y0, _, p0, pa, _, _, _) = L in
+      let (x0, _, p0', pa', _, _, _) = L' in
+      let less : p' ≤ p = by_mode r a E ap_ Ep y p h _ _ L
+        (λ free. ≤_of_squares ℝ_algebra p' p p0 (let (_, _, _, _, h0, _, e) = L' in
+          lin (of_≡ (square r a E ap_ Ep y p h L free) & of_≡ e & p0' ✕ h0 & on ✕ x0 & on ✕ y0) (reify atom) unfold follows in tt))
+        (λ is. lin (pa' & of_≡ is) (reify atom) unfold follows in tt) in
+      lin (less ✕ x0 & on ✕ steep & on ✕ on) (reify atom) unfold follows in tt
+
+  -- Between two levels the rate changes by no more than twice the limit times what is between them.
+  pub steady : (x p h y q k : ℝ) → Wait x p h → Wait y q k → x ≤ y
+      → (pace r y q ≤ pace r x p + rat (2 // 1) * (a * (y - x))) × (pace r x p ≤ pace r y q + rat (2 // 1) * (a * (y - x)))
+  steady x p h y q k L M on =
+      let (x0, xa, p0, pa, h0, _, e) = L in
+      let (y0, ya, q0, qa, k0, _, e') = M in
+      let d0 : 𝟘 ≤ y - x = lin on (reify atom) unfold follows in tt in
+      let more : p ≤ q = by_mode r a E ap_ Ep y q k _ _ M
+        (λ free. ≤_of_squares ℝ_algebra p q q0 (lin (of_≡ (square r a E ap_ Ep y q k M free) & of_≡ e & p0 ✕ h0 & on ✕ x0 & on ✕ y0) (reify atom) unfold follows in tt))
+        (λ is. lin (pa & of_≡ is) (reify atom) unfold follows in tt) in
+      let less : q ≤ p + (y - x) = by_mode r a E ap_ Ep x p h _ _ L
+        (λ free.
+          let e2 = square r a E ap_ Ep x p h L free in
+          let xp : x ≤ p = ≤_of_squares ℝ_algebra x p p0 (lin (of_≡ e2 & Ew) (reify atom) unfold follows in tt) in
+          ≤_of_squares ℝ_algebra q _ (lin (p0 & d0) (reify atom) unfold follows in tt) (lin (of_≡ e' & of_≡ e2 & q0 ✕ k0 & xp ✕ d0) (reify atom) unfold follows in tt))
+        (λ is. lin (qa & d0 & of_≡ is) (reify atom) unfold follows in tt) in
+      (lin (more ✕ y0 & p0 ✕ d0 & xa ✕ d0 & ya ✕ d0) (reify atom) unfold follows in tt,
+        lin (less ✕ x0 & qa ✕ d0 & xa ✕ d0 & x0 ✕ d0 & y0 ✕ d0) (reify atom) unfold follows in tt)

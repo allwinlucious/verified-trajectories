@@ -2,12 +2,13 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌≤◌, ◌^◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Given, Scale, Toward, exact as moved, length-of, phase, six-jj, value, velocity_row
+from Rattle.motion.specs use Given, Proper, SampledAt, Scale, Toward, exact as moved, length-of, phase, six-jj, value, velocity_row
 from Rattle.motion.specs.Jerk use Turning
-from Rattle.motion.types use curve-Walk, input-State, quick-Moment, sample-Trajectory
+from Rattle.motion.types use curve-Walk, input-Error, input-State, quick-Moment, sample-Trajectory
 from Rattle.pairs.specs use Holding, Normal, Pair, Upto, Within, exact, part, val
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from native.Bool use eqb
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from std.Bool use Bool, cond, false, true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -52,6 +53,14 @@ Plain tr t =
     × Small tr.p0 × Small tr.v0 × Small tr.a0 × Small tr.pf × Small tr.vf × Small tr.af × Small tr.lim × Small tr.w0
     × Small tr.w1 × Small tr.w2
 
+-- Five words that are times: none of them is negative or more than 2^100.
+abbrev pub Brief : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Brief a b c d e =
+    (a ≤ 5057542381537067008) × (b ≤ 5057542381537067008) × (c ≤ 5057542381537067008) × (d ≤ 5057542381537067008) × (e ≤ 5057542381537067008)
+
+abbrev pub rest-time : ℕ → ℕ → ℕ → ℕ → ℕ → ℚ
+rest-time a b c d e = (value a ⊞ value b) ⊞ (value a ⊞ value b) ⊞ ((value c ⊞ value d) ⊞ value e)
+
 -- The time t, known without an error, which is at most top.
 abbrev pub Timed : ℕ → Pair → Float → Type 0
 Timed n t top = Normal t × (𝟘 ≼ exact t) × (exact t ≼ val top) × Upto n top
@@ -60,10 +69,30 @@ Timed n t top = Normal t × (𝟘 ≼ exact t) × (exact t ≼ val top) × Upto 
 abbrev pub Tells : Bool → ℚ → ℚ → Type 0
 Tells over s t = (over ≡ true → s ≼ t) × (over ≡ false → t ≺ s)
 
+-- The length of the first n phases.
+abbrev pub passed_by : sample-Trajectory → ℕ → ℚ
+passed_by tr zero = 𝟘
+passed_by tr (suc n) = passed_by tr n ⊞ (phase tr n).0
+
+-- Where the walk over the phases stops at the time t: in the one with the sign k of the jerk that begins there or holds t, or past all.
+abbrev pub Stops : sample-Trajectory → ℚ → Option ℕ → Type 0
+Stops tr t (Some k) =
+    (i : ℕ) × (suc i ≤ 7) × (k ≡ (phase tr i).3) × (passed_by tr i ≼ value tr.j ⊠ t) × (value tr.j ⊠ t ≺ passed_by tr (suc i))
+Stops tr t None = passed_by tr 7 ≼ value tr.j ⊠ t
+
+-- Whether it stops in one.
+abbrev pub within : Option ℕ → Bool
+within s = elim s [ Some _ ↦ true | None ↦ false ]
+
 -- What the motion does at the time t.
 abbrev pub Does : sample-Trajectory → ℚ → quick-Moment → Type 0
 Does tr t out =
     Scale tr × Given out.state tr (moved tr t) × Turning tr t out.jerk × Tells out.ended (length-of tr) (value tr.j ⊠ t)
+
+-- The same, or why there is no state.
+abbrev pub Found : sample-Trajectory → ℚ → Result quick-Moment input-Error → Type 0
+Found tr t (Ok out) = Proper tr × Does tr t out
+Found tr t (Err e) = SampledAt tr t (Err e)
 
 -- The states of one phase at the acceleration a for the time l, and of what it reaches, held at the speed vf and the
 -- acceleration af. At the time 0 a motion that takes no time is at its start.
@@ -123,11 +152,6 @@ Smooth tr =
 -- The words that are read there.
 abbrev pub Curved : sample-Trajectory → ℕ → Type 0
 Curved tr t = (t ≤ 4877398396442247168) × Smooth tr
-
--- The length of the first n phases.
-abbrev pub passed_by : sample-Trajectory → ℕ → ℚ
-passed_by tr zero = 𝟘
-passed_by tr (suc n) = passed_by tr n ⊞ (phase tr n).0
 
 abbrev pub Lasting : ℚ → Pair → Bool → Type 0
 Lasting l len sure = Holding (part 100 ⊠ abs l ⊞ part 1000) len sure l × (abs l ≼ nat (2 ^ 122))

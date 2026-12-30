@@ -1,213 +1,116 @@
 -- The contracts of `plan` and `replan` refuse the wrong answers of src/wrong.rt.
 from RattleFloats.Ieee use Float
-from Rattle.attack_limits.crate.proofs.Kinds use endless-kind, position-kind
-from Rattle.attack_limits.specs use Answers, One-phase
-from Rattle.attack_routes.specs use Asks
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
+from RattleGenerated.Prelude use Bool, eqb, Err, false, Lift, Ok, Result, true, ℕ, ◌%◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌+◌, ◌||◌
+from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use
-    extended, extended-at, frozen-at, infinity, one, value, Fitting, Fitting-at, Leapt, Limit, Loosened, Near, Planned as Direct, Relaxed, Settled,
-    Speeding, Unless-infinite, Within
-from Rattle.motion.specs.Raise use Planned, Planned-even, starts
-from Rattle.motion.specs.Sides use Sided, sided
+from Rattle.motion.specs use displacement, extended, frozen, frozen-at, infinity, Limit, sign-bit, v-start, value, zero?
+from Rattle.motion.specs.Answer use Planned, Planned-even, ramping, Searched, Sought, special
+from Rattle.motion.specs.Lemmas.Aims use by-position, refused-as, served-jerk, sought-of
+from Rattle.motion.specs.Lemmas.Halting use finite-word
+from Rattle.motion.specs.Apart use Sided
+from Rattle.motion.specs.Lemmas.Facts use differ, leb_no
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
 from Rattle.motion.specs.Replan use Holdable, Pace, Replanned
-from Rattle.motion.types use input-Error, input-Input, Position, sample-Trajectory, replan-Held, InvalidInput, NoMotion, Unbounded
-use Rattle.unlimited.specs as U
-from Rattle.unlimited.types use plan-Kind, Stuck, Endless, Moves
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌≢◌, ◌⊎◌
-from RattleFloats.Solve.Rat use atom, follows, lin
-from native.Rat use ≤_antisymm
-from reals.Rational.Rat use computes, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
-from std.Bool use false≢true, not, ◌&&◌
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Special use Already-at, carried, Held, Keeps-rules, leaping, Leapt, Opened, Placed-at, Ramped
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, Position, replan-Held, sample-Trajectory, Unbounded, Velocity
+from reals.Rational.Rat use leb, ℚ, 𝟘, ◌<◌, ◌//◌, ◌*◌
+from std.Bool use cond, false≢true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, transport, ◌∙◌
+from std.Path use ap, subst, sym, ◌∙◌
 
-wrong-answer : {k : input-Error} (tr : sample-Trajectory) → ◌≡◌ {A = Result sample-Trajectory input-Error} (Ok tr) (Err k) → ⊥
-wrong-answer tr h = grind_qf only h
+no-error : (tr : sample-Trajectory) (e : input-Error) → ◌≡◌ {A = Result sample-Trajectory input-Error} (Ok tr) (Err e) → ⊥
+no-error tr e h = grind_qf only h
 
--- Nothing is raised from rest. The limits here are the same in both directions.
-from-rest : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → to_bits i.current.v ≡ 0 → to_bits i.current.a ≡ 0
-    → Planned i r → Direct i r
-from-rest i r even v a h = by r (subst (λ b. cond b (Sided i r) (Planned-even i r)) even h)
+-- The answer to limits that are the same in both directions.
+evenly : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Sought i r → Planned-even i r
+evenly i r even h = subst (λ b. cond b (Sided i r) (Planned-even i r)) even h
+
+-- ---- `closed`: an input that keeps the rules is not refused as invalid, whatever its limits are.
+
+pub closed-refused : (i : input-Input) → sided i ≡ false → Keeps-rules i → Planned i (Err InvalidInput) → ⊥
+closed-refused i even keeps plan = by (special i) (ramping i.control i) (evenly i _ even (refused-as i plan))
   where
-    by : (r : Result sample-Trajectory input-Error) → Planned-even i r → Direct i r
-    by r (inl h) = h.0
-    by (Err e) (inr h) = absurd h.lower
-    by (Ok tr) (inr h) =
-        let still : starts i ≡ false = grind_qf only (v, a) in
-        absurd (false≢true (sym still ∙ h.0.0))
+    open' : (b : Bool) → cond b (Held i (Err InvalidInput)) (Leapt i (Err InvalidInput)) → ⊥
+    open' true h = h
+    open' false h = h
+    by : (b c : Bool) → cond b (Lift (Opened i (Err InvalidInput))) (cond c (Lift (Ramped i (Err InvalidInput))) (Searched i (Err InvalidInput))) → ⊥
+    by true c h = elim h.lower [ inl (broken, _) ↦ broken keeps | inr (_, h) ↦ open' (frozen i) h ]
+    by false true h = h.lower keeps
+    by false false h = h.lower keeps
 
--- A state within a limit leaves it as it is.
-kept : (x a r : ℕ) → Within x a → Relaxed x a r → r ≡ a
-kept x a r in_ (inl (_, e)) = e
-kept x a r in_ (inr (inl (out, _, _))) = absurd (out in_)
-kept x a r in_ (inr (inr (out, _, _))) = absurd (out in_)
+-- ---- Without an acceleration and a jerk limit the speed jumps, and the motion has one phase, at the speed limit.
 
-abbrev Sped : input-Input → ℕ → Type 0
-Sped i r =
-    let v = to_bits i.limits.v_max in
-    let j = to_bits i.limits.j_max in
-    (cap : ℕ) × Relaxed (to_bits i.current.v) v cap
-      × ((Limit j × Settled (to_bits i.current.v) (to_bits i.current.a) v j cap r) ⊎ ((¬ (Limit j)) × (r ≡ cap)))
-
--- From rest the speed limit stays as it is where the jerk limit is infinite or zero.
-own-limit : (i : input-Input) (l r : ℕ) → to_bits i.current.v ≡ 0 → to_bits i.limits.v_max ≡ l → eqb l infinity ≡ false → Within 0 l
-    → ¬ (Limit (to_bits i.limits.j_max)) → Speeding i r → r ≡ l
-own-limit i l r from is finite room jerkless speeding = go (subst (λ b. cond b (r ≡ infinity) (Sped i r)) (ap (λ z. eqb z infinity) is ∙ finite) speeding)
-  where
-    go : Sped i r → r ≡ l
-    go (cap, relaxed, inl (usual, _)) = absurd (jerkless usual)
-    go (cap, relaxed, inr (_, same)) = same ∙ kept 0 l cap room (transport (λ n. Relaxed (from n) (is n) cap) relaxed)
-
-neither : {A B C : Type 0} → (¬ A) → (¬ B) → (¬ C) → A ⊎ (B ⊎ C) → ⊥
-neither a b c (inl h) = a h
-neither a b c (inr (inl h)) = b h
-neither a b c (inr (inr h)) = c h
-
-free : (x : _) → U.Allows infinity x
-free x h = absurd (h refl)
-
-away : U.gap 0 one ≢ Q0
-away e =
-    let h : U.gap 0 one ≼ Q0 = subst (λ z. z ≼ Q0) (sym e) (unfold computes in tt) in
-    unfold computes in h
-
--- ---- `closed`: from rest to rest 1 m away, without a speed limit, there is a motion. Any acceptable answer is a
--- trajectory, LimitRange or TrajectoryDuration.
-
-none-stands : U.stand infinity ≡ U.ceiling
-none-stands = unfold computes in refl
-
-one-stands : U.stand one ≡ one
-one-stands = unfold computes in refl
-
-moves : U.PositionKind 0 one 0 0 0 0 infinity one one Moves
-moves =
-    let low : U.Allows one (value 0) = λ _. (unfold computes in tt, unfold computes in tt) in
-    let turned : U.Turned 0 0 0 0 (U.stand infinity) one =
-      (((λ _. unfold computes in tt), (λ _. unfold computes in tt)), ((λ _. unfold computes in tt), (λ _. unfold computes in tt))) in
-    inr ((omega, omega, omega, omega, omega, omega, inl omega, inl omega, inl omega),
-      inr (omega, inr (neither (λ h. unfold computes in h) (λ h. unfold computes in h) (λ h. unfold computes in h),
-        inr (((free _, free _, low, low), (λ there. absurd (there refl))),
-          inr ((
-            (unfold computes in tt, (λ h. unfold computes in h)),
-            (unfold computes in tt, (λ h. unfold computes in h)),
-            (unfold computes in tt, (λ h. unfold computes in h)),
-            (unfold computes in tt, unfold computes in tt, omega, subst U.Finite (sym none-stands) omega),
-            (unfold computes in tt, unfold computes in tt, omega, subst U.Finite (sym none-stands) omega),
-            (unfold computes in tt, unfold computes in tt, omega, subst U.Finite (sym one-stands) omega),
-            (unfold computes in tt, unfold computes in tt, omega, subst U.Finite (sym one-stands) omega),
-            turned), refl)))))
-
-pub closed-refused : (i : input-Input) → sided i ≡ false → Asks i true (0, 0, one, 0, infinity, one, one) → Planned i (Err InvalidInput) → ⊥
-closed-refused i even e plan = no (position-kind i (Err InvalidInput) Moves opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even e.2 e.3 plan))
-  where
-    no : Answers Moves (Err InvalidInput) → ⊥
-    no (inl (tr, h)) = wrong-answer tr (sym h)
-    no (inr (inl h)) = grind_qf only h
-    no (inr (inr h)) = grind_qf only h
-    opens : extended i ≡ true
-    opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl
-    room : Within 0 one
-    room = (unfold computes in tt, unfold computes in tt, omega, omega)
-    fit : Fitting i
-    fit =
-      transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Fitting-at (e.0 n) (eqb (e.9 n) infinity) i)))
-        (transport (sym (λ n. Unless-infinite (e.7 n) (Within (to_bits i.target.v) (e.7 n) × Near (to_bits i.current.v) (e.7 n))
-                          × Unless-infinite (e.8 n) (Within (e.6 n) (e.8 n) × Near (e.3 n) (e.8 n))))
-          (tt, (room, inl room)))
-    is : (v a : ℕ) → Speeding i v → Loosened (to_bits i.current.a) (to_bits i.limits.a_max) a
-        → U.PositionKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v)
-            (to_bits i.target.a) v a (to_bits i.limits.j_max) Moves
-    is v a speeding loose =
-      let v-is : v ≡ infinity = subst (λ b. cond b (v ≡ infinity) (Sped i v)) (ap (λ z. eqb z infinity) e.7) speeding in
-      let a-is : a ≡ one = kept 0 one a room (transport (λ n. cond (eqb (e.8 n) infinity) (a ≡ infinity) (Relaxed (e.3 n) (e.8 n) a)) loose) in
-      transport (sym (λ n. U.PositionKind (e.1 n) (e.4 n) (e.2 n) (e.3 n) (e.5 n) (e.6 n) (v-is n) (a-is n) (e.9 n) Moves)) moves
-
--- ---- `capped`: without an acceleration and a jerk limit the speed jumps, so no trajectory speeds up in a phase of its own.
-
-capped-kind : U.TrapezoidKind 0 one 0 0 0 one infinity Endless
-capped-kind =
-    let low : U.Allows one (value 0) = λ _. (unfold computes in tt, unfold computes in tt) in
-    inr (refl, inr ((omega, omega, omega, omega, inl omega, inl omega),
-      inr ((λ z. elim z [ inl h ↦ unfold computes in h | inr h ↦ unfold computes in h ]),
-        inr ((low, low), inl (refl, inr ((λ h. away h.1), refl))))))
-
+-- Neither the acceleration nor the jerk has a limit, and those that are left are served.
 abbrev pub Jumping : input-Input → Type 0
-Jumping i = Asks i true (0, 0, one, 0, one, infinity, infinity)
+Jumping i = (sided i ≡ false) × (extended i ≡ true) × (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity)
 
-jumping : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Jumping i → Planned i r → Leapt i one r
-jumping i r even e plan =
-    let (v, speeding, leapt) = endless-kind i r opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i r even e.2 e.3 plan) in
-    subst (λ v. Leapt i v r) (v-is v speeding) leapt
+opened : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → special i ≡ true → Sought i r → Opened i r
+opened i r even apart plan =
+    (subst (λ b. cond b (Lift (Opened i r)) (cond (ramping i.control i) (Lift (Ramped i r)) (Searched i r))) apart (evenly i r even plan)).lower
+
+jumps : (i : input-Input) (r : Result sample-Trajectory input-Error) → Jumping i → Planned i r → Opened i r
+jumps i r (even, open', a, j) plan = opened i r even (λ n. open' n && any (frozen i) n)
+      (sought-of i r plan (λ _ h. false≢true (sym (finite-word _ (served-jerk i.current i.limits h)) ∙ ap (λ w. eqb w infinity) j)))
   where
-    opens : extended i ≡ true
-    opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl
-    room : Within 0 one
-    room = (unfold computes in tt, unfold computes in tt, omega, omega)
-    fit : Fitting i
-    fit =
-      transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Fitting-at (e.0 n) (eqb (e.9 n) infinity) i)))
-        (transport (sym (λ n. Unless-infinite (e.7 n) (Within (e.5 n) (e.7 n) × Near (e.2 n) (e.7 n)))) (room, inl room))
-    endless : Limit infinity → ⊥
-    endless h = h.1 (unfold computes in tt)
-    v-is : (v : ℕ) → Speeding i v → v ≡ one
-    v-is v speeding = own-limit i one v e.2 e.7 refl room (λ h. endless (subst Limit e.9 h)) speeding
-    is : (v : ℕ) → Speeding i v
-        → U.TrapezoidKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.target.v) (to_bits i.target.a) v
-            (to_bits i.limits.a_max) Endless
-    is v speeding = transport (sym (λ n. U.TrapezoidKind (e.1 n) (e.4 n) (e.2 n) (e.5 n) (e.6 n) (v-is v speeding n) (e.8 n) Endless)) capped-kind
+    any : (b : Bool) → cond b true (eqb (to_bits i.limits.j_max) infinity && eqb (to_bits i.limits.a_max) infinity) ≡ true
+    any true = λ _. true
+    any false = λ n. eqb (j n) infinity && eqb (a n) infinity
 
-pub capped-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Jumping i → tr.w0 ≢ 0 → Planned i (Ok tr) → ⊥
-capped-refused i tr even e speeds-up plan = let (_, (b, T, _, holds)) = jumping i (Ok tr) even e plan in speeds-up holds.10
-
--- ---- `endless`: there is a speed limit, so the answer is not that there is no shortest motion.
-
-pub endless-refused : (i : input-Input) → sided i ≡ false → Jumping i → Planned i (Err Unbounded) → ⊥
-endless-refused i even e plan = let h = (jumping i (Err Unbounded) even e plan).lower in omega only (h)
-
--- ---- `crawls`: the motion goes at the limit, not at the speed that the joint has.
-
-pub crawls-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Jumping i → tr.v0 ≡ 0 → Planned i (Ok tr) → ⊥
-crawls-refused i tr even e still plan =
-    let (_, (b, T, leap, holds)) = jumping i (Ok tr) even e plan in
-    let none : b ≡ 0 = sym holds.3 ∙ still in
-    elim leap.5 [
-      | inl there ↦ away (sym (λ n. U.gap (e.1 n) (e.4 n)) ∙ there.0)
-      | inr goes ↦
-        let zero-is : value b ≡ Q0 = ap value none ∙ ≤_antisymm _ _ (unfold computes in tt) (unfold computes in tt) in
-        let back = subst (λ z. Q0 ≺ z ⊠ U.gap (to_bits i.current.p) (to_bits i.target.p)) zero-is goes.1 in
-        back (lin tt (reify atom) unfold follows in tt)
-    ]
-
--- ---- `stays`: a joint that must not move does not get 1 m further, so there is no trajectory.
-
-stays-kind : U.PositionKind 0 one 0 0 0 0 0 one 0 Stuck
-stays-kind =
-    let none : U.Allows 0 (value 0) = λ _. (unfold computes in tt, unfold computes in tt) in
-    let low : U.Allows one (value 0) = λ _. (unfold computes in tt, unfold computes in tt) in
-    inr ((omega, omega, omega, omega, omega, omega, inl omega, inl omega, inl omega),
-      inr (omega, inl (inl (unfold computes in tt),
-        inr (((none, none, low, low), refl),
-          inr ((λ h. away h.0), inl (unfold computes in tt, refl))))))
-
-pub stays-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Asks i true (0, 0, one, 0, 0, one, 0) → Planned i (Ok tr) → ⊥
-stays-refused i tr even e plan = wrong-answer tr (position-kind i (Ok tr) Stuck opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even e.2 e.3 plan))
+-- `capped`: no trajectory speeds up in a phase of its own.
+pub capped-refused : (i : input-Input) (tr : sample-Trajectory) → Jumping i → tr.w0 ≢ 0 → Planned i (Ok tr) → ⊥
+capped-refused i tr jumping speeds-up plan = elim (jumps i (Ok tr) jumping plan) [
+    | inl (_, bad) ↦ no-error tr _ bad
+    | inr (_, h) ↦ by (frozen i) h
+  ]
   where
-    opens : extended i ≡ true
-    opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl
-    fit : Fitting i
-    fit = transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Fitting-at (e.0 n) (eqb (e.9 n) infinity) i))) tt
-    is : (v a : ℕ) → Speeding i v → Loosened (to_bits i.current.a) (to_bits i.limits.a_max) a
-        → U.PositionKind (to_bits i.current.p) (to_bits i.target.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v)
-            (to_bits i.target.a) v a (to_bits i.limits.j_max) Stuck
-    is v a speeding loose =
-      let v-is : v ≡ 0 = own-limit i 0 v e.2 e.7 refl (unfold computes in tt, unfold computes in tt, omega, omega) (λ h. still (subst Limit e.9 h)) speeding in
-      let a-is : a ≡ one = kept 0 one a (unfold computes in tt, unfold computes in tt, omega, omega)
-          (transport (λ n. cond (eqb (e.8 n) infinity) (a ≡ infinity) (Relaxed (e.3 n) (e.8 n) a)) loose) in
-      transport (sym (λ n. U.PositionKind (e.1 n) (e.4 n) (e.2 n) (e.3 n) (e.5 n) (e.6 n) (v-is n) (a-is n) (e.9 n) Stuck)) stays-kind
-      where
-        still : Limit 0 → ⊥
-        still h = unfold computes in h.0
+    by : (b : Bool) → cond b (Held i (Ok tr)) (Leapt i (Ok tr)) → ⊥
+    by true (_, _, _, (_, _, _, is)) = speeds-up (ap (λ x. x.w0) is)
+    by false (inl (_, is)) = speeds-up (ap (λ x. x.w0) is)
+    by false (inr (_, _, (_, _, _, (_, _, is)))) = speeds-up (ap (λ x. x.w0) is)
+
+-- `endless`: there is a speed limit, so the answer is not that there is no shortest motion.
+pub endless-refused : (i : input-Input) → Jumping i → i.control ≡ Position → to_bits i.limits.v_max ≢ infinity → Planned i (Err Unbounded) → ⊥
+endless-refused i jumping place limited plan = elim (jumps i (Err Unbounded) jumping plan) [
+    | inl (_, bad) ↦ grind_qf only bad
+    | inr (_, h) ↦ by (frozen i) h
+  ]
+  where
+    by : (b : Bool) → cond b (Held i (Err Unbounded)) (Leapt i (Err Unbounded)) → ⊥
+    by true h = h
+    by false (_, inl velocity) = absurd (grind_qf only (place, velocity))
+    by false (_, inr none) = limited none
+
+-- `crawls`: the motion goes at the limit, not at the speed that the joint has, here 0.
+pub crawls-refused : (i : input-Input) (tr : sample-Trajectory) → Jumping i → frozen i ≡ false → i.control ≡ Position → 𝟘 < displacement i → tr.v0 ≡ 0 → Planned i (Ok tr) → ⊥
+crawls-refused i tr jumping free place far still plan = elim (jumps i (Ok tr) jumping plan) [
+    | inl (_, bad) ↦ no-error tr _ bad
+    | inr (_, h) ↦ by (subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) free h)
+  ]
+  where
+    by : Leapt i (Ok tr) → ⊥
+    by (inl (at, _)) = far (lin ((subst (λ c. Already-at c i) place at).0) (reify atom) unfold follows in tt)
+    by (inr (_, _, (s, _, lim, (w, _, is)))) =
+        let forward : leaping i s ≡ s = ap (λ b. cond b (cond (leb 𝟘 (displacement i)) (to_bits i.target.v) (s + sign-bit)) s) (leb_no _ _ far) in
+        let none : s ≡ 0 = sym forward ∙ sym (ap (λ x. x.v0) is) ∙ still in
+        limit-pos s lim (lin (ap value none & zero-// (2 ^ 1074)) (reify atom) unfold follows in tt)
+
+-- ---- `stays`: a joint that must not move does not get to a target somewhere else, so there is no trajectory.
+
+pub stays-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → extended i ≡ true → i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true
+    → ¬ (displacement i ≡ 𝟘) → Planned i (Ok tr) → ⊥
+stays-refused i tr even open' place none far plan = elim (opened i (Ok tr) even (λ n. open' n && ap (λ b. cond b true (eqb (to_bits i.limits.j_max) infinity && eqb (to_bits i.limits.a_max) infinity)) cold n) (by-position i _ place plan)) [
+    | inl (_, bad) ↦ no-error tr _ bad
+    | inr (_, h) ↦
+      let (T, ((_, _, _, _, way, stopped), _), _, _) = subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) cold h in
+      let at-once : T ≡ 𝟘 = stopped place none in
+      far (sym (subst (λ c. Placed-at c i T) place way).1 ∙ lin (multiple (v-start i) at-once & multiple ((1 // 2) * (carried i * T)) at-once) (reify atom) unfold follows in tt)
+  ]
+  where
+    cold : frozen i ≡ true
+    cold = (λ n. frozen-at (place n) (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) ∙ ap (λ b. b || (zero? (to_bits i.limits.a_max) || zero? (to_bits i.limits.j_max))) none
 
 -- ---- `restarts`: while the motion held may go on, `replan` has no error, whatever `plan` answers from the rounded state.
 

@@ -11,12 +11,15 @@
  *     take uninitialized memory. A motion_controller_init that is refused writes nothing, so check
  *     what it returns, or start from "motion_controller c = {0};": update and stop refuse zeros.
  *   - The structs of one call do not overlap.
- *   - CALLS ON ONE CONTROLLER DO NOT OVERLAP IN TIME, from any threads. An update writes the whole
+ *   - CALLS ON ONE CONTROLLER DO NOT OVERLAP IN TIME, from any threads. An update writes the
  *     controller back at its end, so a stop that another thread asks for during it would be lost. To
  *     stop from another thread, set an atomic flag there, and let the thread that calls update look
  *     at it before each update and call motion_controller_stop itself; or hold one lock around every
  *     call.
- * Initialized memory of any content is safe to pass: the call answers or refuses. */
+ * Initialized memory of any content is safe to pass: the call answers or refuses.
+ *
+ * THE SIZE OF motion_controller BELONGS TO THE VERSION OF THE LIBRARY, and no call can check it. Compile with the header that came with the
+ * library in use: with a smaller struct from another version the library writes past its end. */
 #ifndef MOTION_CONTROLLER_H
 #define MOTION_CONTROLLER_H
 
@@ -25,18 +28,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* Only the functions below should write to it. */
-typedef struct {
-    double cycle;
-    uint64_t count, passed_low, passed_high; /* cycles since the plan; passed: the time since then, once the cycle time has changed */
-    double least;                            /* the timing that the motion was planned with */
-    uint64_t whole;
-    uint32_t mode, control;
-    motion_state current, target;
-    motion_limits limits;
-    motion_move motion; /* the motion that it follows, with its way back into the limits */
-} motion_controller;
 
 /* When a motion may end. {0, 0} asks for the least time. */
 typedef struct {
@@ -52,6 +43,35 @@ typedef struct {
     double jerk;              /* the jerk of the motion from the time of this state on; 0 once the motion has ended. Exact, but rounded
                                * toward zero for a motion planned with a timing, or one that a joint shares with its group */
 } motion_output;
+
+/* One joint's motion: the request that it was planned for, with the last commanded state as its current state, and
+ * the cycles since then. Once the cycle time has changed, `passed` is the time since then. */
+typedef struct {
+    motion_joint joint;
+    motion_move motion;
+    uint64_t count, passed_low, passed_high;
+} motion_joint_held;
+
+/* Only the functions below should write to a head and to places. The last commanded state of joint i is
+ * places[i].now.joint.current. */
+typedef struct {
+    double cycle;
+    uint64_t mode, size; /* size: the number of joints in use */
+    double least;        /* the timing of the last update that planned, for every joint: min_duration, and whether in whole cycles */
+    uint64_t whole;
+} motion_joints_head;
+
+typedef struct {
+    motion_joint_held now;
+    motion_joint_held next; /* this and `answer` are room for the cycle that is being computed: they mean nothing between two calls */
+    motion_output answer;
+} motion_joint_place;
+
+/* The controller of one joint: that of several, with one place. Only the functions below should write to it. */
+typedef struct {
+    motion_joints_head head;
+    motion_joint_place place[1];
+} motion_controller;
 
 /* A controller for a cycle time in seconds, from 1e-6 to 1e3. */
 uint32_t motion_controller_init(motion_controller *controller, double cycle);
@@ -112,7 +132,7 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
- * - MOTION_LIMIT_RANGE: without a_max the stop might need an acceleration of 1e9 or more.
+ * - MOTION_LIMIT_RANGE: without a_max the acceleration is more than 1e9 now, or would reach 1e9 on the shortest stop.
  * - MOTION_FLOAT_SETTINGS: whatever the state, see motion.h. Restore the settings and call it again. */
 uint32_t motion_controller_stop(motion_controller *MOTION_RESTRICT controller,
                                 const motion_limits *MOTION_RESTRICT limits);

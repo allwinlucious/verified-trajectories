@@ -3,8 +3,7 @@
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
-built library and of every binary. The six binaries that `tests/checks/check.py` judges get at least 2,000 cases there of each of nine kinds,
-not the full case files. The proofs come first; then the wrong programs, the answers, the library and the packages are checked in jobs side
+built library and of its two text programs. The proofs come first; then the wrong programs, the answers, the library and the packages are checked in jobs side
 by side, and a last job, `rattle`, fails unless all of them passed. On a pull request, proofs whose inputs did not change come
 from a cache ([what that rests on](trust.md#the-tools)).
 
@@ -257,24 +256,12 @@ The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `
 follow the same pattern; the exact commands are the steps of
 [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
 
-The stress tests (`tests/random/stress*.py`) start programs themselves, so they need Ruckig's test program as a file. Without `--ruckig` they run too and
-leave out the comparison. With the crates built ([below](#the-rattle-binaries)):
+The tests that ask the library skip themselves without it. With it built ([below](#the-rattle-binaries)):
 
 ```sh
-docker compose build ruckig
-mkdir -p build/stress && id=$(docker create verified-trajectories-ruckig)
-docker cp "$id:/usr/local/bin/ruckig-harness" build/stress/ && docker rm "$id"
-docker compose run --rm rattle python3 tests/random/stress.py position_jerk_general \
-  rattle/bazel-bin/position_jerk_general/position_jerk_general_cli --ruckig build/stress/ruckig-harness
-```
-
-Without the library and the programs, the first command of this section skips the tests that ask them. With both built, and Ruckig's program from the block above, this runs those tests:
-
-```sh
-docker compose run --rm rattle bash -c 'for p in rattle/bazel-bin/*/*_cli; do install -D -m 755 "$p" "build/bins/$(basename "$p" _cli)"; done'
 docker compose -f examples/docker-compose.yml build demo   # it has a C compiler and numpy
 docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests/unit && python -m unittest \
-  test_library_interface test_joint_modes_checker test_stress_replan test_found_rows test_text_programs'
+  test_library_interface test_joint_modes_checker test_stress_replan'
 ```
 
 `tests/random/stress_replan.py arrive` takes another program, [`loop.cpp`](../tests/ruckig/loop.cpp); its first lines say how to build it.
@@ -283,13 +270,11 @@ docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests/u
 
 ```sh
 examples/run.sh front-page                                      # the two figures of docs/math.md on the fastest move, and the rail's
-docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/performance.md, from docs/data/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
 examples/blender/run.sh humanoid final 1800 128                 # the README's four loops, joined by examples/blender/join.py; needs Blender
 examples/blender/run.sh arm final 1800 128
 examples/blender/run.sh hand final 1800 128
 examples/blender/run.sh delta final 1800 128
-docker compose run --rm py python tools/benchmark.py ruckig     # from docs/data/ruckig-range.json
 ```
 
 Each figure command writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
@@ -343,31 +328,25 @@ RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds us
   docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 
-On a remote x86-64 Linux host, [`tools/prove_job.sh`](../tools/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs `velocity_cli` on `cases.txt`.
+On a remote x86-64 Linux host, [`tools/prove_job.sh`](../tools/prove_job.sh) proves and builds [`rattle/`](../rattle/).
 It works in the folder that it is started in, and `OUT` is the absolute path of the folder for its results. With `HOST` set to the remote host,
 this runs it in a new folder there. `COPYFILE_DISABLE=1` keeps the `._*` files of macOS out of the archive, which Rattle refuses:
 
 ```sh
-mkdir -p build/job && docker compose run --rm -T py python tests/checks/cases.py velocity > build/job/cases.txt &&
-cp build/rattle-src/rattle/build/rattle tools/prove_job.sh build/job/ &&
+mkdir -p build/job && cp build/rattle-src/rattle/build/rattle tools/prove_job.sh build/job/ &&
 COPYFILE_DISABLE=1 tar -C rattle --exclude='./bazel-*' -cf build/job/crate.tar . &&
 JOB=$(ssh "$HOST" mktemp -d /tmp/proof-job.XXXXXX) &&
-scp build/job/cases.txt build/job/rattle build/job/prove_job.sh build/job/crate.tar "$HOST:$JOB/" &&
-ssh "$HOST" "cd $JOB && OUT=$JOB/output bash prove_job.sh" &&
-scp "$HOST:$JOB/output/results.txt" build/job/ &&
-docker compose run --rm -T py python tests/checks/check.py velocity build/job/cases.txt build/job/results.txt --strict
+scp build/job/rattle build/job/prove_job.sh build/job/crate.tar "$HOST:$JOB/" &&
+ssh "$HOST" "cd $JOB && OUT=$JOB/output bash prove_job.sh"
 ```
 
 Each run leaves its folder, `/tmp/proof-job.XXXXXX`, on the remote host, with what it downloaded and built,
-and the programs and `prove.log` in its `output/`. In the shell of the run, where `JOB` still names it, this deletes it.
+and `prove.log` in its `output/`. In the shell of the run, where `JOB` still names it, this deletes it.
 Bazel leaves folders there that nobody may write to, hence the `chmod`:
 
 ```sh
 ssh "$HOST" "chmod -R u+w '$JOB' && rm -rf '$JOB'"
 ```
-
-[`tests/checks/check_moving_axes_general.py`](../tests/checks/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
-durations with Ruckig's (`sync`, `against`). [`tests/checks/check_fixed_duration_general.py`](../tests/checks/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/checks/check_moving_directional.py`](../tests/checks/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
 
 [`tests/checks/check_library_limits.py`](../tests/checks/check_library_limits.py) checks infinite and zero limits through the shared library: it plans
 4,080 requests and compares each answer with an exact model of the [spec](../spec/motion.md#promise-a-missing-limit-is-no-limit), follows motions
@@ -377,50 +356,9 @@ through the control loop, and changes targets and limits on the way:
 docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tests/checks/check_library_limits.py
 ```
 
-### The text programs
-
-In every solver crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
-fit the format of its program ends the program with an error; `position_jerk_general` and
-`position_jerk_directional` answer it with
-`ErrorInvalidInput` instead. Each crate is
-a proved library with that program (`NAME_cli`) over it.
-
-Each program reads one case per line, skips empty lines and lines that start with `#`, and prints one row per case, which
-starts with the name `id` of the case. These are the columns of four of them:
-
-| Program | Reads | Prints |
-|---|---|---|
-| `velocity_cli` | `id fastest v0 vf a_max a_min 0`, or `id with_duration v0 vf a_max a_min t_f` | `id ok t a v_end`, with `v_end = v0 + a·t` in binary64; `id none 0 0 0` if the duration is not possible |
-| `position_cli` | `id position D v_max a_max 0 t_f`, with 0 for `t_f` for the fastest motion, or `id jerk v0 vf a_max j_max 0` for a change of speed under a jerk limit | `id ok t r k end 0`: the duration, the length of each of the two ramps, their rate with the sign of a change of speed, and the end `k·r·(t − r)`, plus `v0` in a row `jerk`; `id none 0 0 0 0 0` if the duration is not possible |
-| `position_jerk_cli` | `id position D v_max a_max j_max 0` | `id ok r h c k x_end 0 0`: the length of a jerk phase, of a hold and of the cruise, the jerk, and the end in binary64 |
-| `multi_axis_cli` | `id together n` or `id straight n`, then `D v_max a_max j_max` for each of the `n` joints | `id ok n`, then `r h c k` for each joint |
-
-For a refusal the name of the error stands in place of `ok`, and zeros in place of the numbers (a single one in `multi_axis_cli`).
-
-## The measured figures
-
-With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs six of the fifteen binaries (not `position_jerk_directional`, `multi_axis`, `fixed_duration_general`, `fixed_duration_state`,
-`moving_axes_general`, `durations`, `recovery`, `queries` or `unlimited`) on eight kinds of cases,
-714,391 when the figures were last made, checks every answer strictly, the least durations included, and redraws the figure of the wiki's first page. It takes a few
-minutes. The number of cases, the SHA-256 of each binary and the three moves of the figure are in
-[`readme-figures.json`](data/readme-figures.json).
-
-[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the same six binaries with Ruckig over their whole input
-range ([results](performance.md#the-eight-binaries-over-their-whole-input-range)); [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) then replays both
-sides' end states exactly:
-
-```sh
-tools/ruckig_range.sh
-docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py
-docker compose run --rm py python tools/benchmark.py ruckig
-```
-
-Speed is measured on native x86-64 Linux with [`tools/bench_job.sh`](../tools/bench_job.sh)
-([results](performance.md)).
-
 ## Clean room
 
-Each crate in `rattle/` (one Bazel package per phase: `velocity/`, `position/`, …) is written by an implementer who starts
+Each crate in `rattle/` is written by an implementer who starts
 fresh, without this project's history. The implementer gets the description of the problem, Rattle's documentation and the tools to check the work, and nothing about how
 other libraries solve the problem. This is the brief, so anyone can see what was and wasn't given.
 
@@ -435,7 +373,7 @@ other libraries solve the problem. This is the brief, so anyone can see what was
   and Rattle's own repository at the pinned commit, for its guide, reference and examples.
 - A compiler built by [`tools/bootstrap_job.sh`](../tools/bootstrap_job.sh), and two ways to prove: the `rattle` Docker
   service, locally, or [`tools/prove_job.sh`](../tools/prove_job.sh) on a remote x86-64 Linux host.
-- The case generator and the strict checker for its program, in [`tests/`](../tests/).
+- The checks of what it writes, in [`tests/`](../tests/).
 
 ### What the implementer does not get
 

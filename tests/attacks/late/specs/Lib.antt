@@ -1,35 +1,73 @@
--- A contract without the rules on when the limits are raised, and how far: the answer of `plan` for the same input under some raised limits.
-from RattleGenerated.Prelude use Bool, false, Err, Lift, List, Ok, Result, [], eqb, ℕ, ⊤, ◌%◌, ◌+◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+-- When and how far the limits were raised: what the wrong answers of src/wrong.rt show of it, and what the contracts allow.
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, length, ltb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
 from std.Bool use not
-from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.durations.specs.Step use Can, Each1, F, JointV, last
-from Rattle.group_motion.specs use Asks, Frozen-at, Meets, inert, lines
-from Rattle.group_motion.specs.Raise use Able, Arranged, Beats, On, Put, cycle-of, earliest, lifted-one
-from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, line-Member
-from Rattle.motion.specs use Zero, extended, infinity
-from Rattle.motion.specs.Raise use Planned, TOP, lifted
-from Rattle.motion.types use Position, input-Error, input-Input, sample-Trajectory
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs use Planned as Row-Planned
+from Rattle.fast.specs.Group use Saves, TOP
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Paced use Group-on, unwaited
+from Rattle.fast.types use group_check-Move, one-Plan, one_check-Limits, one_check-State, pace-Pace, plain-Joint
+from Rattle.group_motion.specs use inputs, lines, Together-as
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs.Seen use Sees-jerk, Unit
+from Rattle.motion.types use Position, input-Input, input-Limits, input-State, sample-Trajectory
+from Rattle.pairs.specs use Pair
+from reals.Rational.Rat use ℚ, nat, 𝟘 as Q0, ◌≤◌ as ◌≼◌
 
-abbrev pub Raised-somehow : input-Input → Result sample-Trajectory input-Error → Type 1
-Raised-somehow i r = (m : ℕ) × (k : ℕ) × Planned (lifted k (lifted m i)) r
+-- A limit k binary64 numbers higher, if it is one that stays below 10⁹.
+abbrev pub up : ℕ → Float → Float
+up k x = cond (ltb 0 (to_bits x) && leb (to_bits x + k) TOP) (from_bits (to_bits x + k)) x
 
--- Position control under a jerk limit, with an acceleration at one end: the inputs of position_jerk_general, whose motions carry the jerk
--- limit under which they were planned. It is at least 4096 binary64 numbers below 1e9, so that no raise
--- stops there, no limit is infinite or zero, and both directions have the same limits.
+abbrev pub lifted : ℕ → input-Input → input-Input
+lifted k i = record {
+  control = i.control; current = i.current; target = i.target;
+  limits = record { v_max = up k i.limits.v_max; a_max = up k i.limits.a_max; j_max = up k i.limits.j_max; v_min = from_bits 0; a_min = from_bits 0; };
+}
+
+-- Every joint of a group raised, whether it has room for it or not.
+abbrev pub lifted-all : ℕ → List line-Member → List line-Member
+lifted-all k [] = []
+lifted-all k (m ∷ ms) = record { input = lifted k m.input; line = m.line; } ∷ lifted-all k ms
+
+-- A limit that is some way below 10⁹, so that no raise stops there.
+abbrev pub Low : Float → Type 0
+Low x = (0 < to_bits x) × (to_bits x + 4096 ≤ TOP)
+
+-- Position control under such limits, equal in both directions, and with a jerk limit: a motion carries the jerk limit under which it was planned.
 abbrev pub Marked : input-Input → Type 0
-Marked i = (i.control ≡ Position) × (¬ (to_bits i.limits.j_max ≡ infinity)) × (¬ (Zero (to_bits i.current.a) × Zero (to_bits i.target.a)))
-    × (to_bits i.limits.j_max + 4096 ≤ TOP) × (extended i ≡ false)
-    × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
+Marked i = (i.control ≡ Position) × (Low i.limits.v_max × Low i.limits.a_max × Low i.limits.j_max) × (to_bits i.limits.v_min ≡ 0) × (to_bits i.limits.a_min ≡ 0)
 
--- Position control without a jerk limit, from the speed 0 to a target in motion: the motion carries the acceleration limit under which it
--- was planned. That is again some way below 1e9.
+-- The same without a jerk limit: it carries the acceleration limit.
 abbrev pub Unjerked : input-Input → Type 0
-Unjerked i = (i.control ≡ Position) × (to_bits i.limits.j_max ≡ infinity) × Zero (to_bits i.current.v) × (¬ (Zero (to_bits i.target.v)))
-    × (to_bits i.limits.a_max + 4096 ≤ TOP) × (extended i ≡ false)
-    × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
+Unjerked i = (i.control ≡ Position) × (Low i.limits.v_max × Low i.limits.a_max × (to_bits i.limits.j_max ≡ infinity)) × (to_bits i.limits.v_min ≡ 0) × (to_bits i.limits.a_min ≡ 0)
+
+-- The joint is at rest in the state s. In position control without a jerk limit the acceleration counts for nothing.
+abbrev pub Rests : input-Input → input-State → Type 0
+Rests i s = (val s.v ≡ Q0) × ((val s.a ≡ Q0) ⊎ ((i.control ≡ Position) × (to_bits i.limits.j_max ≡ infinity)))
+
+-- An answer that the contract allows under raised limits. The planner says apart from it whether there was one under the limits as given.
+abbrev pub Raising : input-Input → sample-Trajectory → Type 1
+Raising i tr =
+    (u r : ℚ) × (s e : one_check-State) × (l m : one_check-Limits) × (q : one-Plan)
+    × (Unit u r × (u ≼ nat 1)) × Sees-jerk i r s e × (l.j_max ≡ i.limits.j_max) × Row-Planned s e m q × (tr.j ≡ to_bits q.jerk)
+
+-- ---- At the planner
+
+-- The limits k numbers higher, all three.
+abbrev pub higher : ℕ → one_check-Limits → one_check-Limits
+higher k l = record { v_max = up k l.v_max; a_max = up k l.a_max; j_max = up k l.j_max; v_min = l.v_min; a_min = l.a_min; }
+
+-- A motion under the limits as given takes longer than p by a 2⁻¹⁰th.
+abbrev pub Shortens : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Shortens s e l p = (first : one-Plan) × Row-Planned s e l first × Saves first.time p.time
+
+abbrev pub Shortens-all : pace-Pace → List plain-Joint → (c : Float) → List group_check-Move → Type 1
+Shortens-all pace xs c moves =
+    (first : List group_check-Move) × (t t' c' : Float) × Group-on table pace (unwaited (length xs)) xs first t c'
+    × (raised : List plain-Joint) × Group-on table pace (unwaited (length xs)) raised moves t' c × Saves t t'
 
 -- The field of the start acceleration holds something, whether it is read or not.
 abbrev pub pulls : input-Input → Bool
@@ -39,36 +77,17 @@ abbrev pub some-pulls : List line-Member → Bool
 some-pulls [] = false
 some-pulls (m ∷ ms) = pulls m.input || some-pulls ms
 
--- Every joint starts at the speed 0, and at the acceleration 0 if it has a jerk limit.
-abbrev pub Unmoved : List line-Member → Type 0
-Unmoved [] = ⊤
-Unmoved (m ∷ ms) =
-    (Zero (to_bits m.input.current.v) × ((to_bits m.input.limits.j_max ≡ infinity) ⊎ Zero (to_bits m.input.current.a))) × Unmoved ms
+-- ---- For a group
 
--- Every joint of a group raised, whether it has room for it or not.
-abbrev pub lifted-all : ℕ → List line-Member → List line-Member
-lifted-all k [] = []
-lifted-all k (m ∷ ms) = lifted-one k m ∷ lifted-all k ms
+abbrev pub All-rest : List line-Member → Type 0
+All-rest [] = ⊤
+All-rest (m ∷ ms) = Rests m.input m.input.current × All-rest ms
 
--- The same for a group.
-abbrev pub Raised-anyhow : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-Raised-anyhow ms pace r = (m : ℕ) × (k : ℕ) × Arranged (lifted-all k (lifted-all m ms)) pace r
-
--- The first joint takes part in a raise.
-abbrev pub Able-first : List line-Member → Type 0
-Able-first [] = ⊥
-Able-first (m ∷ ms) = Able m.input
-
--- All joints have a motion of one duration that the pace allows and that is early enough to count against `slow`.
-abbrev pub Possible : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-Possible ms pace slow =
-    (is : List input-Input) → Put ms is → (qs : List JointV) → Asks is qs
-    → (T : ℝ) × (F (earliest pace) ≤ℝ T) × On (cycle-of pace) T × Each1 (Can T) qs
-       × ((n : ℕ) (i : input-Input) → Frozen-at is n i → Meets T i) × ((t : ℕ) × (t ≤ last) × (T ≤ℝ F t) × Beats slow t)
-
--- A group without a line whose first joint has a jerk limit, again some way below 1e9: the motion of that joint carries the jerk limit,
--- unless a zero limit lets it only go on as it is.
+-- A group without a line whose first joint shows the jerk limit under which it was planned.
 abbrev pub Marked-first : List line-Member → Type 0
 Marked-first [] = ⊥
-Marked-first (m ∷ ms) =
-    (lines (m ∷ ms) ≤ 1) × (¬ (to_bits m.input.limits.j_max ≡ infinity)) × (to_bits m.input.limits.j_max + 4096 ≤ TOP) × (inert m.input ≡ false)
+Marked-first (m ∷ ms) = (lines (m ∷ ms) ≤ 1) × Marked m.input
+
+-- An answer that the contract allows under raised limits.
+abbrev pub Saving-all : List line-Member → List Pair → group-Pace → group-Plan → Type 1
+Saving-all ms ws pace p = Together-as true (inputs ms) ws pace p

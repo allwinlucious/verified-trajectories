@@ -136,7 +136,7 @@ def position_profile_cases():
     for t in (tiny, math.nextafter(t_low, 0), -1.0, math.nextafter(t_high, math.inf), 1e13, huge,
               math.inf, -math.inf, math.nan):
         yield (1.0, 1.0, 1.0, 0.0, t)
-    # Past the margin in the contract of rattle/position, where the answer has to be `none`: distances above (1 + 8 u) C, u = 2^-53,
+    # Past the margin for a requested duration, where the answer has to be `none`: distances above (1 + 8 u) C, u = 2^-53,
     # but by less than 2^-30, for the longest distance C that the requested duration covers.
     for v, a, t in ((1.0, 1.0, 1.0), (1.0, 1.0, 4.0), (3.0, 7.0, 0.25), (3.0, 7.0, 100.0), (low, high, 1.0), (high, low, 1.0)):
         room = capacity(Q(t), Q(v), Q(a))

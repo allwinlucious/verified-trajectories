@@ -1,0 +1,111 @@
+-- The motion of a planned joint with a jerk limit, which goes between its two rows, keeps the planner's limits as they do.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Directed use Follows
+from Rattle.fast.specs.Group use course, Leaves
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.types use group_check-Move, plain-Joint
+from Rattle.group_motion.specs.Seen use Row-said, Smooth-said
+from Rattle.joint_modes.specs.Lemmas.Costing use astray
+from Rattle.joint_modes.specs.Lemmas.Riding use Both
+from Rattle.joint_modes.specs.Lemmas.Rode use M
+from Rattle.joint_modes.specs.Lemmas.RowKept use loss, Row-kept, row-kept
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Beside use In, Limits
+from Rattle.motion.specs.Lemmas.Caps use Beside
+from Rattle.motion.specs.Lemmas.JerkSafe use D, beside-off
+from Rattle.motion.types use input-Input
+from Rattle.pairs.specs use part, power
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, cond, false, Lift, List, not, true, ℕ, ◌≡◌, ◌⊎◌
+from native.Rat use stable, total, ≤_antisymm
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_dec
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+gap : {x y : ℚ} → x ≤ y → 𝟘 ≤ y - x
+gap h = lin h (reify atom) unfold follows in tt
+
+-- ---- Between two states
+
+between : (l h w x y : ℚ) → 𝟘 ≤ w → w ≤ 1 // 1 → (l ≤ x) × (x ≤ h) → (l ≤ y) × (y ≤ h) → (l ≤ S.mixed w x y) × (S.mixed w x y ≤ h)
+between l h w x y w0 w1 (lx, xh) (ly, yh) =
+    (lin (gap w1 ✕ gap lx & w0 ✕ gap ly) (reify atom) unfold follows in tt, lin (gap w1 ✕ gap xh & w0 ✕ gap yh) (reify atom) unfold follows in tt)
+
+first-only : (w x y : ℚ) → w ≡ 𝟘 → S.mixed w x y ≡ x
+first-only w x y is = lin (multiple (y - x) is) (reify atom) unfold follows in tt
+
+second-only : (w x y : ℚ) → w ≡ 1 // 1 → S.mixed w x y ≡ y
+second-only w x y is = lin (multiple (y - x) is) (reify atom) unfold follows in tt
+
+-- Each row has a part in it only where its weight is not 0.
+pub mingled : (J u N P L H E F w : ℚ) (x y : S.State3) → 𝟘 ≤ w → w ≤ 1 // 1 → (w < 1 // 1 → Both (Limits J u N P L H E F) x) → (𝟘 < w → Both (Limits J u N P L H E F) y)
+    → Both (Limits J u N P L H E F) (S.mix w x y)
+mingled J u N P L H E F w x y w0 w1 low high = elim (≤_dec w 𝟘) [
+    | inl none ↦
+      let is : w ≡ 𝟘 = ≤_antisymm _ _ none w0 in
+      subst₂ (λ a b. Limits J u N P L H E F (a, b)) (sym (first-only w x.0 y.0 is)) (sym (first-only w x.1 y.1 is)) (low (λ h. no-one (lin (h & is) (reify atom) unfold follows in tt)))
+    | inr some ↦ elim (≤_dec (1 // 1) w) [
+        | inl all ↦
+          let is : w ≡ 1 // 1 = ≤_antisymm _ _ w1 all in
+          subst₂ (λ a b. Limits J u N P L H E F (a, b)) (sym (second-only w x.0 y.0 is)) (sym (second-only w x.1 y.1 is)) (high some)
+        | inr less ↦
+          let (ax, vx) = low less in
+          let (ay, vy) = high some in
+          (between _ _ w x.0 y.0 w0 w1 ax ay, between _ _ w x.1 y.1 w0 w1 vx vy)
+      ]
+  ]
+  where
+    no-one : 1 // 1 ≤ 𝟘 → ⊥
+    no-one h = lin h (reify atom) unfold follows in tt
+
+-- ---- The motion
+
+-- What one row of the answer promises of the planner's course.
+abbrev pub Course : (down : Bool) (I T N P L H v : ℚ) → Ask → Rattle.fast.types.level-Row → Type 1
+Course down I T N P L H v q r =
+    Lift {0, 1} (Leaves q T down r)
+    × Follows (real L) (real H) (real N) (real P) (course q T down r (real I)) R.𝟘 (real v) (real q.b) (λ _ _ b. b ≡ real q.f)
+
+-- The speed at the start in the units of the walk.
+speed-beside : (J u W v : ℚ) → 𝟘 ≤ J → J ≤ power 31 → Beside (u * u) W v → In (part 160) (J * W - J * u * u * v)
+speed-beside J u W v J0 J1 reads =
+    let (lo, hi) = beside-off (u * u) W v reads in
+    let more : 𝟘 ≤ power 31 - J = gap J1 in
+    (lin (J0 ✕ gap lo & J0 & J1) (reify atom) unfold follows in tt, lin (J0 ✕ gap hi & J0 & J1) (reify atom) unfold follows in tt)
+
+pub smooth-in : (i : input-Input) (d : ℕ) (x : plain-Joint) (q : group_check-Move) (m : sample-Shared) (ask : Ask) (u I T N P L H K v : ℚ)
+    → 𝟘 < ask.j → ask.j ≤ power 31 → part 30 * ask.j ≤ K → 𝟘 < u → u ≤ nat 1 → ask.j * I ≡ 1 // 1 → 𝟘 ≤ T → u * u * (ask.j * (H - L)) ≤ (3 // 1) * K
+    → Beside u (val i.current.a) ask.b → Beside u (val i.target.a) ask.f → Beside (u * u) (value m.rv) v → In M (val i.current.a) → In M (val i.target.a)
+    → ask.b * ask.b ≤ (4 // 1) * (ask.j * (H - L)) → value m.j ≡ ask.j → value m.ra ≡ val i.current.a → value m.raf ≡ val i.target.a
+    → 𝟘 ≤ val q.mix → val q.mix ≤ 1 // 1 → Smooth-said u i d x q m → S.Formed m → S.whole m ≤ M → In (astray ask.j (u * (ask.j * T))) (S.whole m - u * (ask.j * T))
+    → (val q.mix < 1 // 1 → Course true I T N P L H v ask q.low) → (𝟘 < val q.mix → Course false I T N P L H v ask q.high)
+    → (σ : ℚ) → 𝟘 ≤ σ → σ ≤ S.whole m → Both (Limits ask.j u N P L H ((100 // 1) * D) (loss K)) (S.blended m σ)
+smooth-in i d x q m ask u I T N P L H K v jp J1 KJ up u1 ji T0 room Rb Rf Rv MB MΦ bb j-is ra-is raf-is w0 w1 said formed sM off low high σ σ0 σs =
+    let (kind-is, _, _, _, _, _, (weight-is, bits), of-low, of-high) = said in
+    let w-is : value m.weight ≡ val q.mix = ap value weight-is ∙ bits in
+    let (fill-low, fill-high) = subst (λ k. S.Rows-fill k m) kind-is formed.11 in
+    let J = ask.j in
+    let W = J * value m.rv in
+    let y = (6 // (2 ^ 0)) * (value m.j * value m.j * value m.rp) in
+    let dw = speed-beside J u (value m.rv) v (total _ _ jp) J1 Rv in
+    let state : S.begins m ≡ (val i.current.a, W, y) = λ n. (ra-is n, j-is n * value m.rv, y) in
+    let one : (down : Bool) (r : Rattle.fast.types.level-Row) (n p z h k : ℕ) → Row-said u down (val i.current.a) (val i.target.a) r (n, p, z, h, k)
+              → S.Fills (S.whole m) (S.row down n (value p) (value z) (value h) (value k) (value m.ra) (value m.raf) (S.whole m)) → Course down I T N P L H v ask r
+              → Both (Limits J u N P L H ((100 // 1) * D) (loss K)) (S.at (S.row down n (value p) (value z) (value h) (value k) (value m.ra) (value m.raf) (S.whole m)) σ (S.begins m)).0 =
+          λ down r n p z h k words fill (leaves, go).
+            subst (λ (b : ℚ × ℚ × S.State3). Both (Limits J u N P L H ((100 // 1) * D) (loss K)) (S.at (S.row down n (value p) (value z) (value h) (value k) b.0 b.1 (S.whole m)) σ b.2).0)
+              (sym (λ n. (ra-is n, raf-is n, state n)))
+              (row-kept down u I T N P L H K v (val i.current.a) (val i.target.a) W y (S.whole m) ask r n p z h k R.𝟘 (λ _ _ b. b ≡ real ask.f) jp J1 KJ up u1 ji T0 room Rb Rf dw MB MΦ bb words
+                (subst₂ (λ b f. S.Fills (S.whole m) (S.row down n (value p) (value z) (value h) (value k) b f (S.whole m))) ra-is raf-is fill) sM off leaves.lower go σ σ0 σs) in
+    subst (λ w. Both (Limits J u N P L H ((100 // 1) * D) (loss K)) (S.mix w (S.at (S.low m) σ (S.begins m)).0 (S.at (S.high m) σ (S.begins m)).0)) (sym w-is)
+      (mingled J u N P L H ((100 // 1) * D) (loss K) (val q.mix) (S.at (S.low m) σ (S.begins m)).0 (S.at (S.high m) σ (S.begins m)).0 w0 w1
+        (λ less. one true q.low m.l0 m.l1 m.l2 m.l3 m.l4 (of-low less) fill-low (low less))
+        (λ some. one false q.high m.h0 m.h1 m.h2 m.h3 m.h4 (of-high some) fill-high (high some)))

@@ -25,18 +25,26 @@ from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use Accelerates, Speeds, Unramped, grouped
 from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Joint, joints-Mode, Own, Time, IfNecessary, Line, Independent, Off
 use Rattle.outside.specs as O
+from Rattle.outside.specs.Lemmas.Halting use not-out, not-out-each, same-low
 from Rattle.outside.types use parts-Motion
 from Rattle.outside_joints.specs use Covers, Ways-of, spent
 from Rattle.outside_joints.types use motion-Motion
-from Rattle.motion.specs use value, served, Finite, Limit, Size, moment, tick
-from Rattle.motion.specs.Stop use Brakeable, Halts-even, Halts-sided, Inside, Stops, Stops-even, Stops-sided
-from Rattle.motion.specs.Sides use Inside as Each-side, Rates-in, Speeds-in, a-low, even, matches, v-low
-from Rattle.motion.specs.Lemmas.Limits use limit-pos
-from Rattle.motion.specs.Lemmas.Raise use stops-some
-from Rattle.motion.types use input-Error, input-Limits, input-State, InvalidInput, sample-Trajectory
+from Rattle.motion.specs use Finite, Size, frozen, moment, tick, value
+from Rattle.motion.specs.Lemmas.OneStop use left
+from Rattle.motion.specs.Answer use Found-at, Planned-even, Searched, ramping, special, without
+from Rattle.motion.specs.Seen use Plainly, Ramp-words
+from Rattle.motion.specs.Special use Held, Leapt, Opened, Ramped
+from Rattle.motion.specs.Stop use Brakeable, Exactly, Halts, Inside, Stoppable, Stops, halt
+from Rattle.motion.specs.Sides use Inside as Each-side, Rates-in, Speeds-in, a-low, a-most, a-room, a-sides, even, larger, more, sided, v-low, Within-sides
+from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-rate
+from Rattle.motion.specs.Apart use Found-sides, Sided
+from Rattle.motion.specs use Limit
+from Rattle.motion.types use AccelerationLimit, input-Error
+from Rattle.motion.types use
+    Position, Velocity, input-Control, input-Input, input-Limits, input-State, sample-Trajectory
 from native.List use get_elem?
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
-from std.Bool use Bool-discrete, cond, false≢true
+from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
+from std.Bool use Bool-discrete, cond, not, false≢true
 from std.Logic use inl, inr
 from std.Option use some-injective
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
@@ -305,46 +313,94 @@ brakes None y z b h l at at' = absurd b.lower
 brakes (Some x) None z b h l at at' = absurd b.lower
 brakes (Some x) (Some y) None b h l at at' = absurd b.lower
 
--- With the same limits in both directions the contract of motion's stop is the one below.
-evenly : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → even l ≡ true → Stops s l r → Stops-even s l r
-evenly s l r is = subst (λ b. cond b (Stops-even s l r) (Stops-sided s l r)) is
+-- The motion that `plan` answers ends with the acceleration of the target.
+Aimed : input-Input → sample-Trajectory → Type 0
+Aimed i tr = tr.af ≡ to_bits i.target.a
 
--- From a state within the limits it is the stop of motion, with no way back.
+plain-aimed : (i : input-Input) (tr : sample-Trajectory) → Plainly i tr → Aimed i tr
+unfolding Aimed
+plain-aimed i tr (_, _, _, _, _, _, _, q, _, _, _, _, (_, _, _, _, _, (w0, w1, w2, w, _, _, _, _, _, words))) = ramp i.control words
+  where
+    ramp : (c : input-Control) → Ramp-words c i w w0 w1 w2 tr q.down → Aimed i tr
+    ramp Position h = h.7
+    ramp Velocity h = h.7
+
+found-aimed : (c : input-Control) (b : Bool) (i : input-Input) (tr : sample-Trajectory) → Found-at c b i tr → Aimed i tr
+unfolding Aimed
+found-aimed Position false i tr (_, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) = words.7
+found-aimed Position true i tr h = plain-aimed i tr h
+found-aimed Velocity b i tr h = plain-aimed i tr h
+
+opened-aimed : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → cond b (Held i (Ok tr)) (Leapt i (Ok tr)) → Aimed i tr
+unfolding Aimed
+opened-aimed true i tr (_, _, _, (_, _, _, is)) = ap (λ x. x.af) is
+opened-aimed false i tr (inl (_, is)) = ap (λ x. x.af) is
+opened-aimed false i tr (inr (_, _, (_, _, _, (_, _, is)))) = ap (λ x. x.af) is
+
+even-aimed : (b r : Bool) (i : input-Input) (tr : sample-Trajectory)
+    → cond b (Lift (Opened i (Ok tr))) (cond r (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) → Aimed i tr
+unfolding Aimed
+even-aimed true r i tr h = elim h.lower [
+  | inl (_, bad) ↦ absurd (grind_qf only (bad))
+  | inr (_, h) ↦ opened-aimed (frozen i) i tr h
+]
+even-aimed false true i tr h = ap (λ x. x.af) h.lower.1.2
+even-aimed false false i tr (_, h) = found-aimed i.control (without i) i tr h
+
+sided-aimed : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → Found-sides c i tr → Aimed i tr
+unfolding Aimed
+sided-aimed Position i tr (_, _, _, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) = words.7
+sided-aimed Velocity i tr (_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, _, words)) = ramp i.control words
+  where
+    ramp : (c : input-Control) → Ramp-words c i w w0 w1 w2 tr q.down → Aimed i tr
+    ramp Position h = h.7
+    ramp Velocity h = h.7
+
+aimed : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → cond b (Sided i (Ok tr)) (Planned-even i (Ok tr)) → Aimed i tr
+aimed true i tr h = sided-aimed i.control i tr h.1
+aimed false i tr h = even-aimed (special i) (ramping i.control i) i tr h
+
+abbrev is-ok : Result sample-Trajectory input-Error → Type 0
+is-ok (Ok _) = ⊤
+is-ok (Err _) = ⊥
+
+at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Stops s l (Ok tr) → value tr.af ≡ Q0
+unfolding Aimed
+at-rest s l tr (inl (_, bad)) = absurd (subst is-ok bad tt)
+at-rest s l tr (inr (_, inl (_, (_, _, _, _, _, _, _, _, is)))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inr (_, inl (_, inl (_, (_, _, _, _, _, _, _, _, is)))))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inr (_, inl (_, inr (_, bad))))) = absurd (subst is-ok bad tt)
+at-rest s l tr (inr (_, inr (_, inr (_, inl (_, (_, _, _, _, _, _, _, _, is)))))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inr (never, inr (open_, inr (not_, plan))))) = ap value (aimed (sided (halt s l)) (halt s l) tr (left s l (Ok tr) never open_ not_ plan)) ∙ zero-// (2 ^ 1074)
+
+-- From a state within the limits it is the stop of motion.
 straight : (s : input-State) (l : input-Limits) (m : parts-Motion) → even l ≡ true → Inside s l → O.Stopped s l (Ok m)
-    → (m.lead ≡ O.none) × Stops-even s l (Ok m.main) × Halts-even s l m.main
-straight s l m is inside (inl (none, stops, halts)) =
-    (none.lower, evenly s l (Ok m.main) is stops, subst (λ b. cond b (Halts-even s l m.main) (Halts-sided s l m.main)) is halts.lower)
-straight s l m is inside (inr (refused, limit, _, _)) = elim (evenly s l (Err InvalidInput) is refused) [
-    | inl bad ↦ absurd (bad (subst (λ b. cond b (served (to_bits l.v_max) ≡ true) (Limit (to_bits l.v_max) × Limit (v-low l))) (same-speed l is) limit.lower.0))
-    | inr bad ↦ absurd (bad.1 inside)
+    → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Exactly s l m.main
+straight s l m is inside (inl (none, stops, halts)) = (none.lower, at-rest s l m.main stops, halts.lower.1 is inside)
+straight s l m is inside (inr (_, limit, _)) = absurd (not-out s l inside limit.lower.1)
+
+-- A stop was accepted only with a lower limit of the acceleration that is in its range.
+low-ranged : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Limit (to_bits l.a_max) → Stops s l (Ok tr) → Limit (a-low l)
+low-ranged s l tr top stops = elim (Bool-discrete (sided (halt s l)) true) [
+    | yes differ ↦ by differ stops
+    | no other ↦ subst Limit (sym (same-low s l (grind_qf only (other)))) top
   ]
   where
-    same-speed : (l : input-Limits) → even l ≡ true → matches (to_bits l.v_max) (to_bits l.v_min) ≡ true
-    same-speed l is = grind_qf only (is)
+    by : sided (halt s l) ≡ true → Stops s l (Ok tr) → Limit (a-low l)
+    by differ (inl (_, bad)) = absurd (subst is-ok bad tt)
+    by differ (inr (_, inl (ready, _))) = ready.0.1
+    by differ (inr (_, inr (_, inl (open_, _)))) = absurd (false≢true (sym (ap not open_.0) ∙ differ))
+    by differ (inr (_, inr (_, inr (_, inl (near, _))))) = near.2.1
+    by differ (inr (_, inr (never, inr (open_, inr (not_, plan))))) = ((subst (λ b. cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr))) differ (left s l (Ok tr) never open_ not_ plan)).0 AccelerationLimit).1
 
-at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Inside s l → Stops-even s l (Ok tr) → value tr.af ≡ Q0
-at-rest s l tr inside (limited, inl (_, (q, _, carried))) = ap value carried.3.7 ∙ zero-// (2 ^ 1074)
-at-rest s l tr inside (limited, inr (not', _, _)) = absurd (not' inside)
-
--- The same where a limit differs by direction, from a state from which a stop can keep to all of them: motion does not refuse it.
-accepted : (s : input-State) (l : input-Limits) → Finite (to_bits s.p) → Brakeable s l → Stops-sided s l (Err InvalidInput) → ⊥
-accepted s l place can (inl h) =
-    h.lower.0 ((can.2, can.1, can.0.0.1, can.0.0.0, can.0.0.2), place)
-accepted s l place can (inr (_, _, inl (_, other))) = other.lower refl
-accepted s l place can (inr (_, _, inr (bad, _))) = stops-some s l can bad
-
-ends-still : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Finite (to_bits s.p) → Brakeable s l → Stops-sided s l (Ok tr) → value tr.af ≡ Q0
-ends-still s l tr place can (inl h) = absurd (grind_qf only (h.lower.1))
-ends-still s l tr place can (inr (_, _, inl (h, _))) = ap value h.5.7 ∙ zero-// (2 ^ 1074)
-ends-still s l tr place can (inr (_, _, inr (bad, _))) = absurd (stops-some s l can bad)
-
-braked-each : (s : input-State) (l : input-Limits) (m : parts-Motion) → even l ≡ false → Finite (to_bits s.p) → Brakeable s l → O.Stopped s l (Ok m)
-    → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Halts-sided s l m.main
-braked-each s l m uneven place can (inl (none, stops, halts)) =
-    (none.lower, ends-still s l m.main place can (subst (λ b. cond b (Stops-even s l (Ok m.main)) (Stops-sided s l (Ok m.main))) uneven stops),
-     subst (λ b. cond b (Halts-even s l m.main) (Halts-sided s l m.main)) uneven halts.lower)
-braked-each s l m uneven place can (inr (refused, _, _, _)) =
-    absurd (accepted s l place can (subst (λ b. cond b (Stops-even s l (Err InvalidInput)) (Stops-sided s l (Err InvalidInput))) uneven refused))
+-- From one from which a stop can keep to limits that differ by direction too.
+straight-each : (s : input-State) (l : input-Limits) (m : parts-Motion) → Finite (to_bits s.p) → Brakeable s l
+    → Each-side (value (to_bits s.a)) (value (a-low l)) (value (to_bits l.a_max)) → O.Stopped s l (Ok m)
+    → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Halts s l (Ok m.main) × Stoppable s l
+straight-each s l m place can within (inl (none, stops, halts)) =
+    let low = low-ranged s l m.main can.1.2 stops in
+    (none.lower, at-rest s l m.main stops, halts.lower, ((place, low, can.1.2), (can.0, (limit-rate _ low, limit-rate _ can.1.2, can.1.3), within)))
+straight-each s l m place can within (inr (_, limit, _)) = absurd (not-out-each s l place can within limit.lower.1)
 
 -- What a sample is within, in every cycle of a stop with no way back.
 Reads-of : sample-Trajectory → input-State → Type 0
@@ -390,19 +446,42 @@ stop-keeps N k old ls c d i w out h l stopped run less at at' is inside n in-run
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in
     let one = straight _ l b.0 is inside b.1 in
     let r = stop-reads N k old ls c d i w out h l stopped run less at at' one.0 n in-run in
-    let exactly = one.2.1 inside in
-    (r.0, r.1, (r.2.0 _ exactly.0, r.2.1 _ exactly.1 (at-rest _ l b.0.main inside one.1)))
+    (r.0, r.1, (r.2.0 _ one.2.0, r.2.1 _ one.2.1 one.1))
+
+one-larger : (x : ℚ) → larger x x ≡ x
+one-larger x = go (leb x x)
+  where
+    go : (b : Bool) → cond b x x ≡ x
+    go true = refl
+    go false = refl
+
+-- Each limit of the acceleration with the room that `plan` has for it, whether the two differ or not.
+accelerated : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) (out : input-State) → Accelerates (Own tr) (a-room (halt s l))
+    → (sided (halt s l) ≡ true → Within-sides (halt s l) tr) → Reads-of tr out → Each-side (value (to_bits out.a)) (a-sides l).0 (a-sides l).1
+unfolding Reads-of
+accelerated s l tr out even-rate sides reads = elim (Bool-discrete (sided (halt s l)) true) [
+    | yes differ ↦ let h = (sides differ).0.0 in reads.2 _ _ h.0.0 h.0.1 h.1
+    | no other ↦
+      let same : sided (halt s l) ≡ false = grind_qf only (other) in
+      let top = value (to_bits l.a_max) in
+      let low : value (a-low l) ≡ top = ap value (same-low s l same) in
+      let most : a-most l ≡ top = ap (λ x. larger top x) low ∙ one-larger top in
+      let size = reads.0 _ (subst (λ b. Accelerates (Own tr) (cond b (a-most l ⊞ more 2 (10 ^ 12) (a-most l)) (top ⊞ more 2 (10 ^ 12) top))) same even-rate) in
+      subst (λ x. Each-side (value (to_bits out.a)) (x ⊞ more 2 (10 ^ 12) (a-most l)) (top ⊞ more 2 (10 ^ 12) (a-most l))) (sym low)
+        (subst (λ x. Each-side (value (to_bits out.a)) (top ⊞ more 2 (10 ^ 12) x) (top ⊞ more 2 (10 ^ 12) x)) (sym most) size)
+  ]
 
 -- And after a stop from a state from which it can keep to limits that differ by direction, it keeps to each of them.
 pub stop-keeps-each : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ → Controller) (i : ℕ → List joints-Joint)
     (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) → Stopped old ls (c 0) (Ok tt) → Run N c d i w out
     → k < old.size → get_elem? old.held k ≡ Some h → get_elem? ls k ≡ Some l → even l ≡ false → Finite (to_bits h.joint.input.current.p) → Brakeable h.joint.input.current l
+    → Each-side (value (to_bits h.joint.input.current.a)) (value (a-low l)) (value (to_bits l.a_max))
     → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-each l o.state
 unfolding Reads-of
-stop-keeps-each N k old ls c d i w out h l stopped run less at at' uneven place can n in-run =
+stop-keeps-each N k old ls c d i w out h l stopped run less at at' uneven place can within n in-run =
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in
-    let one = braked-each _ l b.0 uneven place can b.1 in
+    let one = straight-each _ l b.0 place can within b.1 in
     let r = stop-reads N k old ls c d i w out h l stopped run less at at' one.0 n in-run in
-    let halts = one.2 in
-    (r.0, r.1, (r.2.2 _ _ halts.1.0.0 halts.1.0.1 halts.1.1,
-      r.2.3 _ _ (total _ _ (limit-pos _ can.1)) (total _ _ (limit-pos _ can.2)) (halts.2 can) one.1))
+    let (always, _, sides, speeds, _) = one.2 in
+    (r.0, r.1, (accelerated h.joint.input.current l b.0.main r.0.state always.1 sides r.2,
+      r.2.3 _ _ (total _ _ (limit-pos _ can.1.0)) (total _ _ (limit-pos _ can.1.1)) (speeds uneven one.3 can) one.1))

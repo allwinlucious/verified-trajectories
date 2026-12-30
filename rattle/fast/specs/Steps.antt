@@ -1,0 +1,519 @@
+-- What the small functions of the check promise: each number up to its rounding, and what a yes means.
+from Prim.Native.Nat use ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, fits, Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌≡◌, Option, Some
+from Rattle.fast.specs.Clause use Ask, Close, Limit, Settles
+from Rattle.fast.specs.Lemmas.Waiting use pace, Waiting
+from Rattle.fast.specs.One use bulk, Holds, Marks, mass, Near, Ordered, part, Sees, Side, Side-of, Sized, slack, Sound
+from Rattle.fast.types use level-Row, level-Sums, level-View, one_check-At, one_check-Gap, one_check-Miss, one_check-Stretch, one_check-Terms
+from Rattle.pairs.specs use exact, Normal, Pair, Upto
+use Rattle.pairs.specs as P
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Lemmas.LeastTime.Level use Level, rate
+from Rattle.ramps.specs use size
+from RattleTriples.Tests use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
+from std.Logic use ◌⊎◌
+
+-- ---- A pair with a plain float
+
+abbrev pub Off : ℚ → ℚ → Pair → Type 0
+Off error x p = Normal p × (size (exact p ⊟ x) ≼ error)
+
+-- A power of two, between 1/4 and 4 in size.
+abbrev pub Doubles : Float → Type 0
+Doubles x = IsFinite x × ((size (val x) ≡ 1 // 2) ⊎ ((size (val x) ≡ 2 // 1) ⊎ (size (val x) ≡ 4 // 1)))
+
+-- No digit of half of it is below the least float.
+abbrev pub Evenly : Float → Type 0
+Evenly x = (val x ≡ Q.𝟘) ⊎ (part 900 ≼ size (val x))
+
+abbrev pub Large : Pair → Type 0
+Large p = Evenly p.1 × Evenly p.0
+
+abbrev pub Turned : Pair → Pair → Type 0
+Turned x r = Normal r × (exact r ≡ Q.neg (exact x))
+
+abbrev pub Scaled : Pair → Float → Pair → Type 0
+Scaled x by r = Off (part 1000) (exact x ⊠ val by) r × (Large x → exact r ≡ exact x ⊠ val by)
+
+-- Twice and four times lose no digit.
+abbrev pub Enlarged : Pair → Float → Pair → Type 0
+Enlarged x by r = 1 // 1 ≼ size (val by) → exact r ≡ exact x ⊠ val by
+
+abbrev pub Raised : Pair → Float → Pair → Type 0
+Raised x y r = Off (part 100 ⊠ (size (exact x) ⊞ size (val y))) (exact x ⊞ val y) r
+
+abbrev pub Multiplied : Pair → Float → Pair → Type 0
+Multiplied x y r = Off (part 100 ⊠ size (exact x ⊠ val y) ⊞ part 1000) (exact x ⊠ val y) r
+
+-- r is x divided by y, stated without a division.
+abbrev pub Divided : Pair → Float → Pair → Type 0
+Divided x y r = Normal r × (size (exact r ⊠ val y ⊟ exact x) ≼ part 100 ⊠ size (exact x) ⊞ part 600 ⊠ size (val y))
+
+abbrev pub Divides : Pair → Float → Type 0
+Divides x y = P.Within 490 x × Upto 490 y × (part 400 ≼ size (val y))
+
+abbrev pub One-of : Float → Float → Float → Type 0
+One-of x y r = (val r ≡ val x) ⊎ (val r ≡ val y)
+
+abbrev pub Most : Float → Float → Float → Type 0
+Most x y r = IsFinite x → IsFinite y → IsFinite r × One-of x y r × (val x ≼ val r) × (val y ≼ val r)
+
+abbrev pub Least : Float → Float → Float → Type 0
+Least x y r = IsFinite x → IsFinite y → IsFinite r × One-of x y r × (val r ≼ val x) × (val r ≼ val y)
+
+-- ---- The request
+
+abbrev pub Sized-float : Float → Type 0
+Sized-float x = IsFinite x × ((val x ≡ Q.𝟘) ⊎ ((part 200 ≼ size (val x)) × (size (val x) ≼ (2 ^ 200) // 1)))
+
+-- The speed u that is left once the acceleration a with the square q is gone, in the direction of a.
+abbrev pub left-of : (u a q : ℚ) → ℚ
+left-of u a q = cond (leb a Q.𝟘) (Q.neg u) u ⊞ (1 // 2) ⊠ q
+
+abbrev pub Ahead : Float → Float → Float → Float → Type 0
+Ahead u a g r =
+    Upto 900 u → IsFinite a → Upto 900 g
+    → IsFinite r × (((val a ≡ Q.𝟘) × (val r ≡ Q.𝟘))
+      ⊎ (size (val r ⊟ left-of (val u) (val a) ((2 // 1) ⊠ val g)) ≼ part 53 ⊠ size (left-of (val u) (val a) ((2 // 1) ⊠ val g))))
+
+abbrev pub Settled : Pair → Float → Pair → Pair × Bool → Type 0
+Settled u a q r =
+    IsFinite a → Off (part 98 ⊠ (size (exact u) ⊞ size (exact q)) ⊞ part 900) (left-of (exact u) (val a) (exact q)) r.0
+    × (r.1 ≡ true → ((val q.1 ≡ Q.𝟘) ⊎ Large q) × (Large q → exact r.0 ≡ left-of (exact u) (val a) (exact q)))
+
+-- x stands for the number X, or is it.
+abbrev pub Reaches : Pair → Pair → Bool → Option Bool → Type 0
+Reaches limit x same r =
+    (X : ℚ) → (b : Bool) → part 41 ≼ exact limit → (same ≡ true → exact x ≡ X) → size (exact x ⊟ X) ≼ part 92 ⊠ (size X ⊞ exact limit) → r ≡ Some b
+    → (b ≡ true → X ≼ exact limit) × (b ≡ false → exact limit ≺ X)
+
+-- The squares are of accelerations and u is within the limit.
+abbrev pub Settling : Pair → Float → Pair → Pair → Type 0
+Settling u a q speed =
+    P.Within 440 u × P.Within 440 q × P.Within 440 speed × IsFinite a × (Large u ⊎ (part 900 ≼ size (exact u))) × (Q.𝟘 ≼ exact q)
+    × (part 40 ≼ exact speed) × (size (exact u) ≼ exact speed) × (Large q ⊎ (part 900 ≼ exact q))
+
+-- The least float that is not below x: none below it comes nearer to x than that.
+abbrev pub Covers : Pair → Option Float → Type 0
+Covers x r =
+    (c : Float) → r ≡ Some c → Normal x → Upto 900 x.0 → part 900 ≼ val x.0
+    → IsFinite c × (exact x ≼ val c) × (val c ≼ ((1 // 1) ⊞ part 51) ⊠ exact x)
+      × ((y : Float) → IsFinite y → T (fits binary64 y) → val y ≺ val c → val y ⊞ part 94 ⊠ val c ≼ exact x)
+
+abbrev pub Counting : Float → Float → Float → Type 0
+Counting limit x r =
+    Limit limit → Upto 900 x → Q.𝟘 ≼ val x
+    → IsFinite r × (((val x ≼ val limit) × (val r ≡ val limit)) ⊎ ((Close (val x) (val limit) × (val r ≡ val x))
+      ⊎ ((val limit ≺ val x) × (val r ≡ val limit))))
+
+abbrev pub Counted-speed : Pair → Float → Pair → Pair → Float → Float → Option Pair → Type 0
+Counted-speed u a q speed given jerk r =
+    (U c : ℚ) (t : Pair) → r ≡ Some t → Limit given → Limit jerk → exact u ≡ U ⊠ val jerk → exact q ≡ val a ⊠ val a → exact speed ≡ c ⊠ val jerk
+    → (v : ℚ) × Settles U (val a) (val jerk) (val given) c v × Normal t × (exact t ≡ v ⊠ val jerk)
+
+-- ---- A level in floats
+
+-- p is the first peak and h its hold: with the square t = e + y², which the acceleration limit cuts off.
+abbrev pub Peaked : level-View → Float → Float × Float → Type 0
+Peaked v y r =
+    let t = val v.e ⊞ val y ⊠ val y in
+    let a = val v.cap in
+    Upto 240 y → Upto 240 v.e → Q.𝟘 ≼ val v.e → Upto 240 v.cap → part 20 ≼ a → IsFinite v.free
+    → (IsFinite r.0 × IsFinite r.1)
+    × (((size (val y) ≼ val v.free) × (val r.1 ≡ Q.𝟘) × (Q.𝟘 ≼ val r.0) × (size (val r.0 ⊠ val r.0 ⊟ t) ≼ part 51 ⊠ t ⊞ part 900))
+      ⊎ ((val v.free ≺ size (val y)) × (val r.0 ≡ a) × (size (val r.1 ⊠ a ⊟ (t ⊟ a ⊠ a)) ≼ part 50 ⊠ (t ⊞ a ⊠ a))))
+
+abbrev pub Wayed : level-View → Float → Float → Float → Float → Float → Float → Type 0
+Wayed v m p h y k r =
+    let first = (2 // 1) ⊠ val p ⊞ val h in
+    let last = (2 // 1) ⊠ val y ⊞ val k in
+    Upto 485 m → Upto 241 p → Upto 504 h → Upto 241 y → Upto 504 k → Upto 240 v.l → Upto 240 v.r
+    → IsFinite r × (size (val r ⊟ ((val m ⊞ val v.l) ⊠ first ⊞ (val m ⊞ val v.r) ⊠ last))
+      ≼ part 50 ⊠ ((size (val m) ⊞ size (val v.l)) ⊠ ((2 // 1) ⊠ size (val p) ⊞ size (val h))
+        ⊞ (size (val m) ⊞ size (val v.r)) ⊠ ((2 // 1) ⊠ size (val y) ⊞ size (val k))) ⊞ part 900)
+
+-- The end of the gap in floats, and by how much it may be off.
+abbrev pub Ending : level-View → Float → Type 0
+Ending v r =
+    let t = val v.b ⊠ val v.b ⊟ val v.e in
+    let s = val v.b ⊠ val v.b in
+    Upto 240 v.b → Upto 240 v.e → Q.𝟘 ≼ val v.e
+    → IsFinite r × (((val r ≡ Q.𝟘) × ((val v.b ≼ Q.𝟘) ⊎ (t ≼ part 52 ⊠ s ⊞ part 900)))
+      ⊎ ((Q.𝟘 ≺ val r) × (Q.𝟘 ≺ val v.b) × (size (val r ⊠ val r ⊟ t) ≼ part 54 ⊠ ((3 // 1) ⊠ s ⊞ (7 // 1) ⊠ size t) ⊞ part 900)))
+
+abbrev pub Blurred : Float → Float → Float → Type 0
+Blurred m g r =
+    Upto 240 m → Upto 240 g → part 480 ≼ val m → part 480 ≼ val g
+    → Upto 800 r × ((1 // 10 ^ 10) ⊠ ((1 // 1) ⊟ part 50) ⊠ val g ≼ val r) × (part 48 ⊠ val m ≼ val r ⊠ val g)
+
+-- The rate at which half the way grows at the level -q, and what it may be off by.
+abbrev pub Waits : Ask → level-View → ℚ → Float × Float → Type 1
+Waits q v x r =
+    let σ = Side-of q v in
+    (p h : ℝ) → Level (real σ.l) (real σ.r) (real σ.a) p h (neg (real x)) 𝟘
+    → (IsFinite r.0 × IsFinite r.1) × (abs (real (val r.0) - rate (real σ.r) p (neg (real x)) 𝟘) ≤ rat (1 // 2) * real (val r.1))
+      × ((98 // 100) ⊠ (1 // (10 ^ 13)) ⊠ mass q ≼ val r.1)
+
+-- An unknown that a hint names: 0, or of a size at which no digit of its square is lost.
+abbrev pub Hint : Float → Type 0
+Hint x = Upto 135 x × ((val x ≡ Q.𝟘) ⊎ (part 135 ≼ size (val x)))
+
+-- ---- A root
+
+-- A polynomial of degree 4.
+pub record Quartic : Type 0 where
+  pub c4 : ℚ
+  pub c3 : ℚ
+  pub c2 : ℚ
+  pub c1 : ℚ
+  pub c0 : ℚ
+
+abbrev pub at-point : Quartic → ℝ → ℝ
+at-point c x = (((real c.c4 * x + real c.c3) * x + real c.c2) * x + real c.c1) * x + real c.c0
+
+-- The polynomials of the three sorts: x = p + z without a hold, the last peak with one, the speed between the peaks with two.
+abbrev pub free-of : Side → Quartic
+free-of σ =
+    let e = σ.r ⊟ σ.l in
+    record { c4 = 1 // 1; c3 = Q.𝟘; c2 = (4 // 1) ⊠ (σ.l ⊞ σ.r); c1 = Q.neg ((2 // 1) ⊠ σ.x); c0 = Q.neg (e ⊠ e) }
+
+abbrev pub held-of : Side → Quartic
+held-of σ =
+    let square = σ.a ⊠ σ.a ⊞ (σ.r ⊟ σ.l) in
+    let sum = σ.l ⊞ σ.r in
+    record { c4 = 1 // 1; c3 = (2 // 1) ⊠ σ.a; c2 = sum ⊞ square; c1 = (4 // 1) ⊠ σ.a ⊠ σ.r; c0 = sum ⊠ square ⊟ σ.a ⊠ σ.x }
+
+abbrev pub both-of : Side → Quartic
+both-of σ =
+    let square = σ.a ⊠ σ.a in
+    record {
+      c4 = Q.𝟘; c3 = Q.𝟘; c2 = 1 // 1; c1 = square;
+      c0 = (1 // 2) ⊠ (square ⊠ (σ.l ⊞ σ.r) ⊟ σ.l ⊠ σ.l ⊟ σ.r ⊠ σ.r ⊟ σ.a ⊠ σ.x);
+    }
+
+abbrev pub Finite-at : one_check-At → Type 0
+Finite-at at =
+    P.Within 570 at.f × Upto 450 at.slope × Upto 300 at.bend × Upto 480 at.off × Upto 160 at.reach × Upto 310 at.long
+    × (Q.𝟘 ≼ val at.bend) × (Q.𝟘 ≼ val at.off)
+
+-- What the slope may be off by is of three parts, for the terms that cancel in it, for its own rounding, and for the pairs.
+abbrev pub Loose : one_check-At → ℚ → Type 0
+Loose at κ =
+    (x y z : ℚ) × (κ ≡ x ⊞ y ⊞ z) × (Q.𝟘 ≼ x) × (Q.𝟘 ≼ y) × (Q.𝟘 ≼ z)
+    × (x ⊠ x ≼ (1 // 4) ⊠ val at.bend ⊠ val at.off) × (y ≼ part 48 ⊠ size (val at.slope) ⊞ part 900) × (z ⊠ val at.reach ≼ part 8 ⊠ val at.off)
+
+-- The value of the polynomial at x up to `off`, and up to twice `reach` from there its change up to that of the slope and the bend. κ is the
+-- error of the slope.
+abbrev pub Describes : Quartic → ℚ → one_check-At → Type 1
+Describes c x at =
+    Finite-at at × (abs (real (exact at.f) - at-point c (real x)) ≤ real (val at.off) + rat (part 900))
+    × ((κ : ℚ) × Loose at κ
+      × ((δ : ℝ) → abs δ ≤ rat (2 // 1) * real (val at.reach)
+         → abs (at-point c (real x + δ) - at-point c (real x) - real (val at.slope) * δ) ≤ rat (9 // 8) * real (val at.bend) * (δ * δ) + real κ * abs δ))
+
+-- A root of the polynomial next to z, which is a step within the reach away from x.
+abbrev pub Rooted : one_check-At → ℚ → Pair × Bool → Type 1
+Rooted at x r =
+    (c : Quartic) → Describes c x at → r.1 ≡ true
+    → P.Within 900 r.0 × (size (exact r.0 ⊟ x) ≼ val at.reach) × ((ρ : ℝ) × (at-point c ρ ≡ 𝟘) × (abs (real (exact r.0) - ρ) ≤ rat ((15 // 16) ⊠ part 59) * real (val at.long))
+      × (abs (real x - ρ) ≤ rat (1 // 900) * real (val at.long)) × (abs (real x - ρ) ≤ rat (2 // 1) * real (val at.reach)))
+
+-- e, and the time of the motion up to a rounding; with two holds that is times the acceleration limit, with one it is half of it.
+abbrev pub Long : (long T size : ℚ) → Type 0
+Long long T s = size (long ⊟ T) ≼ part 50 ⊠ s
+
+abbrev pub Free-at : Ask → level-View → Float → one_check-At → Type 1
+Free-at q v x at =
+    let σ = Side-of q v in
+    Describes (free-of σ) (val x) at × (IsFinite at.e × Near 51 (mass q) (σ.r ⊟ σ.l) (val at.e))
+    × (size (val at.e ⊟ (σ.r ⊟ σ.l)) ≼ part 52 ⊠ size (σ.r ⊟ σ.l) ⊞ part 96 ⊠ mass q)
+    × Long (val at.long) ((2 // 1) ⊠ val x ⊟ (σ.b ⊟ σ.f)) (size (val x) ⊞ size (σ.b ⊟ σ.f))
+    × (size (val at.reach ⊟ (1 // 1000) ⊠ val x) ≼ part 50 ⊠ size (val x))
+
+abbrev pub Held-at : Ask → level-View → Float → one_check-At → Type 1
+Held-at q v y at =
+    let σ = Side-of q v in
+    let e = σ.r ⊟ σ.l in
+    let T = (2 // 1) ⊠ σ.a ⊠ val y ⊞ σ.a ⊠ σ.a ⊞ e ⊞ val y ⊠ val y ⊟ σ.a ⊠ (σ.b ⊟ σ.f) in
+    Describes (held-of σ) (val y) at × (IsFinite at.e × (size (val at.e ⊟ e) ≼ part 52 ⊠ size e ⊞ part 96 ⊠ mass q))
+    × Long ((2 // 1) ⊠ σ.a ⊠ val at.long) T (σ.a ⊠ σ.a ⊞ mass q ⊞ val y ⊠ val y)
+    × (size (val at.reach ⊟ (1 // 1000) ⊠ σ.a) ≼ part 50 ⊠ σ.a)
+
+abbrev pub Both-at : Ask → level-View → Float → one_check-At → Type 1
+Both-at q v m at =
+    let σ = Side-of q v in
+    let T = (2 // 1) ⊠ val m ⊟ (σ.l ⊞ σ.r) ⊞ σ.a ⊠ ((2 // 1) ⊠ σ.a ⊟ (σ.b ⊟ σ.f)) in
+    Describes (both-of σ) (val m) at × Long (val at.long) T ((2 // 1) ⊠ (size (val m) ⊞ mass q ⊞ σ.a ⊠ σ.a))
+
+-- The time of a level with one hold and of one with two, in the pair z that stands for its unknown: times the acceleration limit a.
+abbrev pub Held-long : Ask → level-View → Pair → Pair → Type 0
+Held-long q v z r =
+    let σ = Side-of q v in
+    let e = σ.r ⊟ σ.l in
+    let T = (2 // 1) ⊠ σ.a ⊠ exact z ⊞ σ.a ⊠ σ.a ⊞ e ⊞ exact z ⊠ exact z in
+    Normal r × (size (σ.a ⊠ exact r ⊟ T) ≼ part 95 ⊠ (σ.a ⊠ σ.a ⊞ mass q ⊞ exact z ⊠ exact z))
+
+abbrev pub Both-long : Ask → level-View → Pair → Pair → Type 0
+Both-long q v n r =
+    let σ = Side-of q v in
+    let T = (2 // 1) ⊠ exact n ⊟ (σ.l ⊞ σ.r) ⊞ (2 // 1) ⊠ σ.a ⊠ σ.a in
+    Normal r × (size (σ.a ⊠ exact r ⊟ T) ≼ part 95 ⊠ (size (exact n) ⊞ mass q ⊞ σ.a ⊠ σ.a))
+
+-- Twice a peak and its hold, from the speed g that they gain: p and h are those of g itself.
+abbrev pub Side-time : Pair → Float → Pair → Type 1
+Side-time g a r =
+    let A = real (val a) in
+    Normal r × (exact g ≼ Q.𝟘 → exact r ≡ Q.𝟘)
+    × ((p h : ℝ) → 𝟘 ≤ p → p ≤ A → 𝟘 ≤ h → A * h ≡ p * h → p * p + p * h ≡ real (exact g)
+       → abs (real (exact r) - (p + p + h)) ≤ rat (part 96) * (p + p + h) + rat (part 480))
+
+abbrev pub Halved : Pair → Pair → Pair → Type 0
+Halved x y r = Normal r × (size ((2 // 1) ⊠ exact y ⊠ exact r ⊟ exact x) ≼ part 98 ⊠ size (exact x) ⊞ part 590)
+
+-- A level ρ next to y is one of the stretch, and its speed is within the limit. m is the speed of y.
+abbrev pub Inside : Ask → Side → one_check-Stretch → Float → Float → Float → Type 1
+Inside q σ at y m s =
+    IsFinite at.from → IsFinite at.to → Upto 240 y → Upto 240 m → Upto 240 s → part 900 ≼ val s → size (val y) ≼ val s
+    → (ρ : ℝ) → abs (ρ - real (val y)) ≤ rat (part 50) * real (val s)
+    → size (val m ⊟ (σ.r ⊞ val y ⊠ val y)) ≼ part 50 ⊠ (mass q ⊞ val y ⊠ val y)
+    → (real (val at.from) ≤ ρ) × (at.shut ≡ true → ρ ≤ real (val at.to)) × ((ρ ≤ 𝟘) ⊎ (real σ.r + ρ * ρ ≤ real σ.v))
+
+-- ---- The words
+
+abbrev pub Bounded : level-Row → Type 0
+Bounded r = Upto 200 r.p × Upto 200 r.z × Upto 200 r.h × Upto 200 r.k × Upto 200 r.c
+
+-- The length of the words with the first and the last ramp in full.
+abbrev pub full : level-Row → ℚ
+full r = (2 // 1) ⊠ (val r.p ⊞ val r.z) ⊞ val r.h ⊞ val r.k ⊞ val r.c
+
+-- No phase of the words is negative, the two peaks taken together.
+abbrev pub Forward : level-Row → Type 0
+Forward r = (Q.𝟘 ≼ val r.p ⊞ val r.z) × (Q.𝟘 ≼ val r.h) × (Q.𝟘 ≼ val r.k) × (Q.𝟘 ≼ val r.c)
+
+-- x is less than some number.
+abbrev pub Under : Float → Type 0
+Under x = (y : Float) × IsFinite y × (F.lt x y ≡ true)
+
+abbrev pub Lasting : Pair → Float → level-Row → Type 0
+Lasting t whole r =
+    IsFinite whole × (Q.𝟘 ≼ val whole) × (size (full r ⊟ exact t) ≼ (249 // 256) ⊠ part 52 ⊠ val whole)
+
+-- The error that is allowed for the speed at the end, and with it for twice the way: less than the table's, and than that share of the
+-- speed limit. A number below 0 allows none, and one that is not 0 is of a size at which nothing underflows.
+abbrev pub Allowed : level-Sums → Float → Float → Type 0
+Allowed s gained r =
+    let share = (15 // 16) ⊠ ((1 // 1) ⊞ part 50) ⊠ part 43 in
+    IsFinite r × ((val r ≺ Q.𝟘)
+      ⊎ ((val r ≼ (1001 // 1000) ⊠ share ⊠ (size (val s.u.0) ⊞ size (val s.w.0) ⊞ val s.q0.0 ⊞ val s.q1.0 ⊞ val gained)) × (val r ≼ share ⊠ val s.speed.0)
+        × ((val r ≡ Q.𝟘) ⊎ (part 710 ≼ val r))))
+
+abbrev pub Wide : level-Sums → Float → Float → Float → Type 0
+Wide s may time r =
+    IsFinite r × ((val r ≼ ((2 // 1) ⊞ part 50) ⊠ val may ⊠ val time)
+      ⊎ ((val r ≼ val s.room) × (val r ≼ ((15 // 16) ⊠ ((1 // 1) ⊞ part 50) ⊠ part 42) ⊠ val s.speed.0 ⊠ val time)))
+
+-- A peak below 0 is held for no more than a rounding of it.
+abbrev pub Holds-little : (peak hold : ℚ) → Type 0
+Holds-little y h = (h ≼ part 38 ⊠ Q.neg y) ⊎ (Q.𝟘 ≼ y)
+
+abbrev pub Kept : level-Sums → level-View → Float → level-Row → Type 0
+Kept s v m r =
+    ((val m ≼ ((1 // 1) ⊞ part 45) ⊠ val s.speed.0) ⊎ ((val r.p ≼ Q.𝟘) ⊎ (val r.z ≼ Q.𝟘)))
+    × ((val r.c ≼ Q.𝟘) ⊎ ((Q.𝟘 ≼ val r.p) × (Q.𝟘 ≼ val r.z))) × (Q.𝟘 ≼ val r.p ⊞ val r.z)
+    × (val v.b ≼ val r.p) × (Q.neg (val v.f) ≼ val r.z) × (val r.p ≼ val v.cap) × (val r.z ≼ val v.cap)
+    × (Q.𝟘 ≼ val r.h) × (Q.𝟘 ≼ val r.k) × (Q.𝟘 ≼ val r.c)
+    × Holds-little (val r.p) (val r.h) × Holds-little (val r.z) (val r.k)
+
+-- ---- What the contracts take for granted
+
+abbrev pub At-most : ℚ → ℚ → Type 0
+At-most x y = x ≼ y
+
+abbrev pub nought : ℚ
+nought = Q.𝟘
+
+-- The size of the terms in the way of a level, up to what is lost with a first peak p next to 0: `all` stands for them times p. The products with a y next
+-- to 0 may be lost altogether, and those with a large one be past every bound.
+abbrev pub Weighs : Ask → level-View → Float → Bool → Float → Type 1
+Weighs q v y at-gap all =
+    let σ = Side-of q v in
+    let speeds = size σ.l ⊞ size σ.r ⊞ (2 // 1) ⊠ (val y ⊠ val y) ⊞ (σ.r ⊟ σ.l) in
+    Sized (val y) → Upto 900 all × (bulk q ≼ (2 // 1) ⊠ val all)
+    × ((p h z k : ℝ) → Marks q σ (val y) at-gap p h z k
+      → p * (rat (1 // 2) * (real (bulk q) + real speeds * (rat (2 // 1) * (p + abs (real (val y))) + h)))
+        ≤ p * real (val all) + rat (part 40) * (real (mass q) * real (mass q)))
+
+abbrev pub Finite-gap : level-View → one_check-Gap → Type 0
+Finite-gap v g = Upto 240 v.f × Upto 240 g.end × IsFinite g.hair × (Q.𝟘 ≼ val g.hair)
+
+-- The first level is the end of the gap where f lies between its ends, and -f elsewhere.
+abbrev pub First : level-View → one_check-Gap → Float × Bool → Type 0
+First v g r =
+    IsFinite v.f → IsFinite g.end
+    → ((r.1 ≡ true) × (Q.𝟘 ≺ val g.end) × (val v.f ≼ val g.end) × (Q.neg (val v.f) ≼ val g.end) × (val r.0 ≡ val g.end) × IsFinite r.0)
+      ⊎ ((r.1 ≡ false) × (val r.0 ≡ Q.neg (val v.f)) × IsFinite r.0
+        × ((val g.end ≼ Q.𝟘) ⊎ ((val g.end ≺ val v.f) ⊎ (val g.end ≺ Q.neg (val v.f)))))
+
+abbrev pub In-cap : ℚ → level-View → Type 0
+In-cap x v = (part 200 ≼ x) × (x ≼ val v.cap)
+
+-- The levels from -f to y1, which is 0 or, with `lens`, the lower end of the gap that `end` stands for.
+abbrev pub Ends : level-View → (end hair : Float) → ℝ → Bool → Type 1
+Ends v end hair y1 lens =
+    (IsFinite end × IsFinite hair) × (Q.𝟘 ≼ val hair)
+    × (lens ≡ false → (val end ≡ Q.𝟘) × (val hair ≡ Q.𝟘) × (y1 ≡ 𝟘))
+    × (lens ≡ true → (Q.𝟘 ≺ val end) × (neg (real (val v.f)) ≤ y1) × (y1 ≤ 𝟘) × (rat (2 // 1) * abs (real (val end) + y1) ≤ real (val hair)))
+
+-- The joint starts with an acceleration in the direction.
+abbrev pub Pushed : level-View → Type 0
+Pushed v = Q.𝟘 ≺ val v.b
+
+abbrev pub Falls : Side → Type 0
+Falls σ = Q.𝟘 ≼ σ.b ⊟ σ.f
+
+abbrev pub Same-limit : Ask → Side → Type 0
+Same-limit q σ = σ.v ≡ q.v ⊠ q.j
+
+abbrev pub Bounds : Side → one_check-Stretch → Type 0
+Bounds σ at = IsFinite at.from × IsFinite at.to × (val at.from ≼ σ.a)
+
+abbrev pub Sized-gap : one_check-Gap → Type 0
+Sized-gap g = Upto 240 g.end × IsFinite g.hair × (Q.𝟘 ≼ val g.hair) × Upto 240 g.past
+
+-- x is more than twice what the way at the turn may be off by.
+abbrev pub Far-from : Ask → Side → ℚ → Type 0
+Far-from q σ x = (2 // 1) ⊠ slack q σ ≺ size x
+
+abbrev pub Lasts-at : level-View → Float → Type 0
+Lasts-at v f = IsFinite f × (val f ≡ val v.f) × (Q.𝟘 ≺ val f)
+
+-- ---- The motion of the words, run from the start
+
+-- One phase of the length t, in which the acceleration goes from a to b: how much speed it adds, and how much more than the speed at its
+-- start the mean one is.
+abbrev pub adds : (t a b : ℚ) → ℚ
+adds t a b = (1 // 2) ⊠ (t ⊠ (a ⊞ b))
+
+abbrev pub leans : (t a b : ℚ) → ℚ
+leans t a b = (1 // 6) ⊠ (t ⊠ ((2 // 1) ⊠ a ⊞ b))
+
+-- The speed and the way after it. What rounding adds counts by the speeds of this phase, and by the way so far.
+abbrev pub Ran : Float × Float → Float → Float → Float → Float × Float → Type 0
+Ran p t a b r =
+    let s = val p.0 in
+    let x = val p.1 in
+    let one = adds (val t) (val a) (val b) in
+    let mean = s ⊞ leans (val t) (val a) (val b) in
+    let v = ((1 // 1) ⊞ part 40) ⊠ part 53 in
+    Upto 100 p.0 → Upto 200 p.1 → Upto 60 t → Upto 60 a → Upto 60 b
+    → IsFinite r.0 × (size (val r.0 ⊟ (s ⊞ one)) ≼ v ⊠ (size (s ⊞ one) ⊞ (3 // 1) ⊠ size one) ⊞ part 1070)
+      × IsFinite r.1 × (size (val r.1 ⊟ (x ⊞ val t ⊠ mean))
+        ≼ v ⊠ (size (x ⊞ val t ⊠ mean) ⊞ size (val t) ⊠ ((2 // 1) ⊠ size mean ⊞ (5 // 1) ⊠ size (leans (val t) (val a) (val b)))) ⊞ part 1070 ⊠ (size (val t) ⊞ (1 // 1)))
+
+-- The time of the words, by how much their two halves do not join, and twice what they miss the way by if they are run from the first end.
+abbrev pub span : Side → level-Row → ℚ
+span σ r = val r.p ⊟ σ.b ⊞ val r.h ⊞ (val r.p ⊞ val r.z) ⊞ val r.c ⊞ val r.k ⊞ (val r.z ⊞ σ.f)
+
+abbrev pub parts : Side → level-Row → ℚ
+parts σ r = (σ.l ⊞ val r.p ⊠ (val r.p ⊞ val r.h)) ⊟ (σ.r ⊞ val r.z ⊠ (val r.z ⊞ val r.k))
+
+abbrev pub lacks : Side → level-Row → ℚ
+lacks σ r =
+    let m = σ.l ⊞ val r.p ⊠ (val r.p ⊞ val r.h) in
+    let n = σ.r ⊞ val r.z ⊠ (val r.z ⊞ val r.k) in
+    let two = 2 // 1 in
+    (m ⊞ σ.l) ⊠ (two ⊠ val r.p ⊞ val r.h) ⊞ (n ⊞ σ.r) ⊠ (two ⊠ val r.z ⊞ val r.k) ⊞ (m ⊞ n) ⊠ val r.c ⊟ σ.x
+    ⊞ two ⊠ (parts σ r ⊠ (val r.z ⊞ val r.z ⊞ val r.k ⊞ (1 // 2) ⊠ val r.c ⊞ σ.f))
+
+-- The speeds of the words, added up without sign.
+abbrev pub paces : Ask → level-Row → ℚ
+paces q r =
+    size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ q.b ⊠ q.b ⊞ q.f ⊠ q.f ⊞ val r.p ⊠ (val r.p ⊞ val r.h) ⊞ val r.z ⊠ (val r.z ⊞ val r.k)
+
+-- Words of a motion, by what `keeps` says and by their time.
+abbrev pub Steady : Ask → level-View → level-Row → Type 0
+Steady q v r =
+    let σ = Side-of q v in
+    Bounded r × (σ.b ≼ val r.p) × (Q.neg σ.f ≼ val r.z) × (val r.p ≼ σ.a) × (val r.z ≼ σ.a) × (Q.𝟘 ≼ val r.p ⊞ val r.z)
+    × (Q.𝟘 ≼ val r.h) × (Q.𝟘 ≼ val r.k) × (Q.𝟘 ≼ val r.c) × Holds-little (val r.p) (val r.h) × Holds-little (val r.z) (val r.k)
+    × ((val r.c ≼ Q.𝟘) ⊎ ((Q.𝟘 ≼ val r.p) × (Q.𝟘 ≼ val r.z))) × (span σ r ≼ (2 ^ 45) // 1)
+
+-- What the peaks change the speed by.
+abbrev pub Gained : level-Row → Float → Type 0
+Gained r g =
+    let gg = val r.p ⊠ (val r.p ⊞ val r.h) ⊞ val r.z ⊠ (val r.z ⊞ val r.k) in
+    Upto 240 g × (Q.𝟘 ≼ val g) × (size (val g ⊟ gg) ≼ part 45 ⊠ gg ⊞ part 1072)
+
+-- Both misses of a row are what the program says, up to its two margins, as soon as the speed misses by little. In twice the digits
+-- (`close`) that is said of a row that has a speed and lasts, since next to 0 a product of pairs may be off by more than such a row allows.
+abbrev pub Misses : (close : Bool) → Ask → level-View → level-Row → Float → one_check-Miss → Type 0
+Misses close q v r whole m =
+    let σ = Side-of q v in
+    let S = paces q r in
+    let T = span σ r in
+    let far = lacks σ r ⊟ cond v.back ((2 // 1) ⊠ (parts σ r ⊠ T)) Q.𝟘 in
+    IsFinite whole → size (val whole ⊟ T) ≼ part 50 ⊠ T
+    → (Upto 500 m.speed × Upto 500 m.by × Upto 800 m.way × Upto 800 m.lag) × (Q.𝟘 ≼ val m.by) × (Q.𝟘 ≼ val m.lag)
+      × (size (val m.speed) ≼ part 42 ⊠ S ⊞ part 1060
+        → ((close ≡ false) ⊎ (part 668 ≼ S) → size (val m.speed ⊟ parts σ r) ≼ val m.by ⊞ part 1039)
+          × (close ≡ false → T ≼ Q.𝟘 → size (val m.way ⊟ far) ≼ part 50 ⊠ size (val m.way) ⊞ part 1060)
+          × (part 668 ≼ S → part (cond close 200 333) ≼ T → size (val m.way ⊟ far) ≼ val m.lag ⊞ part 50 ⊠ size (val m.way)))
+
+-- The same sum in two finite numbers.
+abbrev pub Carried : Float → Float → Pair → Type 0
+Carried a b p = IsFinite p.0 × IsFinite p.1 × (val p.0 ⊞ val p.1 ≡ val a ⊞ val b)
+
+abbrev pub An-eighth : Float → Float → Type 0
+An-eighth x y = ((8 // 1) ⊠ val x ≼ val y) × (Q.neg ((8 // 1) ⊠ val x) ≼ val y)
+
+abbrev pub Finite-terms : one_check-Terms → Type 0
+Finite-terms x =
+    IsFinite x.t0 × IsFinite x.t1 × IsFinite x.t2 × IsFinite x.t3 × IsFinite x.t4 × IsFinite x.t5 × IsFinite x.t6 × IsFinite x.t7 × IsFinite x.t8
+
+abbrev pub sum-of : one_check-Terms → ℚ
+sum-of x = val x.t0 ⊞ val x.t1 ⊞ val x.t2 ⊞ val x.t3 ⊞ val x.t4 ⊞ val x.t5 ⊞ val x.t6 ⊞ val x.t7 ⊞ val x.t8
+
+-- The numbers add up to what the words leave of 7000 s, times the jerk limit.
+abbrev pub Remaining : level-Row → level-View → Float → one_check-Terms → Type 0
+Remaining r v jerk x = Finite-terms x × (sum-of x ≡ (7000 // 1) ⊠ val jerk ⊟ (full r ⊟ (val v.b ⊟ val v.f)))
+
+-- The words take no more than 7000 s.
+abbrev pub Brief : level-Row → level-View → Float → Type 0
+Brief r v jerk = IsFinite v.b × IsFinite v.f × (full r ⊟ (val v.b ⊟ val v.f) ≼ (7000 // 1) ⊠ val jerk)
+
+-- What the run gives, up to its roundings: the speed, and the way with the speeds counted from the start of the motion.
+abbrev pub Strays : Ask → level-View → level-Row → Float → Float × Float → Type 0
+Strays q v r whole p =
+    let σ = Side-of q v in
+    let S = paces q r in
+    let T = span σ r in
+    IsFinite whole → size (val whole ⊟ T) ≼ part 50 ⊠ T
+    → Upto 100 p.0 × Upto 320 p.1
+      × (size (val p.0) ≼ part 42 ⊠ S ⊞ part 1060
+        → (size (val p.0 ⊟ parts σ r) ≼ (9 // 1) ⊠ part 53 ⊠ S ⊞ part 1040)
+          × (size ((2 // 1) ⊠ val p.1 ⊟ (lacks σ r ⊟ cond v.back ((2 // 1) ⊠ (parts σ r ⊠ T)) Q.𝟘))
+            ≼ (60 // 1) ⊠ part 53 ⊠ (S ⊠ T) ⊞ part 50 ⊠ size ((2 // 1) ⊠ val p.1) ⊞ part 1030 ⊠ T ⊞ part 1060))
+
+-- ---- The closest look at a turn
+
+-- From just above q up to f the rate of the levels at which the joint waits is above 0.
+abbrev pub Risen : Side → ℚ → ℚ → Type 1
+Risen σ f q =
+    (x p h : ℝ) → (real σ.r - real σ.l ≤ 𝟘 → ⊥) → Waiting (real σ.a) (real σ.r - real σ.l) x p h → real q + rat (part 51) * real q ≤ x → x ≤ real f
+    → pace (real σ.r) x p ≤ 𝟘 → ⊥
+
+-- What is known of the level q after i steps down from f.
+abbrev pub Come-down : level-Sums → level-View → Float → ℕ → Float → Type 1
+Come-down s v f i q =
+    Upto 240 q × ((val q ≡ Q.𝟘) ⊎ (part 400 ≼ size (val q))) × (i ≡ 0 → q ≡ f)
+    × ((o : ℚ) (k : Ask) → Sound k → Holds o k s → Sees k v → Ordered (Side-of k v) → Lasts-at v f → (Q.𝟘 ≺ val q) × (val q ≼ val f) × Risen (Side-of k v) (val f) (val q))

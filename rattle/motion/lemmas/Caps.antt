@@ -1,0 +1,311 @@
+-- What the limits of the planner are in the numbers of a request with a jerk limit: hardly more than the limits of the request.
+from Prim.Native.Nat use ◌^◌, ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Lemmas.Raised use still-jerky
+from Rattle.fast.specs use lift, Planned, Planned-found
+from Rattle.fast.specs.Group use lift-jerk, TOP
+from Rattle.fast.specs.Clause use Counts, Limit, settled, Settles
+from Rattle.fast.specs.Lemmas.Floats use plain, product, sizes
+from Rattle.fast.types use one_check-Limits, one_check-State, one-Plan
+from Rattle.motion.specs.Lemmas.Levels use lift-most, little, positive, times-size
+from Rattle.motion.specs use Finite, Size, value
+from Rattle.motion.specs.Seen use A-little, Rate-raised, Speed-raised, Worded
+from Rattle.pairs.specs use part, size
+from RattleFloats.Ieee use binary64, fits, Float, inf, of_bits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, eqb, false, leb, true, ◌%◌, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
+from Rattle.motion.specs.Lemmas.Raise use limit-range
+from Rattle.motion.specs.Lemmas.Limits use cancel
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Words use close, either, high, mono, strict, value-of_bits, value-to_bits, zero-word
+from Rattle.motion.specs.Lemmas.Formed use good-finite
+from native.Rat use computes, leb→≤, total
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path
+from reals.Rational.RatLaws use ≤_dec
+from reals.Rational.Rat use leb as leb-of
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The two ways in which the specs write the size of a number.
+abbrev pub size' : ℚ → ℚ
+size' = Rattle.ramps.specs.size
+
+pub agrees : (z : ℚ) → size' z ≡ size z
+agrees z = of (leb-of 𝟘 z) refl
+  where
+    of : (b : Bool) → leb-of 𝟘 z ≡ b → cond b z (neg z) ≡ size z
+    of true is = sym (O.abs_of_nonneg ℚ_algebra z (leb→≤ _ _ (of_path _ is)))
+    of false is = elim (≤_dec 𝟘 z) [
+        | inl up ↦ absurd (std.Bool.false≢true (sym is ∙ leb_yes _ _ up))
+        | inr down ↦ lin (O.abs-neg ℚ_algebra z & O.abs_of_nonneg ℚ_algebra (neg z) (lin (total _ _ down) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+      ]
+
+-- ---- The limits that the planner took
+
+pub lift-least : (x : Float) → T (fits binary64 x) → Limit x → val x ≤ val (lift x)
+lift-least x held L = of (leb (to_bits x +ℕ 1024) TOP) refl
+  where
+    w : ℕ
+    w = to_bits x
+    is : value w ≡ val x
+    is = value-to_bits x L.0 held
+    r : (4517329193108106637 ≤ℕ w) × (w <ℕ 4741671816366391296)
+    r = limit-range w (lin (L.1 & is) (reify atom) unfold follows in tt, λ back. L.2 (lin (back & is) (reify atom) unfold follows in tt))
+    least : (n : ℕ) → w ≤ℕ n → n ≤ℕ w +ℕ 1024 → val x ≤ val (of_bits binary64 n)
+    least n low high =
+        let room : n <ℕ 2 ^ 63 = omega only (high, r.1) in
+        let fine : n % (2 ^ 63) <ℕ 9218868437227405312 = omega only (high, r.1) in
+        let F = finite-is (of_bits binary64 n) (of_bits-fits binary64 n) (subst Finite (sym (to_bits-of_bits binary64 n (omega only (room)))) fine) in
+        lin (value-of_bits n (omega only (room)) F & mono w n low room & is) (reify atom) unfold follows in tt
+    of : (b : Bool) → leb (w +ℕ 1024) TOP ≡ b → val x ≤ val (of_bits binary64 (cond (leb (w +ℕ 1024) TOP) (w +ℕ 1024) TOP))
+    of true e = subst (λ b. val x ≤ val (of_bits binary64 (cond b (w +ℕ 1024) TOP))) (sym e) (least (w +ℕ 1024) omega omega)
+    of false e =
+        let past : TOP <ℕ w +ℕ 1024 = grind_qf only (e) in
+        subst (λ b. val x ≤ val (of_bits binary64 (cond b (w +ℕ 1024) TOP))) (sym e) (least TOP (omega only (r.1)) (omega only (past)))
+
+lifted-jerk : (x : Float) → T (fits binary64 x) → Limit x → (val x ≤ val (lift-jerk x)) × (val (lift-jerk x) ≤ val x + part 42 * val x)
+lifted-jerk x held L = of (eqb (to_bits x) (to_bits (inf false)))
+  where
+    x0 : 𝟘 ≤ val x
+    x0 = lin L.1 (reify atom) unfold follows in tt
+    of : (b : Bool) → (val x ≤ val (cond b x (lift x))) × (val (cond b x (lift x)) ≤ val x + part 42 * val x)
+    of true = (lin tt (reify atom) unfold follows in tt, lin x0 (reify atom) unfold follows in tt)
+    of false = (lift-least x held L, lift-most x held L)
+
+-- Limits that are hardly larger.
+abbrev pub Higher : one_check-Limits → one_check-Limits → Type 0
+Higher m l =
+    (val l.v_max ≤ val m.v_max + part 42 * val m.v_max) × (val l.a_max ≤ val m.a_max + part 42 * val m.a_max)
+    × (val m.j_max ≤ val l.j_max) × (val l.j_max ≤ val m.j_max + part 42 * val m.j_max)
+
+pub higher-self : (m : one_check-Limits) → Limit m.v_max → Limit m.a_max → Limit m.j_max → Higher m m
+higher-self m V A J =
+    (lin V.1 (reify atom) unfold follows in tt, lin A.1 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin J.1 (reify atom) unfold follows in tt)
+
+pub higher-wide : (x y : Rattle.fast.types.plain-Joint) → Worded x.limits → Limit x.limits.v_max → Limit x.limits.a_max → Limit x.limits.j_max → Rattle.fast.specs.Widened x y
+    → Higher x.limits y.limits
+higher-wide x y worded V A J (inl (_, _, is)) =
+    let j = lifted-jerk x.limits.j_max worded.2 J in
+    let e = ap (λ x. val x.limits.j_max) is in
+    (lin (ap (λ x. val x.limits.v_max) is & lift-most x.limits.v_max worded.0 V) (reify atom) unfold follows in tt,
+     lin (ap (λ x. val x.limits.a_max) is & lift-most x.limits.a_max worded.1 A) (reify atom) unfold follows in tt,
+     lin (e & j.0) (reify atom) unfold follows in tt, lin (e & j.1) (reify atom) unfold follows in tt)
+higher-wide x y worded V A J (inr (_, is)) = subst (λ y. Higher x.limits y.limits) (sym is) (higher-self x.limits V A J)
+
+-- An answer is one under limits that are hardly larger.
+abbrev pub Under : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Under s e m q =
+    (l : one_check-Limits) × Planned s e l q × (val l.v_max ≤ val m.v_max + part 42 * val m.v_max) × (val l.a_max ≤ val m.a_max + part 42 * val m.a_max)
+    × (val m.j_max ≤ val l.j_max) × (val l.j_max ≤ val m.j_max + part 42 * val m.j_max) × Limit m.v_max × Limit m.a_max × Limit m.j_max
+
+pub under : (s e : one_check-State) (m : one_check-Limits) (q : one-Plan) → Worded m → Planned-found s e m q → Under s e m q
+under s e m q worded (inl (inl ((ask, asks, right), jerk, time))) =
+    let (v, a, j, j') = higher-self m asks.2 asks.3 asks.4 in
+    (m, ((ask, asks, right), jerk, time), v, a, j, j', asks.2, asks.3, asks.4)
+under s e m q worded (inl (inr (first, wide, ((_, asks, _), _, _), _, _, widened, planned, _))) =
+    let (v, a, j, j') = higher-wide _ wide worded asks.2 asks.3 asks.4 widened in
+    (wide.limits, planned, v, a, j, j', asks.2, asks.3, asks.4)
+under s e m q worded (inr (wide, (V, A, J), _, _, widened, planned)) =
+    let ((_, asks, _), _, _) = planned in
+    let some = still-jerky _ wide widened (V, A, J) asks.4 in
+    let (v, a, j, j') = higher-wide _ wide worded V A some widened in
+    (wide.limits, planned, v, a, j, j', V, A, some)
+
+-- ---- The acceleration
+
+-- In units of g the start b and the limit l are within M, and so nearly is what counts.
+pub rate-cap : (g M b l m l' : ℚ) (c : ℚ) → 𝟘 ≤ g → 𝟘 ≤ M → Size (g * b) M → g * l ≤ M → Rate-raised l b m → l' ≤ m + part 42 * m → Counts (size' b) l' c
+    → g * c ≤ M + part 42 * M
+rate-cap g M b l m l' c g0 M0 start lM held wide counts =
+    let bM = times-size g b M g0 start in
+    let mM : g * m ≤ M = elim held.1 [
+        | inl e ↦ lin (multiple g e & lM) (reify atom) unfold follows in tt
+        | inr e ↦ lin (multiple g e & bM) (reify atom) unfold follows in tt
+      ] in
+    let gap : 𝟘 ≤ m + part 42 * m - l' = lin wide (reify atom) unfold follows in tt in
+    elim counts [
+      | inl (_, e) ↦ lin (multiple g e & g0 ✕ gap & mM) (reify atom) unfold follows in tt
+      | inr (_, e) ↦ lin (multiple g e & multiple g (agrees b) & bM & M0) (reify atom) unfold follows in tt
+    ]
+
+-- ---- The speed
+
+abbrev pub trace : ℚ
+trace = 2 // (10 ^ 60)
+
+-- The number y is x for the planner, up to what it drops, in units of g.
+abbrev pub Beside : (g x y : ℚ) → Type 0
+Beside g x y = (g * y ≡ x) ⊎ ((g * y ≡ 𝟘) × Size x trace)
+
+-- The number of binary64 before x.
+pub before : (x : Float) → IsFinite x → T (fits binary64 x) → 4722366482869645 // 4722366482869645213696 ≤ val x
+    → (y : Float) × IsFinite y × T (fits binary64 y) × (val y < val x) × (val x ≤ val y + part 51 * val y)
+before x fin held low =
+    (of_bits binary64 n, F, of_bits-fits binary64 n, (λ back. strict n w (omega only (some)) small (lin (back & n-is & is) (reify atom) unfold follows in tt)),
+     lin (n-is & is & low & step') (reify atom) unfold follows in tt)
+  where
+    w : ℕ
+    w = to_bits x
+    is : value w ≡ val x
+    is = value-to_bits x fin held
+    up : 𝟘 < value w
+    up back = positive (val x) low (lin (back & is) (reify atom) unfold follows in tt)
+    small : w <ℕ 2 ^ 63
+    small = elim (either (2 ^ 63) w) [ | inl far ↦ absurd (up (high w far)) | inr near ↦ near ]
+    some : 0 <ℕ w
+    some = elim (either 1 w) [
+        | inl h ↦ omega only (h)
+        | inr h ↦ let z : w ≡ 0 = omega only (h) in absurd (up (lin (ap value z & zero-word) (reify atom) unfold follows in tt))
+      ]
+    n : ℕ
+    n = w -ℕ 1
+    F : IsFinite (of_bits binary64 n)
+    F =
+        let whole : w % (2 ^ 63) <ℕ 9218868437227405312 = good-finite x fin held in
+        let room : n <ℕ 2 ^ 63 = omega only (small) in
+        let fine : n % (2 ^ 63) <ℕ 9218868437227405312 = omega only (small, whole) in
+        finite-is (of_bits binary64 n) (of_bits-fits binary64 n) (subst Finite (sym (to_bits-of_bits binary64 n (omega only (room)))) fine)
+    n-is : val (of_bits binary64 n) ≡ value n
+    n-is = value-of_bits n (omega only (small)) F
+    step' : value w ≤ value n + value n * (1 // (2 ^ 52)) + 1 // (2 ^ 1074)
+    step' = let e : n +ℕ 1 ≡ w = omega only (some) in subst (λ m. value m ≤ value n + value n * (1 // (2 ^ 52)) + 1 // (2 ^ 1074)) e (close n (omega only (some, small)))
+
+ten-thousand : value 4666723172467343360 ≡ nat 10000
+ten-thousand =
+    sym (value-of_bits 4666723172467343360 omega (finite-is (of_bits binary64 4666723172467343360) (of_bits-fits binary64 4666723172467343360) omega)) ∙ (unfold val computes in refl)
+
+-- The number of binary64 after t.
+pub after : (t : Float) → IsFinite t → T (fits binary64 t) → 𝟘 ≤ val t → val t ≤ nat 10000
+    → (y : Float) × (IsFinite y × T (fits binary64 y)) × (val t < val y) × (val y ≤ val t + part 52 * val t + part 1074)
+after t fin held t0 most = elim (either (2 ^ 63) (to_bits t)) [
+    | inl far ↦ next 0 omega (lin (zero-word & t0 & high (to_bits t) far & value-to_bits t fin held) (reify atom) unfold follows in tt)
+    | inr near ↦ next (to_bits t) near (value-to_bits t fin held)
+  ]
+  where
+    next : (n : ℕ) → n <ℕ 2 ^ 63 → value n ≡ val t → (y : Float) × (IsFinite y × T (fits binary64 y)) × (val t < val y) × (val y ≤ val t + part 52 * val t + part 1074)
+    next n small is =
+        let below : n ≤ℕ 4666723172467343360 = elim (either (n +ℕ 0) 4666723172467343360) [
+              | inl h ↦ omega only (h)
+              | inr h ↦ absurd (strict 4666723172467343360 n (omega only (h)) small (lin (is & most & ten-thousand) (reify atom) unfold follows in tt))
+            ] in
+        let F = finite-is (of_bits binary64 (n +ℕ 1)) (of_bits-fits binary64 (n +ℕ 1)) (subst Finite (sym (to_bits-of_bits binary64 (n +ℕ 1) (omega only (below)))) (omega only (below))) in
+        let e = value-of_bits (n +ℕ 1) (omega only (below)) F in
+        (of_bits binary64 (n +ℕ 1), (F, of_bits-fits binary64 (n +ℕ 1)), (λ back. strict n (n +ℕ 1) omega (omega only (below)) (lin (back & e & is) (reify atom) unfold follows in tt)),
+         lin (e & is & close n (omega only (below))) (reify atom) unfold follows in tt)
+
+-- What is left of the start's speed when its acceleration is taken away at the jerk J, no lower than j, times 2J.
+pub settled-cap : (g j J M v a u b : ℚ) → 𝟘 ≤ g → g ≤ nat 1 → 𝟘 ≤ j → j ≤ J → 𝟘 ≤ M → Size v M → Size (g * g * u) M → Size (v - g * g * u) trace
+    → ((g * b ≡ a) ⊎ (g * b ≡ 𝟘)) → Size (nat 2 * j * v + a * size a) (nat 2 * j * M)
+    → Size (g * g * (nat 2 * J * u + b * size b)) (nat 2 * J * (M + trace))
+settled-cap g j J M v a u b g0 g1 j0 more M0 v-in u-in off rate turns = elim rate [
+    | inl e ↦
+      let sq : g * g * (b * size b) ≡ a * size a = lin (multiple (g * b) sz & multiple (size (g * b)) e & multiple a (ap size e)) (reify atom) unfold follows in tt in
+      (lin (sq & d1 ✕ lowX & j0 ✕ t1 & d1 ✕ tr0 & turns.0) (reify atom) unfold follows in tt, lin (sq & d1 ✕ highX & j0 ✕ t2 & d1 ✕ tr0 & turns.1) (reify atom) unfold follows in tt)
+    | inr z ↦
+      let sq : g * g * (b * size b) ≡ 𝟘 = lin (multiple (g * size b) z) (reify atom) unfold follows in tt in
+      (lin (sq & J0 ✕ lowX & J0 ✕ tr0) (reify atom) unfold follows in tt, lin (sq & J0 ✕ highX & J0 ✕ tr0) (reify atom) unfold follows in tt)
+  ]
+  where
+    sz : g * size b ≡ size (g * b)
+    sz = sym (product g b ∙ ap (λ y. y * size b) (plain g g0))
+    d1 : 𝟘 ≤ J - j
+    d1 = lin more (reify atom) unfold follows in tt
+    J0 : 𝟘 ≤ J
+    J0 = lin (more & j0) (reify atom) unfold follows in tt
+    lowX : 𝟘 ≤ M + g * g * u
+    lowX = lin u-in.0 (reify atom) unfold follows in tt
+    highX : 𝟘 ≤ M - g * g * u
+    highX = lin u-in.1 (reify atom) unfold follows in tt
+    t1 : 𝟘 ≤ trace + (g * g * u - v)
+    t1 = lin off.1 (reify atom) unfold follows in tt
+    t2 : 𝟘 ≤ trace - (g * g * u - v)
+    t2 = lin off.0 (reify atom) unfold follows in tt
+    tr0 : 𝟘 ≤ trace
+    tr0 = lin tt (reify atom) unfold follows in tt
+
+pub speed-cap : (g j J M u b l m l' c v : ℚ) → 𝟘 ≤ g → 𝟘 < j → j ≤ J → part 20 ≤ M → Size (g * g * u) M → g * g * l ≤ M
+    → Size (g * g * (nat 2 * j * u + b * size b)) (nat 2 * j * (M + trace)) → Size (g * g * (nat 2 * J * u + b * size b)) (nat 2 * J * (M + trace))
+    → (jw : Float) → val jw ≡ j → Speed-raised l u b jw m → l' ≤ m + part 42 * m → Counts (size' u) l' c → 4722366482869645 // 4722366482869645213696 ≤ c → Settles u b J l' c v
+    → g * g * v ≤ M + (part 42 + part 45) * M
+speed-cap g j J M u b l m l' c v g0 jp more M-low u-in lM turns-j turns-J jw jw-is held wide counts c-low settles = elim settles [
+    | inl (_, e) ↦ lin (multiple (g * g) e & c-top) (reify atom) unfold follows in tt
+    | inr (past, _, (x, fin, held', is), up, least) ↦
+      let S = settled u b J in
+      let cv : c * (nat 2 * J) ≤ nat 2 * J * v = lin (up & total _ _ past) (reify atom) unfold follows in tt in
+      let c≤v : c ≤ v = cancel c v (nat 2 * J) J2p cv in
+      let (y, Y, y-fits, under, near) = before x fin held' (lin (c-low & c≤v & is) (reify atom) unfold follows in tt) in
+      let short : nat 2 * J * val y ≤ S = total _ _ (least y Y y-fits (λ back. under (lin (back & is) (reify atom) unfold follows in tt))) in
+      let top : g * g * S ≤ nat 2 * J * (M + trace) =
+            lin (multiple (g * g) settled-is & times-size (g * g) _ _ gg0 (same-size turns-J)) (reify atom) unfold follows in tt in
+      let gap : 𝟘 ≤ S - nat 2 * J * val y = lin short (reify atom) unfold follows in tt in
+      let y-top : g * g * val y ≤ M + trace = cancel (g * g * val y) (M + trace) (nat 2 * J) J2p (lin (gg0 ✕ gap & top) (reify atom) unfold follows in tt) in
+      let gap' : 𝟘 ≤ val y + part 51 * val y - v = lin (near & is) (reify atom) unfold follows in tt in
+      lin (gg0 ✕ gap' & y-top & M-low) (reify atom) unfold follows in tt
+  ]
+  where
+    gg0 : 𝟘 ≤ g * g
+    gg0 = lin (g0 ✕ g0) (reify atom) unfold follows in tt
+    j0 : 𝟘 ≤ j
+    j0 = total _ _ jp
+    double : (j : ℚ) → 𝟘 < j → 𝟘 < nat 2 * j
+    double j p back = p (lin back (reify atom) unfold follows in tt)
+    j2p : 𝟘 < nat 2 * j
+    j2p = double j jp
+    J2p : 𝟘 < nat 2 * J
+    J2p = double J (λ back. jp (lin (back & more) (reify atom) unfold follows in tt))
+    M0 : 𝟘 ≤ M
+    M0 = lin M-low (reify atom) unfold follows in tt
+    same-size : Size (g * g * (nat 2 * J * u + b * size b)) (nat 2 * J * (M + trace)) → Size (g * g * ((2 // 1) * J * u + b * size b)) (nat 2 * J * (M + trace))
+    same-size h = h
+    settled-is : settled u b J ≡ size ((2 // 1) * J * u + b * size b)
+    settled-is = agrees _ ∙ ap (λ y. size ((2 // 1) * J * u + b * y)) (agrees b)
+    m-top : g * g * m ≤ (M + trace) + part 46 * (M + trace)
+    m-top = elim held.1 [
+        | inl h ↦ lin (little (g * g) M l m gg0 lM h) (reify atom) unfold follows in tt
+        | inr (inl h) ↦ lin (little (g * g) M (size u) m gg0 (times-size (g * g) u M gg0 u-in) h) (reify atom) unfold follows in tt
+        | inr (inr (_, h)) ↦
+          let jm = multiple m jw-is in
+          let inner : nat 2 * (val jw * u) + b * size b ≡ nat 2 * j * u + b * size b = lin (multiple u jw-is) (reify atom) unfold follows in tt in
+          let s1 : A-little (nat 2 * j * m) (size (nat 2 * j * u + b * size b)) = lin (h & jm & ap size inner) (reify atom) unfold follows in tt in
+          let s2 = little (g * g) (nat 2 * j * (M + trace)) _ _ gg0 (times-size (g * g) _ _ gg0 turns-j) s1 in
+          cancel (g * g * m) ((M + trace) + part 46 * (M + trace)) (nat 2 * j) j2p (lin s2 (reify atom) unfold follows in tt)
+      ]
+    wide' : 𝟘 ≤ m + part 42 * m - l'
+    wide' = lin wide (reify atom) unfold follows in tt
+    c-top : g * g * c ≤ M + (part 42 + part 45) * M
+    c-top = elim counts [
+        | inl (_, e) ↦ lin (multiple (g * g) e & gg0 ✕ wide' & m-top & M-low) (reify atom) unfold follows in tt
+        | inr (_, e) ↦ lin (multiple (g * g) e & multiple (g * g) (agrees u) & times-size (g * g) u M gg0 u-in & M0) (reify atom) unfold follows in tt
+      ]
+
+-- However the limits come about, the speed that counts for the planner is one of its own numbers.
+pub speed-far : (J u b l' c v : ℚ) → 𝟘 < J → l' ≤ nat 1000000000 → Counts (size' u) l' c → 4722366482869645 // 4722366482869645213696 ≤ c → Settles u b J l' c v
+    → (𝟘 ≤ v) × (v ≤ nat (2 ^ 31))
+speed-far J u b l' c v Jp cap counts c-low settles = elim settles [
+    | inl (_, e) ↦ (lin (e & c-low) (reify atom) unfold follows in tt, lin (e & c-top) (reify atom) unfold follows in tt)
+    | inr (past, short, (x, fin, held', is), up, least) ↦
+      let cv : c * (nat 2 * J) ≤ nat 2 * J * v = lin (up & total _ _ past) (reify atom) unfold follows in tt in
+      let c≤v : c ≤ v = cancel c v (nat 2 * J) J2p cv in
+      let (y, Y, y-fits, under', near) = before x fin held' (lin (c-low & c≤v & is) (reify atom) unfold follows in tt) in
+      let low : nat 2 * J * val y ≤ settled u b J = total _ _ (least y Y y-fits (λ back. under' (lin (back & is) (reify atom) unfold follows in tt))) in
+      let gap : 𝟘 ≤ nat 1000000000 - l' = lin cap (reify atom) unfold follows in tt in
+      let y-top : val y ≤ nat 1000000001 = cancel (val y) (nat 1000000001) (nat 2 * J) J2p (lin (low & short & J0 ✕ gap & J0) (reify atom) unfold follows in tt) in
+      (lin (c-low & c≤v) (reify atom) unfold follows in tt, lin (near & y-top & is) (reify atom) unfold follows in tt)
+  ]
+  where
+    J0 : 𝟘 ≤ J
+    J0 = total _ _ Jp
+    J2p : 𝟘 < nat 2 * J
+    J2p back = Jp (lin back (reify atom) unfold follows in tt)
+    c-top : c ≤ nat 1000000001
+    c-top = elim counts [
+        | inl (_, e) ↦ lin (e & cap) (reify atom) unfold follows in tt
+        | inr ((_, it), e) ↦ lin (it & e & cap) (reify atom) unfold follows in tt
+      ]

@@ -1,0 +1,135 @@
+#![dialect(Rust)]
+
+//! One direction of a joint, and the furthest motions in it. Units: the jerk limit is 1, a speed is v j, a distance
+//! d j^2 and a time t j. The furthest motion of a duration has one number, its level y: the last peak of the
+//! deceleration, negative if the joint waits.
+
+use pairs::exact::Pair;
+use pairs::pair::{add, multiply, sqrt, subtract};
+
+use crate::twice::{neg, scale, times};
+
+/// What `one_check::accept` read from a request.
+#[derive(Copy, Clone, Drop)]
+pub struct Sums {
+    pub u: Pair,
+    pub w: Pair,
+    pub q0: Pair,
+    pub q1: Pair,
+    pub d2: Pair,
+    pub speed: Pair,
+    pub a0: f64,
+    pub af: f64,
+    pub cap: f64,
+    pub jerk: f64,
+    pub mass: f64,
+    pub size: f64,
+    pub moving: bool,
+    /// Twice the distance by which the end may lie beside a target next to a jump.
+    pub room: f64,
+}
+
+/// A direction, read so that the hold at the first peak comes first. l and r are the speeds that the first and the
+/// last ramp start and end from, e = r - l, x2 twice the way.
+#[derive(Copy, Clone, Drop)]
+pub struct View {
+    pub l: f64,
+    pub r: f64,
+    pub e: f64,
+    pub x2: f64,
+    pub b: f64,
+    pub f: f64,
+    pub cap: f64,
+    pub free: f64,
+    pub back: bool,
+    pub down: bool,
+}
+
+#[derive(Copy, Clone, Drop)]
+pub struct Exact {
+    pub l: Pair,
+    pub r: Pair,
+    pub e: Pair,
+    pub x2: Pair,
+}
+
+/// The peaks p and z, the holds h and k at them and the cruise c between them, as lengths of time.
+#[derive(Copy, Clone, Drop)]
+pub struct Row {
+    pub p: f64,
+    pub z: f64,
+    pub h: f64,
+    pub k: f64,
+    pub c: f64,
+}
+
+#[inline(always)]
+#[total]
+pub fn view(s: &Sums, down: bool) -> View
+    ensures sees { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q result × (result.down ≡ down) }
+{
+    let g0 = 0.5 * s.q0.high;
+    let g1 = 0.5 * s.q1.high;
+    let even = 2.0 * (s.u.high * s.a0 - s.w.high * s.af);
+    let odd = s.d2.high + (s.q1.high * s.af - s.q0.high * s.a0) * 0.6666666666666666;
+    let (l, r, x2, a0, af) = if down {
+        (-(s.u.high + g0), -(s.w.high + g1), even - odd, -s.a0, -s.af)
+    } else {
+        (s.u.high - g0, s.w.high - g1, even + odd, s.a0, s.af)
+    };
+    let e = r - l;
+    let square = s.cap.mul_add(s.cap, -e.abs()); // rounded once, so its sign is right
+    let free = if square > 0.0 { square.sqrt() } else { -1.0 };
+    if e < 0.0 {
+        View { l: r, r: l, e: -e, x2, b: -af, f: -a0, cap: s.cap, free, back: true, down }
+    } else {
+        View { l, r, e, x2, b: a0, f: af, cap: s.cap, free, back: false, down }
+    }
+}
+
+const THIRDS: Pair = Pair { high: 0.6666666666666666, low: 3.700743415417188e-17 };
+
+#[inline(always)]
+#[total]
+pub fn exact(s: &Sums, v: &View) -> Exact
+    requires { specs.Seen s.now v.now }
+    ensures exactly {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Exactly q v.now result
+    }
+{
+    let still = (s.a0 == 0.0) & (s.af == 0.0);
+    let (l, r, x2) = if still {
+        if v.down { (neg(s.u), neg(s.w), neg(s.d2)) } else { (s.u, s.w, s.d2) }
+    } else {
+        let g0 = scale(s.q0, 0.5);
+        let g1 = scale(s.q1, 0.5);
+        let even = scale(subtract(times(s.u, s.a0), times(s.w, s.af)), 2.0);
+        let thirds = multiply(subtract(times(s.q1, s.af), times(s.q0, s.a0)), THIRDS);
+        let odd = add(s.d2, thirds);
+        if v.down {
+            (neg(add(s.u, g0)), neg(add(s.w, g1)), subtract(even, odd))
+        } else {
+            (subtract(s.u, g0), subtract(s.w, g1), add(even, odd))
+        }
+    };
+    if v.back { Exact { l: r, r: l, e: subtract(l, r), x2 } } else { Exact { l, r, e: subtract(r, l), x2 } }
+}
+
+/// The first peak and the hold of the level y <= cap.
+#[inline(always)]
+#[total]
+pub fn peak(v: &View, y: f64) -> (f64, f64)
+    ensures peaked { specs.Peaked v.now y result }
+{
+    let t = y.mul_add(y, v.e);
+    if y.abs() > v.free { (v.cap, t / v.cap - v.cap) } else { (t.sqrt(), 0.0) }
+}
+
+/// Twice the way of a row whose peaks have the speed m between them.
+#[inline(always)]
+#[total]
+pub fn way(v: &View, m: f64, p: f64, h: f64, y: f64, k: f64) -> f64
+    ensures wayed { specs.Wayed v.now m p h y k result }
+{
+    (m + v.l).mul_add(p + p + h, (m + v.r) * (y + y + k))
+}

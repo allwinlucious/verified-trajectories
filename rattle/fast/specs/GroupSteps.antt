@@ -1,0 +1,268 @@
+-- Joints with a jerk limit that arrive together: what the steps promise each other. Units as in One.antt: the jerk limit is 1.
+from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌, ◌^◌
+from native.Bool use eqb
+from native.List use get_elem?
+from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
+from Rattle.fast.specs.Clause use Ask, table
+from Rattle.fast.specs.Group use After, Driven, Drives, Drives-with, Is-late, Is-time, kind, Lands, Needs, NoLater, own-speeds, Reaches, Wants
+from Rattle.fast.specs.GroupRow use speed-down, speed-up, taken
+from Rattle.fast.specs.One use bulk, Counted, Holds, Level-of, Located, mass, Near, part, Sees, Side, side, Side-of, Sound, turned
+from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Row, level-Sums, level-View, plain-Joint
+from Rattle.pairs.specs use exact, Normal, Pair, Upto
+from Rattle.fast.specs.LeastTime.Contract use real, signed
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.ramps.specs use size
+from RattleIeee.Bits use of_bits
+use RattleIeee.Compare as F
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat, ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use ◌⊎◌
+
+-- 0, or of a size at which nothing here underflows.
+abbrev pub Fair : Float → Type 0
+Fair t = (val t ≡ Q.𝟘) ⊎ (part 200 ≼ val t)
+
+-- The time t in the units of the check.
+abbrev pub Spans : Ask → Float → Float → Type 0
+Spans q t span = IsFinite span × (size (val span ⊟ val t ⊠ q.j) ≼ part 53 ⊠ (val t ⊠ q.j))
+
+-- The span is a time that is not too long.
+abbrev pub Paced-by : level-Sums → Float → Type 0
+Paced-by s span = (o : ℚ) × (q : Ask) × (t : Float) × Sound q × Holds o q s × Is-time t × Fair t × Spans q t span
+
+-- The span is that of this time.
+abbrev pub Paced-at : level-Sums → (time span : Float) → Type 0
+Paced-at s time span = (o : ℚ) × (q : Ask) × Sound q × Holds o q s × Is-time time × Fair time × Spans q time span
+
+-- The pair is the time, times the jerk limit.
+abbrev pub Lasts-exactly : level-Sums → (time : Float) → Pair → Type 0
+Lasts-exactly s time all = Normal all × (exact all ≡ val time ⊠ val s.jerk)
+
+-- The joint is asked for a time that nothing underflows in.
+abbrev pub Paced-to : level-Sums → (time : Float) → Type 0
+Paced-to s time = (o : ℚ) × (q : Ask) × Sound q × Holds o q s × Is-time time × Fair time
+
+-- A length of time whose inverse is a number, and the float for it.
+abbrev pub Measured : Float → Type 0
+Measured x = IsFinite x × (part 230 ≼ val x) × (val x ≼ (2 ^ 230) // 1)
+
+abbrev pub Inverse : Float → Float → Type 0
+Inverse x r = IsFinite r × (size (val r ⊠ val x ⊟ 1 // 1) ≼ part 52)
+
+abbrev pub Cleared : Float → Float → Type 0
+Cleared x r = IsFinite r × ((val r ≡ Q.𝟘) ⊎ ((part 665 ≼ val x) × (val r ≡ val x)))
+
+-- The errors that the check allows are within the row of the table for the time T, with 1/32 to spare for its own rounding: `may` of the speed
+-- times the jerk limit, and `far` of twice the way times its square.
+-- What a joint may miss by itself, besides the row of its group: a speed times the jerk limit, or 0.
+abbrev pub Own : Float → Type 0
+Own x = Upto 62 x × (Q.𝟘 ≼ val x) × ((val x ≡ Q.𝟘) ⊎ (part 600 ≼ val x))
+
+abbrev pub Above-0 : Float → Type 0
+Above-0 x = Q.𝟘 ≺ val x
+
+abbrev pub Once-of : (x y r : Float) → Type 0
+Once-of x y r = IsFinite r × (size (val r ⊟ (val x ⊞ val y)) ≼ part 53 ⊠ size (val x ⊞ val y))
+
+-- What a joint whose limits differ by direction may miss by itself, up to its rounding.
+abbrev pub Own-by : Ask → Float → Type 0
+Own-by q x = val x ≼ (257 // 256) ⊠ (own-speeds q ⊠ q.j)
+
+-- An acceleration that changes the speed by no more than `own` more in the time.
+abbrev pub Beyond : Ask → (T P own P' : ℚ) → Type 0
+Beyond q T P own P' = (P ≼ P') × ((P' ⊟ P) ⊠ (T ⊠ q.j) ≼ own)
+
+-- The end is within the row for such an acceleration.
+abbrev pub Lands-own : ℚ → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
+Lands-own own q T P x u = (P' : ℚ) × Beyond q T P own P' × Lands q T P' x u
+
+abbrev pub Drives-own : Float → Float → Ask → group_check-Move → Type 1
+Drives-own own = Drives-with (Lands-own (val own))
+
+-- An acceleration that is not below those at the ends.
+abbrev pub Above-ends : Ask → ℚ → Type 0
+Above-ends q P = (size q.b ≼ P) × (size q.f ≼ P)
+
+abbrev pub Allows : Ask → (T own : ℚ) → Float × Float → Type 0
+Allows q T own (may, far) =
+    let s = T ⊠ q.j in
+    let spare = 31 // 32 in
+    IsFinite may × IsFinite far × (Q.𝟘 ≼ val may)
+    × ((P : ℚ) × (Needs q T P × Above-ends q P) × (P' : ℚ) × Beyond q T P own P' × (val may ≼ spare ⊠ (part 43 ⊠ (P' ⊠ s))) × (val may ≼ spare ⊠ (part 43 ⊠ (q.v ⊠ q.j)))
+       × (Q.𝟘 ≼ val far → (val far ≼ spare ⊠ ((2 // 1) ⊠ (s ⊠ (part 42 ⊠ (P' ⊠ s) ⊞ part 50 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j))))))
+          × (val far ≼ spare ⊠ ((2 // 1) ⊠ (s ⊠ (part 42 ⊠ (q.v ⊠ q.j)))))))
+
+-- What is known of a joint, and that the levels of its least time are.
+abbrev pub Knows : Ask → group-Known → Type 0
+Knows q k = (o : ℚ) × Sound q × Holds o q k.s × Sees q k.v
+
+abbrev pub Fresh : Ask → group-Known → Type 1
+Fresh q k = Knows q k × (k.at.why ≡ 0 → Located q k.v k.at)
+
+abbrev pub Same-joint : group-Known → group-Known → Type 0
+Same-joint k k' = (k'.s ≡ k.s) × (k'.v ≡ k.v) × (k'.at ≡ k.at)
+
+-- No time that rounds to the pair is before r, in seconds.
+abbrev pub Rounds : Ask → level-View → Pair → Float → Type 1
+Rounds q v time r = Is-late r × ((T X : ℝ) → Counted q v time T → T ≤ real q.j * X → After r X)
+
+-- No time in which one ramp has room is before r, in seconds.
+abbrev pub Alone : Ask → level-View → Float → Type 1
+Alone q v r = let σ = Side-of q v in Is-late r × ((X : ℝ) → real σ.b - real σ.f ≤ real q.j * X → After r X)
+
+-- The pair is that of one ramp, exactly.
+abbrev pub Is-ramp : level-View → Pair → Type 0
+Is-ramp v time = Normal time × (exact time ≡ (2 // 1) ⊠ (val v.b ⊟ val v.f))
+
+-- A motion of the time X that ends with the speed of the target gets there or past it, in the direction.
+abbrev pub Gets-to : Bool → ℝ → Ask → Type 1
+Gets-to down X q = (x : ℝ) × Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) X × (signed down (real q.d) ≤ signed down x)
+
+-- A hair less than the time.
+abbrev pub less-than : Float → ℚ
+less-than span = ((1 // 1) ⊟ part 51 ⊟ part 52) ⊠ val span
+
+abbrev pub At-rest : Ask → Type 0
+At-rest q = (q.u ≡ Q.𝟘) × (q.b ≡ Q.𝟘) × (q.w ≡ Q.𝟘) × (q.f ≡ Q.𝟘) × (q.d ≡ Q.𝟘)
+
+-- The joint starts and ends at the same speed, without an acceleration.
+abbrev pub Steady-ends : Ask → Type 0
+Steady-ends q = (q.b ≡ Q.𝟘) × (q.f ≡ Q.𝟘) × (q.u ≡ q.w)
+
+-- Going on at that speed for the time T it ends within the row of the table for what no acceleration misses.
+abbrev pub Glides : Ask → ℚ → Type 0
+Glides q T = (size (q.u ⊠ T ⊟ q.d) ≼ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)) × (size (q.u ⊠ T ⊟ q.d) ≼ part 42 ⊠ (q.v ⊠ T))
+
+-- What a joint has to do in the time, upwards and downwards: from the speeds l and ul to r and ur, twice the ways x and y.
+abbrev pub Task-of : level-Sums → (time span : Float) → group_check-Task → Type 0
+Task-of s time span t =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Spans q time span
+    → let up = side q false false in
+      let down = side q true false in
+      (IsFinite t.l × Near 51 (mass q) up.l (val t.l)) × (IsFinite t.r × Near 51 (mass q) up.r (val t.r))
+      × (IsFinite t.ul × Near 51 (mass q) (Q.neg down.l) (val t.ul)) × (IsFinite t.ur × Near 51 (mass q) (Q.neg down.r) (val t.ur))
+      × (IsFinite t.b × (val t.b ≡ q.b)) × (IsFinite t.f × (val t.f ≡ q.f))
+      × (IsFinite t.x × Near 49 (bulk q) up.x (val t.x)) × (IsFinite t.y × Near 49 (bulk q) down.x (val t.y))
+      × (IsFinite t.span × (size (val t.span ⊟ val span) ≼ (9 // 4) ⊠ (part 53 ⊠ (val span ⊞ size q.b ⊞ size q.f))))
+
+-- What a yes of the check means.
+abbrev pub Rides-by : level-Sums → (time span : Float) → group_check-Move → Type 1
+Rides-by s time span m = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span → Drives time q m
+
+-- The same with what the joint may miss by itself.
+abbrev pub Rides-own : level-Sums → (time span own : Float) → group_check-Move → Type 1
+Rides-own s time span own m = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span → Drives-own own time q m
+
+-- The row is a motion of the whole time T in the direction `down`: no phase is negative, and the peaks are no more than `first` and `last`. Its speed
+-- between them is no more than `top`, times the jerk limit, and at its end that of the target, each up to a part of the larger limit.
+abbrev pub Kept-row : Ask → (T : ℚ) → (down : Bool) → (first last top : Float) → level-Row → Type 0
+Kept-row q T down first last top r =
+    let b = turned down q.b in
+    let f = turned down q.f in
+    let s = T ⊠ q.j ⊞ b ⊟ f in
+    let n = kind r in
+    let m = speed-up r n (turned down (q.u ⊠ q.j) ⊟ (1 // 2) ⊠ (b ⊠ b)) s in
+    let e = speed-down r n (turned down (q.w ⊠ q.j) ⊟ (1 // 2) ⊠ (f ⊠ f)) s in
+    (IsFinite r.p × IsFinite r.z × IsFinite r.h × IsFinite r.k)
+    × (b ≼ val r.p) × (Q.neg f ≼ val r.z) × (Q.𝟘 ≼ val r.p ⊞ val r.z) × (val r.p ≼ val first) × (val r.z ≼ val last)
+    × (Q.𝟘 ≼ val r.h) × (Q.𝟘 ≼ val r.k) × ((val r.c ≼ Q.𝟘) ⊎ ((Q.𝟘 ≼ val r.p) × (Q.𝟘 ≼ val r.z))) × (Q.𝟘 ≼ s ⊟ taken r n)
+    × (size (m ⊟ e) ≼ part 43 ⊠ (q.v ⊠ q.j))
+    × (Q.𝟘 ≼ val top → val top ≼ (nat 1 ⊞ part 50) ⊠ (q.v ⊠ q.j) → (m ≼ val top ⊞ part 44 ⊠ (q.v ⊠ q.j)) ⊎ ((val r.p ≼ Q.𝟘) ⊎ (val r.z ≼ Q.𝟘)))
+
+-- ---- The joints of a group, of which the first n count
+
+abbrev pub Reads : plain-Joint → group-Known → Type 1
+Reads x k = (q : Ask) × Wants x q × Fresh q k
+
+abbrev pub All-read : List plain-Joint → List group-Known → ℕ → Type 1
+All-read joints ks n = (i : ℕ) (x : plain-Joint) (k : group-Known) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? ks i ≡ Some k → Reads x k
+
+abbrev pub Each-seen : List group-Known → ℕ → Type 0
+Each-seen ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → (q : Ask) × Knows q k
+
+abbrev pub Each-known : (ℕ → Ask) → List group-Known → ℕ → Type 0
+Each-known q ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Knows (q i) k
+
+abbrev pub Driven-by : (ℕ → Ask) → ℕ → Float → List group_check-Move → Type 1
+Driven-by q n t out = Driven Drives n q t out
+
+-- No time at which each joint has a motion that ends within three quarters of its errors is shorter by more than the tolerance.
+abbrev pub Not-beaten : (ℕ → Ask) → ℕ → Float → Type 1
+Not-beaten q n t = NoLater (Reaches table) n q (real (val t))
+
+-- In no time up to t, or none between the two but the first itself, do all joints arrive.
+abbrev pub Barred-until : (ℕ → Ask) → ℕ → Float → Type 1
+Barred-until q n t = (s : ℝ) → s ≤ real (val t) → ((i : ℕ) → i <ℕ n → Reaches table s (q i)) → ⊥
+
+abbrev pub Barred-from : (ℕ → Ask) → ℕ → (from to : Float) → Type 1
+Barred-from q n from to = (s : ℝ) → (s ≤ real (val from) → ⊥) → s ≤ real (val to) → ((i : ℕ) → i <ℕ n → Reaches table s (q i)) → ⊥
+
+-- ---- What a loop over the joints keeps: whatever the requests are
+
+abbrev pub Each-kept : List group-Known → List group-Known → ℕ → Type 0
+Each-kept old new n = (q : ℕ → Ask) → Each-known q old n → Each-known q new n
+
+-- ---- Waiting past the last level
+
+-- r is at most what the levels take in the time `span` less a hair, times the limit of the acceleration.
+abbrev pub Begins : (cap b f span r : Float) → Type 0
+Begins cap b f span r =
+    Upto 150 r × (Q.𝟘 ≼ val span → val r ≼ val cap ⊠ (val span ⊟ part 50 ⊠ val span ⊞ val b ⊟ val f) ⊞ part 900)
+
+-- Every row with the last peak y, which is not below 0, is over a hair before the span.
+abbrev pub Over : level-Sums → level-View → (y span : Float) → Type 1
+Over s v y span =
+    Q.𝟘 ≼ val span → Q.𝟘 ≼ val y → (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v → let σ = Side-of q v in
+    (p h : ℝ) → Level-of σ p h (real (val y)) 𝟘 → p + p + h + (real (val y) + real (val y)) + real σ.f - real σ.b ≤ real (((1 // 1) ⊟ part 50) ⊠ val span)
+
+-- One of the ends is not below 0, or the speeds differ: then a motion of each time that is long enough has a level.
+abbrev pub Tied : Side → Type 0
+Tied σ = (σ.l ≺ σ.r) ⊎ ((Q.𝟘 ≼ σ.b) ⊎ (Q.𝟘 ≼ σ.f))
+
+abbrev pub lesser : Float → Float → Float
+lesser x y = cond (F.le x y) x y
+
+-- Every ramp to a speed that is higher by at most d takes, times a, at most g.
+abbrev pub Climbs : (a d g : ℚ) → Type 1
+Climbs a d g = (p h : ℝ) → 𝟘 ≤ p → p ≤ real a → 𝟘 ≤ h → real a * h ≡ p * h → p * p + p * h ≤ real d → real a * (p + p + h) ≤ real g
+
+abbrev pub Climbing : (d a square r : Float) → Type 1
+Climbing d a square r =
+    Upto 110 r
+    × (part 100 ≼ val d → size (val square ⊟ val a ⊠ val a) ≼ part 52 ⊠ (val a ⊠ val a) → part 60 ≼ val a ⊠ val a
+      → (part 110 ≼ val r) × Climbs (val a) (val d) (((1 // 1) ⊞ part 50) ⊠ val r))
+
+-- The ramps to the speed limit are over in the time that `begin` stands for.
+abbrev pub Cruising : level-Sums → level-View → Float → Type 1
+Cruising s v begin =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v
+    → let σ = Side-of q v in
+      (g : ℚ) × (g' : ℚ) × Climbs σ.a (σ.v ⊟ σ.l) g × Climbs σ.a (σ.v ⊟ σ.r) g' × (g ⊞ g' ≼ val begin ⊟ part 200)
+
+-- With both peaks held and the speed m between them, twice the way that the levels cover times the limit of the acceleration.
+abbrev pub covered : Side → ℚ → ℚ
+covered σ m = (2 // 1) ⊠ (m ⊠ m) ⊞ σ.a ⊠ σ.a ⊠ ((2 // 1) ⊠ m ⊞ σ.l ⊞ σ.r) ⊟ σ.l ⊠ σ.l ⊟ σ.r ⊠ σ.r
+
+-- Both peaks are held in that time, or in one that is little shorter, and the way misses the target by more than `short`.
+abbrev pub Holding : level-Sums → level-View → (begin short : Float) → Type 0
+Holding s v begin short =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v
+    → let σ = Side-of q v in
+      (m : ℚ) × (σ.r ⊞ σ.a ⊠ σ.a ≼ m) × ((2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ≼ val begin ⊟ part 200)
+      × (covered σ m ⊞ σ.a ⊠ val short ≺ σ.a ⊠ σ.x)
+      × (σ.l ≼ σ.r → val begin ≼ (2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ⊞ part 42 ⊠ val begin ⊞ part 40 ⊠ val s.mass)
+
+abbrev pub speeds-of : Ask → ℚ
+speeds-of q = size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)
+
+-- The change of the speed in one ramp, less what it has to be.
+abbrev pub over-speed : Ask → ℚ → ℚ
+over-speed q τ = q.u ⊠ q.j ⊟ q.w ⊠ q.j ⊞ (1 // 2) ⊠ (q.b ⊞ q.f) ⊠ τ
+
+abbrev pub ramp-way : Ask → ℚ → ℚ
+ramp-way q τ = τ ⊠ ((2 // 1) ⊠ (q.u ⊠ q.j) ⊞ (1 // 3) ⊠ (((2 // 1) ⊠ q.b ⊞ q.f) ⊠ τ))

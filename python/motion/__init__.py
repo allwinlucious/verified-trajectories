@@ -1,4 +1,4 @@
-"""Motion planning over the proved solvers: `plan` one joint, or `plan_axes` several, then `sample`.
+"""Motion planning over a proved planner: `plan` one joint, or `plan_axes` several, then `sample`.
 
     import motion
     trajectory = motion.plan(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=2, j_max=10)
@@ -53,10 +53,11 @@ class InvalidInput(Error):
 
 
 class TrajectoryDuration(Error):
-    """The fastest motion takes more than 7000 s, under the limits that the solver was given.
+    """The request keeps every rule, and no motion of at most 7000 s was found.
 
-    Those are the caller's, or for a current state past one, that limit raised by about a relative
-    1e-12.
+    If all limits are given and every motion takes longer, this is always the answer. It can also be the answer although there is one that
+    is short enough: the library checks each motion that it finds, and returns none that does not pass. That is rare. A stop from an acceleration
+    within finite limits is never missed.
     """
 
 
@@ -78,7 +79,7 @@ class Unbounded(Error):
 
 
 class LimitRange(Error):
-    """The fastest motion might need 1e9 or more where a limit is math.inf.
+    """The request keeps every rule, and no motion was found that needs only numbers below 1e9 where a limit is math.inf.
 
     Or a limit is zero, and the speed or acceleration that it keeps as it is is not from 1e-6 to below 1e9 in size.
     """
@@ -186,6 +187,7 @@ def _load():
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
         "motion_move_recovery": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
+        "motion_moves_sample": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.c_double, ctypes.POINTER(_State), ctypes.c_size_t],
         "motion_moves_duration": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.POINTER(_Span)],
         "motion_move_jerk": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         # include/motion_queries.h: queries.py passes these structs by reference.
@@ -214,10 +216,26 @@ def _load():
         "motion_joints_controller_release": [ctypes.c_void_p],
     }
     for name, arguments in signatures.items():
-        function = getattr(library, name)
+        function = getattr(library, name, None)
+        if function is None:
+            raise ImportError(f"{library._name} is not the library of this package: it has no {name}. Both have to come from the same build")
         function.argtypes = arguments
         function.restype = ctypes.c_uint32
+    _raise("motion_controller_init", _refuse_other_controller(library))
     return library
+
+
+def _refuse_other_controller(library):
+    """Raises ImportError if the controller of the library has another size than the one here, and else returns what the call that shows it answers.
+    The library writes a whole controller, which ends in a number that is 0, so the last byte that changes is the last one of it."""
+    from .controller import _Controller
+    room = (ctypes.c_ubyte * (16 * ctypes.sizeof(_Controller)))(*[255] * (16 * ctypes.sizeof(_Controller)))
+    code = library.motion_controller_init(ctypes.byref(room), 1.0)
+    size = len(bytes(room).rstrip(b"\xff"))
+    if code == 0 and size != ctypes.sizeof(_Controller):
+        raise ImportError(f"{library._name} is not the library of this package: its controller has {size} bytes, and here it has "
+                          f"{ctypes.sizeof(_Controller)}. Both have to come from the same build")
+    return code
 
 
 _library = None
@@ -236,13 +254,13 @@ def _call(name, *arguments):
 
 _ERRORS = {
     1: (InvalidInput, "a value is not finite or outside the accepted range"),
-    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s"),
+    2: (TrajectoryDuration, "no motion of at most 7000 s was found"),
     3: (NoLine, "its speeds, accelerations and way are not in one ratio to those of the other joints on the line, or no motion on "
         "the line is within the limits of all"),
     4: (SpeedLimit, "after its own end it would pass v_max before the last joint ends"),
     6: (NoMotion, "a limit is zero, and no motion of any duration keeps to the limits"),
     7: (Unbounded, "neither the acceleration nor the jerk is limited, and no speed limit applies, so there is no shortest motion"),
-    8: (LimitRange, "the fastest motion might need 1e9 or more where there is no limit, or a zero limit keeps a speed or an "
+    8: (LimitRange, "no motion was found that needs only numbers below 1e9 where there is no limit, or a zero limit keeps a speed or an "
         "acceleration that is not from 1e-6 to below 1e9"),
     9: (FloatSettings, "this thread does not round to nearest, or flushes subnormal numbers to zero, as after loading code built "
         "with -ffast-math"),
@@ -537,7 +555,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
 
     If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
-    limits are raised by a hair, no further than it takes, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
+    limits may be raised by a hair, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
     raised for a `current` more than about 2.3e-13 (relative) past a limit, with a limit of 0, or in position control with a finite v_max above 999999999: give math.inf if no speed limit is meant. In every cycle use
     `replan` or a controller: each plan on the way uses up some of that room.
 
@@ -835,7 +853,8 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     Every joint can start and arrive moving. The joints with "time" or "line", and those with "time_if_necessary" that have
     to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
-    least time in which it can. One joint alone takes its own fastest motion. Several joints with "line" that
+    least time in which it can, up to a relative 2^-38 and 2^-40 s: for 4 s that is 15.5 ps. A longer time is found instead where a shorter one is
+    missed, which is rare (chapter 12 of spec/motion.md). One joint alone takes its own fastest motion. Several joints with "line" that
     start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to rounding.
     Otherwise NoLine is raised. Limits may be math.inf or 0 in a group too. A limit of 0 can leave a joint one duration only: the group takes it, or raises
     TrajectoryDuration without a joint if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in `plan`, but not
@@ -861,6 +880,9 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
+
+    Do not call this in every cycle from the states of the last plan: joints whose targets are in motion may then never arrive. Keep the plan and
+    sample it, or use `JointController`.
 
     No joint gets a motion on an error, and the error's `joint` is the place of one that caused it. InvalidInput has a
     `reason` if `plan` refuses that joint. What each mode promises: chapter 5 of spec/motion.md.
@@ -897,8 +919,8 @@ def span(motions):
     `motions` is what `plan_joints` or `plan_axes` returned, or any other list of trajectories, at least one, that start together.
     It is read to its end first, so an iterator has to end.
     `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
-    is off or at its target already, which ends at 0. The joints of a moving group have the same duration, as the same number.
-    Those of a group from rest to rest arrive together too, but their durations can differ by rounding: do not ask
+    is off or at its target already, which ends at 0. The joints of a group of `plan_joints` have the same duration, as the same number.
+    Those of `plan_axes` arrive together too, but their durations can differ by rounding: do not ask
     first == last to learn whether joints arrived together. The motions are compared exactly.
     """
     motions = _items("motions", motions)

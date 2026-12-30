@@ -412,6 +412,14 @@ def shorter(members, pace, before=None, cycles=None, begins=None):
     return before != 0 and possible_from(asked, least, most, None, begins) is not None
 
 
+def sure(asked, last):
+    """The time before which no motion may end, for a group that lasts `last`: that one, or where the planner in floating point answers, less by its
+    tolerance of 2⁻³⁸ of the time and 2⁻⁴⁰ s."""
+    still = lambda j: 0 in ((j.a_max, j.v_max) if j.j_max == math.inf else (j.a_max, j.v_max, j.j_max))
+    quick = any(not still(j) and (j.j_max < math.inf or j.control == "position" and j.a_max < math.inf) for j in asked)
+    return max(float((Fraction(last) - Fraction(1, 2**40)) / (1 + Fraction(1, 2**38))), 0.0) if quick else last
+
+
 def paced(t, pace):
     """Whether a pace allows the duration t: at most 7000 s, not below the least, and a whole number of cycles rounded up."""
     if not pace.get("min_duration", 0) <= t <= 7000:
@@ -456,7 +464,7 @@ def group_problems(members, pace):
         wrong.append("cycles without a cycle")
     if last < pace.get("min_duration", 0):
         wrong.append(f"{last} is before the least duration")
-    if not set_times and shorter(asked, pace, last, answer.cycles, begins):
+    if not set_times and shorter(asked, pace, sure(every, last), answer.cycles, begins):
         wrong.append(f"lasts {last}, and less is possible")
     for i, (joint, trajectory) in enumerate(zip(given, answer)):
         if way_back(trajectory._raw) != ways[i]:
@@ -596,6 +604,7 @@ def named_problems(joints, answer, pace={}):
     aligned = line_back(members)
     if isinstance(aligned, tuple):  # the way back along the line comes before every other one
         return [] if (str(answer), at) == (aligned[0], group[aligned[1]]) else [f"{answer} names joint {at}, not {group[aligned[1]]} with {aligned[0]}"]
+    whole = joints  # with the way back, which counts for how long the others move
     if aligned:
         joints = list(joints)
         for i, (joint, _, _) in aligned.items():
@@ -627,8 +636,8 @@ def named_problems(joints, answer, pace={}):
     elif answer == "NoLine":
         right = not as_before(joints, group, pace) and at in [group[i] for i in line_fault(seams(members)[0])]
     else:
-        planned = expected(joints, pace)
-        right = overruns(joints, planned, only=at) != "no" and all(overruns(joints, planned, only=i) != "yes" for i in range(at))
+        planned = expected(whole, pace)
+        right = overruns(whole, planned, only=at) != "no" and all(overruns(whole, planned, only=i) != "yes" for i in range(at))
     return [] if right else [f"{answer} names joint {at}"]
 
 

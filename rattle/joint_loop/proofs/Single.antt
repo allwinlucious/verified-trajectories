@@ -1,4 +1,4 @@
--- One answer of the protective stop of several joints that are not outside the limits given: `stop` has one for each joint, and an error
+-- One answer of the protective stop of several joints: `stop` has one for each joint, and an error
 -- names the first joint that has none.
 from RattleGenerated.Prelude use ThisTarget
 mod Single ⦃this_target : ThisTarget⦄ where
@@ -6,7 +6,7 @@ mod Single ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero as nought
 from Rattle.controller.types use control-Mode, Following, Idle, Released, Stopping
 from Rattle.joint_loop.crate.proofs.Runs use brakes
-from Rattle.joint_loop.specs use Controller, Brakes-at, Stoppable, Stopped, Straight, braking
+from Rattle.joint_loop.specs use Controller, Brakes-at, Stoppable, Stopped, braking
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use passed-on
 from Rattle.joint_modes.types use joints-Fault
@@ -43,7 +43,7 @@ is-ok (Err _) = false
 abbrev pub Settled : Controller → List input-Limits → List several-Held → ℕ → Type 1
 Settled old ls held i =
     (n : ℕ) → n < i → (h : several-Held) (l : input-Limits) (tr : parts-Motion) → get_elem? old.held n ≡ Some h
-      → get_elem? ls n ≡ Some l → get_elem? held n ≡ Some (braking h l tr) → (even l ≡ true) × (¬ (O.Out (halt h.joint.input.current l)))
+      → get_elem? ls n ≡ Some l → get_elem? held n ≡ Some (braking h l tr)
       → (r : Result parts-Motion input-Error) → O.Stopped h.joint.input.current l r → r ≡ Ok tr
 
 abbrev pub Braking-to : Controller → List input-Limits → List several-Held → ℕ → Type 1
@@ -58,18 +58,18 @@ parts (Some h) (Some l) None x = absurd x.lower
 
 -- An error at a joint that has a stop.
 no-error : (old : Controller) (ls : List input-Limits) (held : List several-Held) (i n : ℕ) (h : several-Held) (l : input-Limits)
-    (e : input-Error) → Straight old ls → Braking-to old ls held i → Settled old ls held i → n < i → get_elem? old.held n ≡ Some h → get_elem? ls n ≡ Some l
+    (e : input-Error) → Braking-to old ls held i → Settled old ls held i → n < i → get_elem? old.held n ≡ Some h → get_elem? ls n ≡ Some l
     → O.Stopped h.joint.input.current l (Err e) → ⊥
-no-error old ls held i n h l e straight stops only less at at' refused =
+no-error old ls held i n h l e stops only less at at' refused =
     let b = brakes _ _ _ (stops n less) h l at at' in
-    false≢true (ap is-ok (only n less h l b.0 at at' b.2 (straight n h l at at') (Err e) refused))
+    false≢true (ap is-ok (only n less h l b.0 at at' b.2 (Err e) refused))
 
 -- All joints have stops: this controller is the one answer.
-pub stopped-one : (old : Controller) (ls : List input-Limits) (held : List several-Held) → Straight old ls → Stoppable old ls
+pub stopped-one : (old : Controller) (ls : List input-Limits) (held : List several-Held) → Stoppable old ls
     → Braking-to old ls held old.size → ((n : ℕ) → old.size ≤ n → get_elem? held n ≡ get_elem? old.held n) → Settled old ls held old.size
     → (new : Controller) (r : Result ⊤ joints-Fault) → Stopped old ls new r
     → (new ≡ record { cycle = old.cycle; mode = Stopping; timing = old.timing; size = old.size; held = held; }) × (r ≡ Ok tt)
-stopped-one old ls held straight able stops kept only new (Ok tt) (_, theirs, kept', cycle, mode, size, timing) =
+stopped-one old ls held able stops kept only new (Ok tt) (_, theirs, kept', cycle, mode, size, timing) =
     (λ i. record { cycle = cycle i; mode = mode i; timing = timing i; size = size i; held = same i; }, refl)
   where
     at : (n : ℕ) → (n < old.size) ⊎ (old.size ≤ n) → get_elem? new.held n ≡ get_elem? held n
@@ -78,28 +78,28 @@ stopped-one old ls held straight able stops kept only new (Ok tt) (_, theirs, ke
         let p = parts _ _ _ (stops n less) in
         let mine = brakes _ _ _ (stops n less) p.0 p.1 p.3 p.4 in
         let yours = brakes _ _ _ (theirs n less) p.0 p.1 p.3 p.4 in
-        let one : Ok yours.0 ≡ Ok mine.0 = only n less p.0 p.1 mine.0 p.3 p.4 mine.2 (straight n p.0 p.1 p.3 p.4) (Ok yours.0) yours.1 in
+        let one : Ok yours.0 ≡ Ok mine.0 = only n less p.0 p.1 mine.0 p.3 p.4 mine.2 (Ok yours.0) yours.1 in
         yours.2 ∙ ap (λ t. Some (braking p.0 p.1 t)) (ap (λ x. elim x [ Ok t ↦ t | Err _ ↦ mine.0 ]) one) ∙ sym mine.2
     same : new.held ≡ held
     same = same-list new.held held (λ n. at n omega)
-stopped-one old ls held straight able stops kept only new (Err f) (_, inl (unable, _)) = absurd (unable able)
-stopped-one old ls held straight able stops kept only new (Err f) (_, inr (n, h, l, e, _, less, at, at', refused, _, _, _)) =
-    absurd (no-error old ls held old.size n h l e straight stops only less at at' refused)
+stopped-one old ls held able stops kept only new (Err f) (_, inl (unable, _)) = absurd (unable able)
+stopped-one old ls held able stops kept only new (Err f) (_, inr (n, h, l, e, _, less, at, at', refused, _, _, _)) =
+    absurd (no-error old ls held old.size n h l e stops only less at at' refused)
 
 -- Joint i has none, and those before it have: the error of this joint is the one answer.
 pub refused-one : (old : Controller) (ls : List input-Limits) (held : List several-Held) (i : ℕ) (h : several-Held) (l : input-Limits)
-    (e : input-Error) → Straight old ls → Stoppable old ls → i < old.size → Braking-to old ls held i → Settled old ls held i
+    (e : input-Error) → Stoppable old ls → i < old.size → Braking-to old ls held i → Settled old ls held i
     → get_elem? old.held i ≡ Some h → get_elem? ls i ≡ Some l
     → ((r : Result parts-Motion input-Error) → O.Stopped h.joint.input.current l r → r ≡ Err e)
     → (new : Controller) (r : Result ⊤ joints-Fault) → Stopped old ls new r
     → (new ≡ old) × (r ≡ Err (record { error = passed-on e; joint = Some i; }))
-refused-one old ls held i h l e straight able less stops only at at' one new (Ok tt) (_, theirs, _, _, _, _, _) =
+refused-one old ls held i h l e able less stops only at at' one new (Ok tt) (_, theirs, _, _, _, _, _) =
     let yours = brakes _ _ _ (theirs i less) h l at at' in
     absurd (false≢true (sym (ap is-ok (one (Ok yours.0) yours.1))))
-refused-one old ls held i h l e straight able less stops only at at' one new (Err f) (_, inl (unable, _)) = absurd (unable able)
-refused-one old ls held i h l e straight able less stops only at at' one new (Err f) (is, inr (n, h', l', e', _, _, is-h, is-l, refused, error, joint, before)) =
+refused-one old ls held i h l e able less stops only at at' one new (Err f) (_, inl (unable, _)) = absurd (unable able)
+refused-one old ls held i h l e able less stops only at at' one new (Err f) (is, inr (n, h', l', e', _, _, is-h, is-l, refused, error, joint, before)) =
     elim cases [
-      | inl first ↦ absurd (no-error old ls held i n h' l' e' straight stops only first is-h is-l refused)
+      | inl first ↦ absurd (no-error old ls held i n h' l' e' stops only first is-h is-l refused)
       | inr rest ↦ elim rest [
           | inl here ↦
               let same-h : h' ≡ h = some-injective _ _ (sym is-h ∙ ap (get_elem? old.held) here ∙ at) in

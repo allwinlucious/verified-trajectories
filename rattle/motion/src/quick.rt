@@ -1,19 +1,19 @@
 #![dialect(Rattle)]
 
-// A sample of a motion without a jerk limit, from pairs of floats with a bound on what they are off by. The acceleration A of a
-// phase is a float, so with the time t the speed and the position are
+// The duration of a motion from rest to rest with a jerk limit, and a sample of a motion without one, from pairs of floats with a
+// bound on what they are off by. The acceleration A of a phase is a float, so with the time t the speed and the position are
 //     v0 + A·r,    p0 + v0·t + A·m / 2
 // for a length r and an area m that are sums and products of t and the lengths of the phases. Where the bound does not tell the
 // words, there is no answer.
 
 use pairs::exact::Pair;
 use pairs::pair::{above, before, below, exactly};
-use pairs::watched::{Watched, add, allowance, difference_of, float, half_times, multiply, negated, negative, plus, reach, sum_of, times, twofold};
+use pairs::watched::{Watched, add, allowance, difference_of, float, half_times, multiply, negated, negative, over, plus, reach, size, sum_of, times, twofold};
 
-ghost { from Rattle.motion.specs use Given, Proper, Sampled, exact as moved, length-of as length_of };
-ghost { from Rattle.motion.specs.Quick use Based, Between, Curved, Does, Plain, Ramped, Rests, Rounds, Settled, Single, Small, Stands, Tells, Timed, cruise, gone, long, margin };
+ghost { from Rattle.motion.specs use Given, Lasts, Proper, Sampled, Scale, exact as moved, length-of as length_of };
+ghost { from Rattle.motion.specs.Quick use Based, Between, Brief, Curved, Does, Plain, Ramped, Rests, Rounds, Settled, Single, Small, Stands, Stops, Tells, Timed, cruise, gone, long, margin, rest-time as rest_time };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.pairs.specs use IsFinite, IsSize, Upto, Within, exact, part, val };
+ghost { from Rattle.pairs.specs use Holding, IsFinite, IsSize, Upto, Within, exact, part, val };
 ghost { from Rattle.ramps.specs use Each, value };
 ghost { from reals.Rational.Rat use ℚ, neg, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
 
@@ -25,6 +25,9 @@ const SIGN: u64 = 9223372036854775808;
 // The word of 2^100.
 const TOP: u64 = 5057542381537067008;
 const ONE: u64 = 4607182418800017408;
+// The words of 2^-60 and 2^60.
+const SLOW: u64 = 4336966441157787648;
+const FAST: u64 = 4877398396442247168;
 
 /// What a motion does at a time: its state, the sign of its jerk from then on (0 none, 1 up, 2 down), and whether it has ended.
 #[derive(Copy, Clone, Drop)]
@@ -32,6 +35,20 @@ pub struct Moment {
     pub state: State,
     pub jerk: u32,
     pub ended: bool,
+}
+
+/// What a motion with this state does where the walk over its phases stops: in one with this sign of the jerk, or past them all.
+#[inline(always)]
+#[total]
+pub(crate) fn stopped(tr: &Trajectory, state: State, stop: Option<u32>) -> Moment
+    ghost t: { ℚ }
+    requires { Proper tr.now × Scale tr.now × (𝟘 ≼ t) × Stops tr.now t stop × Given state tr.now (moved tr.now t) }
+    ensures { Does tr.now t result }
+{
+    match stop {
+        Some(jerk) => Moment { state, jerk, ended: false },
+        None => Moment { state, jerk: 0, ended: true },
+    }
 }
 
 #[inline(always)]
@@ -321,4 +338,38 @@ pub fn state(tr: &Trajectory, t: f64) -> Option<State>
         Some(found) => Some(found.state),
         None => None,
     }
+}
+
+// How long seven phases take together: two pairs of like ramps of the times `a` and `b`, and `c`, `d` and `e` between them.
+#[inline(always)]
+#[total]
+fn resting(a: u64, b: u64, c: u64, d: u64, e: u64) -> Watched
+    requires { Brief a b c d e }
+    ensures { Holding (part 97 ⊠ rest_time a b c d e) result.at result.sure (rest_time a b c d e) }
+{
+    let ramps = sum_of(f64::from_bits(a), f64::from_bits(b), true);
+    let holds = sum_of(f64::from_bits(c), f64::from_bits(d), true);
+    add(twofold(ramps), plus(holds, f64::from_bits(e)))
+}
+
+/// The duration of a motion from rest to rest with a jerk limit, as `duration` gives it. `None` for any other one, and where the
+/// bound does not tell it.
+#[total]
+pub(crate) fn lasts(tr: &Trajectory) -> Option<f64>
+    requires { Proper tr.now }
+    ensures { Each result λ out. Lasts tr.now (Ok out) }
+{
+    if tr.j < SLOW || tr.j > FAST || tr.w0 > TOP || tr.w1 > TOP || tr.w2 > TOP || tr.w3 > TOP || tr.w4 > TOP {
+        return None;
+    }
+    if tr.row == 4 {
+        let all = resting(tr.w0, tr.w3, tr.w1, tr.w4, tr.w2);
+        return Some(f64::from_bits(toward_zero(all.at, allowance(all, size(all)))?));
+    }
+    if tr.row != 3 || tr.a0 % SIGN != 0 || tr.af % SIGN != 0 {
+        return None;
+    }
+    // The lengths of this row are times the jerk.
+    let all = over(resting(tr.w0, tr.w1, tr.w2, tr.w3, tr.w4), f64::from_bits(tr.j));
+    Some(f64::from_bits(toward_zero(all.at, allowance(all, size(all)))?))
 }

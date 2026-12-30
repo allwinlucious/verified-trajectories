@@ -27,9 +27,10 @@ ghost { from Rattle.joint_modes.specs.Clock use Regular };
 ghost { from Rattle.outside_joints.specs.Clock use Reads, Seen };
 ghost { from Rattle.joint_loop.specs.Cycle use Read-on as Read_on };
 ghost { from Rattle.controller.types use Stopping };
+ghost { from Rattle.joint_loop.specs use gone };
 ghost {
     from Rattle.joint_loop.specs.Places use
-        Broken, Cycles, Halts, Heard, Legible, Left, Makes, Plans, Serves, Starts, Turns, no-answer as no_answer, Unheard, nexts, nows, replies, seen, shown, source
+        Broken, Cycles, Halts, Heard, Legible, Left, Plans, Serves, Starts, Turns, no-answer as no_answer, Unheard, nexts, nows, replies, seen, shown, source, Turned, Onto, Runs
 };
 
 /// One joint's motion.
@@ -133,14 +134,15 @@ fn found(m: &Motion, told: Option<(State, bool, f64)>, clock: &Clock, cycle: f64
     }
 }
 
-// The next cycle of one motion, or nothing if it has none. `told` is what is known of it already.
+// The next cycle of one motion: its answer and the clock, or nothing if it has none. `told` is what is known of it already.
+#[inline(always)]
 #[total]
-pub fn advance(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Held)>
+fn step(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Clock)>
     requires { Paced cycle }
     requires told { (out : _) → told ≡ Some out → specs.Ahead cycle whole h.now out }
-    ensures { elim result [ Some step ↦ specs.Goes cycle whole fresh h.now step.0 step.1 | None ↦ specs.Halted cycle whole h.now ] }
-    ensures within { elim result [ Some step ↦ specs.Within cycle whole step.1 step.0 | None ↦ ⊤ ] }
-    ensures arrives { elim result [ Some step ↦ specs.Lands cycle whole h.now step.0 | None ↦ ⊤ ] }
+    ensures { elim result [ Some to ↦ specs.Goes cycle whole fresh h.now to.0 (gone h.now to.0.state to.1) | None ↦ specs.Halted cycle whole h.now ] }
+    ensures within { elim result [ Some to ↦ specs.Within cycle whole (gone h.now to.0.state to.1) to.0 | None ↦ ⊤ ] }
+    ensures arrives { elim result [ Some to ↦ specs.Lands cycle whole h.now to.0 | None ↦ ⊤ ] }
 {
     let clock = match later(&h.clock, cycle) {
         Some(clock) => clock,
@@ -151,10 +153,7 @@ pub fn advance(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bo
         None => return None,
     };
     let new = fresh && h.clock.count == 0 && h.clock.passed == 0;
-    let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk };
-    let i = h.joint.input;
-    let input = Input { control: i.control, current: state, target: i.target, limits: i.limits };
-    Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, clock }))
+    Some((control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk }, clock))
 }
 
 // Whether each of the first `size` places keeps a motion.
@@ -239,7 +238,7 @@ fn all_held<S: Keep, A: Tell>(places: &[Place<S, A>], n: usize) -> Vec<Held>
     requires { n ≤ length places.now }
     ensures { result ≡ take n (shown S-Keep.kept (nows places.now)) }
 {
-    let mut held = Vec::new();
+    let mut held = Vec::with_capacity(n);
     let mut i = 0;
     while i < n {
         held.push(match places[i].now.held() {
@@ -256,7 +255,7 @@ fn all_held<S: Keep, A: Tell>(places: &[Place<S, A>], n: usize) -> Vec<Held>
 fn all_asked<Q: Ask>(joints: &[Q], moving: bool) -> Vec<Joint>
     ensures { (js : _) → Heard (Q-Ask.asks moving) joints.now js → result ≡ js }
 {
-    let mut asked = Vec::new();
+    let mut asked = Vec::with_capacity(joints.len());
     let mut i = 0;
     while i < joints.len() {
         if let Some(joint) = joints[i].ask(moving) {
@@ -385,18 +384,47 @@ fn same(a: &Clock, b: &Clock) -> bool
     a.count == b.count && a.passed == b.passed
 }
 
-// One more cycle of the first n motions, from `now` or, after a calculation, from `next`: into `next` and `answer`.
+// `follow` for one motion, without the room for four that the walk below fills.
+#[total]
+fn follow_one<S: Keep, A: Tell>(places: &mut [Place<S, A>], planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
+    requires { 0 < length places.old }
+    requires paced { Paced cycle }
+    ensures {
+        Runs S-Keep.kept S-Keep.last A-Tell.told cycle whole planned 1 (source planned places.old) (nexts places.new) (replies places.new) result
+    }
+    ensures onto { (fin : _) → result ≡ Ok fin → planned ≡ true → Onto S-Keep.kept S-Keep.last 1 (nexts places.old) (nexts places.new) (nexts places.new) }
+    ensures now { nows places.new ≡ nows places.old }
+    ensures room { length places.new ≡ length places.old }
+{
+    let Some(one) = held_at(places, 0, planned) else {
+        return Err(UNNAMED);
+    };
+    let (answer, clock) = match step(&one, None, cycle, whole, planned) {
+        Some(step) => step,
+        None => return Err(Fault { error: Error::InvalidInput, joint: Some(0) }),
+    };
+    places[0].next.go(&answer.state, &clock);
+    places[0].answer = A::tell(&answer);
+    Ok(answer.finished)
+}
+
+// One more cycle of the first n motions, from `now` or, after a calculation, from `next`: its state and the clock into `next`, and `answer`. So
+// `next` is the motion as it is from then on only after a calculation.
 #[total]
 fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
     requires { n ≤ length places.old }
     ensures {
-        Turns S-Keep.kept A-Tell.told cycle whole planned n (source planned places.old) (nexts places.new) (replies places.new) result
+        Runs S-Keep.kept S-Keep.last A-Tell.told cycle whole planned n (source planned places.old) (nexts places.new) (replies places.new) result
     }
+    ensures onto { (fin : _) → result ≡ Ok fin → planned ≡ true → Onto S-Keep.kept S-Keep.last n (nexts places.old) (nexts places.new) (nexts places.new) }
     ensures now { nows places.new ≡ nows places.old }
     ensures room { length places.new ≡ length places.old }
 {
     if !paced(cycle) || n == 0 {
         return Err(UNNAMED);
+    }
+    if n == 1 {
+        return follow_one(places, planned, cycle, whole);
     }
     let mut finished = true;
     let mut i = 0;
@@ -413,11 +441,11 @@ fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool,
         let Some(one) = &held[k] else {
             return Err(UNNAMED);
         };
-        let (answer, next) = match advance(one, told[k], cycle, whole, planned) {
+        let (answer, clock) = match step(one, told[k], cycle, whole, planned) {
             Some(step) => step,
             None => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
         };
-        places[i].next = S::keep(&next);
+        places[i].next.go(&answer.state, &clock);
         places[i].answer = A::tell(&answer);
         finished = finished && answer.finished;
         i += 1;
@@ -441,6 +469,66 @@ fn take_over<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize)
     }
 }
 
+// The first n motions held go on to the state and the clock in `next`.
+#[total]
+fn move_on<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize)
+    requires { n ≤ length places.old }
+    ensures { Onto S-Keep.kept S-Keep.last n (nows places.old) (nexts places.old) (nows places.new) }
+    ensures rest { (i : _) → n ≤ i → item_at (nows places.new) i ≡ item_at (nows places.old) i }
+    ensures answers { replies places.new ≡ replies places.old }
+    ensures room { length places.new ≡ length places.old }
+{
+    let mut i = 0;
+    while i < n {
+        let (state, clock) = places[i].next.went();
+        places[i].now.go(&state, &clock);
+        i += 1;
+    }
+}
+
+// One more cycle of the motion at the one place, in its place: only the state commanded last and the clock change.
+#[inline(always)]
+#[total]
+fn go_on<S: Keep, A: Tell>(places: &mut [Place<S, A>], cycle: f64, whole: bool) -> Result<bool, Fault>
+    requires { 0 < length places.old }
+    ensures { Turned S-Keep.kept A-Tell.told cycle whole 1 places.old places.new result }
+    ensures room { length places.new ≡ length places.old }
+{
+    if !paced(cycle) {
+        return Err(UNNAMED);
+    }
+    let Some(one) = places[0].now.held() else {
+        return Err(UNNAMED);
+    };
+    let (answer, clock) = match step(&one, None, cycle, whole, false) {
+        Some(to) => to,
+        None => return Err(Fault { error: Error::InvalidInput, joint: Some(0) }),
+    };
+    places[0].now.go(&answer.state, &clock);
+    places[0].answer = A::tell(&answer);
+    Ok(answer.finished)
+}
+
+// One more cycle of the first n motions, which are held from then on. An error leaves them as they were.
+#[inline(always)]
+#[total]
+fn turn<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, cycle: f64, whole: bool) -> Result<bool, Fault>
+    requires { n ≤ length places.old }
+    ensures { Turned S-Keep.kept A-Tell.told cycle whole n places.old places.new result }
+    ensures room { length places.new ≡ length places.old }
+{
+    if n == 1 {
+        return go_on(places, cycle, whole);
+    }
+    match follow(places, n, false, cycle, whole) {
+        Ok(finished) => {
+            move_on(places, n);
+            Ok(finished)
+        }
+        Err(fault) => Err(fault),
+    }
+}
+
 /// The head of a controller for a cycle time in seconds, from 1e-6 to 1e3, that has planned nothing. Its places are those of `place`.
 #[total]
 pub fn start(cycle: f64) -> Result<Head, Fault>
@@ -450,27 +538,6 @@ pub fn start(cycle: f64) -> Result<Head, Fault>
         return Err(UNNAMED);
     }
     Ok(Head { cycle, mode: Mode::Idle, timing: LEAST_TIME, size: 0 })
-}
-
-/// A controller for a cycle time in seconds, from 1e-6 to 1e3, that has planned nothing. It has as many places as `places`, and writes
-/// all of them.
-#[total]
-pub fn controller<S: Keep, A: Tell>(places: &mut [Place<S, A>], cycle: f64) -> Result<Head, Fault>
-    ensures { Makes S-Keep.kept cycle (nows places.new) result }
-    ensures room { length places.new ≡ length places.old }
-    ensures unchanged { (f : _) → result ≡ Err f → places.new ≡ places.old }
-{
-    let head = match start(cycle) {
-        Ok(head) => head,
-        Err(fault) => return Err(fault),
-    };
-    let blank = place();
-    let mut i = 0;
-    while i < places.len() {
-        places[i] = blank;
-        i += 1;
-    }
-    Ok(head)
 }
 
 /// A place that no joint has used yet.
@@ -505,11 +572,8 @@ pub fn update<level l, S: Keep, A: Tell, Q: Ask>(head: &mut Head, places: &mut [
         return Err(UNNAMED);
     }
     if stopping {
-        return match follow(places, head.size, false, head.cycle, head.timing.whole) {
-            Ok(finished) => {
-                take_over(places, head.size);
-                Ok(Done { finished, new_calculation: false })
-            }
+        return match turn(places, head.size, head.cycle, head.timing.whole) {
+            Ok(finished) => Ok(Done { finished, new_calculation: false }),
             Err(fault) => Err(fault),
         };
     }
@@ -542,7 +606,7 @@ fn serve<level l, S: Keep, A: Tell, Q: Ask>(head: &mut Head, places: &mut [Place
         false
     };
     if same {
-        let turned = follow(places, n, false, head.cycle, head.timing.whole);
+        let turned = turn(places, n, head.cycle, head.timing.whole);
         if let Err(_) = turned {
             // A place that keeps no motion counts first, also after a joint that has no next cycle.
             if !legible(places, n) {
@@ -550,10 +614,7 @@ fn serve<level l, S: Keep, A: Tell, Q: Ask>(head: &mut Head, places: &mut [Place
             }
         }
         return match turned {
-            Ok(finished) => {
-                take_over(places, n);
-                Ok(Done { finished, new_calculation: false })
-            }
+            Ok(finished) => Ok(Done { finished, new_calculation: false }),
             Err(fault) => Err(fault),
         };
     }

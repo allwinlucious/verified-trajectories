@@ -1,0 +1,163 @@
+-- The motion that ends at the target's speed and acceleration soonest of all, wherever that is, and the single ramp there: where one of
+-- them ends within the errors of the table in spec/motion.md it is the answer. Here are its numbers, and what it means that it ends there.
+-- Everything is exact: `plan` computes these numbers, and compares them, without rounding.
+from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌≡◌, ◌⊎◌, ◌%◌, ◌+◌, ◌-◌
+from Prim.Native.Nat use ◌^◌, ◌<◌
+from Rattle.fast.specs.Clause use Ask, First
+from Rattle.fast.specs.PlainClause use Plain-Ask
+from Rattle.fast.types use level-Row
+from Rattle.fast.specs.LeastTime.Contract use real, total
+from Rattle.fast.specs.LeastTime.Solve use floor, Words
+from Rattle.ramps.specs use signed, size, value
+from reals.Rational.Rat use ℚ, leb, neg, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, ◌-◌ as ◌−◌
+from std.Bool use cond
+
+abbrev pub larger : ℚ → ℚ → ℚ
+larger x y = cond (leb x y) y x
+
+-- x ends at d: up to `own`, and past that up to a rounding error of the two positions, whose sizes add up to o, and to 2⁻¹⁰ of d. The
+-- two add up. k is the unit that x is measured in.
+abbrev pub Ends-near : (x d o own k : ℚ) → Type 0
+Ends-near x d o own k =
+    (size (x ⊟ k ⊠ d) ≼ own ⊞ (1 // (2 ^ 49)) ⊠ (k ⊠ o)) × (size (x ⊟ k ⊠ d) ≼ own ⊞ (1 // (2 ^ 10)) ⊠ (k ⊠ size d))
+
+-- ---- Without a jerk limit. The shortest motion of all is the single ramp from u to w, for the way d, under the limits v and a, seen in the
+-- direction in which it goes.
+
+-- The time of the ramp, as a word.
+abbrev pub ramp-word : (u w a : ℚ) → ℕ
+ramp-word u w a = floor (w ⊟ u) a Q0 Q0
+
+-- Twice the way that it goes in the time R.
+abbrev pub ramp-way : (u a R : ℚ) → ℚ
+ramp-way u a R = ((2 // 1) ⊠ u ⊞ a ⊠ R) ⊠ R
+
+-- It reaches the speed w but for the rounding of its time, and the target within the errors of the table.
+abbrev pub Ramp-ends : (d o u w v a R : ℚ) → Type 0
+Ramp-ends d o u w v a R =
+    let top = larger (size u) (size w) in
+    (u ≼ w) × (w ⊟ u ≼ (7000 // 1) ⊠ a) × (a ⊠ R ≼ w ⊟ u) × ((w ⊟ u) ⊟ a ⊠ R ≼ (1 // (2 ^ 52)) ⊠ (w ⊟ u))
+    × (size (ramp-way u a R ⊟ (2 // 1) ⊠ d) ≼ (1 // (2 ^ 49)) ⊠ (v ⊠ R))
+    × Ends-near (ramp-way u a R) d o ((1 // (2 ^ 48)) ⊠ (top ⊠ R)) (2 // 1)
+
+-- ---- With a jerk limit. The acceleration goes from b up to P, stays there for H / j, and comes down to f.
+
+-- The speed that this wins, times j, but for what b and f take from it.
+abbrev pub gain : ℚ → ℚ → ℚ
+gain P H = P ⊠ (P ⊞ H)
+
+abbrev pub time : (b f P H : ℚ) → ℚ
+time b f P H = P ⊞ P ⊞ H ⊟ b ⊟ f
+
+-- The speeds of the motion, added up without sign, times j.
+abbrev pub speeds : (u b w f j P H : ℚ) → ℚ
+speeds u b w f j P H = j ⊠ (size u ⊞ size w) ⊞ (b ⊠ b ⊞ (2 // 1) ⊠ (f ⊠ f) ⊞ gain P H)
+
+-- What the speed at the end is past w, times 2 j.
+abbrev pub over-speed : (u b w f j P H : ℚ) → ℚ
+over-speed u b w f j P H = (2 // 1) ⊠ (j ⊠ (u ⊟ w)) ⊞ ((2 // 1) ⊠ gain P H ⊟ (b ⊠ b ⊞ f ⊠ f))
+
+-- The way, times 6 j².
+abbrev pub way : (u b f j P H : ℚ) → ℚ
+way u b f j P H =
+    let U = (2 // 1) ⊠ (j ⊠ u) ⊟ b ⊠ b in
+    let G = gain P H in
+    (3 // 1) ⊠ ((U ⊞ G) ⊠ (P ⊞ P ⊞ H) ⊟ U ⊠ b ⊟ (U ⊞ (2 // 1) ⊠ G) ⊠ f) ⊟ (b ⊠ (b ⊠ b) ⊟ f ⊠ (f ⊠ f))
+
+-- The motion ends at the speed w and at the target d within the errors of the table, in at most 7000 s.
+abbrev pub Row-ends : (d o u b w f v j P H : ℚ) → Type 0
+Row-ends d o u b w f v j P H =
+    let T = time b f P H in
+    let s = speeds u b w f j P H in
+    let k = (6 // 1) ⊠ (j ⊠ j) in
+    let x = way u b f j P H in
+    (size (over-speed u b w f j P H) ≼ (1 // (2 ^ 42)) ⊠ s) × (size (over-speed u b w f j P H) ≼ (1 // (2 ^ 42)) ⊠ (j ⊠ v))
+    × (b ≼ P) × (f ≼ P) × (T ≼ (7000 // 1) ⊠ j)
+    × (size (x ⊟ k ⊠ d) ≼ (6 // (2 ^ 43)) ⊠ ((j ⊠ v) ⊠ T))
+    × Ends-near x d o ((6 // (2 ^ 43)) ⊠ (s ⊠ T)) k
+
+-- A single ramp from b up to f.
+abbrev pub Single-ends : (d o u b w f v j : ℚ) → Type 0
+Single-ends d o u b w f v j = (b ≼ f) × Row-ends d o u b w f v j f Q0
+
+-- Any other motion to w turns once, at an acceleration above both ends: P² is what the speed asks for, or P is the limit and H the rest.
+abbrev pub asked-gain : (u b w f j : ℚ) → ℚ
+asked-gain u b w f j = j ⊠ (w ⊟ u) ⊞ (1 // 2) ⊠ (b ⊠ b ⊞ f ⊠ f)
+
+-- The words of P and H, for the limit of the word acc.
+abbrev pub peak-word : ℕ → ℚ → ℕ
+peak-word acc g = cond (leb (value acc ⊠ value acc) g) acc (floor Q0 (1 // 1) (1 // 1) g)
+
+abbrev pub hold-word : ℕ → ℚ → ℕ
+hold-word p g = floor (g ⊟ value p ⊠ value p) (value p) Q0 Q0
+
+-- That is the shortest motion of all where the speed w is past the one that the single ramp ends at. The rounding of P is made up for by H.
+abbrev pub Turn-ends : (d o u b w f v : ℚ) → ℕ → ℚ → ℕ → ℕ → Type 0
+Turn-ends d o u b w f v acc j p h =
+    let g = asked-gain u b w f j in
+    let P = value p in
+    let H = value h in
+    (larger b f ⊠ larger b f ≺ g) × (P ≼ value acc) × (gain P H ≼ g)
+    × ((p ≡ acc) ⊎ (H ⊠ H ≼ (1 // (2 ^ 51)) ⊠ (P ⊠ time b f P H)))
+    × Row-ends d o u b w f v j P H
+
+-- The request seen in the other direction.
+abbrev pub faced : Bool → Ask → Ask
+faced down q = record {
+  d = signed down q.d; u = signed down q.u; b = signed down q.b; w = signed down q.w; f = signed down q.f; v = q.v; a = q.a; j = q.j;
+}
+
+abbrev pub Single : ℚ → Ask → Type 0
+Single o q = Single-ends q.d o q.u q.b q.w q.f q.v q.j
+
+abbrev pub Turn : ℚ → ℕ → Ask → Type 0
+Turn o acc q =
+    let g = asked-gain q.u q.b q.w q.f q.j in
+    let p = peak-word acc g in
+    Turn-ends q.d o q.u q.b q.w q.f q.v acc q.j p (hold-word p g)
+
+-- The word of the number with the other sign.
+abbrev pub opposite : ℕ → ℕ
+opposite x = (x + 9223372036854775808) % 18446744073709551616
+
+-- The row for the words p and h: what z holds is -f.
+abbrev pub Row-of : (o : ℚ) (acc : ℕ) (q : Ask) (down : Bool) (f p z h : ℕ) → Type 0
+Row-of o acc q down f p z h =
+    let e = faced down q in
+    (z ≡ cond down f (opposite f))
+    × (((p ≡ cond down (opposite f) f) × (h ≡ 0) × Single o e)
+       ⊎ ((p < 2 ^ 63) × (h < 2 ^ 63) × Turn-ends e.d o e.u e.b e.w e.f e.v acc e.j p h))
+
+-- ---- What is said of an answer: it is one of these motions, or none of them ends at the target.
+
+-- No single ramp does, in any direction.
+abbrev pub Lone : ℚ → Ask → Type 0
+Lone o q = (t : Bool) → ¬ (Single o (faced t q))
+
+-- Nor does a motion that turns once, for the word of the acceleration limit.
+abbrev pub Never : ℚ → Ask → Type 0
+Never o q = (t : Bool) (acc : ℕ) → value acc ≡ q.a → ¬ (Single o (faced t q) ⊎ Turn o acc (faced t q))
+
+-- The row is the shorter of those that end there: a motion that turns once counts only where no single ramp ends at the target.
+abbrev pub Shorter : ℚ → Ask → Bool × Words → Type 1
+Shorter o q (t, row) =
+    First o q (t, row) × (Lone o q ⊎ (total t row (real q.b) (real q.f) ≡ abs (real q.f − real q.b)))
+
+-- The row of the fast planner whose words are a single ramp from b to f.
+abbrev pub Ramp-row : Ask → Bool → level-Row → Type 0
+Ramp-row q t r =
+    (IsFinite r.p × (val r.p ≡ signed t q.b)) × (IsFinite r.z × (val r.z ≡ neg (signed t q.f)))
+    × (IsFinite r.h × (val r.h ≡ Q0)) × (IsFinite r.k × (val r.k ≡ Q0)) × (IsFinite r.c × (val r.c ≡ Q0))
+    × (signed t q.f ≼ signed t q.b)
+
+abbrev pub Ramp-at : ℚ → Plain-Ask → Bool → Type 0
+Ramp-at o q t =
+    let u = signed t q.u in
+    let w = signed t q.w in
+    Ramp-ends (signed t q.d) o u w q.v q.a (value (ramp-word u w q.a))
+
+abbrev pub Plain-Never : ℚ → Plain-Ask → Type 0
+Plain-Never o q = (t : Bool) → ¬ (Ramp-at o q t)

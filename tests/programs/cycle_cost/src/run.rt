@@ -8,16 +8,15 @@ use controller::control::{self, Controller, Output};
 use joint_loop::places::Place;
 use joint_loop::several::{self, Held};
 use group_motion::group::Pace;
-use outside::parts::Lead;
+use outside::parts::{Lead, none};
 use outside::plan::{back_counted, outside};
-use outside_joints::clock::sample as sample_motion;
+use outside_joints::clock::{command, read as read_motion};
 use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{self as led, Motion as Led};
-use joint_modes::clock::Clock;
+use joint_modes::clock::{Clock, read as read_at};
 use joint_modes::joints::{Error as JointError, Joint, Mode};
-use joint_modes::motion::{Motion, sample_cycle as sample_joint};
+use joint_modes::motion::Motion;
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::cycles::{ended, ended_counted, sample_cycle, sample_cycle_counted};
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::jerk::jerk;
 use motion::plan::plan;
@@ -156,7 +155,7 @@ fn same_output(x: &Output, y: &Output) -> bool {
         && x.jerk.to_bits() == y.jerk.to_bits()
 }
 
-/// `steps` cycles of `update_timed` that follow, each with the last commanded state as the current one, and
+/// `steps` cycles of `update` that follow, each with the last commanded state as the current one, and
 /// then the same cycles again through `follow_counted`, which must give the same bits.
 fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, timing: &Timing, steps: u64) {
     let start = *c;
@@ -166,7 +165,7 @@ fn follow(id: &str, part: &str, c: &mut Controller, request: &mut Input, timing:
     let mut i = 0;
     while i < steps {
         let from = before();
-        let answer = control::update_timed(c, request, timing);
+        let answer = control::update(c, request, timing);
         after(&mut m, from);
         match answer {
             Ok(out) => {
@@ -234,7 +233,7 @@ fn timed(id: &str, cycle: f64, first: &Input, steps: u64) {
             return;
         }
     };
-    match control::update_timed(&mut c, &request, &timing) {
+    match control::update(&mut c, &request, &timing) {
         Ok(out) => request.current = out.state,
         Err(error) => {
             refused(id, "timed", name(error));
@@ -249,7 +248,7 @@ fn timed(id: &str, cycle: f64, first: &Input, steps: u64) {
     }
 }
 
-/// A joint on its own motion, in the least time, followed after a change of the cycle time: `sample_tick` and `ended_tick`.
+/// A joint on its own motion, in the least time, followed after a change of the cycle time.
 fn own_recycled(id: &str, cycle: f64, first: &Input, steps: u64) {
     let part = "own-recycled";
     let mut request = *first;
@@ -257,7 +256,7 @@ fn own_recycled(id: &str, cycle: f64, first: &Input, steps: u64) {
         Ok(c) => c,
         Err(error) => return refused(id, part, name(error)),
     };
-    match control::update(&mut c, &request) {
+    match control::update(&mut c, &request, &LEAST_TIME) {
         Ok(out) => request.current = out.state,
         Err(error) => return refused(id, part, name(error)),
     }
@@ -298,6 +297,8 @@ fn led_motions(id: &str, parts: [&str; 4], motions: &Vec<Led>, samples: u64) {
         if one.lead.kind == 0 || !(back > 0.0) {
             codes = ["within"; 4];
         }
+        let main = Led { main: one.main, lead: none() };
+        let cycle = (1.5 * (total - back) / (samples as f64)).max(1e-6).min(1e3);
         let mut i = 0;
         while i < samples {
             let t = if i < half {
@@ -318,9 +319,9 @@ fn led_motions(id: &str, parts: [&str; 4], motions: &Vec<Led>, samples: u64) {
                 codes[2] = name(error);
             }
             let from = before();
-            let answer = sample_joint(&one.main, i + 1, 1.5 * (total - back) / (samples as f64));
+            let answer = command(&main, &Clock { count: i + 1, passed: 0 }, cycle, false);
             after(&mut cycles, from);
-            if let Err(error) = answer {
+            if let Err(error) = answer.0 {
                 codes[3] = name(error);
             }
             i += 1;
@@ -373,7 +374,7 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
     let grouped = part == "group" || part == "group-timed";
     let timing = if whole { Timing { least: 59.5 * cycle, whole } } else { LEAST_TIME };
     let mut places: [Place<Held, Output>; 3] = [several::place(); 3];
-    let mut c = match several::controller(&mut places, cycle) {
+    let mut c = match several::start(cycle) {
         Ok(c) => c,
         Err(fault) => {
             refused(id, part, joint_name(fault.error));
@@ -419,11 +420,11 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
                 while k < 3 {
                     let held = places[k].now;
                     if let Motion::Shared(_) = held.motion.main {
-                        let again = sample_motion(&held.motion, &held.clock, c.cycle, whole);
+                        let again = read_motion(&held.motion, &held.clock, c.cycle, whole);
                         counted(&mut m, again.1, again.2, again.3);
                         match again.0 {
-                            Ok(state) => {
-                                if !same_state(&state, &places[k].answer.state) {
+                            Ok(found) => {
+                                if !same_state(&found.0, &places[k].answer.state) {
                                     code = "differs";
                                 }
                             }
@@ -466,7 +467,7 @@ pub fn lines() {
                     continue;
                 }
             };
-            match control::update(&mut c, &request) {
+            match control::update(&mut c, &request, &LEAST_TIME) {
                 Ok(out) => request.current = out.state,
                 Err(error) => {
                     refused(id, "follow", name(error));
@@ -550,39 +551,22 @@ pub fn lines() {
             }
             row(id, "jerk", code, &mut m);
             // The same motion read by cycles, without a controller.
+            let own = Motion::Own(tr);
             let cycle = 2.0 * total / (samples as f64);
             let mut m = meter(samples as usize);
-            let mut over = meter(samples as usize);
-            let mut over_code = "ok";
             let mut code = "ok";
             let mut i = 0;
             while i < samples {
                 let from = before();
-                let answer = sample_cycle(&tr, i, cycle);
+                let answer = read_at(&own, &Clock { count: i, passed: 0 }, cycle, false);
                 after(&mut m, from);
-                let from = before();
-                let done = ended(&tr, i, cycle);
-                after(&mut over, from);
-                let mut end = 0;
-                if ended_counted(&tr, i, cycle, &mut end) != done {
-                    over_code = "differs";
-                }
-                counted(&mut over, 0, 0, end);
-                let again = sample_cycle_counted(&tr, i, cycle);
-                counted(&mut m, again.1, again.2, again.3);
-                match (answer, again.0) {
-                    (Ok(x), Ok(y)) => {
-                        if !same_state(&x, &y) {
-                            code = "differs";
-                        }
-                    }
-                    (Err(error), Err(_)) => code = name(error),
-                    _ => code = "differs",
+                counted(&mut m, answer.1, answer.2, answer.3);
+                if let Err(error) = answer.0 {
+                    code = name(error);
                 }
                 i += 1;
             }
             row(id, "cycle", code, &mut m);
-            row(id, "ended", over_code, &mut over);
         } else if kind == "back" {
             // id kind input(10) samples: a start outside the limits, for one joint and for three that arrive together.
             let request = input(&fields, 2);
@@ -631,6 +615,8 @@ pub fn lines() {
             let t = number(&fields, 17);
             let count = word(&fields, 18);
             let cycle = number(&fields, 19);
+            let own = Motion::Own(tr);
+            let clock = Clock { count, passed: 0 };
             let repeats = word(&fields, 20);
             let mut m = meter(repeats as usize);
             let mut code = "ok";
@@ -659,37 +645,19 @@ pub fn lines() {
             }
             row(id, "jerk", code, &mut m);
             let mut m = meter(repeats as usize);
-            let mut over = meter(repeats as usize);
-            let mut over_code = "ok";
             let mut code = "ok";
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = sample_cycle(&tr, count, cycle);
+                let answer = read_at(&own, &clock, cycle, false);
                 after(&mut m, from);
-                let from = before();
-                let done = ended(&tr, count, cycle);
-                after(&mut over, from);
-                let mut end = 0;
-                if ended_counted(&tr, count, cycle, &mut end) != done {
-                    over_code = "differs";
-                }
-                counted(&mut over, 0, 0, end);
-                let again = sample_cycle_counted(&tr, count, cycle);
-                counted(&mut m, again.1, again.2, again.3);
-                match (answer, again.0) {
-                    (Ok(x), Ok(y)) => {
-                        if !same_state(&x, &y) {
-                            code = "differs";
-                        }
-                    }
-                    (Err(error), Err(_)) => code = name(error),
-                    _ => code = "differs",
+                counted(&mut m, answer.1, answer.2, answer.3);
+                if let Err(error) = answer.0 {
+                    code = name(error);
                 }
                 i += 1;
             }
             row(id, "cycle", code, &mut m);
-            row(id, "ended", over_code, &mut over);
             let mut m = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
@@ -708,24 +676,19 @@ pub fn lines() {
             let motion = shared_words(&fields, 2);
             let count = word(&fields, 30);
             let cycle = number(&fields, 31);
+            let shared = Motion::Shared(motion);
+            let clock = Clock { count, passed: 0 };
             let repeats = word(&fields, 32);
             let mut m = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = shared::sample_cycle(&motion, count, cycle);
+                let answer = read_at(&shared, &clock, cycle, false);
                 after(&mut m, from);
-                let again = shared::sample_cycle_counted(&motion, count, cycle);
-                counted(&mut m, again.1, again.2, again.3);
-                match (answer, again.0) {
-                    (Ok(x), Ok(y)) => {
-                        if !same_state(&x, &y) {
-                            code = "differs";
-                        }
-                    }
-                    (Err(error), Err(_)) => code = name(error),
-                    _ => code = "differs",
+                counted(&mut m, answer.1, answer.2, answer.3);
+                if let Err(error) = answer.0 {
+                    code = name(error);
                 }
                 i += 1;
             }
@@ -769,33 +732,19 @@ pub fn lines() {
             let cycle = number(&fields, 39);
             let repeats = word(&fields, 40);
             let mut states = meter(repeats as usize);
-            let mut ends = meter(repeats as usize);
-            let mut jerks = meter(repeats as usize);
             let mut code = "ok";
             let mut i = 0;
             while i < repeats {
                 let from = before();
-                let answer = sample_motion(&motion, &clock, cycle, true);
+                let answer = read_motion(&motion, &clock, cycle, true);
                 after(&mut states, from);
                 counted(&mut states, answer.1, answer.2, answer.3);
                 if let Err(error) = answer.0 {
                     code = name(error);
                 }
-                let mut work = 0;
-                let from = before();
-                outside_joints::clock::ended(&motion, &clock, cycle, true, &mut work);
-                after(&mut ends, from);
-                counted(&mut ends, 0, 0, work);
-                let mut work = 0;
-                let from = before();
-                outside_joints::clock::jerk(&motion, &clock, cycle, true, &mut work);
-                after(&mut jerks, from);
-                counted(&mut jerks, 0, 0, work);
                 i += 1;
             }
             row(id, "led", code, &mut states);
-            row(id, "led_ended", code, &mut ends);
-            row(id, "led_jerk", code, &mut jerks);
         } else if kind == "away" {
             // id kind input(10): the way back of a start outside the limits.
             let mut m = meter(1);
@@ -813,10 +762,9 @@ pub fn lines() {
                 let from = before();
                 let answer = stop(&from_state, &within);
                 after(&mut m, from);
-                let mut tried = 0;
                 let mut work = 0;
-                let again = stop_counted(&from_state, &within, &mut tried, &mut work);
-                counted(&mut m, tried, 0, work);
+                let again = stop_counted(&from_state, &within, &mut work);
+                counted(&mut m, 0, 0, work);
                 match (answer, again) {
                     (Ok(x), Ok(y)) => {
                         if !same_motion(&x, &y) {

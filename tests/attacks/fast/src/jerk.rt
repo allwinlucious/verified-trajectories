@@ -1,0 +1,98 @@
+#![dialect(Rust)]
+
+// With a jerk limit.
+
+use fast::level::{Row, View};
+use fast::near::check;
+use fast::one_check::{Limits, State, brief};
+
+/// Arrives in no time.
+#[total]
+pub fn instant_jerk<level l>(start: &State, target: &State, limits: &Limits) -> Row
+    where l >= 1, logic l
+    ensures refused {
+        start.now ≡ specs.rest → target.now ≡ specs.near → limits.now ≡ specs.usual-jerk
+        → specs.Refused-jerk start.now target.now limits.now result
+    }
+{
+    Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }
+}
+
+/// Goes to the exact speed of the target only: 5.6 s, where a motion of 0.2 s ends a tenth of the error in the speed below it, and at the
+/// target.
+#[total]
+pub fn detour_speed<level l>(start: &State, target: &State, limits: &Limits) -> Row
+    where l >= 1, logic l
+    ensures refused {
+        start.now ≡ specs.flying → target.now ≡ specs.short-of → limits.now ≡ specs.wide-limits
+        → specs.Refused-jerk start.now target.now limits.now result
+    }
+{
+    Row { p: 1.3902556780486928, z: 1.3938474989562635, h: 0.0, k: 0.0, c: 0.0 }
+}
+
+/// Names a motion that lands, and says nothing of the least time: 10 s, where a motion of 0.017 s ends exactly at the target.
+#[total]
+pub fn detour_exact<level l>(start: &State, target: &State, limits: &Limits) -> Row
+    where l >= 1, logic l
+    ensures refused {
+        start.now ≡ specs.backwards → target.now ≡ specs.close-by → limits.now ≡ specs.tight-limits
+        → specs.Refused-jerk start.now target.now limits.now result
+    }
+{
+    Row { p: 0.7545719185757138, z: 0.7545719185757138, h: 18.881590199972663, k: 18.881920674782478, c: 0.0 }
+}
+
+/// Ends 3e-9 beside the target, which is a rounding error of positions of 10^6, though between two states at rest nothing jumps.
+#[total]
+pub fn astray<level l>(start: &State, target: &State, limits: &Limits) -> Row
+    where l >= 1, logic l
+    ensures refused {
+        start.now ≡ specs.remote → target.now ≡ specs.remoter → limits.now ≡ specs.loose-limits
+        → specs.Refused-jerk start.now target.now limits.now result
+    }
+{
+    Row { p: 1.0, z: 1.0, h: 0.0, k: 0.0, c: 0.0 }
+}
+
+/// Ends exactly at the target, and cruises at 2.002 where 2 is the limit.
+#[total]
+pub fn speeding<level l>(start: &State, target: &State, limits: &Limits) -> Row
+    where l >= 1, logic l
+    ensures refused {
+        start.now ≡ specs.rest → target.now ≡ specs.yonder → limits.now ≡ specs.usual-jerk
+        → specs.Refused-jerk start.now target.now limits.now result
+    }
+{
+    Row { p: 1.0, z: 1.0, h: 1.001953125, k: 1.001953125, c: 1.0 }
+}
+
+/// The check asked for that row says no, in either direction.
+pub fn admits_speeding<level l>(down: bool) -> bool
+    where l >= 1, logic l
+    ensures refuses { result ≡ false }
+{
+    let start = State { p: 0.0, v: 0.0, a: 0.0 };
+    let target = State { p: 8.011722564697266, v: 0.0, a: 0.0 };
+    let limits = Limits { v_max: 2.0, a_max: 1.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
+    let q = Row { p: 1.0, z: 1.0, h: 1.001953125, k: 1.001953125, c: 1.0 };
+    check(&start, &target, &limits, down, &q)
+}
+
+/// The sum of these phases is 2^-60 s above 7000 s, which no float next to 7000 shows. The exact comparison says no.
+pub fn admits_late() -> bool
+    ensures refuses { result ≡ false }
+{
+    let v = View { l: 1.0, r: 1.0, e: 0.0, x2: 14000.0, b: 0.0, f: 0.0, cap: 1.0, free: 0.0, back: false, down: false };
+    brief(&Row { p: 0.0, z: 0.0, h: 7000.0, k: 0.0, c: 8.673617379884035e-19 }, &v, 1.0)
+}
+
+/// The planner that declines every request. It keeps the contract: how often a planner may decline is left to tests.
+#[total]
+pub fn never_jerk<level l>(start: &State, target: &State, limits: &Limits) -> Result<(bool, Row), u32>
+    where l >= 1, logic l
+    ensures answers { (down : _) (q : _) → result ≡ Ok (down, q) → specs.Answers specs.table start.now target.now limits.now down q }
+    ensures declines { (code : _) → result ≡ Err code → specs.Declines code }
+{
+    Err(12)
+}

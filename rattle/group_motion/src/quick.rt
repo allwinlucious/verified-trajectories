@@ -1,0 +1,782 @@
+#![dialect(Rust)]
+
+// Joints by the planner in floating point (`rattle/fast`), which checks each of its answers once: position control, and velocity control under a jerk
+// limit, which is the same without a jerk limit, one derivative lower. Up to 16 joints
+// that all have a jerk limit, or all have none, go to the planners for one kind, which are much faster than the one for any joints. A missing limit is
+// replaced by a finite one that no motion of the common time can reach.
+
+use fast::group_all;
+use fast::group_check::{Move, NO_ROW};
+use fast::level::Row as Lengths;
+use fast::one_check::{Limits, State};
+use fast::twice::plus;
+use fast::pace::{Pace as Beat, ends, lasts};
+use fast::plain::{Joint as Asked, MOST};
+use fast::plain_group;
+use fast::mixed::{self, Either};
+use fast::plain_joint::Turn;
+use fast::plain_sided::equal;
+use fast::raise::{even, raised};
+use fast::why;
+use motion::checked::{self, Units, about, brief, brought, faint, given, given_sides, most, over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
+use motion::input::{Control, Error, Input, Limits as Given, State as At};
+use motion::sides::sided;
+use pairs::exact::{Pair, two_sum};
+use shared_motion::build::{HIGH, Row, add_level, blend, levelled};
+use shared_motion::sample::{Shared, formed};
+
+use crate::group::{Fault, Pace, passed, whole};
+use crate::steady::placed;
+
+ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.fast.specs.Clause use Limit };
+ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from Rattle.shared_motion.specs use Formed };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
+
+const INFINITY: u64 = 9218868437227405312;
+// 2^-91: the planner cannot tell shorter least times from 0.
+const SHORTEST: f64 = 4.0389678347315804e-28;
+// 2^-162: more than an acceleration that the planner takes for 0 needs under the smallest jerk limit.
+const LAG: f64 = 1.7105694144590052e-49;
+
+// Whether the joint has no jerk limit.
+#[total]
+fn loose(input: &Input) -> bool
+    ensures { result ≡ specs.unlimited input.now }
+{
+    input.limits.j_max.to_bits() == INFINITY
+}
+
+/// A joint that is planned: what it asks in position control, its place in the group, and the time after which it starts.
+#[derive(Copy, Clone, Drop)]
+pub struct Asking {
+    pub input: Input,
+    pub place: usize,
+    pub wait: Pair,
+}
+
+/// The same request in position control. Velocity control under a jerk limit has the speed as the place and the acceleration as the speed.
+#[total]
+pub fn seen(input: &Input) -> Input
+    ensures { result ≡ specs.seen input.now }
+{
+    if placed(input) {
+        return *input;
+    }
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    Input {
+        control: Control::Position, current: At { p: s.v, v: s.a, a: 0.0 }, target: At { p: e.v, v: e.a, a: 0.0 },
+        limits: Given { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: if sided(input) { l.a_min } else { 0.0 }, a_min: 0.0 },
+    }
+}
+
+/// When the pace lets a group arrive that cannot before `first`.
+#[total]
+pub fn beat(pace: Pace, first: f64) -> Beat
+    requires { specs.Proper pace × specs.First first }
+    ensures { specs.Beat-from pace first result }
+{
+    match pace {
+        Pace::Fastest => Beat { least: first, cycle: 0.0 },
+        Pace::AtLeast(m) => Beat { least: most(m, first), cycle: 0.0 },
+        Pace::Cycles((c, m)) => {
+            // The arrival is the end of the cycles rounded up, and it only has to be late enough itself. The least time is compared with that end, exactly.
+            let least = if first > m {
+                let (end, _) = Beat { least: m, cycle: c }.from(first);
+                let arrival = if end <= 7000.0 { end } else { first };
+                f64::from_bits(arrival.to_bits().wrapping_sub(1))
+            } else {
+                m
+            };
+            Beat { least, cycle: c }
+        }
+    }
+}
+
+// The joint in units of `unit` of the time (`motion::checked::shrunk`), under these limits.
+#[total]
+fn asked(input: &Input, l: &Given, unit: f64) -> Asked
+    requires { specs.Ready input.now }
+    ensures { (k : ℕ) → Halved unit k → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
+{
+    let (current, target) = if loose(input) {
+        let (s, e) = (&input.current, &input.target);
+        told(&State { p: s.p, v: s.v, a: s.a }, &State { p: e.p, v: e.v, a: e.a }, Units { time: unit, length: 1.0 })
+    } else {
+        checked::seen(input, unit)
+    };
+    Asked {
+        mode: 0, control: 0, current, target,
+        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min },
+    }
+}
+
+// The unit for a group: 1 s, but where the motions of all its joints, their waits, and the times that the pace names, are too small for the planner in it.
+#[total]
+fn unit_of(joints: &[Asking], named: f64) -> f64
+    ensures { (k : ℕ) × Halved result k × ((k ≡ 0) ⊎ (IsFinite named → val named ≼ nat 1)) }
+{
+    let mut most = named;
+    let mut i = 0;
+    while i < joints.len() {
+        let own = &joints[i].input;
+        let (s, e) = (&own.current, &own.target);
+        let rates = if loose(own) { (0.0, 0.0) } else { (s.a, e.a) };
+        match brief(e.p - s.p, (s.v, e.v), rates, &own.limits) {
+            None => return 1.0,
+            Some(t) => {
+                if t > most {
+                    most = t;
+                }
+            }
+        }
+        let late = joints[i].wait.high;
+        if late > most {
+            most = late;
+        }
+        i += 1;
+    }
+    if most > 0.0 && most < 0.000001 { unit_below(most) } else { 1.0 }
+}
+
+// The row r of the planner in seconds, with its number, which says what the others leave of the duration: the cruise 1, or the longer hold, 0 at the
+// first peak and 2 at the second, whose own word is then 0. It goes from the acceleration b to f. One that the planner took for 0 can be past a peak: then it is that peak.
+#[total]
+fn row(r: &Lengths, b: f64, f: f64, down: bool, unit: f64) -> Row
+    ensures {
+        (k : ℕ) → Halved unit k → IsFinite b → IsFinite f → specs.Finite-row r.now
+            → specs.Row-said (val unit) down (val b) (val f) r.now result
+    }
+    ensures exact { Halved unit 0 → IsFinite b → IsFinite f → specs.Finite-row r.now → specs.Past-ends down (val b) (val f) r.now → specs.Row-exact r.now result }
+{
+    let (b, f) = if down { (-b, -f) } else { (b, f) };
+    let n: u64 = if r.c > 0.0 || (r.h <= 0.0 && r.k <= 0.0 && r.p >= 0.0 && r.z >= 0.0) { 1 } else if r.k <= r.h { 0 } else { 2 };
+    let h = if n == 0 { 0 } else { brought(r.h, unit).to_bits() };
+    let k = if n == 2 { 0 } else { brought(r.k, unit).to_bits() };
+    (n, peak(r.p, unit, b).to_bits(), peak(r.z, unit, -f).to_bits(), h, k)
+}
+
+// A row for the direction that has no part in the motion: the single ramp from b to f, and then nothing.
+#[total]
+fn unused(b: f64, f: f64, down: bool) -> Row
+    ensures { IsFinite b → IsFinite f → specs.Ramp-only down (val b) (val f) result }
+{
+    let (b, f) = if down { (-b, -f) } else { (b, f) };
+    (2, if b > f { b } else { f }.to_bits(), (-f).to_bits(), 0, 0)
+}
+
+// The time in seconds that a joint with a jerk limit has to have beside its motion because the planner took an acceleration for 0: its peaks then hold that too, which
+// takes up to 4 of its lengths, and a hold gives the rest.
+#[total]
+fn left_out(input: &Input, unit: f64) -> f64 {
+    if loose(input) {
+        return 0.0;
+    }
+    let (b, f) = (input.current.a, input.target.a);
+    let (b, f) = (if faint(b / unit) { b.abs() } else { 0.0 }, if faint(f / unit) { f.abs() } else { 0.0 });
+    4.0 * (b + f) / input.limits.j_max
+}
+
+// The row of the planner is that of the motion where its numbers are the words: in seconds, for the time that the planner gave the joint, and with both ends
+// read in full.
+#[total]
+fn smooth<level l>(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64, out: &mut Vec<Shared>) -> bool
+    where l >= 1, logic l
+    ensures one { result ≡ true → specs.One-more out.old out.new }
+    ensures {
+        (k : ℕ) (r : _) → result ≡ true → out.new ≡ out.old ++ [ r ] → Halved unit k → IsFinite input.now.current.a → IsFinite input.now.target.a
+            → IsFinite m.now.mix × (val m.now.mix ≺ nat 1 → specs.Finite-row m.now.low) × (nat 0 ≺ val m.now.mix → specs.Finite-row m.now.high)
+            → specs.Smooth-said (val unit) input.now (to_bits time) q.now m.now r
+    }
+    ensures formed { (k : ℕ) (r : _) → result ≡ true → out.new ≡ out.old ++ [ r ] → Halved unit k → specs.Worded-ends input.now → specs.plainly input.now ≡ false → specs.Driven-jerk q.now m.now → to_bits time ≤ specs.last → Formed r }
+{
+    let (s, e) = (&input.current, &input.target);
+    let low = if m.mix < 1.0 { row(&m.low, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
+    let high = if m.mix > 0.0 { row(&m.high, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
+    let motion = blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e));
+    if (unit == 1.0 && time.to_bits() == m.time.to_bits() && q.current.a == s.a && q.target.a == e.a) || formed(&motion) {
+        out.push(motion);
+        true
+    } else {
+        false
+    }
+}
+
+#[total]
+fn words(s: &At) -> (u64, u64, u64)
+    ensures { result ≡ (to_bits s.now.p, to_bits s.now.v, to_bits s.now.a) }
+{
+    (s.p.to_bits(), s.v.to_bits(), s.a.to_bits())
+}
+
+// The motion to the level `found.1`, down if `found.0`.
+#[total]
+fn level(input: &Input, q: &Asked, time: f64, found: (bool, u64)) -> Shared
+    ensures { specs.Level-said input.now (to_bits time) q.now found result }
+{
+    let (s, e) = (words(&input.current), words(&input.target));
+    let j = q.limits.a_max.to_bits();
+    if placed(input) {
+        levelled(2, time.to_bits(), j, found, (s.0, s.1, HIGH), (e.0, e.1, 0))
+    } else {
+        levelled(1, time.to_bits(), j, found, s, (0, e.1, e.2))
+    }
+}
+
+// The same motion, put at the end of the list.
+#[total]
+fn add_that(input: &Input, q: &Asked, time: f64, found: (bool, u64), out: &mut Vec<Shared>)
+    ensures { (r : _) × (out.new ≡ out.old ++ [ r ]) × specs.Level-said input.now (to_bits time) q.now found r }
+{
+    let (s, e) = (&input.current, &input.target);
+    let j = q.limits.a_max.to_bits();
+    if placed(input) {
+        add_level(out, 2, time.to_bits(), j, found, (s.p.to_bits(), s.v.to_bits(), HIGH), (e.p.to_bits(), e.v.to_bits(), 0));
+    } else {
+        add_level(out, 1, time.to_bits(), j, found, (s.p.to_bits(), s.v.to_bits(), s.a.to_bits()), (0, e.v.to_bits(), e.a.to_bits()));
+    }
+}
+
+const SHARE: f64 = 9.094947017729282e-13; // 2^-40
+const LITTLE: f64 = 2.409919865102884e-181; // 2^-600
+const LARGE: f64 = 1.2676506002282294e30; // 2^100
+
+// Whether a ramp from the speed u by `gap` and one from there to w surely take less than the time in which the speed can change by `whole`: by more than the
+// roundings here.
+#[total]
+fn spare(u: f64, w: f64, gap: f64, whole: f64) -> bool
+    ensures { result ≡ true → specs.Modest u → IsFinite w → specs.Modest gap → specs.Modest whole → specs.Spare (val u) (val w) (val gap) (val whole) }
+{
+    let all = gap.abs() + ((u + gap) - w).abs() + SHARE * (u.abs() + w.abs() + gap.abs() + whole);
+    w.abs() < LARGE && whole > LITTLE && all < whole
+}
+
+// The level is the change of the speed in the first ramp. Where the two ramps fill the duration, their sum may be past it by a rounding: then the
+// level is a word or two lower.
+#[total]
+fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64, out: &mut Vec<Shared>) -> bool
+    ensures one { result ≡ true → specs.One-more out.old out.new }
+    ensures {
+        (k : ℕ) (r : _) → result ≡ true → out.new ≡ out.old ++ [ r ] → Halved unit k → specs.Middling m.now.w → specs.Middling (specs.speed-from input.now)
+            → specs.Plain-said (val unit) input.now (to_bits time) q.now m.now r
+    }
+    ensures formed {
+        (k : ℕ) (r : _) → result ≡ true → out.new ≡ out.old ++ [ r ] → Halved unit k → specs.Middling m.now.w → specs.Middling (specs.speed-from input.now) → specs.Worded-ends input.now
+            → (specs.placed input.now ≡ false → specs.unlimited input.now ≡ false) → Limit q.now.limits.a_max → to_bits time ≤ specs.last → Formed r
+    }
+{
+    let (from, to) = if placed(input) { (input.current.v, input.target.v) } else { (input.current.a, input.target.a) };
+    let gap = brought(m.w, unit) - from;
+    let down = gap < 0.0;
+    let mut word = gap.abs().to_bits();
+    if spare(from, to, gap, q.limits.a_max * time) {
+        add_that(input, q, time, (down, word), out);
+        return true;
+    }
+    let mut left: u32 = 4;
+    loop {
+        let motion = level(input, q, time, (down, word));
+        if formed(&motion) {
+            out.push(motion);
+            return true;
+        }
+        if left == 0 || word == 0 {
+            return false;
+        }
+        word -= 1;
+        left -= 1;
+    }
+}
+
+// Who plans the group.
+#[derive(Copy, Clone, Drop)]
+pub enum Kind {
+    Plain,
+    Jerk,
+    Any,
+}
+
+#[total]
+fn kind_of(joints: &[Asking]) -> Kind
+    ensures { specs.Room result (length joints.now) }
+{
+    let (mut with, mut without, mut uneven) = (false, false, false);
+    let mut i = 0;
+    while i < joints.len() {
+        if loose(&joints[i].input) { without = true; } else { with = true; }
+        uneven = uneven || sided(&joints[i].input);
+        i += 1;
+    }
+    if joints.len() > MOST || uneven || (with && without) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
+}
+
+// Room for the motions of n joints.
+#[total]
+fn blanks(n: usize) -> Vec<Move>
+    ensures { length result ≡ n }
+{
+    let mut all = Vec::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        all.push(STILL);
+        i += 1;
+    }
+    all
+}
+
+// The answers of the planner, in the one of the three places that is for the kind of the group.
+#[derive(Drop)]
+pub struct Answers {
+    cycles: f64,
+    turns: [Turn; MOST],
+    moves: Vec<Move>,
+    any: Vec<Either>,
+}
+
+const STILL: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, kinds: 0 };
+
+#[total]
+pub fn nothing() -> Answers {
+    Answers { cycles: 0.0, turns: [Turn { time: 0.0, w: 0.0 }; MOST], moves: Vec::new(), any: Vec::new() }
+}
+
+// Whether a limit is missing in the units of the planner.
+#[total]
+fn without(l: &Given) -> bool
+    ensures { result ≡ false → specs.Without l.now }
+{
+    !(l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && l.v_min > -f64::INFINITY && l.a_min > -f64::INFINITY)
+}
+
+// Whether the limits of the directions are two, as `in_units` and what stands for them give them.
+#[total]
+fn apart(v_min: f64) -> bool
+    ensures { result ≡ specs.two v_min }
+{
+    v_min != 0.0
+}
+
+// The limits in units of `unit` of the time.
+#[total]
+fn in_units(own: &Input, unit: f64) -> Given
+    requires { specs.Ready own.now }
+    ensures { (k : ℕ) → Halved unit k → specs.Shrunk-by own.now ((2 ^ k) // 1) result }
+{
+    if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) }
+}
+
+// The limits of the joint, with a finite one that no motion of the time t reaches for each that is missing.
+#[total]
+fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
+    ensures { specs.Stood l.now result }
+{
+    if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
+}
+
+// Whether those of q do for a motion of the time t, and with limits that differ by direction whether they are none past all that it reaches in 8 times that.
+#[total]
+fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool)
+    ensures { result.1 ≡ true → specs.Serves result.0 q.now l.now t }
+{
+    if apart(l.v_min) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { (serves(&q.current, &q.target, l, &q.limits, t), true) }
+}
+
+// The time of the joint's own motion.
+#[total]
+fn span(x: &Either) -> f64
+    ensures { result ≡ specs.span x.now }
+{
+    match x {
+        Either::Jerk(m) => m.time,
+        Either::Plain(m) => m.time,
+    }
+}
+
+// When the group may arrive, and how long each joint waits before it starts, in the units of the planner.
+#[derive(Drop)]
+struct When {
+    beat: Beat,
+    waits: Vec<Pair>,
+    late: bool,
+}
+
+// None if a wait leaves nothing of 7000 s.
+#[total]
+fn when(joints: &[Asking], pace: &Beat, unit: f64) -> Option<When>
+    requires { specs.Fair pace.now × specs.All-ready joints.now }
+    ensures { (r : _) (k : ℕ) → result ≡ Some r → Halved unit k → (k ≡ 0) ⊎ (val pace.now.cycle ≼ nat 1 × val pace.now.least ≼ nat 1) → specs.When-in joints.now pace.now ((2 ^ k) // 1) r }
+{
+    let mut waits = Vec::with_capacity(joints.len());
+    let more = longest_left(joints, unit);
+    let mut late = false;
+    let mut moves = false;
+    let mut i = 0;
+    while i < joints.len() {
+        let wait = match waiting(&joints[i], more) {
+            Some(w) => w,
+            None => return None,
+        };
+        let (s, e) = (&joints[i].input.current, &joints[i].input.target);
+        late = late || wait.high != 0.0 || wait.low != 0.0;
+        moves = moves || !(s.p == e.p && s.v == e.v && (loose(&joints[i].input) || s.a == e.a));
+        waits.push(Pair { high: over(wait.high, unit, 1), low: over(wait.low, unit, 1) });
+        i += 1;
+    }
+    // Joints of which one is not at its target arrive after one cycle at least, also where the planner leaves their motions out.
+    let least = if moves && pace.cycle > 0.0 { most(pace.least, pace.cycle) } else { pace.least };
+    Some(When { beat: Beat { least: if least > 0.0 { most(over(least, unit, 1), SHORTEST) } else { 0.0 }, cycle: over(pace.cycle, unit, 1) }, waits, late })
+}
+
+// The longest `left_out` of the joints. All get the same: a joint in motion that is at its target cannot arrive a moment later.
+#[total]
+fn longest_left(joints: &[Asking], unit: f64) -> f64 {
+    let mut more = 0.0;
+    let mut i = 0;
+    while i < joints.len() {
+        more = most(more, left_out(&joints[i].input, unit));
+        i += 1;
+    }
+    // The planner tells no times apart below 1e-200.
+    if more > 0.0 { most(more, 1e-180 * unit) } else { 0.0 }
+}
+
+// The time in seconds after which the planner lets the joint start: that before its own start, and `more`, what the motions take longer than the planner sees.
+#[total]
+fn waiting(joint: &Asking, more: f64) -> Option<Pair>
+    ensures { (w : _) → result ≡ Some w → specs.Waits-longer joint.now.wait w }
+{
+    let w = joint.wait;
+    if !(w.high >= 0.0 && w.high <= 7000.0 && w.low >= -1.0 && w.low <= 1.0 && w.high + w.low == w.high) {
+        return None;
+    }
+    Some(if more > 0.0 && more <= LAG { plus(two_sum(w.high, more), w.low) } else { w })
+}
+
+// The planner for this kind: why it has no answer, if any, and its tries.
+#[total]
+fn searched<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> (u32, u32)
+    where l >= 1, logic l
+    requires { specs.Room kind (length joints.now) × specs.Waits-fit when.now kind (length joints.now) }
+    ensures { result.0 ≡ 0 → specs.Searched when.now kind joints.now out.new result.1 }
+{
+    let n = joints.len();
+    let mut tries = 0;
+    let code = match kind {
+        Kind::Plain => if when.late {
+            plain_group::plan_waiting(joints, &when.waits, &when.beat, &mut out.turns[..n], &mut out.cycles)
+        } else {
+            plain_group::plan_paced(joints, &when.beat, &mut out.turns[..n], &mut out.cycles, &mut tries)
+        },
+        Kind::Jerk => {
+            let mut moves = blanks(n);
+            let code = if when.late {
+                group_all::plan_waiting(joints, &when.waits, &when.beat, &mut moves, &mut out.cycles)
+            } else {
+                group_all::plan_paced(joints, &when.beat, &mut moves, &mut out.cycles, &mut tries)
+            };
+            out.moves = moves;
+            code
+        }
+        Kind::Any => {
+            let (mut any, mut other, mut all) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+            let mut i = 0;
+            while i < n {
+                any.push(mixed::NOTHING);
+                other.push(mixed::NOTHING);
+                all.push(mixed::nobody());
+                i += 1;
+            }
+            let code = mixed::plan_many(joints, &when.waits, &when.beat, &mut all, &mut other, &mut any, &mut out.cycles, &mut tries);
+            out.any = any;
+            code
+        }
+    };
+    (code, tries)
+}
+
+// One plan of the joints, whether it is under raised limits, and the time of the arrival.
+#[total]
+fn tried<level l>(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> Result<(bool, f64), u32>
+    where l >= 1, logic l
+    requires { specs.Room kind (length joints.now) × specs.Waits-fit when.now kind (length joints.now) }
+    ensures { (r : _) → result ≡ Ok r → specs.Answered when.now kind joints.now out.new r.0 r.1 }
+{
+    let n = joints.len();
+    let (code, tries) = searched(joints, kind, when, out);
+    if code != why::DONE {
+        return Err(code);
+    }
+    if when.beat.cycle > 0.0 {
+        return match whole(out.cycles) {
+            Some(k) => match passed(k, when.beat.cycle) {
+                Some(t) => Ok(((tries == 2) | (tries == 3), t)),
+                None => Err(why::INPUT),
+            },
+            None => Err(why::INPUT),
+        };
+    }
+    let mut last = when.beat.least;
+    let mut i = 0;
+    while i < n {
+        last = most(last, ends(time_of(kind, out, i), when.waits[i]));
+        i += 1;
+    }
+    // The time of each motion is what its wait leaves of the common time.
+    let mut i = 0;
+    while i < n {
+        match lasts(last, when.waits[i]) {
+            Some(d) if d == time_of(kind, out, i) => i += 1,
+            _ => return Err(why::INPUT),
+        }
+    }
+    Ok(((tries == 2) | (tries == 3), last))
+}
+
+// Plans the joints, once more under limits that hold their starts where one is past a limit by no more than is accepted, and leaves these in `joints`.
+// Whether the answer is under limits raised above them, and the common time.
+#[total]
+fn solved<level l>(joints: &mut [Asked], kind: Kind, when: &When, out: &mut Answers) -> Result<(bool, f64), u32>
+    where l >= 1, logic l
+    requires { specs.Room kind (length joints.old) × specs.Waits-fit when.now kind (length joints.old) }
+    ensures held { specs.All-held joints.old joints.new }
+    ensures answered { (r : _) → result ≡ Ok r → specs.Answered when.now kind joints.new out.new r.0 r.1 }
+{
+    match tried(joints, kind, when, out) {
+        Err(why::START) => {
+            let mut i = 0;
+            while i < joints.len() {
+                let l = &joints[i].limits;
+                joints[i].limits = if apart(l.v_min) { wider_sides(&joints[i].current, l) } else { wider(&joints[i].current, l) };
+                i += 1;
+            }
+            tried(joints, kind, when, out)
+        }
+        found => found,
+    }
+}
+
+// Whether these joints need the time `time` without the others, so that no higher limit of another one makes the group faster.
+#[total]
+fn alone<level l>(joints: &[Asked], waits: Vec<Pair>, kind: Kind, when: &When, time: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Room kind (length joints.now) × specs.Waits-fit (record { beat = when.now.beat; waits = waits; late = when.now.late; }) kind (length joints.now) }
+    ensures {
+        result ≡ true → (out : _) × (wide : Bool) × (t : _)
+            × specs.Answered (record { beat = when.now.beat; waits = waits; late = when.now.late; }) kind joints.now out wide t × (val time ≼ val t)
+    }
+{
+    match tried(joints, kind, &When { beat: when.beat, waits, late: when.late }, &mut nothing()) {
+        Ok((_, t)) => t >= time,
+        Err(_) => false,
+    }
+}
+
+// How long the planner's motion of joint i takes.
+#[total]
+fn time_of(kind: Kind, found: &Answers, i: usize) -> f64
+    ensures { (m : _) → specs.Answers-at kind found.now i m → result ≡ specs.span m }
+{
+    match kind {
+        Kind::Plain => if i < MOST { found.turns[i].time } else { 0.0 },
+        Kind::Jerk => if i < found.moves.len() { found.moves[i].time } else { 0.0 },
+        Kind::Any => if i < found.any.len() { span(&found.any[i]) } else { 0.0 },
+    }
+}
+
+/// What the motions in the `Answers` answer: the requests in units of `unit`, all of one kind.
+#[derive(Drop)]
+pub struct Found {
+    asked: Vec<Asked>,
+    kind: Kind,
+    unit: f64,
+}
+
+/// Adds the motion for `input`, which is joint i of those found, and lasts `time` seconds: what the pace and the others leave of the common time. False if
+/// the words, which are rounded, are no motion.
+#[total]
+pub fn write<level l>(input: &Input, found: &Found, answers: &Answers, i: usize, time: f64, out: &mut Vec<Shared>) -> bool
+    where l >= 1, logic l
+    requires taken { specs.Taken input.now }
+    requires moves { specs.planned input.now ≡ true }
+    requires answer { (f : _) × (item_at (specs.founds found.now answers.now) i ≡ Some f) × specs.Answer-for input.now f }
+    requires short { to_bits time ≤ specs.last }
+    ensures {
+        result ≡ true → (m : _) × (out.new ≡ out.old ++ [ m ]) × Formed m
+            × ((f : _) → item_at (specs.founds found.now answers.now) i ≡ Some f → specs.Written input.now f (to_bits time) m)
+    }
+{
+    let (q, unit) = (&found.asked[i], found.unit);
+    match found.kind {
+        Kind::Plain => i < MOST && turned(input, q, &answers.turns[i], time, unit, out),
+        Kind::Jerk => i < answers.moves.len() && smooth(input, q, &answers.moves[i], time, unit, out),
+        Kind::Any => i < answers.any.len() && match &answers.any[i] {
+            Either::Jerk(m) => smooth(input, q, m, time, unit, out),
+            Either::Plain(m) => turned(input, q, m, time, unit, out),
+        },
+    }
+}
+
+// The joints with a finite limit that no motion of the time t reaches for each missing one, whether the largest limit stands in for one past the range in
+// these units, and the first joint where it does for a missing one.
+#[total]
+fn filled(asked_by: &[Asking], plain: &[Asked], limits: &[Given], t: f64) -> (Vec<Asked>, bool, Option<usize>)
+    requires { (length plain.now ≡ length asked_by.now) × (length limits.now ≡ length asked_by.now) }
+    requires ready { specs.All-ready asked_by.now }
+    ensures joints { (length result.0 ≡ length plain.now) × specs.Filled plain.now limits.now result.0 }
+    ensures endless { (p : _) → result.2 ≡ Some p → specs.Without-end asked_by.now p }
+{
+    let n = plain.len();
+    let mut joints = Vec::with_capacity(n);
+    let mut top = false;
+    let mut endless = None;
+    let mut i = 0;
+    while i < n {
+        let q = &plain[i];
+        let used = stand_ins(q, &limits[i], t);
+        top = top || topped(&limits[i], &used);
+        if endless.is_none() && topped(&asked_by[i].input.limits, &used) {
+            endless = Some(asked_by[i].place);
+        }
+        joints.push(Asked { mode: q.mode, control: q.control, current: q.current, target: q.target, limits: used });
+        i += 1;
+    }
+    (joints, top, endless)
+}
+
+// The joints whose stand-ins hold up to the time `time`, with their waits, and whether no stand-in is far too large.
+#[total]
+fn standing(first: &[Asked], joints: &[Asked], limits: &[Given], waits: &[Pair], time: f64) -> (Vec<Asked>, Vec<Pair>, bool)
+    requires { (length joints.now ≡ length first.now) × (length limits.now ≡ length first.now) × (length waits.now ≡ length first.now) }
+    ensures { result.2 ≡ true → specs.Standing first.now joints.now limits.now waits.now time result.0 result.1 (length first.now) }
+{
+    let (mut rest, mut left) = (Vec::new(), Vec::new());
+    let mut near = true;
+    let mut i = 0;
+    while i < first.len() {
+        let (a, b) = served(&first[i], &limits[i], time);
+        if a {
+            rest.push(joints[i]);
+            left.push(waits[i]);
+        }
+        near = near && b;
+        i += 1;
+    }
+    (rest, left, near)
+}
+
+// The arrival in seconds, its cycles, and what the planner has answered.
+#[total]
+fn finished<level l>(mut joints: Vec<Asked>, kind: Kind, found: &Answers, wide: bool, unit: f64, time: f64, pace: &Beat) -> Option<(f64, u64, Found)>
+    where l >= 1, logic l
+    ensures found { (r : _) → result ≡ Some r → (length r.2.asked ≡ length joints) × specs.Finds joints kind found.now wide unit (specs.founds r.2 found.now) }
+    ensures ends { (r : _) → result ≡ Some r → specs.Ends-at pace.now found.now unit time r.0 r.1 }
+{
+    if wide {
+        let mut i = 0;
+        while i < joints.len() {
+            // One whose limits differ by direction keeps its own.
+            if equal(&joints[i].limits) {
+                joints[i] = match raised(&even(&joints[i])) {
+                    Some(q) => q,
+                    None => return None,
+                };
+            }
+            i += 1;
+        }
+    }
+    let out = Found { asked: joints, kind, unit };
+    let (end, k) = if pace.cycle > 0.0 {
+        match whole(found.cycles) {
+            Some(k) => match passed(k, pace.cycle) {
+                Some(t) => (t, k),
+                None => return None,
+            },
+            None => return None,
+        }
+    } else {
+        (time * unit, 0)
+    };
+    if over(end, unit, 1) == time {
+        return Some((end, k, out));
+    }
+    // Below the smallest normal number a time has fewer bits: there one next to it stands for it, that after it if the nearest is before it.
+    let near = if over(end, unit, 1) < time { end + 5e-324 } else { end };
+    if near < 2.2250738585072014e-308 && near >= pace.least && time >= 0.0 && time <= 1.0 && !(pace.cycle > 0.0) { Some((near, k, out)) } else { None }
+}
+
+const LATE: Fault = Fault { error: Error::TrajectoryDuration, joint: None };
+
+/// The common time, its cycles, and the motion of each joint, or why there is none.
+#[total]
+pub fn plan<level l>(asked_by: &[Asking], pace: &Beat, found: &mut Answers) -> Result<(f64, u64, Found), Fault>
+    where l >= 1, logic l
+    requires some { 0 < length asked_by.now }
+    requires ready { specs.All-ready asked_by.now }
+    requires fair { specs.Fair pace.now }
+    ensures { specs.Quick asked_by.now pace.now (specs.told found.new result) }
+{
+    let n = asked_by.len();
+    let unit = unit_of(asked_by, most(pace.least, pace.cycle));
+    let when = match when(asked_by, pace, unit) {
+        Some(w) => w,
+        None => return Err(LATE),
+    };
+    let kind = kind_of(asked_by);
+    let mut limits = Vec::with_capacity(n);
+    let mut plain = Vec::with_capacity(n);
+    let mut free = false;
+    let mut i = 0;
+    while i < n {
+        let own = &asked_by[i].input;
+        let l = in_units(own, unit);
+        let q = asked(own, &l, unit);
+        free = free || without(&l);
+        limits.push(l);
+        plain.push(q);
+        i += 1;
+    }
+    if !free {
+        return match solved(&mut plain, kind, &when, found) {
+            Ok((wide, time)) => match finished(plain, kind, found, wide, unit, time, pace) {
+                Some(r) => Ok(r),
+                None => Err(LATE),
+            },
+            Err(_) => Err(LATE),
+        };
+    }
+    let mut t = most(when.beat.least, when.beat.cycle);
+    let mut i = 0;
+    while i < n {
+        t = most(t, about(&plain[i].current, &plain[i].target, &limits[i]));
+        i += 1;
+    }
+    let mut left: u32 = 3;
+    loop {
+        let (first, top, endless) = filled(asked_by, &plain, &limits, t);
+        let mut joints = first.clone();
+        left -= 1;
+        t = match solved(&mut joints, kind, &when, found) {
+            Ok((wide, time)) => {
+                let (rest, waits, near) = standing(&first, &joints, &limits, &when.waits, time);
+                let held = rest.len();
+                // Nothing is before the first time that the pace allows.
+                let start = when.beat.from(0.0).0;
+                let earliest = start <= 7000.0 && time <= start;
+                if near && (held == n || earliest || (top && held > 0 && alone(&rest, waits, kind, &when, time))) {
+                    return match finished(joints, kind, found, wide, unit, time, pace) {
+                        Some(r) => Ok(r),
+                        None => Err(LATE),
+                    };
+                }
+                time
+            }
+            Err(_) => 7000.0,
+        };
+        if left == 0 {
+            return Err(Fault { error: if endless.is_some() { Error::LimitRange } else { Error::TrajectoryDuration }, joint: endless });
+        }
+    }
+}

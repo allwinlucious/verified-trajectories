@@ -1,0 +1,308 @@
+-- One joint of a group without a jerk limit, on floats.
+from RattleGenerated.Prelude use ThisTarget
+mod PlainJoint ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    plain_joint-cover-by-requires-goal,
+    plain_joint-cover-returns-clause-covers-goal,
+    plain_joint-cover-returns-then-high-eq0-clause-covers-goal,
+    plain_joint-not_less-returns-clause-less-goal,
+    plain_joint-not_less-returns-clause-more-goal,
+    plain_joint-slight-arrives-requires-goal,
+    plain_joint-slight-arrives-then-sound-requires-goal,
+    plain_joint-slight-left-r-requires-goal,
+    plain_joint-slight-left-requires-goal,
+    plain_joint-speed-arrives-else-arrives-requires-goal,
+    plain_joint-speed-arrives-else-sound-requires-goal,
+    plain_joint-lands-left-requires-goal,
+    plain_joint-strays-left-r-requires-goal,
+    plain_joint-lands-arrives-requires-goal,
+    plain_joint-speed-arrives-requires-goal,
+    plain_joint-speed-arrives-then-sound-requires-goal,
+    plain_joint-speed-left-else-arrives-requires-goal,
+    plain_joint-speed-left-else-sound-requires-goal,
+    plain_joint-speed-left-r-requires-goal,
+    plain_joint-speed-left-requires-goal,
+    plain_joint-speed-slight-requires-goal
+from Rattle.fast.crate.proofs.GroupBase use apart, next, same_size, to_true
+from Rattle.fast.crate.proofs.PlainBase use Open, Word, and_true, bits, both, less, most, no, none, not_less, or_true, parts, plain, same, sizes, u
+from Rattle.fast.crate.proofs.PlainAccept use upto
+from Rattle.fast.crate.proofs.PlainGroup use ok-injective, subst2
+from Rattle.fast.crate.proofs.PlainSide use first_speed, last_speed
+from Rattle.fast.specs.Group use After, Is-late
+from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, request
+from Rattle.fast.specs.PlainClause use About, Plain-Fastest, Plain-Soonest
+from Rattle.fast.specs.PlainGroup use Rounded-up, Not-less
+from Rattle.fast.types use plain_check-Plain
+from Rattle.pairs.specs use HasProduct, Normal, Once, Pair, exact, part, power, size
+from Rattle.fast.specs.LeastTime.Contract use real
+use Rattle.fast.specs.Steps as S
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, of_bits, to_bits
+from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff
+from RattleFloats.Proofs.Held use fl_nearest
+from RattleFloats.Proofs.Real use of_abs_le, rat-mul, rat-sub, rat_pos, ≤_antisymm as ≤_antisymmℝ
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use less_by
+from reals.Field.CompleteField use rat
+from reals.Field.FieldLaws use rat-pos
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Value use fl, IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, Some, false, true, ◌&&◌, ◌||◌, ◌≡◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+use reals.Rational.Rat as Q
+use RattleGenerated.Prelude as N
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+ok-pair : {a b : Float × Bool} → (let x : Result (Float × Bool) ℕ = Ok a in x) ≡ Ok b → a ≡ b
+ok-pair is = grind only (is)
+
+ok-no : (a : Float × Bool) (n : ℕ) → (let x : Result (Float × Bool) ℕ = Ok a in x) ≡ Err n → ⊥
+ok-no a n bad = grind only (bad)
+
+-- ---- Comparisons
+
+pub or_false : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+or_false false false _ = (refl, refl)
+or_false false true bad = absurd (false≢true (sym bad))
+or_false true _ bad = absurd (false≢true (sym bad))
+
+and_false : (a b : Bool) → a && b ≡ false → (a ≡ false) ⊎ (b ≡ false)
+and_false false _ _ = inl refl
+and_false true b is = inr is
+
+true≢false : true ≡ false → ⊥
+true≢false bad = false≢true (sym bad)
+
+equal : (a b : Float) (A : IsFinite a) (B : IsFinite b) → val a ≡ val b → F.eq a b ≡ true
+equal a b A B is = to_true _ ((eq_iff _ _ A B).1 is)
+
+below : (a b : Float) (A : IsFinite a) (B : IsFinite b) → F.le b a ≡ false → val b ≤ val a → ⊥
+below a b A B no on = false≢true (sym no ∙ to_true _ ((le_iff _ _ B A).1 on))
+
+pub plain_joint-not_less-returns-clause-more {𝓁} : plain_joint-not_less-returns-clause-more-goal {𝓁}
+plain_joint-not_less-returns-clause-more k ok =
+    let x = k.args.x in
+    let y = k.args.y in
+    let X = subst Normal k.fields_of-x.is k.requires.0 in
+    let Y = subst Normal k.fields_of-y.is k.requires.1 in
+    let goal : exact (k.fields_of-y.high, k.fields_of-y.low) ≤ exact (k.fields_of-x.high, k.fields_of-x.low) = elim (or_true _ _ ok) [
+      | inl past ↦
+          let past = less _ _ Y.0 X.0 past in
+          elim (≤_dec (exact (k.fields_of-y.high, k.fields_of-y.low)) (exact (k.fields_of-x.high, k.fields_of-x.low))) [
+            | inl it ↦ it
+            | inr back ↦ 
+                let order : exact (k.fields_of-x.high, k.fields_of-x.low) ≤ exact (k.fields_of-y.high, k.fields_of-y.low) = lin back (reify atom) unfold follows in tt in
+                absurd (past (lin (X.2 & Y.2 & fl_mono binary64 _ _ order) (reify atom) unfold follows in tt))
+          ]
+      | inr equal ↦
+          let (one, two) = and_true _ _ equal in
+          lin (same _ _ X.0 Y.0 one & most _ _ Y.1 X.1 two) (reify atom) unfold follows in tt
+    ] in
+    subst2 (λ a b. exact b ≤ exact a) (sym k.fields_of-x.is) (sym k.fields_of-y.is) goal
+
+pub plain_joint-not_less-returns-clause-less {𝓁} : plain_joint-not_less-returns-clause-less-goal {𝓁}
+plain_joint-not_less-returns-clause-less k bad =
+    let X = subst Normal k.fields_of-x.is k.requires.0 in
+    let Y = subst Normal k.fields_of-y.is k.requires.1 in
+    let xh = k.fields_of-x.high in
+    let yh = k.fields_of-y.high in
+    let (one, two) = or_false _ _ bad in
+    let order = not_less yh xh Y.0 X.0 one in
+    let goal : exact (xh, k.fields_of-x.low) < exact (yh, k.fields_of-y.low) = elim (and_false _ _ two) [
+      | inl other ↦ λ back. absurd (true≢false (sym (equal xh yh X.0 Y.0 (≤_antisymm _ _ order (lin (X.2 & Y.2 & fl_mono binary64 _ _ back) (reify atom) unfold follows in tt))) ∙ other))
+      | inr lower ↦ λ back. below k.fields_of-x.low k.fields_of-y.low X.1 Y.1 lower (lin (order & back) (reify atom) unfold follows in tt)
+    ] in
+    subst2 (λ a b. exact a < exact b) (sym k.fields_of-x.is) (sym k.fields_of-y.is) goal
+
+pub to_sizes : {x : Float} → S.Sized-float x → Sizes x
+to_sizes {x} (X, sized) =
+    let is = same_size (val x) in
+    (X, elim sized [
+      | inl zero ↦ (inl zero, lin (ap size zero ∙ plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt)
+      | inr (low, high) ↦ (inr (subst (λ s. part 200 ≤ s) is low), subst (λ s. s ≤ power 200) is high)
+    ])
+
+-- ---- The time rounded up
+
+abbrev threshold : Float
+threshold = bits 4354988047935751268
+
+threshold_is : (part 56 * (nat 1 + part 20) ≤ val threshold) × (val threshold ≤ part 55)
+threshold_is = (unfold val computes in tt, unfold val computes in tt)
+
+least_is : (part 200 ≤ val (bits 3706462493325918208)) × (val (bits 5504500338876674884) ≤ power 200)
+least_is = (unfold val computes in tt, unfold val computes in tt)
+
+-- What a real number is that is off by a 2⁻⁵⁶th, from below.
+from_near : (x : ℚ) (X : ℝ) → C.◌≤◌ (C.abs (C.◌-◌ (real x) X)) (real (part 56 * x)) → C.◌≤◌ (real (x - part 56 * x)) X
+from_near x X near =
+    let (_, up) = of_abs_le _ _ near in
+    RL.lin (RL.◌&◌ up (RL.of_≡ (rat-sub x (part 56 * x)))) (reify RL.atom) unfold RL.follows in tt
+
+pub strictly : (n y : ℚ) (X : ℝ) → n < y → C.◌≤◌ (real y) X → C.◌<◌ (real n) X
+strictly n y X below up =
+    less_by (rat 𝟘) (real (y - n)) (real n) X (rat-pos ℝ (y - n) (lin below (reify atom) unfold follows in tt))
+      (RL.lin (RL.◌&◌ up (RL.of_≡ (rat-sub y n))) (reify RL.atom) unfold RL.follows in tt)
+
+pub later : (r : Float) (T T' : ℝ) → C.◌≤◌ T T' → After r T → After r T'
+later r T T' on after n N below = less_by (real (val n)) T (real (val n)) T' (after n N below) (RL.lin on (reify RL.atom) unfold RL.follows in tt)
+
+-- Every number before the first float of a pair is below the pair by more than a 2⁻⁵⁶th.
+pub stays : (x : Pair) (h l : Float) → Open x h l → val h ≡ fl binary64 (exact x) → part 200 ≤ val h → (n : Float) → Good n → val n < val h → val n < exact x - part 56 * exact x
+stays x h l o rounded low n N below =
+    let e = exact x in
+    let nears = sizes (val h - e) in
+    let tiny : 𝟘 < part 200 = lin tt (reify atom) unfold follows in tt in
+    let positive : 𝟘 < e = λ back. tiny (lin (o.near & nears.0 & O.abs_of_nonpos ℚ_algebra e back & low & back) (reify atom) unfold follows in tt) in
+    let se = plain e (lin positive (reify atom) unfold follows in tt) in
+    elim (≤_dec 𝟘 (val n)) [
+      | inr under ↦ lin (under & positive) (reify atom) unfold follows in tt
+      | inl over ↦
+          let gap = apart n h N o.high over below in
+          let nearest : size (val h - e) ≤ size (val n - e) =
+              subst (λ y. size (y - e) ≤ size (val n - e)) (sym rounded) (fl_nearest binary64 e (val n) (Held-val n N)) in
+          let short : e - part 56 * e ≤ val n → ⊥ = λ back.
+              elim (≤_dec e (val n)) [
+                | inl past ↦
+                    let is = plain (val n - e) (lin past (reify atom) unfold follows in tt) in
+                    below (lin (nearest & is & nears.0) (reify atom) unfold follows in tt)
+                | inr it ↦
+                    let is = O.abs_of_nonpos ℚ_algebra (val n - e) (lin it (reify atom) unfold follows in tt) in
+                    positive (lin (nearest & is & nears.0 & gap & back) (reify atom) unfold follows in tt)
+              ] in
+          short
+    ]
+
+pub plain_joint-cover-returns-then-high-eq0-clause-covers {𝓁} : plain_joint-cover-returns-then-high-eq0-clause-covers-goal {𝓁}
+plain_joint-cover-returns-then-high-eq0-clause-covers k r is =
+    let o = parts k.args.x k.fields_of-x.high k.fields_of-x.low k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires in
+    let zero : val k.fields_of-x.high ≡ 𝟘 = (none k.fields_of-x.high k.if-high-eq0.is).1 in
+    let e = exact k.args.x in
+    let nears = sizes (val k.fields_of-x.high - e) in
+    let around = sizes e in
+    let small : size e ≤ u * size e = both e _ (lin (o.near & nears.1 & zero) (reify atom) unfold follows in tt) (lin (o.near & nears.0 & zero) (reify atom) unfold follows in tt) in
+    let e0 : e ≡ 𝟘 = ≤_antisymm e 𝟘 (lin (small & around.0 & around.2) (reify atom) unfold follows in tt) (lin (small & around.1 & around.2) (reify atom) unfold follows in tt) in
+    subst (Rounded-up k.args.x) (some-injective _ _ is)
+      ((tt, lin no (reify atom) unfold follows in tt),
+       λ X near n _ below. strictly (val n) (e - part 56 * e) X (lin (below & no & e0) (reify atom) unfold follows in tt) (from_near e X near))
+
+pub plain_joint-cover-by-requires {𝓁} : plain_joint-cover-by-requires-goal {𝓁}
+plain_joint-cover-by-requires k =
+    let (low, high) = and_true _ _ k.if-not-high-high.is in
+    let h = k.fields_of-x.high in
+    let o = parts k.args.x k.fields_of-x.high k.fields_of-x.low k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires in
+    let low = most (bits 3706462493325918208) h tt o.high.0 low in
+    let high = less h (bits 5504500338876674884) o.high.0 tt high in
+    let positive : 𝟘 ≤ val h = lin (low & least_is) (reify atom) unfold follows in tt in
+    let product : 𝟘 ≤ val threshold * val h = lin (threshold_is.0 ✕ positive & positive) (reify atom) unfold follows in tt in
+    (tt, o.high.0, lin (plain _ product & threshold_is.1 ✕ positive & high & least_is) (reify atom) unfold follows in tt)
+
+pub plain_joint-cover-returns-clause-covers {𝓁} : plain_joint-cover-returns-clause-covers-goal {𝓁}
+plain_joint-cover-returns-clause-covers k r is =
+    let (low, high) = and_true _ _ k.if-not-high-high.is in
+    let x = k.args.x in
+    let h = k.fields_of-x.high in
+    let l = k.fields_of-x.low in
+    let e = exact x in
+    let o = parts k.args.x k.fields_of-x.high k.fields_of-x.low k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires in
+    let low = most (bits 3706462493325918208) h tt o.high.0 low in
+    let high = less h (bits 5504500338876674884) o.high.0 tt high in
+    let above : part 200 ≤ val h = lin (low & least_is) (reify atom) unfold follows in tt in
+    let rounded : val h ≡ fl binary64 e = (subst Normal k.fields_of-x.is k.requires).2 ∙ ap (λ p. fl binary64 (exact p)) (sym k.fields_of-x.is) in
+    elim k.if-low-by.branch [
+      | inr way ↦
+          subst (Rounded-up x) (some-injective _ _ (sym way.value-is ∙ is))
+            ((o.high.0, lin above (reify atom) unfold follows in tt),
+             λ X near n N below. strictly (val n) _ X (stays x h l o rounded above n N below) (from_near e X near))
+      | inl way ↦
+          let positive : 𝟘 ≤ val h = lin above (reify atom) unfold follows in tt in
+          let bounds = threshold_is.0 ✕ positive in
+          let product : 𝟘 ≤ val threshold * val h = lin (bounds & positive) (reify atom) unfold follows in tt in
+          let (B, near) = k.by.ensures.near (inr (lin (plain _ product & bounds & above) (reify atom) unfold follows in tt)) in
+          let past = less _ l B o.low.0 way.if-low-by.is in
+          let after = next h o.high (lin above (reify atom) unfold follows in tt) (lin (high & least_is) (reify atom) unfold follows in tt) in
+          let more : val h < e - part 56 * e =
+              lin (past & near & sizes (val k.by.result - val threshold * val h) & plain _ product & bounds & above & o.is) (reify atom) unfold follows in tt in
+          let count : way.wrapping_add.result ≡ N.◌+◌ (to_bits binary64 h) 1 =
+              omega only (way.wrapping_add.ensures.value, way.to_bits.ensures.value, after.fits) in
+          let same : of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1) ≡ way.from_bits.result = ap (of_bits binary64) (sym count) ∙ sym way.from_bits.ensures.value in
+          let covers : Rounded-up x (of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1)) =
+              ((after.good.0, lin (after.above & positive) (reify atom) unfold follows in tt),
+               λ X near n N below. strictly (val n) _ X (lin (after.none n N below & more) (reify atom) unfold follows in tt) (from_near e X near)) in
+          subst (Rounded-up x) (same ∙ some-injective _ _ (sym way.value-is ∙ is)) covers
+    ]
+
+-- ---- The least time
+
+-- ---- The speed
+
+pub late_lasts : (t : Float) → S.Sized-float t → F.le (bits 0) t ≡ true → Lasts t
+late_lasts t sized above = let T = to_sizes sized in (T, lin (most (bits 0) t tt T.0 above & no) (reify atom) unfold follows in tt)
+
+pub plain_joint-speed-left-r-requires {𝓁} : plain_joint-speed-left-r-requires-goal {𝓁}
+plain_joint-speed-left-r-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, to_sizes (k.sound-2.ensures.sized k.if-not-sound.is))
+
+pub plain_joint-speed-arrives-requires {𝓁} : plain_joint-speed-arrives-requires-goal {𝓁}
+plain_joint-speed-arrives-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, to_sizes (k.sound-2.ensures.sized k.if-not-sound.is), k.left-r.ensures.left)
+
+pub plain_joint-speed-left-requires {𝓁} : plain_joint-speed-left-requires-goal {𝓁}
+plain_joint-speed-left-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, to_sizes (k.sound-3.ensures.sized k.if-sound.is))
+
+pub plain_joint-speed-arrives-then-sound-requires {𝓁} : plain_joint-speed-arrives-then-sound-requires-goal {𝓁}
+plain_joint-speed-arrives-then-sound-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, to_sizes (k.sound-3.ensures.sized k.if-sound.is), k.left.ensures.left)
+
+pub plain_joint-speed-left-else-sound-requires {𝓁} : plain_joint-speed-left-else-sound-requires-goal {𝓁}
+plain_joint-speed-left-else-sound-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, last_speed _ k.requires)
+
+pub plain_joint-speed-arrives-else-sound-requires {𝓁} : plain_joint-speed-arrives-else-sound-requires-goal {𝓁}
+plain_joint-speed-arrives-else-sound-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, last_speed _ k.requires, k.left-else-sound.ensures.left)
+
+pub plain_joint-speed-left-else-arrives-requires {𝓁} : plain_joint-speed-left-else-arrives-requires-goal {𝓁}
+plain_joint-speed-left-else-arrives-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, first_speed _ k.requires)
+
+pub plain_joint-speed-arrives-else-arrives-requires {𝓁} : plain_joint-speed-arrives-else-arrives-requires-goal {𝓁}
+plain_joint-speed-arrives-else-arrives-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1, first_speed _ k.requires, k.left-else-arrives.ensures.left)
+
+pub plain_joint-speed-slight-requires {𝓁} : plain_joint-speed-slight-requires-goal {𝓁}
+plain_joint-speed-slight-requires k = (k.requires, late_lasts k.args.time (k.sound.ensures.sized (and_true _ _ k.if-not-sound-time.is).0) (and_true _ _ k.if-not-sound-time.is).1)
+
+pub plain_joint-slight-left-r-requires {𝓁} : plain_joint-slight-left-r-requires-goal {𝓁}
+plain_joint-slight-left-r-requires k = (k.requires.0, k.requires.1, to_sizes (k.sound.ensures.sized k.if-not-sound.is))
+
+pub plain_joint-slight-arrives-requires {𝓁} : plain_joint-slight-arrives-requires-goal {𝓁}
+plain_joint-slight-arrives-requires k = (k.requires.0, k.requires.1, to_sizes (k.sound.ensures.sized k.if-not-sound.is), k.left-r.ensures.left)
+
+pub plain_joint-slight-left-requires {𝓁} : plain_joint-slight-left-requires-goal {𝓁}
+plain_joint-slight-left-requires k = (k.requires.0, k.requires.1, to_sizes (k.sound-2.ensures.sized k.if-sound.is))
+
+pub plain_joint-slight-arrives-then-sound-requires {𝓁} : plain_joint-slight-arrives-then-sound-requires-goal {𝓁}
+plain_joint-slight-arrives-then-sound-requires k = (k.requires.0, k.requires.1, to_sizes (k.sound-2.ensures.sized k.if-sound.is), k.left.ensures.left)
+
+pub three : (a b c : Bool) → N.not a || N.not (b && c) ≡ false → (a ≡ true) × (b ≡ true) × (c ≡ true)
+three a b c is = (grind only (is), grind only (is), grind only (is))
+
+pub plain_joint-lands-left-requires {𝓁} : plain_joint-lands-left-requires-goal {𝓁}
+plain_joint-lands-left-requires k =
+    let (w, t, over) = three _ _ _ k.if-sound-sound.is in
+    (k.requires, late_lasts k.args.time (k.sound-2.ensures.sized t) over, to_sizes (k.sound.ensures.sized w))
+
+pub plain_joint-lands-arrives-requires {𝓁} : plain_joint-lands-arrives-requires-goal {𝓁}
+plain_joint-lands-arrives-requires k =
+    let (w, t, over) = three _ _ _ k.if-sound-sound.is in
+    (k.requires, late_lasts k.args.time (k.sound-2.ensures.sized t) over, to_sizes (k.sound.ensures.sized w), k.left.ensures.left)
+
+pub plain_joint-strays-left-r-requires {𝓁} : plain_joint-strays-left-r-requires-goal {𝓁}
+plain_joint-strays-left-r-requires k =
+    let (w, t, over) = three _ _ _ k.if-sound-sound.is in
+    (k.requires, late_lasts k.args.turn.now.time (k.sound-2.ensures.sized t) over, to_sizes (k.sound.ensures.sized w))

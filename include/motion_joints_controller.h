@@ -32,29 +32,6 @@
 extern "C" {
 #endif
 
-/* One joint's motion: the request that it was planned for, with the last commanded state as its current state, and
- * the cycles since then. Once the cycle time has changed, `passed` is the time since then. */
-typedef struct {
-    motion_joint joint;
-    motion_move motion;
-    uint64_t count, passed_low, passed_high;
-} motion_joint_held;
-
-/* Only the functions below should write to a head and to places. The last commanded state of joint i is
- * places[i].now.joint.current. */
-typedef struct {
-    double cycle;
-    uint64_t mode, size; /* size: the number of joints in use */
-    double least;        /* the timing of the last update that planned, for every joint: min_duration, and whether in whole cycles */
-    uint64_t whole;
-} motion_joints_head;
-
-typedef struct {
-    motion_joint_held now;
-    motion_joint_held next; /* this and `answer` are room for the cycle that is being computed: they mean nothing between two calls */
-    motion_output answer;
-} motion_joint_place;
-
 typedef struct {
     uint32_t finished;        /* 1 once every motion has ended, not counting joints that are off, else 0 */
     uint32_t new_calculation; /* 1 if this call planned any joint, else 0 */
@@ -89,7 +66,7 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  * count: the others go on along the line without it. The state commanded is past a limit only before motion_move_recovery of places[i].now.motion.
  *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only
- * motion that is as fast. The limits are then raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up
+ * motion that is as fast. The limits may then be raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up
  * some of that room, and a joint that starts more than about 2.3e-13 past a limit is not raised. A joint that is passed back unchanged needs none of it.
  *
  * A joint that is MOTION_OFF counts as finished from its first cycle on, also while it goes on moving. So a loop that ends when

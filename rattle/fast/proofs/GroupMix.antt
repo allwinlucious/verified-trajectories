@@ -1,0 +1,74 @@
+-- The mix of two courses: it keeps the limits that both keep, and it ends at the mix of their ends.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupMix ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.specs.FixedTime.Contract use At, blend, lasts, Small
+from Rattle.fast.specs.Lemmas.FixedTime.Final use at_end, at_within, ending
+from Rattle.fast.specs.LeastTime.Motion use Follows
+from RattleFloats.Proofs.Real use abs_le
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- A course that ends in the state x, u, f.
+abbrev pub Ends-in : (v a : ℝ) → List (ℝ × ℝ) → (u b : ℝ) → (x' u' f T : ℝ) → Type 1
+Ends-in v a ps u b x' u' f T = Follows v a ps 𝟘 u b (λ x w g. (x ≡ x') × (w ≡ u') × (g ≡ f)) × (lasts ps ≡ T)
+
+abbrev Within4 : (v a u b : ℝ) → Type 0
+Within4 v a u b = (neg a ≤ b) × (b ≤ a) × (neg v ≤ u) × (u ≤ v)
+
+abbrev pub Mixes : (m : ℝ) (ps qs : List (ℝ × ℝ)) → (u0 b0 s x u b : ℝ) → Type 1
+Mixes m ps qs u0 b0 s x u b =
+    ((m ≡ 𝟘) × At ps 𝟘 u0 b0 s x u b) ⊎ (((m ≡ 𝟙) × At qs 𝟘 u0 b0 s x u b)
+      ⊎ ((x1 u1 b1 x2 u2 b2 : ℝ) × At ps 𝟘 u0 b0 s x1 u1 b1 × At qs 𝟘 u0 b0 s x2 u2 b2
+         × (x ≡ blend m x1 x2) × (u ≡ blend m u1 u2) × (b ≡ blend m b1 b2)))
+
+mod _ (v a u0 b0 f T m x1 u1 x2 u2 : ℝ) (ps qs : List (ℝ × ℝ)) (m0 : 𝟘 ≤ m) (m1 : m ≤ 𝟙) (ok : Within4 v a u0 b0)
+    (low : Ends-in v a ps u0 b0 x1 u1 f T) (high : Ends-in v a qs u0 b0 x2 u2 f T) where
+
+  between : (y z : ℝ) (c : ℝ) → neg c ≤ y → y ≤ c → neg c ≤ z → z ≤ c → (neg c ≤ blend m y z) × (blend m y z ≤ c)
+  between y z c y1 y2 z1 z2 =
+      let n0 : 𝟘 ≤ 𝟙 - m = lin m1 (reify atom) unfold follows in tt in
+      (lin (n0 ✕ up y1 & m0 ✕ up z1) (reify atom) unfold follows in tt, lin (n0 ✕ up y2 & m0 ✕ up z2) (reify atom) unfold follows in tt)
+    where
+      up : {p q : ℝ} → p ≤ q → 𝟘 ≤ q - p
+      up le = lin le (reify atom) unfold follows in tt
+
+  pub limits_kept : (s x u b : ℝ) → Mixes m ps qs u0 b0 s x u b → Small a b × Small v u
+  limits_kept s x u b (inl (_, at)) = let (p, q, r, t) = at_within v a ps 𝟘 u0 b0 _ s x u b ok low.0 at in (abs_le _ _ p q, abs_le _ _ r t)
+  limits_kept s x u b (inr (inl (_, at))) = let (p, q, r, t) = at_within v a qs 𝟘 u0 b0 _ s x u b ok high.0 at in (abs_le _ _ p q, abs_le _ _ r t)
+  limits_kept s x u b (inr (inr (y1, w1, c1, y2, w2, c2, at1, at2, _, eu, eb))) =
+      let (p, q, r, t) = at_within v a ps 𝟘 u0 b0 _ s y1 w1 c1 ok low.0 at1 in
+      let (p', q', r', t') = at_within v a qs 𝟘 u0 b0 _ s y2 w2 c2 ok high.0 at2 in
+      let (b1, b2) = between c1 c2 a p q p' q' in
+      let (v1, v2) = between w1 w2 v r t r' t' in
+      (subst (λ y. Small a y) (sym eb) (abs_le _ _ b1 b2), subst (λ y. Small v y) (sym eu) (abs_le _ _ v1 v2))
+
+  low_end : (x u b : ℝ) → At ps 𝟘 u0 b0 T x u b → (x ≡ x1) × (u ≡ u1) × (b ≡ f)
+  low_end x u b at =
+      let (ex, eu, eb) = at_end v a ps 𝟘 u0 b0 _ T x u b low.0 (sym low.1) at in
+      let (x', u', f') = ending v a ps 𝟘 u0 b0 _ low.0 in
+      (ex ∙ x', eu ∙ u', eb ∙ f')
+
+  high_end : (x u b : ℝ) → At qs 𝟘 u0 b0 T x u b → (x ≡ x2) × (u ≡ u2) × (b ≡ f)
+  high_end x u b at =
+      let (ex, eu, eb) = at_end v a qs 𝟘 u0 b0 _ T x u b high.0 (sym high.1) at in
+      let (x', u', f') = ending v a qs 𝟘 u0 b0 _ high.0 in
+      (ex ∙ x', eu ∙ u', eb ∙ f')
+
+  pub mixed_end : (x u b : ℝ) → Mixes m ps qs u0 b0 T x u b → (x ≡ blend m x1 x2) × (u ≡ blend m u1 u2) × (b ≡ f)
+  mixed_end x u b (inl (none, at)) =
+      let (ex, eu, eb) = low_end x u b at in
+      (to_≡ (lin (of_≡ ex & multiple (x1 - x2) (of_≡ none)) (reify atom) unfold follows in tt), to_≡ (lin (of_≡ eu & multiple (u1 - u2) (of_≡ none)) (reify atom) unfold follows in tt), eb)
+  mixed_end x u b (inr (inl (all, at))) =
+      let (ex, eu, eb) = high_end x u b at in
+      (to_≡ (lin (of_≡ ex & multiple (x1 - x2) (of_≡ all)) (reify atom) unfold follows in tt), to_≡ (lin (of_≡ eu & multiple (u1 - u2) (of_≡ all)) (reify atom) unfold follows in tt), eb)
+  mixed_end x u b (inr (inr (y1, w1, c1, y2, w2, c2, at1, at2, ex, eu, eb))) =
+      let (p, q, r) = low_end y1 w1 c1 at1 in
+      let (p', q', r') = high_end y2 w2 c2 at2 in
+      (ex ∙ ap (λ y. blend m y y2) p ∙ ap (λ y. blend m x1 y) p', eu ∙ ap (λ y. blend m y w2) q ∙ ap (λ y. blend m u1 y) q',
+       eb ∙ ap (λ y. blend m y c2) r ∙ ap (λ y. blend m f y) r' ∙ ring (reify atom) unfold alike in tt)

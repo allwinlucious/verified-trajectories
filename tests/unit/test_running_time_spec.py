@@ -31,7 +31,7 @@ def functions():
 def contract(crate, function):
     """The recorded clauses of a public function."""
     text = (ROOT / "statements" / f"{crate}.txt").read_text()
-    found = re.findall(rf"^#\[total\] pub fn {function}\b.*?(?=^#\[|^== |^pub |^const |^ghost )", text, re.M | re.S)
+    found = re.findall(rf"^(?:#\[inline\(always\)\] )?#\[total\] pub fn {function}\b.*?(?=^#\[|^== |^pub |^const |^ghost )", text, re.M | re.S)
     if len(found) != 1:
         raise AssertionError(f"{crate} {function}: {len(found)} functions")
     return found[0]
@@ -40,60 +40,51 @@ def contract(crate, function):
 def bound(crate, function, clause, form):
     """The number at the place of N in the text of a clause."""
     body = re.search(rf"ensures {clause}\s*\{{(.*?)\}}\s*(?=ensures|$)", contract(crate, function), re.S)
-    pattern = r"\s+".join(map(re.escape, form.split())).replace("N", r"(\d+)")
+    pattern = re.sub(r"\bN\b", r"(\\d+)", r"\s+".join(map(re.escape, form.split())))
     found = body and re.fullmatch(pattern, body.group(1).strip())
     if not found:
         raise AssertionError(f"{crate} {function}: {clause} is not {form}")
     return int(found.group(1))
 
 
-def controller_bounds(name):
-    """What a definition of the controller's contract says of a motion of its own and of a shared one."""
-    text = (ROOT / "statements" / "controller.txt").read_text()
-    return [int(n) for n in re.search(
-        rf"^{name} \(Own tr\) =\s+(\d+)\n{name} \(Shared m\) =\s+(\d+)$", text, re.M).groups()]
+def bounds(crate, name):
+    """What a definition of a crate's contract says of a motion of its own and of a shared one."""
+    text = (ROOT / "statements" / f"{crate}.txt").read_text()
+    said = r"(?: n)? =\s+(?:n ≤ )?(\d+)"
+    return [int(n) for n in re.search(rf"^{name} \(Own tr\){said}\n{name} \(Shared m\){said}$", text, re.M).groups()]
 
 
 def expected_work():
     """The rows of the table in spec/motion.md: its cells as they have to be written, the call with its
     conditions, the steps, the numbers tried and the words."""
-    text = (ROOT / "statements" / "controller.txt").read_text()
-    follow = contract("controller", "follow_counted")
-    if "ensures steps { result.3 ≤ specs.steps-of c.now }" not in follow or "ensures limbs { result.2 ≤ specs.longest-of c.now }" not in follow:
-        raise AssertionError("controller follow_counted has other clauses")
-    own, shared = controller_bounds("steps-as")
-    short, long = controller_bounds("longest-as")
-    back = int(re.search(r"^steps-of c =\s+cond \(eqb c\.motion\.lead\.kind 0\) \(steps-as c\.motion\.main\) "
-                         r"\(steps-as c\.motion\.main \+ (\d+)\)$", text, re.M).group(1))
-    tried = bound("controller", "follow_counted", "most", "result.1 ≤ N")
-
-    def sample(crate):
-        return [bound(crate, "sample_cycle_counted", clause, f"result.{i} ≤ N")
-                for clause, i in (("steps", 3), ("most", 1), ("limbs", 2))]
+    text = (ROOT / "statements" / "outside_joints.txt").read_text()
+    follow = contract("outside_joints", "command")
+    if "ensures steps { result.3 ≤ steps_of m.now }" not in follow or "ensures limbs { result.2 ≤ longest_as m.now.main }" not in follow:
+        raise AssertionError("outside_joints command has other clauses")
+    own, shared = bounds("outside_joints", "steps-as")
+    short, long = bounds("outside_joints", "longest-as")
+    back = int(re.search(r"^steps-of m =\s+cond \(eqb m\.lead\.kind 0\) \(steps-as m\.main\) "
+                         r"\(steps-as m\.main \+ (\d+)\)$", text, re.M).group(1))
+    tried = bound("outside_joints", "command", "most", "result.1 ≤ N")
 
     def stop(clause, form):
         return bound("motion", "stop_counted", clause, form)
 
-    searchless = stop("searchless", "Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + N")
-    any_stop = stop("steps", "tried.new ≤ tried.old + N")
-    for clause, form in (("none", "even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old"),
-                         ("counted", "Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old")):
-        if f"ensures {clause} {{ {form} }}" not in " ".join(contract("motion", "stop_counted").split()):
-            raise AssertionError(f"motion stop_counted: {clause}")
+    ordinary = stop("work", "Ordinary limits.now → work.new ≤ work.old + N")
+    ready = stop("ready", "Stoppable state.now limits.now → work.new ≤ work.old + N")
+    nearly = stop("nearly", "Nearly_stoppable state.now limits.now → work.new ≤ work.old + N")
+    unlimited = stop("open", "Boundless state.now limits.now → work.new ≤ work.old + N")
+    unjerked = stop("free", "even_as limits.now ≡ true → specs.Limit (to_bits limits.now.a_max) "
+                            "→ to_bits limits.now.j_max ≡ specs.infinity → work.new ≤ work.old + N")
     rows = [
         ("a cycle of a controller for one joint that follows a motion", own, tried, short),
         ("the same, planned with a timing", shared, tried, long),
         ("the same two for a motion with a way back", f"{back:,} more", tried, "as above"),
-        ("a sample at a cycle, one joint", *sample("motion")),
-        ("a sample at a cycle, a joint in a group in motion", *sample("shared_motion")),
-        ("a `stop` under equal limits from within them, all three finite and none of them 0",
-         searchless, 0, ""),
-        ("one under equal limits with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit",
-         searchless, 0, ""),
-        ("the same limits, from any other state without a way back", stop("work", "Ordinary limits.now → work.new ≤ work.old + N"),
-         stop("single", "Ordinary limits.now → tried.new ≤ tried.old + N"), ""),
-        ("one under equal limits with an `a_max` that is `∞` or 0, or a `j_max` of 0", "none", any_stop, ""),
-        ("a `stop` under limits per direction", "none", any_stop, ""),
+        ("a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back", ordinary, "in the steps", ""),
+        ("a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding", max(ready, nearly), "in the steps", ""),
+        ("a `stop` with a jerk limit and `a_max = ∞`", unlimited, "in the steps", ""),
+        ("a `stop` without a jerk limit, under equal limits where `a_max` is neither `∞` nor 0", unjerked, 100, ""),
+        ("any other `stop` without a way back", "none", "none", ""),
         ("a `stop` with a way back, and every call that plans", "none", "none", ""),
     ]
     return [[c if isinstance(c, str) else f"{c:,}" for c in row] for row in rows]

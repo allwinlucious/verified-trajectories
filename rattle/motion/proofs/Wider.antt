@@ -1,0 +1,352 @@
+-- The limits that the start needs (`wider`), and the sums of floats behind them.
+from RattleGenerated.Prelude use ThisTarget
+mod Wider ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, rounded, lt, nan, of_bits, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use abs_val, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use both, divided, doubled, eta, multiplied, plain, product, Rounds, sizes, times, triangle, u, added
+from Rattle.motion.crate.needs use
+    checked-wider-returns-then-to_bits-eq9218868437227405312-clause-raised-goal, checked-wider-returns-then-to_bits-eq9218868437227405312-clause-free-goal,
+    checked-wider-returns-clause-raised-goal, checked-up-returns-goal, checked-up-returns-clause-finite-goal
+from Rattle.motion.specs.Lemmas.Formed use good-finite
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Seen use A-little, Lifted, Rate-raised, Speed-raised
+from Rattle.pairs.specs use part, power, size
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use ℚ_algebra
+from native.Rat use mul-inv, stable, total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+pub is-true : {b : Bool} → b ≡ true → T b
+is-true h = subst T (sym h) tt
+
+-- The larger one of x and a size y.
+pub from-T : (b : Bool) → T b → b ≡ true
+from-T true _ = refl
+from-T false h = absurd h
+
+pub none-inf : (s : Bool) → val (inf s) ≡ 𝟘
+none-inf s = unfold val in refl
+
+pub larger : (x y r : Float) → r ≡ cond (lt x y) y x → IsFinite y → 𝟘 ≤ val y → IsFinite r
+    → (val x ≤ val r) × (val y ≤ val r) × ((r ≡ x) ⊎ (r ≡ y))
+larger x y r is Y y0 R = of (lt x y) refl
+  where
+    of : (b : Bool) → lt x y ≡ b → (val x ≤ val r) × (val y ≤ val r) × ((r ≡ x) ⊎ (r ≡ y))
+    of true h =
+        let same : r ≡ y = is ∙ ap (λ b. cond b y x) h in
+        (lin (left x h & ap val same) (reify atom) unfold follows in tt, lin (ap val same) (reify atom) unfold follows in tt, inr same)
+      where
+        left : (x : Float) → lt x y ≡ true → val x ≤ val y
+        left (fin s m e) h = lin ((lt_iff (fin s m e) y tt Y).0 (is-true h)) (reify atom) unfold follows in tt
+        left (inf s) h = lin (y0 & none-inf s) (reify atom) unfold follows in tt
+        left (nan _ _ _) h = absurd (false≢true h)
+    of false h =
+        let same : r ≡ x = is ∙ ap (λ b. cond b y x) h in
+        let X = subst IsFinite same R in
+        (lin (ap val same) (reify atom) unfold follows in tt,
+         stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff x y X Y).1 (λ back. no' (lin (back & ap val same) (reify atom) unfold follows in tt))))),
+         inl same)
+
+UP : Float
+UP = of_bits binary64 4607182418800017424
+
+up-is : val UP ≡ 281474976710657 // 281474976710656
+unfolding UP
+up-is = unfold val computes in refl
+
+up-good : Good UP
+unfolding UP F.fits
+up-good = (tt, tt)
+
+LOW : Float
+LOW = of_bits binary64 4502148214488346440
+
+HIGH : Float
+HIGH = of_bits binary64 4741671816358002688
+
+low-is : 1 // (2 ^ 30) ≤ val LOW
+unfolding LOW
+low-is = unfold val computes in tt
+
+high-is : val HIGH ≤ nat (2 ^ 30)
+unfolding HIGH
+high-is = unfold val computes in tt
+
+pub two-good : Good (of_bits binary64 4611686018427387904)
+unfolding F.fits
+two-good = (tt, tt)
+
+pub two-is : val (of_bits binary64 4611686018427387904) ≡ nat 2
+two-is = unfold val computes in refl
+
+between : (x : Float) → lt LOW x ≡ true → lt x HIGH ≡ true → IsFinite x
+unfolding LOW HIGH
+between (fin _ _ _) _ _ = tt
+between (inf true) h _ = absurd (false≢true h)
+between (inf false) _ h = absurd (false≢true h)
+between (nan _ _ _) h _ = absurd (false≢true h)
+
+pub checked-up-returns {𝓁} : checked-up-returns-goal {𝓁}
+unfolding UP LOW HIGH
+checked-up-returns k R = elim k.after-if-x-gt.branch [
+    | inl w ↦
+      let x = k.args.x in
+      let X = between x w.if-x-gt.is w.if-x-lt.is in
+      let low = (lt_iff LOW x tt X).0 (is-true w.if-x-gt.is) in
+      let high = (lt_iff x HIGH X tt).0 (is-true w.if-x-lt.is) in
+      let x0 : 1 // (2 ^ 30) ≤ val x = lin (total _ _ low & low-is) (reify atom) unfold follows in tt in
+      let most = plain (val x * val UP) (lin (multiple (val x) up-is & x0) (reify atom) unfold follows in tt) in
+      let (R', near) = multiplied x UP (X, k.ranges.x.0) up-good w.mul.result w.mul.ensures.value
+            (lin (most & multiple (val x) up-is & total _ _ high & high-is) (reify atom) unfold follows in tt) in
+      let (hi, lo, _) = sizes (val w.mul.result - val x * val UP) in
+      subst (λ r. IsFinite x × Lifted x r) (sym w.value-is)
+        (X, inr (x0, lin (near & hi & lo & most & multiple (val x) up-is & x0) (reify atom) unfold follows in tt,
+                 lin (near & hi & lo & most & multiple (val x) up-is & x0) (reify atom) unfold follows in tt))
+    | inr w ↦ subst (λ r. IsFinite k.args.x × Lifted k.args.x r) (sym w.value-is) (subst IsFinite w.value-is R, inl refl)
+  ]
+
+pub checked-up-returns-clause-finite {𝓁} : checked-up-returns-clause-finite-goal {𝓁}
+unfolding UP LOW HIGH
+checked-up-returns-clause-finite k X = elim k.after-if-x-gt.branch [
+    | inl w ↦
+      let x = k.args.x in
+      let low = (lt_iff LOW x tt X).0 (is-true w.if-x-gt.is) in
+      let high = (lt_iff x HIGH X tt).0 (is-true w.if-x-lt.is) in
+      let x0 : 1 // (2 ^ 30) ≤ val x = lin (total _ _ low & low-is) (reify atom) unfold follows in tt in
+      let most = plain (val x * val UP) (lin (multiple (val x) up-is & x0) (reify atom) unfold follows in tt) in
+      subst IsFinite (sym w.value-is) ((multiplied x UP (X, k.ranges.x.0) up-good w.mul.result w.mul.ensures.value
+            (lin (most & multiple (val x) up-is & total _ _ high & high-is) (reify atom) unfold follows in tt)).0.0)
+    | inr w ↦ subst IsFinite (sym w.value-is) X
+  ]
+
+-- ---- The speed that is left without the acceleration
+
+abbrev pub W : ℚ → ℚ
+W J = nat 2 * J
+
+left-size : (U C J m1 q r : ℚ) → part 20 ≤ J → abs (m1 - C) ≤ u * abs C + eta → abs (q - m1 / W J) ≤ u * abs (m1 / W J) + eta
+    → abs (r - (U + q)) ≤ u * abs (U + q) + eta → abs U ≤ abs r → part 32 ≤ abs r
+    → W J * abs r ≤ (nat 1 + part 48) * abs (W J * U + C)
+left-size U C J m1 q r j0 h1 h2 h3 up low =
+    let w = W J in
+    let w0 : 𝟘 ≤ w = lin j0 (reify atom) unfold follows in tt in
+    let some : ¬ (w ≡ 𝟘) = λ e. nothing (lin (e & j0) (reify atom) unfold follows in tt) in
+    let w-is = plain w w0 in
+    let by : (z : ℚ) → abs (w * z) ≡ w * abs z = λ z. product w z ∙ ap (λ y. y * abs z) w-is in
+    let on : w * (m1 / w) ≡ m1 = lin (multiple m1 (mul-inv w some)) (reify atom) unfold follows in tt in
+    let X = m1 / w in
+    let E = abs (w * U + C) in
+    let a0 : w * (q - X) ≡ w * q - m1 = lin on (reify atom) unfold follows in tt in
+    let a1 : abs (w * q - m1) ≤ u * abs m1 + w * eta =
+          lin (h2 ✕ w0 & by (q - X) & ap abs a0 & by X & ap abs on & multiple u (by X ∙ sym (by X) ∙ ap abs on)) (reify atom) unfold follows in tt in
+    let b1 : abs m1 ≤ abs (m1 - C) + abs C = same (triangle (m1 - C) C) (lin (j0) (reify atom) unfold follows in tt) in
+    let c1 : abs C ≤ E + w * abs U =
+          lin (same {y = C} (triangle (w * U + C) (neg (w * U))) (ring (reify atom) (unfold alike in tt)) & O.abs-neg ℚ_algebra (w * U) & by U) (reify atom) unfold follows in tt in
+    let d0 : abs (w * q - C) ≤ abs (w * q - m1) + abs (m1 - C) = same (triangle (w * q - m1) (m1 - C)) (lin (j0) (reify atom) unfold follows in tt) in
+    let d1 : w * abs (U + q) ≤ E + abs (w * q - C) =
+          lin (same {y = w * (U + q)} (triangle (w * U + C) (w * q - C)) (lin (j0) (reify atom) unfold follows in tt) & by (U + q)) (reify atom) unfold follows in tt in
+    let e1 : abs r ≤ abs (r - (U + q)) + abs (U + q) = same (triangle (r - (U + q)) (U + q)) (lin (j0) (reify atom) unfold follows in tt) in
+    let f1 = up ✕ w0 in
+    let w1 : part 19 ≤ w = lin j0 (reify atom) unfold follows in tt in
+    let R0 : part 51 ≤ w * abs r = lin (low ✕ w1 & low & w1) (reify atom) unfold follows in tt in
+    let tiny : w * eta ≤ part 100 * (w * abs r) = lin (low ✕ w0 & w0) (reify atom) unfold follows in tt in
+    let g1 : w * abs r ≤ (nat 1 + u) * (w * abs (U + q)) + w * eta = lin (e1 ✕ w0 & h3 ✕ w0) (reify atom) unfold follows in tt in
+    lin (a1 & b1 & c1 & d0 & d1 & f1 & R0 & tiny & g1 & h1) (reify atom) unfold follows in tt
+  where
+    nothing : part 19 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+    same : {x y b : ℚ} → abs x ≤ b → x ≡ y → abs y ≤ b
+    same {b} h e = subst (λ z. abs z ≤ b) e h
+
+-- ---- The limits
+
+pub size-of : (x a : Float) → IsFinite x → a ≡ with_sign false x → IsFinite a × (val a ≡ abs (val x))
+size-of x a X is = subst (λ y. IsFinite y × (val y ≡ abs (val x))) (sym is) (abs_val x X)
+
+flat : (m : ℚ) → 𝟘 ≤ m → A-little m m
+flat m m0 = lin m0 (reify atom) unfold follows in tt
+
+-- The speed limit without another reason than the start's own speed.
+by-speed : (V S a r j : Float) (b : ℚ) → IsFinite S → a ≡ with_sign false S → r ≡ cond (lt V a) a V → IsFinite r
+    → Speed-raised (val V) (val S) b j (val r)
+by-speed V S a r j b S' a-is r-is R =
+    let (A', a-val) = size-of S a S' a-is in
+    let (_, _, s0) = sizes (val S) in
+    let a0 : 𝟘 ≤ val a = lin (a-val & s0) (reify atom) unfold follows in tt in
+    let (hi, lo, which') = larger V a r r-is A' a0 R in
+    let r0 : 𝟘 ≤ val r = lin (a0 & lo) (reify atom) unfold follows in tt in
+    (hi, elim which' [
+      | inl e ↦ inl (subst (λ z. A-little (val r) z) (ap val e) (flat _ r0))
+      | inr e ↦ inr (inl (subst (λ z. A-little (val r) z) (ap val e ∙ a-val) (flat _ r0)))
+    ])
+
+by-rate : (A B b r : Float) → IsFinite B → b ≡ with_sign false B → r ≡ cond (lt A b) b A → IsFinite r → Rate-raised (val A) (val B) (val r)
+by-rate A B b r B' b-is r-is R =
+    let (B1, b-val) = size-of B b B' b-is in
+    let (_, _, s0) = sizes (val B) in
+    let (hi, _, which') = larger A b r r-is B1 (lin (b-val & s0) (reify atom) unfold follows in tt) R in
+    (hi, elim which' [ | inl e ↦ inl (ap val e) | inr e ↦ inr (ap val e ∙ b-val) ])
+
+pub checked-wider-returns-then-to_bits-eq9218868437227405312-clause-raised {𝓁} : checked-wider-returns-then-to_bits-eq9218868437227405312-clause-raised-goal {𝓁}
+checked-wider-returns-then-to_bits-eq9218868437227405312-clause-raised k S B V A J =
+    let ends = good-finite k.args.l.now.j_max J.0 k.ranges.l-j_max.0 in
+    absurd (omega only (ends, k.to_bits.ensures.value, k.if-to_bits-eq9218868437227405312.is))
+
+pub checked-wider-returns-then-to_bits-eq9218868437227405312-clause-free {𝓁} : checked-wider-returns-then-to_bits-eq9218868437227405312-clause-free-goal {𝓁}
+checked-wider-returns-then-to_bits-eq9218868437227405312-clause-free k S V is =
+    (by-speed _ _ _ _ _ _ S k.abs.ensures.value k.most-speed.ensures.value V.0, refl)
+
+pub lifted-by : (x y : Float) → Lifted x y → 𝟘 ≤ val y → (val x ≤ val y) × (val y ≤ (nat 1 + part 47) * val x)
+lifted-by x y (inl is) y0 = (lin (ap val is) (reify atom) unfold follows in tt, lin (ap val is & y0) (reify atom) unfold follows in tt)
+lifted-by x y (inr (_, lo, hi)) _ = (lo, lin hi (reify atom) unfold follows in tt)
+
+-- What is below something is a number, or -∞.
+under : (x y : Float) → lt x y ≡ true → (x ≡ inf true) ⊎ IsFinite x
+under (fin _ _ _) _ _ = inr tt
+under (inf true) _ _ = inl refl
+under (inf false) (fin _ _ _) h = absurd (false≢true h)
+under (inf false) (inf true) h = absurd (false≢true h)
+under (inf false) (inf false) h = absurd (false≢true h)
+under (inf false) (nan _ _ _) h = absurd (false≢true h)
+under (nan _ _ _) _ h = absurd (false≢true h)
+
+inf-under : (y : Float) → IsFinite y → lt (inf true) y ≡ true
+inf-under (fin _ _ _) _ = refl
+inf-under (inf _) y = absurd y
+inf-under (nan _ _ _) y = absurd y
+
+-- The larger one of x and a size is a number, if it is below something.
+speed-finite : (x a r y : Float) → IsFinite a → r ≡ cond (lt x a) a x → lt r y ≡ true → IsFinite r
+speed-finite x a r y A is low = elim (under r y low) [
+    | inr R ↦ R
+    | inl e ↦ of (lt x a) refl e
+  ]
+  where
+    of : (b : Bool) → lt x a ≡ b → r ≡ inf true → IsFinite r
+    of true h e = subst IsFinite (sym (is ∙ ap (λ b. cond b a x) h)) A
+    of false h e =
+        let x-is : x ≡ inf true = sym (ap (λ b. cond b a x) h) ∙ sym is ∙ e in
+        absurd (false≢true (sym h ∙ ap (λ z. lt z a) x-is ∙ inf-under a A))
+
+-- |x / w| for w from 2⁻¹⁹ on.
+pub quotient-most : (x w : ℚ) → part 19 ≤ w → abs x ≤ power 70 → abs (x / w) ≤ power 100
+quotient-most x w w1 most =
+    let w0 : 𝟘 ≤ w = lin w1 (reify atom) unfold follows in tt in
+    let some : ¬ (w ≡ 𝟘) = λ e. nothing (lin (e & w1) (reify atom) unfold follows in tt) in
+    let on : w * (x / w) ≡ x = lin (multiple x (mul-inv w some)) (reify atom) unfold follows in tt in
+    let is = sym (product w (x / w) ∙ ap (λ y. y * abs (x / w)) (plain w w0)) ∙ ap abs on in
+    lin (is & most & (sizes (x / w)).2 ✕ w1) (reify atom) unfold follows in tt
+  where
+    nothing : part 19 ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+
+mod _ (V S B J speed left a1 m1 m2 q r bs : Float) (S' : Good S) (B' : Good B) (J' : Good J)
+    (v-is : speed ≡ cond (lt V a1) a1 V) (a1-is : a1 ≡ with_sign false S) (bs-is : bs ≡ with_sign false B)
+    (m1-is : canonicalize m1 ≡ F.mul binary64 (rounded binary64 B) (rounded binary64 bs))
+    (m2-is : canonicalize m2 ≡ F.mul binary64 (rounded binary64 (of_bits binary64 4611686018427387904)) (rounded binary64 J))
+    (q-is : canonicalize q ≡ F.div binary64 (rounded binary64 m1) (rounded binary64 m2))
+    (r-is : canonicalize r ≡ F.add binary64 (rounded binary64 S) (rounded binary64 q))
+    (left-is : left ≡ with_sign false r) (bs-fits : T (F.fits binary64 bs))
+    (j-low : part 20 ≤ val J) (j-high : val J ≤ power 30) (b-most : abs (val B) ≤ power 30) (s-most : abs (val S) ≤ power 30) where
+
+  left-is-size : val left ≡ abs (val r) × (part 32 ≤ val left → abs (val S) ≤ val left
+      → nat 2 * val J * val left ≤ (nat 1 + part 48) * abs (nat 2 * val J * val S + val B * abs (val B)))
+  left-is-size =
+      let (B1, b-val) = size-of B bs B'.0 bs-is in
+      let C-is = product (val B) (val bs) in
+      let bb = times (val B) (val bs) (power 30) (power 30) b-most
+            (lin (ap abs b-val & plain (abs (val B)) (sizes (val B)).2 & b-most) (reify atom) unfold follows in tt) in
+      let (M1, m1-near) = multiplied B bs B' (B1, bs-fits) m1 m1-is (lin bb (reify atom) unfold follows in tt) in
+      let (M2, m2-val) = doubled (of_bits binary64 4611686018427387904) J m2 two-good J' two-is
+            (lin (plain (val J) (lin j-low (reify atom) unfold follows in tt) & j-high) (reify atom) unfold follows in tt) m2-is in
+      let w1 : part 19 ≤ val m2 = lin (m2-val & j-low) (reify atom) unfold follows in tt in
+      let m1-most : abs (val m1) ≤ power 70 = lin (triangle' (val m1) (val B * val bs) & m1-near & bb) (reify atom) unfold follows in tt in
+      let qm = quotient-most (val m1) (val m2) w1 m1-most in
+      let (Q, q-near) = divided m1 m2 M1 M2 q q-is (λ e. nothing (lin (e & w1) (reify atom) unfold follows in tt)) (lin qm (reify atom) unfold follows in tt) in
+      let q-most : abs (val q) ≤ power 101 = lin (triangle' (val q) (val m1 / val m2) & q-near & qm) (reify atom) unfold follows in tt in
+      let (R, r-near) = added S q S' Q r r-is (lin (triangle (val S) (val q) & s-most & q-most) (reify atom) unfold follows in tt) in
+      let (_, l-val) = size-of r left R.0 left-is in
+      (l-val, λ low up.
+        lin (left-size (val S) (val B * abs (val B)) (val J) (val m1) (val q) (val r) j-low
+               (subst (λ z. abs (val m1 - val B * z) ≤ u * abs (val B * z) + eta) b-val m1-near)
+               (subst (λ z. abs (val q - val m1 / z) ≤ u * abs (val m1 / z) + eta) m2-val q-near)
+               r-near (lin (up & l-val) (reify atom) unfold follows in tt) (lin (low & l-val) (reify atom) unfold follows in tt)
+             & multiple (nat 2 * val J) l-val) (reify atom) unfold follows in tt)
+    where
+      nothing : part 19 ≤ 𝟘 → ⊥
+      nothing h = lin h (reify atom) unfold follows in tt
+      triangle' : (x y : ℚ) → abs x ≤ abs (x - y) + abs y
+      triangle' x y = subst (λ z. abs z ≤ abs (x - y) + abs y) (ring (reify atom) (unfold alike in tt)) (triangle (x - y) y)
+
+last : (J m t x U B : ℚ) → 𝟘 ≤ J → m ≤ (nat 1 + part 47) * t → t ≡ x → nat 2 * J * x ≤ (nat 1 + part 48) * abs (nat 2 * J * U + B * abs B)
+    → A-little (nat 2 * (J * m)) (size (nat 2 * (J * U) + B * size B))
+last J m t x U B J0 hi is it =
+    let E = nat 2 * J * U + B * abs B in
+    let same : E ≡ nat 2 * (J * U) + B * size B = ring (reify atom) (unfold alike in tt) in
+    lin (hi ✕ J0 & times-by J is & it & ap abs same & (sizes E).2) (reify atom) unfold follows in tt
+  where
+    times-by : (z : ℚ) {x y : ℚ} → x ≡ y → x * z ≡ y * z
+    times-by z e = ap (λ q. q * z) e
+
+pub checked-wider-returns-clause-raised {𝓁} : checked-wider-returns-clause-raised-goal {𝓁}
+checked-wider-returns-clause-raised k S B V A J =
+    let s = k.args.start.now in
+    let l = k.args.l.now in
+    (elim k.if-left-mul.branch [
+       | inl w ↦ subst (λ r. Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val r)) (sym w.v_max-is)
+           (by-speed _ _ _ _ _ _ S k.abs.ensures.value k.most-speed.ensures.value (subst IsFinite w.v_max-is V.0))
+       | inr w ↦ subst (λ r. Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val r)) (sym w.v_max-is)
+           (let m = w.up-v_max.result in
+            let (mf, m-low, m-high) = subst Limit w.v_max-is V in
+            let m0 : 𝟘 ≤ val m = lin m-low (reify atom) unfold follows in tt in
+            let (top-fin, to) = w.up-v_max.ensures.value mf in
+            let (top-lo, top-hi) = lifted-by w.most.result m to m0 in
+            let S1 = size-of s.v k.abs.result S k.abs.ensures.value in
+            let S0 : 𝟘 ≤ val k.abs.result = lin (S1.1 & (sizes (val s.v)).2) (reify atom) unfold follows in tt in
+            elim (which (lt k.most-speed.result k.abs-left.result)) [
+              | inr no' ↦
+                let is : w.most.result ≡ k.most-speed.result =
+                      w.most.ensures.value ∙ ap (λ b. cond b k.abs-left.result k.most-speed.result) no' in
+                let R = subst IsFinite is top-fin in
+                let (hi, _, which-one) = larger l.v_max k.abs.result k.most-speed.result k.most-speed.ensures.value S1.0 S0 R in
+                (lin (hi & ap val is & top-lo) (reify atom) unfold follows in tt, elim which-one [
+                  | inl e ↦ inl (lin (top-hi & ap val is & ap val e & m0) (reify atom) unfold follows in tt)
+                  | inr e ↦ inr (inl (lin (top-hi & ap val is & ap val e & S1.1 & m0) (reify atom) unfold follows in tt))
+                ])
+              | inl yes' ↦
+                let is : w.most.result ≡ k.abs-left.result =
+                      w.most.ensures.value ∙ ap (λ b. cond b k.abs-left.result k.most-speed.result) yes' in
+                let left-fin = subst IsFinite is top-fin in
+                let R = speed-finite l.v_max k.abs.result k.most-speed.result k.abs-left.result S1.0 k.most-speed.ensures.value yes' in
+                let (hi, lo, _) = larger l.v_max k.abs.result k.most-speed.result k.most-speed.ensures.value S1.0 S0 R in
+                let below = total _ _ ((lt_iff k.most-speed.result k.abs-left.result R left-fin).0 (is-true yes')) in
+                let left-val = ap val is in
+                let B1 = size-of s.a k.abs-3.result B k.abs-3.ensures.value in
+                let (_, b-most, _) = larger l.a_max k.abs-3.result k.most-2.result k.most-2.ensures.value B1.0
+                      (lin (B1.1 & (sizes (val s.a)).2) (reify atom) unfold follows in tt) A.0 in
+                let (_, bound) = left-is-size l.v_max s.v s.a l.j_max k.most-speed.result k.abs-left.result k.abs.result k.mul.result k.mul-2.result
+                      k.div.result k.add.result k.abs-2.result (S, k.ranges.start-v.0) (B, k.ranges.start-a.0) (J.0, k.ranges.l-j_max.0)
+                      k.most-speed.ensures.value k.abs.ensures.value k.abs-2.ensures.value k.mul.ensures.value k.mul-2.ensures.value
+                      k.div.ensures.value k.add.ensures.value k.abs-left.ensures.value k.abs-2.range.0
+                      (lin J.1 (reify atom) unfold follows in tt) (lin (total _ _ J.2) (reify atom) unfold follows in tt)
+                      (lin (b-most & B1.1 & total _ _ A.2) (reify atom) unfold follows in tt)
+                      (lin (lo & S1.1 & below & left-val & top-lo & total _ _ m-high) (reify atom) unfold follows in tt) in
+                let it = bound (lin (left-val & top-hi & m-low) (reify atom) unfold follows in tt) (lin (lo & S1.1 & below) (reify atom) unfold follows in tt) in
+                let J0 : 𝟘 ≤ val l.j_max = lin J.1 (reify atom) unfold follows in tt in
+                (lin (hi & below & left-val & top-lo) (reify atom) unfold follows in tt,
+                 inr (inr (J.0, last (val l.j_max) (val m) (val w.most.result) (val k.abs-left.result) (val s.v) (val s.a) J0 top-hi left-val it)))
+            ])
+     ],
+     by-rate _ _ _ _ B k.abs-3.ensures.value k.most-2.ensures.value A.0)

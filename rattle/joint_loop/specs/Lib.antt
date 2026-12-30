@@ -1,6 +1,7 @@
 -- What the control loop for several joints promises. In plain words: chapters 6 and 7 of spec/motion.md. A joint's motion and one
 -- cycle of it are stated in controller's and motion's specs, a plan for several joints in joint_modes's.
 pub mod Cycle
+pub mod Lemmas
 pub mod Places
 pub mod Runs
 pub mod Slices
@@ -213,17 +214,21 @@ Calculates old js w (Err f) = Uncalculated old js w f
 
 -- ---- One cycle.
 
--- The motion h after one more cycle that commanded the state s.
-abbrev pub onward : Float → several-Held → input-State → several-Held
-onward δ h s = record {
+-- The motion h when the state s was commanded last, at the time on the clock c.
+abbrev pub gone : several-Held → input-State → clock-Clock → several-Held
+gone h s c = record {
     joint = record {
       mode = h.joint.mode;
       input = record {
         control = h.joint.input.control; current = s; target = h.joint.input.target; limits = h.joint.input.limits; };
     };
     motion = h.motion;
-    clock = stepped δ h.clock;
+    clock = c;
   }
+
+-- The motion h after one more cycle that commanded the state s.
+abbrev pub onward : Float → several-Held → input-State → several-Held
+onward δ h s = gone h s (stepped δ h.clock)
 
 -- The motion has not had a cycle yet.
 abbrev pub is-new : clock-Clock → Bool
@@ -424,12 +429,6 @@ Brakes-at _ _ _ = Lift ⊥
 -- A state has been commanded, and there is one entry of limits for each joint.
 abbrev pub Stoppable : Controller → List input-Limits → Type 0
 Stoppable c ls = (c.mode ≢ Idle) × (0 < c.size) × (c.size ≤ length c.held) × (length ls ≡ c.size)
-
--- No joint is outside the limits given for its stop, and they are the same in both directions. From such a start the contract of `outside` has one
--- stop. That it has one from any other, or with other limits, is not proved.
-abbrev pub Straight : Controller → List input-Limits → Type 0
-Straight c ls = (n : ℕ) (h : several-Held) (l : input-Limits) → get_elem? c.held n ≡ Some h → get_elem? ls n ≡ Some l
-    → (even l ≡ true) × (¬ (O.Out (halt h.joint.input.current l)))
 
 -- Every joint gets its own stop. It is refused only if a joint cannot stop on its own, and the first such joint is named, or if there
 -- is nothing to stop; then nothing changes.

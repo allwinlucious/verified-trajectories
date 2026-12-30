@@ -1,0 +1,125 @@
+-- The goals of `plan_even`: whichever way an answer comes, it keeps to what `Safe` says.
+from RattleGenerated.Prelude use ThisTarget
+mod SafeGoals ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, Bool, eqb, Err, false, Lift, Ok, Result, true, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.needs use plan-plan_even-returns-clause-safe-goal, plan-plan_even-returns-then-free-clause-safe-goal
+from Rattle.motion.specs.Lemmas.Calm use at-place, opened-safe, ramped-safe
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.JerkSafe use jerk-safe
+from Rattle.motion.specs.Lemmas.PlainSafe use position-safe, velocity-safe
+from Rattle.motion.specs.Lemmas.Ruled use frozen-is, usual-limits
+from Rattle.motion.specs.Lemmas.Served use kinds, limit-ends, limit-mod, none-of, not-endless, word-is
+from Rattle.motion.specs use extended, extended-at, frozen, frozen-at, infinity, Limit, served, zero?
+from Rattle.motion.specs.Answer use Found-at, Searched, Planned-even, ramping, Safe, special, without
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Rules use Jerking, Placed, unlimited
+from Rattle.motion.specs.Seen use Plainly
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
+from Rattle.motion.types use AccelerationLimit, input-Control, input-Error, input-Input, JerkLimit, Position, sample-Trajectory, SpeedLimit, Velocity
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+served-limit : (l : ℕ) → served l ≡ true → zero? l ≡ false → eqb l infinity ≡ false → Limit l
+served-limit l s z e = elim (kinds l s) [
+    | inl far ↦ absurd (false≢true (sym e ∙ ap (λ n. eqb n infinity) far))
+    | inr (inl none) ↦ absurd (false≢true (sym z ∙ ap (λ n. eqb n 0) none))
+    | inr (inr h) ↦ h
+  ]
+
+-- What no special request is.
+abbrev Usual : input-Input → Type 0
+Usual i = (frozen i ≡ false) × (zero? (to_bits i.limits.a_max) ≡ false) × (zero? (to_bits i.limits.j_max) ≡ false) × (without i ≡ true → eqb (to_bits i.limits.a_max) infinity ≡ false)
+
+not-zero : (l : ℕ) → Limit l → zero? l ≡ false
+not-zero l h = differ _ _ (limit-mod l h)
+
+usual : (i : input-Input) → Keeps-rules i → special i ≡ false → Usual i
+usual i all plain = elim (which (extended i)) [
+    | inl e ↦
+      let thawed : frozen i ≡ false = grind_qf only (plain, e) in
+      let (za, zj) = zeros i.control refl thawed in
+      (thawed, za, zj, λ w. grind_qf only (plain, e, thawed, w))
+    | inr e ↦
+      let (V, A, J) = usual-limits i.control _ _ _ e (all SpeedLimit) (all AccelerationLimit) (all JerkLimit) in
+      let za = not-zero _ A in
+      let zj = zero-jerk J in
+      (warm i.control refl V za zj, za, zj, λ _. not-endless _ (limit-ends _ A))
+  ]
+  where
+    v : ℕ
+    v = to_bits i.limits.v_max
+    a : ℕ
+    a = to_bits i.limits.a_max
+    j : ℕ
+    j = to_bits i.limits.j_max
+    zeros : (c : input-Control) → i.control ≡ c → frozen i ≡ false → (zero? a ≡ false) × (zero? j ≡ false)
+    zeros Position is h = none-of _ _ (none-of (zero? v) _ (sym (frozen-is i Position is) ∙ h)).1
+    zeros Velocity is h = none-of _ _ (sym (frozen-is i Velocity is) ∙ h)
+    zero-jerk : Jerking (eqb j infinity) (Limit j) → zero? j ≡ false
+    zero-jerk h = elim (which (eqb j infinity)) [
+        | inl far ↦ ap zero? (word-is _ _ far)
+        | inr near ↦ not-zero j (subst (λ b. Jerking b (Limit j)) near h)
+      ]
+    warm : (c : input-Control) → i.control ≡ c → Placed i.control (Limit v) → zero? a ≡ false → zero? j ≡ false → frozen i ≡ false
+    warm Position is V za zj = let zv = not-zero v (at-place i _ is V) in frozen-is i Position is ∙ grind_qf only (zv, za, zj)
+    warm Velocity is V za zj = frozen-is i Velocity is ∙ grind_qf only (za, zj)
+
+unspecial : (i : input-Input) → special i ≡ true → frozen i ≡ false → unlimited i ≡ true
+unspecial i h thawed = grind_qf only (h, thawed)
+
+pub kept : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Fit i → Keeps-rules i → Planned-even i r → Safe i r
+kept i (Err e) even fit all planned = tt
+kept i (Ok tr) even fit all planned = elim (which (special i)) [
+    | inl e ↦ opened-safe i (Ok tr) even fit (unspecial i e) (subst (λ b. cond b (Lift (Opened i (Ok tr))) Next) e planned).lower
+    | inr e ↦
+      let (thawed, za, zj, free) = usual i all e in
+      let next = subst (λ b. cond b (Lift (Opened i (Ok tr))) Next) e planned in
+      let A : unlimited i ≡ true → Limit (to_bits i.limits.a_max) = λ u. served-limit _ (all AccelerationLimit) za (free u) in
+      let J : unlimited i ≡ false → Limit (to_bits i.limits.j_max) = λ u. served-limit _ (all JerkLimit) zj u in
+      by i.control refl thawed A J (subst (λ c. cond (ramping c i) (Lift (Ramped i (Ok tr))) (Keeps-rules i × Found-at c (without i) i tr)) refl next)
+  ]
+  where
+    Next : Type 1
+    Next = cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))
+    by : (c : input-Control) → i.control ≡ c → frozen i ≡ false → (unlimited i ≡ true → Limit (to_bits i.limits.a_max)) → (unlimited i ≡ false → Limit (to_bits i.limits.j_max))
+        → cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Keeps-rules i × Found-at i.control (without i) i tr) → Safe i (Ok tr)
+    by Position is thawed A J h =
+        let (_, found) = subst (λ c. cond (ramping c i) (Lift (Ramped i (Ok tr))) (Keeps-rules i × Found-at c (without i) i tr)) is h in
+        elim (which (unlimited i)) [
+          | inl u ↦ position-safe i tr even fit all thawed is u (A u) (subst (λ b. Found-at Position b i tr) u found)
+          | inr u ↦ jerk-safe i tr even fit all thawed is u (J u) (subst (λ b. Found-at Position b i tr) u found)
+        ]
+    by Velocity is thawed A J h =
+        let h' = subst (λ c. cond (ramping c i) (Lift (Ramped i (Ok tr))) (Keeps-rules i × Found-at c (without i) i tr)) is h in
+        elim (which (unlimited i)) [
+          | inl u ↦ ramped-safe i (Ok tr) even fit is u (A u) (subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Keeps-rules i × Plainly i tr)) u h').lower
+          | inr u ↦ velocity-safe i tr even fit all thawed is u (J u) (subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Keeps-rules i × Plainly i tr)) u h').1
+        ]
+
+pub plan-plan_even-returns-then-free-clause-safe {𝓁} : plan-plan_even-returns-then-free-clause-safe-goal {𝓁}
+plan-plan_even-returns-then-free-clause-safe k =
+    let r = k.ranges in
+    let i = k.args.input.now in
+    let fit : Fit i =
+        (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+         r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0) in
+    kept i k.opened.result k.requires.unnamed-1 fit k.requires.rules planned
+  where
+    planned : Planned-even k.args.input.now k.opened.result
+    planned = grind_qf
+
+pub plan-plan_even-returns-clause-safe {𝓁} : plan-plan_even-returns-clause-safe-goal {𝓁}
+plan-plan_even-returns-clause-safe k =
+    let r = k.ranges in
+    let i = k.args.input.now in
+    let fit : Fit i =
+        (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+         r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0) in
+    kept i _ k.requires.unnamed-1 fit k.requires.rules planned
+  where
+    planned : Planned-even k.args.input.now k.match-control.value
+    planned = grind_qf

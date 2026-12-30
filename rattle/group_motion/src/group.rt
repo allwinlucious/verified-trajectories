@@ -1,20 +1,30 @@
-#![dialect(Rattle)]
+#![dialect(Rust)]
 
-// Joints in any state of motion that arrive together. Chapter 5 of spec/motion.md says in words what `together` promises.
+// Joints in any state of motion that arrive together. Chapter 5 of spec/motion.md says in words what `together` promises. The joints that have
+// to be brought from one state to another go to the planner in floating point (`quick`). Those at one rate, and those that go on as they
+// are, only say when the others may arrive.
 
-use crate::ask::{ask, write};
-use durations::step::{Joint, Motion, needed, step};
-use durations::grid::{cycle, first, least, next};
-use durations::plan::{Answer, Error as Refusal, cycles, minimum};
+use fast::pace::{Pace as Beat, after, ends, lasts};
 use motion::input::{Error, Input};
-use ramps::nat::{at_most, constant, decode, times};
+use motion::reason::check;
+use motion::replan::paced;
+use motion::sample::rounded;
+use motion::sides::sided;
+use pairs::exact::Pair;
+use ramps::nat::{D, at_most, constant, decode, difference, minus, times};
+use shared_motion::build::{HIGH, ONE, levelled};
 use shared_motion::sample::Shared;
 
-use crate::steady::{Date, dates};
-use crate::wide::{floor, kept, narrow};
+use crate::quick::{self, Asking};
+use crate::steady::{Date, coasted, coasting, dates, inert, placed, quotient};
 
-// 7000 s.
-const LAST: u64 = 4664418596095524864;
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.shared_motion.specs use Formed };
+
+// The word of 7000 s.
+const LONGEST: u64 = 4664418596095524864;
+
+const INFINITY: u64 = 9218868437227405312;
 
 /// Which common duration is wanted.
 #[derive(Copy, Clone, Drop)]
@@ -44,106 +54,6 @@ pub struct Plan {
     pub motions: Vec<Shared>,
 }
 
-#[total]
-pub fn questions(inputs: &[Input]) -> Result<Vec<Joint>, usize>
-    ensures { specs.Questions inputs.now result }
-{
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < inputs.len() {
-        match ask(&inputs[i]) {
-            None => return Err(i),
-            Some(q) => out.push(q),
-        }
-        i += 1;
-    }
-    Ok(out)
-}
-
-#[total]
-fn answered<level l>(joints: &[Joint], pace: Pace) -> Result<Answer, Refusal>
-    where l >= 1, logic l
-    ensures { specs.Answered joints.now pace result }
-{
-    match pace {
-        Pace::Fastest => minimum(joints, 0),
-        Pace::AtLeast(m) => minimum(joints, m.to_bits()),
-        Pace::Cycles((c, m)) => cycles(joints, m.to_bits(), c.to_bits()),
-    }
-}
-
-#[total]
-fn motions<level l>(inputs: &[Input], t: u64, joints: &[Joint], found: &[Motion]) -> Vec<Shared>
-    where l >= 1, logic l
-    requires { specs.Solves t inputs.now joints.now found.now × (t ≤ specs.last) }
-    ensures { specs.Writes t inputs.now joints.now found.now result }
-{
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < inputs.len() {
-        out.push(write(&inputs[i], t, joints[i], found[i]));
-        i += 1;
-    }
-    out
-}
-
-// Whether the joints that no stand-in limits up to t need the time `end` without the others: k cycles or none and t seconds, or more than 7000 s.
-#[total]
-fn forced<level l>(inputs: &[Input], joints: &[Joint], pace: Pace, t: u64, end: Option<(u64, u64)>) -> bool
-    where l >= 1, logic l
-    requires { specs.Asks inputs.now joints.now }
-    ensures yes { result ≡ true → (ws : _) × specs.Kept t inputs.now joints.now ws × ((r : _) × specs.Answered ws pace r × specs.Ending end r) }
-    ensures not { result ≡ false → specs.Spare inputs.now joints.now pace t end }
-{
-    let rest = kept(inputs, joints, t);
-    match answered(&rest, pace) {
-        Ok(r) => match end {
-            Some(e) => r.0 == e.0 && r.1 == e.1,
-            None => false,
-        },
-        Err(Refusal::InvalidInput) => false,
-        Err(Refusal::TrajectoryDuration) => end.is_none(),
-    }
-}
-
-// The answer where no joint sets the time by itself.
-#[total]
-fn gathered<level l>(inputs: &[Input], joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
-    where l >= 1, logic l
-    requires { specs.Asks inputs.now joints.now }
-    requires any { specs.All-dated inputs.now (length inputs.now) types.Any }
-    ensures { specs.Together inputs.now pace result }
-{
-    match answered(joints, pace) {
-        Err(Refusal::InvalidInput) => Err(Fault { error: Error::InvalidInput, joint: None }),
-        Err(Refusal::TrajectoryDuration) => match narrow(inputs, joints, LAST) {
-            None => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-            Some(i) => {
-                if forced(inputs, joints, pace, LAST, None) {
-                    Err(Fault { error: Error::TrajectoryDuration, joint: None })
-                } else {
-                    Err(Fault { error: Error::LimitRange, joint: Some(i) })
-                }
-            }
-        },
-        Ok(r) => {
-            if !floor(pace, r.0, r.1) {
-                if let Some(i) = narrow(inputs, joints, r.1) {
-                    if !forced(inputs, joints, pace, r.1, Some((r.0, r.1))) {
-                        return Err(Fault { error: Error::LimitRange, joint: Some(i) });
-                    }
-                }
-            }
-            let out = motions(inputs, r.1, joints, &r.2);
-            let count = match pace {
-                Pace::Cycles(_) => r.0,
-                _ => 0,
-            };
-            Ok(Plan { cycles: count, duration: r.1, motions: out })
-        }
-    }
-}
-
 /// Whether the numbers of the pace are in range.
 #[total]
 pub fn proper(pace: Pace) -> bool
@@ -152,87 +62,282 @@ pub fn proper(pace: Pace) -> bool
 {
     match pace {
         Pace::Fastest => true,
-        Pace::AtLeast(m) => least(m.to_bits()),
-        Pace::Cycles((c, m)) => least(m.to_bits()) && cycle(c.to_bits()),
+        Pace::AtLeast(m) => m.is_finite() && m >= 0.0,
+        Pace::Cycles((c, m)) => m.is_finite() && m >= 0.0 && paced(c.to_bits()),
     }
 }
 
-/// The fewest cycles with which the pace allows the time t, or None if it does not.
+// Whether the joint goes from one speed to another at one acceleration, or from one position to another at one speed: it has no limit on
+// what changes that.
 #[total]
-pub fn chosen(pace: Pace, t: u64) -> Option<u64>
-    requires { specs.Proper pace × (t ≤ specs.last) }
-    ensures { specs.Chosen pace t result }
+fn ramps(input: &Input) -> bool
+    ensures { result ≡ specs.ramps input.now }
+{
+    let (a, j) = (input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
+    j == INFINITY && (!placed(input) || a == INFINITY)
+}
+
+/// Whether the group cannot have this joint.
+#[total]
+pub fn unfit(input: &Input) -> bool
+    ensures { result ≡ false → specs.Taken input.now }
+    ensures back { result ≡ true → ¬ (specs.Taken input.now) }
+{
+    if !sided(input) && inert(input) {
+        return !coasting(input);
+    }
+    if check(input).is_some() || (ramps(input) && rate(input) == INFINITY) {
+        return true;
+    }
+    false
+}
+
+/// The first joint that the group cannot have.
+#[total]
+pub fn refused(inputs: &[Input]) -> Option<Fault>
+    ensures { result ≡ None → specs.All-taken inputs.now }
+    ensures back { (f : _) → result ≡ Some f → specs.Refused-one inputs.now f }
+{
+    let mut i = 0;
+    while i < inputs.len() {
+        if unfit(&inputs[i]) {
+            return Some(Fault { error: Error::InvalidInput, joint: Some(i) });
+        }
+        i += 1;
+    }
+    None
+}
+
+// For a joint at one rate: the word of the limit on it, and what changes at it.
+#[total]
+fn rate(input: &Input) -> u64
+    ensures { result ≡ specs.level input.now }
+{
+    if placed(input) { input.limits.v_max.to_bits() } else { input.limits.a_max.to_bits() }
+}
+
+#[total]
+fn gain(input: &Input) -> D
+    ensures { (result.0 ≡ specs.change input.now) × (result.1 ≤ 2148) }
+{
+    let (s, e) = (&input.current, &input.target);
+    let (from, to) = if placed(input) { (s.p, e.p) } else { (s.v, e.v) };
+    difference(&decode(to.to_bits()), &decode(from.to_bits()))
+}
+
+#[total]
+fn size(x: D) -> D
+    requires { x.1 ≤ 2148 }
+    ensures { (result.0 ≡ specs.mag x.0) × (result.1 ≤ 2148) }
+{
+    if at_most(&constant(0, 0), &x) { x } else { minus(x) }
+}
+
+// Whether the time t is enough for a joint at one rate.
+#[total]
+fn enough(input: &Input, t: f64) -> bool
+    ensures { result ≡ true → specs.Enough input.now (to_bits t) }
+{
+    at_most(&size(gain(input)), &times(&decode(rate(input)), &decode(t.to_bits())))
+}
+
+// The motion of a joint at one rate that takes the time t. The rate is rounded toward 0.
+#[total]
+fn even(input: &Input, t: f64) -> Shared
+    requires enough { specs.Enough input.now (to_bits t) × (to_bits t ≤ specs.last) }
+    requires slow { specs.Slow input.now }
+    ensures { specs.Evenly input.now (to_bits t) result }
+    ensures formed { specs.Worded-ends input.now → Formed result }
+{
+    let g = gain(input);
+    let down = !at_most(&constant(0, 0), &g);
+    let level = if t > 0.0 { rounded(&size(g), &decode(t.to_bits())).0.unwrap_or(0) } else { 0 };
+    let (s, e) = (&input.current, &input.target);
+    if placed(input) {
+        levelled(4, t.to_bits(), ONE, (down, level), (s.p.to_bits(), s.v.to_bits(), 0), (e.p.to_bits(), e.v.to_bits(), 0))
+    } else {
+        levelled(3, t.to_bits(), ONE, (down, level), (s.p.to_bits(), s.v.to_bits(), HIGH), (0, e.v.to_bits(), 0))
+    }
+}
+
+// The earliest time that the joints at one rate allow, or None if that is past 7000 s. `all`: the planner moves every joint, and there are none.
+#[total]
+fn floor(inputs: &[Input], waits: &[Pair], all: bool) -> Option<f64>
+    requires { length waits.now ≡ length inputs.now }
+    requires taken { specs.All-taken inputs.now }
+    requires all { all ≡ true → specs.All-planned inputs.now }
+    ensures { (x : _) → result ≡ Some x → specs.Soon inputs.now waits.now x }
+{
+    if all {
+        return Some(0.0);
+    }
+    let mut least = 0.0;
+    let mut i = 0;
+    while i < inputs.len() {
+        if !inert(&inputs[i]) && ramps(&inputs[i]) {
+            match quotient(&size(gain(&inputs[i])), &decode(rate(&inputs[i]))) {
+                Date::At(t) => {
+                    let end = ends(f64::from_bits(t), waits[i]);
+                    if end > least {
+                        least = end;
+                    }
+                }
+                _ => return None,
+            }
+        }
+        i += 1;
+    }
+    Some(least)
+}
+
+/// The first number that is not before the end of k cycles, or None if these numbers are past what a pace has.
+#[total]
+pub(crate) fn passed(k: u64, cycle: f64) -> Option<f64>
+    ensures { (r : _) → result ≡ Some r → specs.First-from (specs.ended k cycle) r }
+{
+    if k <= 9007199254740992 && cycle >= 1e-12 && cycle <= 7000.0 { Some(after(k, cycle)) } else { None }
+}
+
+/// The whole number that the float c is, up to 2^53.
+#[total]
+pub(crate) fn whole(c: f64) -> Option<u64>
+    ensures { (k : _) → result ≡ Some k → specs.Counts c k }
+{
+    let k = c as u64;
+    if k <= 9007199254740992 && k as f64 == c { Some(k) } else { None }
+}
+
+/// The cycles with which the pace allows a joint that arrives only in the step that ends at t: they end in that step, too. None if there are none.
+#[total]
+pub fn chosen(pace: Pace, t: f64) -> Option<u64>
+    requires { specs.Proper pace × (to_bits t ≤ specs.last) }
+    ensures { (k : _) → result ≡ Some k → specs.Allows pace k (to_bits t) }
+    ensures none { result ≡ None → (k : ℕ) → ¬ (specs.Allows pace k (to_bits t)) }
 {
     match pace {
         Pace::Fastest => Some(0),
-        Pace::AtLeast(m) => if at_most(&decode(m.to_bits()), &decode(t)) { Some(0) } else { None },
+        Pace::AtLeast(m) => if m <= t { Some(0) } else { None },
         Pace::Cycles((c, m)) => {
-            let (c, m) = (c.to_bits(), m.to_bits());
-            if !at_most(&decode(m), &decode(t)) { return None; }
-            let a = first(Some(c), m);
-            let b = if t == 0 { 0 } else { next(Some(c), t) };
-            let k = if a < b { b } else { a };
-            if at_most(&times(&constant(k, 0), &decode(c)), &decode(t)) { Some(k) } else { None }
+            // The last cycle that ends by t. If any cycle that is late enough ends in the step, this one does.
+            let k = ended(t, c);
+            if after(k, c) == t && at_most(&decode(m.to_bits()), &times(&constant(k, 0), &decode(c.to_bits()))) { Some(k) } else { None }
         }
     }
 }
 
-// The answer where a joint with a zero limit arrives only in the step that ends at t.
+// How many cycles are over at t, exactly.
 #[total]
-fn dated<level l>(inputs: &[Input], joints: &[Joint], pace: Pace, t: u64) -> Result<Plan, Fault>
-    where l >= 1, logic l
-    requires { specs.Asks inputs.now joints.now × specs.Proper pace }
-    requires at { specs.All-dated inputs.now (length inputs.now) (types.At t) }
-    ensures { specs.Together inputs.now pace result }
+fn ended(t: f64, cycle: f64) -> u64
+    requires { (to_bits t ≤ specs.last) × specs.Cycle (to_bits cycle) }
+    ensures { result < 2 ^ 33 }
+    ensures over { specs.Over-at result (to_bits cycle) (to_bits t) }
 {
-    let k = match chosen(pace, t) {
-        None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-        Some(k) => k,
-    };
-    match step(joints, t) {
-        Err(_) => match narrow(inputs, joints, t) {
-            None => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-            Some(i) => {
-                let rest = kept(inputs, joints, t);
-                match step(&rest, t) {
-                    Err(_) => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-                    Ok(_) => Err(Fault { error: Error::LimitRange, joint: Some(i) }),
-                }
-            }
-        },
-        Ok(found) => {
-            let ways = needed(joints, t, &found);
-            let out = motions(inputs, t, joints, &ways);
-            Ok(Plan { cycles: k, duration: t, motions: out })
+    let mut low: u64 = 0;
+    let mut high: u64 = 8589934592;
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if after(middle, cycle) <= t {
+            low = middle;
+        } else {
+            high = middle;
         }
     }
+    low
 }
 
-/// All joints start at once and arrive at once, after exactly the same duration.
+/// All joints arrive at once, after exactly the same time. Each starts after its time in `waits`.
 #[total]
-pub fn together<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
-    ensures { specs.Together inputs.now pace result }
+    requires { length waits.now ≡ length inputs.now }
+    ensures { specs.Together inputs.now waits.now pace result }
 {
-    let joints = match questions(inputs) {
-        Ok(joints) => joints,
-        Err(i) => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),
-    };
-    match dates(inputs, &joints) {
-        Date::Any => gathered(inputs, &joints, pace),
-        Date::Late => {
-            if proper(pace) {
-                Err(Fault { error: Error::TrajectoryDuration, joint: None })
-            } else {
-                Err(Fault { error: Error::InvalidInput, joint: None })
+    if let Some(fault) = refused(inputs) {
+        return Err(fault);
+    }
+    let late = Fault { error: Error::TrajectoryDuration, joint: None };
+    if !proper(pace) || inputs.len() == 0 {
+        return Err(Fault { error: Error::InvalidInput, joint: None });
+    }
+    let mut asked = Vec::with_capacity(inputs.len());
+    let mut i = 0;
+    while i < inputs.len() {
+        if inert(&inputs[i]) {
+            let wait = waits[i];
+            if !((wait.high == 0.0) & (wait.low == 0.0)) {
+                return Err(Fault { error: Error::LimitRange, joint: Some(i) });
             }
+        } else if !ramps(&inputs[i]) {
+            asked.push(Asking { input: quick::seen(&inputs[i]), place: i, wait: waits[i] });
         }
+        i += 1;
+    }
+    let all = asked.len() == inputs.len();
+    let first = match floor(inputs, waits, all) {
+        Some(t) => t,
+        None => return Err(late),
+    };
+    // Where a joint arrives at one time only, the others are asked for that.
+    let (pace, only) = match dates(inputs, all) {
+        Date::Any => (pace, None),
+        Date::Late => return Err(late),
         Date::At(t) => {
-            if proper(pace) {
-                dated(inputs, &joints, pace, t)
-            } else {
-                Err(Fault { error: Error::InvalidInput, joint: None })
+            let t = f64::from_bits(t);
+            match chosen(pace, t) {
+                Some(k) => (Pace::AtLeast(t), Some((t, k))),
+                None => return Err(late),
             }
         }
+    };
+    let beat = quick::beat(pace, first);
+    let mut answers = quick::nothing();
+    let (time, cycles, found) = if asked.len() == 0 {
+        let (t, c) = beat.from(first);
+        match whole(c) {
+            Some(k) => (t, k, None),
+            None => return Err(late),
+        }
+    } else {
+        let (time, cycles, found) = quick::plan(&asked, &beat, &mut answers)?;
+        (time, cycles, Some(found))
+    };
+    if time.to_bits() > LONGEST {
+        return Err(late);
     }
+    if let Some((t, _)) = only {
+        if time.to_bits() != t.to_bits() {
+            return Err(late);
+        }
+    }
+    let mut motions = Vec::with_capacity(inputs.len());
+    let mut n = 0;
+    let mut i = 0;
+    while i < inputs.len() {
+        let own = match lasts(time, waits[i]) {
+            Some(d) => d,
+            None => return Err(late),
+        };
+        if own.to_bits() > LONGEST {
+            return Err(late);
+        }
+        if inert(&inputs[i]) {
+            motions.push(coasted(&inputs[i], own.to_bits()));
+        } else if ramps(&inputs[i]) {
+            if !enough(&inputs[i], own) {
+                return Err(late);
+            }
+            motions.push(even(&inputs[i], own));
+        } else {
+            let done = match &found {
+                Some(found) => quick::write(&inputs[i], found, &answers, n, own, &mut motions),
+                None => false,
+            };
+            if !done {
+                return Err(late);
+            }
+            n += 1;
+        }
+        i += 1;
+    }
+    Ok(Plan { cycles: match only { Some((_, k)) => k, None => cycles }, duration: time.to_bits(), motions })
 }

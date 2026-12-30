@@ -1,0 +1,82 @@
+-- What `plan` answers where a limit differs by direction: as Seen.antt says it for equal limits, with a limit for each direction.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Err, Lift, Ok, Result, false, ◌≡◌, ◌⊎◌
+from RattleFloats.Ieee use Float, binary64, fits, inf, lt, neg
+from RattleFloats.Value use IsFinite, val
+from Rattle.fast.specs use Sided-Planned, Sided-Planned-jerk
+from Rattle.fast.specs.PlainClause use lasted
+from Rattle.fast.specs.PlainSided use other-limit
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Plan
+pub from Rattle.motion.specs.Seen use larger-of
+from Rattle.motion.specs.Seen use
+    Limited, Rate-close, Rate-free, Sees-jerk, Sees-plain, Serves-both, Shrinks, Sided-raised, Speed-close, Speed-free, Stands, Unit, Worded, Words-jerk, Words-plain
+from Rattle.motion.specs.Sides use HoldsSided
+from Rattle.motion.types use
+    input-Control, input-Error, input-Input, input-Limits, InvalidInput, Position, reason-Rule, sample-Trajectory, TrajectoryDuration, Velocity
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, nat, 𝟘, ◌*◌, ◌≤◌
+from std.Bool use cond
+
+abbrev pub Keeps-sided : input-Input → Type 0
+Keeps-sided i = (s : reason-Rule) → HoldsSided i.control i s
+
+-- The limits down.
+abbrev pub low-speed : input-Limits → Float
+low-speed l = other-limit l.v_min l.v_max
+
+abbrev pub low-rate : input-Limits → Float
+low-rate l = other-limit l.a_min l.a_max
+
+-- The limits g in units of which 1 is r, those down as numbers below 0.
+abbrev pub Shrunk-sides : (r : ℚ) → (g l : input-Limits) → Type 0
+Shrunk-sides r g l =
+    Shrinks (r * r) g.v_max l.v_max × Shrinks r g.a_max l.a_max × Shrinks (r * r) (low-speed g) (neg l.v_min) × Shrinks r (low-rate g) (neg l.a_min) × (l.j_max ≡ g.j_max)
+
+-- The planner serves the limits l, and m are those or the ones that the start needs.
+abbrev pub Held-sides : one_check-State → one_check-Limits → one_check-Limits → Type 0
+Held-sides s l m = Worded m × T (fits binary64 m.v_min) × T (fits binary64 m.a_min) × ((m ≡ l) ⊎ Sided-raised s l m) × Serves-both l
+
+-- The limits l for a motion of the time t, in units: each stands for the given one, and what a motion reaches is counted under the larger one of two.
+abbrev pub Limits-jerk-sides : input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-jerk-sides g r s e t l =
+    let j = val g.j_max in
+    let v = larger-of g.v_max (low-speed g) in
+    let a = larger-of g.a_max (low-rate g) in
+    let free = Rate-free (val s.a) (val e.a) j t v (r * r) in
+    let close = Rate-close (val s.a) (val e.a) j t v (r * r) in
+    let free-speed = Speed-free (val s.v) (val e.v) t (λ g. Limited a r g ⊎ free g) in
+    let close-speed = Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited a r g ⊎ close g) in
+    (l.j_max ≡ g.j_max)
+    × Stands g.a_max r l.a_max free close × Stands (low-rate g) r (neg l.a_min) free close
+    × Stands g.v_max (r * r) l.v_max free-speed close-speed × Stands (low-speed g) (r * r) (neg l.v_min) free-speed close-speed
+
+abbrev pub Smooth-sides : input-Input → sample-Trajectory → Type 1
+Smooth-sides i tr =
+    (u r : ℚ) × (s e : one_check-State) × (l m : one_check-Limits) × (q : one-Plan)
+    × (Unit u r × (u ≤ nat 1)) × Sees-jerk i r s e × Limits-jerk-sides i.limits r s e (val q.time) l × Held-sides s l m × Sided-Planned-jerk s e m q × Words-jerk i u r q tr
+
+-- By velocity: the acceleration has the limits of the speed, and both rates are the jerk limit.
+abbrev pub Limits-plain-sides : input-Input → (r c : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-plain-sides i r c s e t l =
+    let a = c * val i.limits.j_max in
+    let free = Speed-free (val s.v) (val e.v) t (λ g. g ≡ a) in
+    let close = Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
+    (l.j_max ≡ inf false) × (val l.a_max ≡ a) × (l.a_min ≡ neg l.a_max)
+    × Stands i.limits.a_max (r * c) l.v_max free close × Stands (low-rate i.limits) (r * c) (neg l.v_min) free close
+
+abbrev pub Plainly-sides : input-Input → sample-Trajectory → Type 1
+Plainly-sides i tr =
+    (u r c d : ℚ) × (s e : one_check-State) × (l m : one_check-Limits) × (q : plain-Plan)
+    × (Unit u r × (u ≤ nat 2)) × (Unit c d × (nat 1 ≤ c)) × Sees-plain i r c s e × Limits-plain-sides i r c s e (val q.ramps.time) l
+    × Held-sides s l m × Sided-Planned s e m q × (u * lasted q.ramps ≤ nat 7000) × Words-plain i u c q tr
+
+abbrev pub Found-sides : input-Control → input-Input → sample-Trajectory → Type 1
+Found-sides Position = Smooth-sides
+Found-sides Velocity = Plainly-sides
+
+-- The answer. An error says whether the request keeps the rules, and not that every motion takes too long.
+abbrev pub Sided : input-Input → Result sample-Trajectory input-Error → Type 1
+Sided i (Ok tr) = Keeps-sided i × Found-sides i.control i tr
+Sided i (Err InvalidInput) = Lift (¬ (Keeps-sided i))
+Sided i (Err TrajectoryDuration) = Lift (Keeps-sided i)
+Sided i (Err _) = Lift ⊥

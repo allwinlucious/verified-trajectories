@@ -1,0 +1,211 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+//! `fast` for the measurements, from any start: the way back of `outside` comes first. The library runs that way itself.
+
+pub mod c;
+pub mod judge;
+pub mod way;
+
+use std::mem::MaybeUninit;
+
+use crate::c::{Motion, Request, packed, ramps, told};
+use fast::group_all;
+use fast::group_check::Move;
+use fast::level::Row;
+use fast::one::{self, Plan};
+use fast::one_check::{Limits, State};
+use fast::plain::{self, Joint};
+use fast::plain_check::Ramps;
+use fast::plain_group;
+use fast::plain_joint::Turn;
+use fast::raise_all::widen;
+use fast::pace::SOON;
+use fast::sided;
+use fast::waiting::NONE;
+use fast::why;
+use pairs::exact::Pair;
+
+use crate::way::{Way, after, stays, way};
+
+/// One joint with a jerk limit.
+fn one(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<(Plan, Option<Way>), u32> {
+    match one::plan_raised(start, target, limits, tries) {
+        Ok(p) => return Ok((p, None)),
+        Err(why::START) => (),
+        Err(code) => return Err(code),
+    }
+    let w = way(start, target, limits)?;
+    Ok((one::plan_raised(&w.start, target, &w.limits, tries)?, Some(w)))
+}
+
+/// The same without a jerk limit.
+fn plain_one(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<(Ramps, Option<Way>), u32> {
+    match plain::plan_raised(start, target, limits, tries) {
+        Ok(p) => return Ok((p.ramps, None)),
+        Err(why::START) => (),
+        Err(code) => return Err(code),
+    }
+    let w = way(start, target, limits)?;
+    Ok((plain::plan_raised(&w.start, target, &w.limits, tries)?.ramps, Some(w)))
+}
+
+/// The joints from where their ways back end, and when that is. `refuses` says of a joint that it starts outside its limits.
+fn returned<F: Fn(&Joint) -> bool + Copy + Drop>(joints: &[Joint], ways: &mut [Way], refuses: F) -> Result<([Joint; 16], [Pair; 16]), u32> {
+    let (mut from, mut waits) = ([joints[0]; 16], [NONE; 16]);
+    for i in 0..joints.len() {
+        from[i] = joints[i];
+        ways[i] = stays(&joints[i].current, &joints[i].limits);
+        if refuses(&joints[i]) {
+            (from[i], ways[i]) = after(&joints[i])?;
+        }
+        waits[i] = ways[i].time;
+    }
+    Ok((from, waits))
+}
+
+fn jerky(joints: &[Joint], out: &mut [Move], ways: &mut [Way], tries: &mut u32) -> u32 {
+    let code = group_all::plan_paced(joints, &SOON, out, &mut 0.0, tries);
+    if code != why::START {
+        return code;
+    }
+    match returned(joints, ways, |q: &Joint| matches!(fast::one_check::accept(&q.current, &q.target, &q.limits, true), Err(why::START))) {
+        Ok((from, waits)) => group_all::plan_waiting(&from[..joints.len()], &waits[..joints.len()], &SOON, out, &mut 0.0),
+        Err(code) => code,
+    }
+}
+
+fn plain(joints: &[Joint], out: &mut [Turn], ways: &mut [Way], tries: &mut u32) -> u32 {
+    let code = plain_group::plan_paced(joints, &SOON, out, &mut 0.0, tries);
+    if code != why::START {
+        return code;
+    }
+    match returned(joints, ways, |q: &Joint| matches!(fast::plain_check::accept(&q.current, &q.target, &q.limits), Err(why::START))) {
+        Ok((from, waits)) => plain_group::plan_waiting(&from[..joints.len()], &waits[..joints.len()], &SOON, out, &mut 0.0),
+        Err(code) => code,
+    }
+}
+
+/// A way back, and the state in which the main part starts: `kind` is 0 without one.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Back {
+    pub kind: u32,
+    pub down: u32,
+    pub words: [u64; 6],
+    pub start: State,
+}
+
+fn back_of(w: &Way) -> Back {
+    let l = &w.lead;
+    Back { kind: l.kind, down: l.down, words: [l.p0, l.v0, l.a0, l.rate, l.d1, l.d2], start: w.start }
+}
+
+/// From any state, within the limits or not.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_plan(input: &Request, out: &mut MaybeUninit<Motion>, back: &mut Back, tries: &mut u32) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match one(&input.current, &input.target, &input.limits, tries) {
+        Ok((q, w)) => {
+            *back = back_of(&w.unwrap_or(stays(&input.current, &input.limits)));
+            *out = MaybeUninit::new(told(&back.start, &input.target, &q));
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_plain(input: &Request, out: &mut MaybeUninit<Ramps>, back: &mut Back, tries: &mut u32) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match plain_one(&input.current, &input.target, &input.limits, tries) {
+        Ok((q, w)) => {
+            *out = MaybeUninit::new(q);
+            *back = back_of(&w.unwrap_or(stays(&input.current, &input.limits)));
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_group(joints: &[Joint], out: &mut [Move], backs: &mut [Back], tries: &mut u32) -> u32 {
+    let n = joints.len();
+    if (n == 0) | (n > 16) | (backs.len() != n) {
+        return why::INPUT;
+    }
+    let mut ways = [stays(&joints[0].current, &joints[0].limits); 16];
+    for i in 0..n {
+        ways[i].start = joints[i].current;
+    }
+    let code = jerky(joints, out, &mut ways[..n], tries);
+    for i in 0..n {
+        backs[i] = back_of(&ways[i]);
+    }
+    code
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_plain_group(joints: &[Joint], out: &mut [Ramps], backs: &mut [Back], tries: &mut u32) -> u32 {
+    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
+    let n = joints.len();
+    if (n == 0) | (n > 16) | (out.len() != n) | (backs.len() != n) {
+        return why::INPUT;
+    }
+    let mut ways = [stays(&joints[0].current, &joints[0].limits); 16];
+    for i in 0..n {
+        ways[i] = stays(&joints[i].current, &joints[i].limits);
+    }
+    let mut from = [joints[0]; 16];
+    let code = plain(joints, &mut turns[..n], &mut ways[..n], tries);
+    if code != why::DONE {
+        return code;
+    }
+    if *tries >= 2 && !widen(joints, &mut from) {
+        return why::CHECK;
+    }
+    for i in 0..n {
+        if *tries < 2 {
+            from[i] = Joint { limits: ways[i].limits, ..joints[i] };
+        }
+        if ways[i].lead.kind != 0 {
+            from[i].current = ways[i].start;
+        } else {
+            ways[i].start = joints[i].current;
+        }
+        backs[i] = back_of(&ways[i]);
+    }
+    ramps(&from[..n], &turns, out)
+}
+
+/// One joint with a jerk limit under limits that may differ by direction, from a start within them.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_sided(input: &Request, out: &mut MaybeUninit<Motion>) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match sided::plan(&input.current, &input.target, &input.limits) {
+        Ok(q) => {
+            *out = MaybeUninit::new(told(&input.current, &input.target, &q));
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+/// Which clauses an answer under limits that may differ by direction breaks, as `fast_judge` tells.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_judge_sided(input: &Request, q: &Motion) -> u32 {
+    if !packed(input, q) {
+        return 128;
+    }
+    let w = q.words;
+    judge::one_sided(&input.current, &input.target, &input.limits, q.flip != 0, &Row { p: w[8], z: w[9], h: w[10], k: w[11], c: w[12] })
+}
+
+#[global_allocator]
+static HEAP: std::alloc::Heap = std::alloc::Heap;

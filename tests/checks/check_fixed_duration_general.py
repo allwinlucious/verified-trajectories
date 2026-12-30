@@ -1,15 +1,13 @@
-"""Cases and an exact checker for rattle/fixed_duration_general (spec/motion.md, "one joint in a given duration").
-
-    python tests/checks/check_fixed_duration_general.py cases [N] > build/fixed_general.txt
-    python tests/checks/check_fixed_duration_general.py check CASES RESULTS
+"""An exact judge of the motion of one joint with a jerk limit in a given duration (spec/motion.md, "one joint in a given duration"), in the
+form of two rows and their mix.
 
 Every number of an answer is read as the binary64 value it prints. An accepted motion is checked on fractions: its two
 rows are driven phase by phase, with the limits decided at the ends of the phases and where the speed turns, and the
 end of their mix is compared with the target. There is no tolerance but the ones that the spec states. They are shares of
-the acceleration P that the answer names, and P is checked too: the solver finds no motion within P / 2 (`Last` of the contract), so none ends within 7 / 8 of
+the acceleration P that the answer names, and P is checked too: a solver has to find no motion within P / 2, so none ends within 7 / 8 of
 the tolerance. That is tested on the exact reach, without the solver. An answer has one of two
 forms. In the form apart (row numbers from 3 on) P and the rows are those of the middle, between the ramps that remove and build up the
-end accelerations. The form whole is only right if the solver finds no middle (`Alone`), and that is checked in the same way.
+end accelerations. The form whole is only right if there is no middle, and that is checked in the same way.
 
 A refusal is checked at the end of its step, just after its beginning (which is not in it), and at every duration in it where the possible
 durations start or stop. Which durations are possible is decided exactly. How far a motion gets then is found by
@@ -21,7 +19,6 @@ which length is what the others leave of T (0 the first hold, 1 the cruise, 2 th
 apart), the switches p and -z, and J times the two holds, 0 for the one that is left out.
 """
 import math
-import random
 from fractions import Fraction as Q
 
 import rowcheck
@@ -361,121 +358,6 @@ def joint_case(rng, family):
             return v0, a0, vf, af, v, a, j
 
 
-def small_case(rng):
-    """A move of an ordinary size or less under limits near 1e9, and its duration."""
-    log = lambda lo, hi: 10.0 ** rng.uniform(lo, hi)
-    while True:
-        size, t = log(-12, 2), log(-3, 1.5)
-        part = lambda: rng.choice((0.0, 0.0, rng.uniform(-1, 1)))
-        passing = rng.choice((0.0, 0.0, 0.0, rng.uniform(-1, 1) * log(-2, 4)))
-        v0 = passing + part() * size / t
-        vf = v0 + part() * size / t * log(-8, 0)
-        a0, af = part() * size / t ** 2, part() * size / t ** 2
-        q = v0, a0, vf, af, *(rng.choice((9e8, 9.9e8, log(7, 8.99))) for _ in range(3))
-        if valid_joint((0.0, *q)):
-            return (v0 * t + part() * size, *q, t)
-
-
-def long_case(rng):
-    """A long cruise under limits near 1e9 on the acceleration and the jerk, to a target next to the furthest or well past it."""
-    log = lambda lo, hi: 10.0 ** rng.uniform(lo, hi)
-    v, t = log(-6, 3), rng.choice((7000.0, log(0, 3.8)))
-    v0, vf = (rng.choice((0.0, 0.0, rng.uniform(-1, 1))) * v for _ in range(2))
-    share = 1 + rng.choice((1, -1)) * rng.choice((0.0, log(-16, -8), log(-8, -1), 0.04, 0.2))
-    return rng.choice((1, -1)) * share * v * t, v0, 0.0, vf, 0.0, v, *(rng.choice((9e8, 9.9e8, log(4, 8.99))) for _ in range(2)), t
-
-
-def ramp_case(rng):
-    """A small move under limits near 1e9 whose end accelerations are large but last for a small part of the time."""
-    log = lambda lo, hi: 10.0 ** rng.uniform(lo, hi)
-    while True:
-        limits = tuple(rng.choice((9e8, 536870912.0, log(7, 8.95))) for _ in range(3))
-        v, a, j = limits
-        t = rng.choice((7000.0, 10.0, 1.0, log(-3, 3.8)))
-        part = lambda: rng.choice((0.0, 1.0, 1.0)) * rng.choice((1, -1)) * log(0, 6.5)
-        a0, af = part(), part()
-        size = rng.choice((0.0, log(-9, 2), log(-9, 2)))
-        speed = lambda x: rng.choice((0.0, x, x, x + rng.uniform(-1, 1) * size / t))
-        v0, vf = speed(-a0 * abs(a0) / (2 * j)), speed(af * abs(af) / (2 * j))   # often at rest between the ramps
-        q = v0, a0, vf, af, *limits
-        if not valid_joint((0.0, *q)):
-            continue
-        inner, rest = middle((0.0, *q), t)
-        if rest > 0:                                       # the target is that far from where the ramps alone would lead
-            return (float(-inner[0]) + float(inner[1] + inner[3]) / 2 * float(rest) + rng.choice((1, -1)) * size, *q, t)
-
-
-def number(edge, j):
-    p, q, x, _ = edge
-    return float((p + q * sqrt(Q(x), 200)) / j)
-
-
-def fixed_cases(n=6000, seed=1):
-    """(D, v0, a0, vf, af, V, A, J, T) with targets inside, near and outside what T reaches, and small moves under
-    limits near 1e9, and long cruises under such limits."""
-    rng = random.Random(seed)
-    nan, inf = math.nan, math.inf
-    ones = (1.0, 1.0, 1.0)
-    out = [
-        (0.0, 0.0, 0.0, 0.0, 0.0, *ones, 0.0), (0.0, 0.0, 0.0, 0.0, 0.0, *ones, -0.0), (0.0, 0.0, 0.0, 0.0, 0.0, *ones, 5e-324),
-        (0.0, 0.0, 0.0, 0.0, 0.0, *ones, 7000.0), (0.0, 0.0, 0.0, 0.0, 0.0, *ones, math.nextafter(7000.0, inf)),
-        (0.0, 0.0, 0.5, 0.0, 0.5, *ones, 0.0), (0.0, 0.0, 0.5, 0.0, 0.5, *ones, 1.0), (0.0, 0.0, 0.5, 0.0, 0.5, *ones, 2.0),
-        (0.0, 0.0, 0.5, 0.0, 0.5, *ones, 4.0), (0.0, 0.0, -0.5, 0.0, -0.5, *ones, 2.0), (0.0, 0.0, -0.5, 0.0, 0.5, *ones, 1.0),
-        (0.0, 0.0, -0.5, 0.0, 0.5, *ones, math.nextafter(1.0, 0)), (0.0, 0.0, -0.5, 0.0, 0.5, *ones, math.nextafter(1.0, 2)),
-        (1.0, 0.5, 0.5, 0.0, 0.0, *ones, 3.0), (1.0, 1.0, 0.0, 1.0, 0.0, *ones, 1.0), (1.0, 1.0, 0.1, 1.0, 0.0, *ones, 9.0),
-        (1.0, 0.9, 0.5, 0.0, 0.0, *ones, 9.0), (1.0, 0.0, 0.0, 0.9, -0.5, *ones, 9.0), (1.0, 0.0, 1.5, 0.0, 0.0, *ones, 9.0),
-        (nan, 0.0, 0.0, 0.0, 0.0, *ones, 1.0), (0.0, 0.0, nan, 0.0, 0.0, *ones, 1.0), (0.0, 0.0, 0.0, 0.0, 0.0, *ones, nan),
-        (0.0, 0.0, 0.0, 0.0, 0.0, *ones, -5e-324), (1.0, 0.0, 0.0, 0.0, 0.0, math.nextafter(L_LO, 0), 1.0, 1.0, 1.0),
-        (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, L_HI, 1.0, 1.0), (1e300, 0.0, 0.0, 0.0, 0.0, *ones, 7000.0),
-        (0.0, 0.0, 0.0, 0.0, 0.0, L_LO, L_LO, L_LO, 7000.0), (0.0, 0.0, 5e-324, 0.0, 0.0, *ones, 5e-324),
-        (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 3.0, 1 / 3), (0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 3.0, math.nextafter(1 / 3, 1)),
-        (1 / 54, 0.0, 0.0, 1 / 6, 1.0, 1.0, 1.0, 3.0, 1 / 3), (1 / 54, 0.0, 0.0, 1 / 6, 1.0, 1.0, 1.0, 3.0, math.nextafter(1 / 3, 1)),
-        # The acceleration 1 is held until just after 2**-400, for which the motion goes 2**-801.
-        (0.0, 0.0, 1.0, 2.0**-400, 1.0, 2.0, 2.0, 1.0, math.nextafter(2.0**-400, 1)),
-        (2.0**-801, 0.0, 1.0, 2.0**-400, 1.0, 2.0, 2.0, 1.0, math.nextafter(2.0**-400, 1)),
-        # A program that removes the start acceleration and stands still misses by the first number.
-        (0.85, -16.0, 131072.0, 5e-5, 0.0, *(536870912.0,) * 3, 7000.0), (0.36, -1.0, 32768.0, 2.5e-5, 0.0, *(536870912.0,) * 3, 7000.0),
-        (5e-8, -0.0625, 8192.0, 0.0, 0.0, *(536870912.0,) * 3, 10.0),
-    ]
-    big = 9e8, 9e8, 9e8
-    out += [(d, v0, a0, vf, af, *big, t) for d, v0, a0, vf, af in (
-        (1e-5, 0.0, 0.0, 0.0, 0.0), (-1e-5, 0.0, 0.0, 0.0, 0.0), (1e-12, 0.0, 0.0, 0.0, 0.0), (5e-6, 0.0, 0.0, 1e-5, 0.0),
-        (1.0, 1.0, 0.0, 1.00001, 0.0), (1.00001, 1.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 0.0, 0.0), (1e-300, 0.0, 0.0, 0.0, 0.0),
-        (5e-324, 0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 1e-9, 0.0, 1e-9)) for t in (1.0, 1e-3, 7000.0)]
-    while len(out) < n:
-        if rng.random() < 0.3:
-            out.append(small_case(rng))
-            continue
-        if rng.random() < 0.15:
-            out.append(long_case(rng))
-            continue
-        if rng.random() < 0.2:
-            out.append(ramp_case(rng))
-            continue
-        q = joint_case(rng, rng.choice(("ordinary",) * 6 + ("wide", "round", "round")))
-        v0, a0, vf, af, v, a, j = q
-        joint = (0.0, *q)
-        sides = side(joint), side(joint, True)
-        times = [number(edge, Q(j)) for s in sides for edge in edges(s)]
-        whole = v / a + a / j
-        t = rng.choice(times)
-        t = rng.choice((t, math.nextafter(t, 0), math.nextafter(t, inf), t * (1 + 10.0 ** rng.uniform(-15, 0)),
-                        t * (1 - 10.0 ** rng.uniform(-15, 0)), max(times) + whole * 10.0 ** rng.uniform(-3, 1),
-                        max(times) + whole * 10.0 ** rng.uniform(-3, 1), max(times) + whole * 10.0 ** rng.uniform(-3, 1),
-                        whole * 10.0 ** rng.uniform(-3, 1)))
-        if not 0 <= t <= T_HI:
-            continue
-        d = v * t * rng.uniform(-1, 1)
-        if all(possible(s, Q(t) * Q(j)) for s in sides) and rng.random() < 0.85:
-            far = float(furthest(sides[0], Q(t) * Q(j), 300) / Q(j) ** 2)
-            near = -float(furthest(sides[1], Q(t) * Q(j), 300) / Q(j) ** 2)
-            d = rng.choice((near, far, near + (far - near) * rng.random(), near + (far - near) * rng.random()))
-            size = float(min(Q(a), attained(joint, t))) * t * t + (abs(v0) + abs(vf)) * t
-            d += rng.choice((0.0, 0.0, 1.0, -1.0)) * size * 10.0 ** rng.uniform(-17, -10)
-        out.append((d, *q, t))
-    return out
-
-
 # --- files ----------------------------------------------------------------------------------------------
 
 def read_case(words):
@@ -486,16 +368,3 @@ def read_case(words):
 
 def read_cases(path):
     return rowcheck.read_cases(path, read_case)
-
-
-def check(case_path, result_path):
-    return rowcheck.check(read_cases(case_path), result_path, check_line, processes=True)
-
-
-def write_cases(*args):
-    for index, item in enumerate(fixed_cases(*map(int, args))):
-        print(f"g{index} fixedgeneral {' '.join(map(repr, item))}")
-
-
-if __name__ == "__main__":
-    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (check, 2, 2)})

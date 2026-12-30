@@ -4,16 +4,17 @@
 
 use attack_group_motion::quick::{stands, stretched};
 use group_motion::group::Pace;
-use joint_modes::clock::{Clock, START, later, turned};
+use joint_modes::clock::{Clock, START, ended, later, time, turned};
 use joint_modes::joints::{Joint, Mode};
 use joint_modes::motion::Motion as Main;
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::sample::Trajectory;
 use motion::cycles;
 use outside::parts::{Lead, formed, led, none, passed};
-use pairs::pair::{below, exactly};
+use pairs::pair::{above as after, below, exactly};
 use shared_motion::quick as shared;
-use outside_joints::clock::{command, ended, jerk, sample};
+use outside_joints::clock::{command, read};
+use ramps::fixed::blank;
 use outside_joints::motion::Motion;
 use outside_joints::timing::{plan_joints_each, plan_timed};
 use shared_motion::sample::Shared;
@@ -93,7 +94,9 @@ pub fn hurried(m: &Motion, clock: &Clock, cycle: f64) -> Told
 {
     if let Main::Shared(x) = &m.main {
         let mut work = 0;
-        if ended(m, clock, cycle, false, &mut work) {
+        let (mut at, mut s0, mut s1) = (blank(), blank(), blank());
+        time(&mut at, clock, cycle, &mut s0, &mut s1, &mut work);
+        if ended(&m.main, &at, &mut work) {
             let state = State { p: f64::from_bits(x.pf), v: f64::from_bits(x.vf), a: f64::from_bits(x.af) };
             return Ok((state, true, 0.0));
         }
@@ -115,18 +118,7 @@ fn told(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Cost {
 
 // The same as it is without the floats.
 fn asleep(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Cost {
-    if !regular(cycle) {
-        return NO_CYCLE;
-    }
-    let sampled = sample(m, clock, cycle, whole);
-    let state = match sampled.0 {
-        Ok(state) => state,
-        Err(error) => return (Err(error), sampled.1, sampled.2, sampled.3),
-    };
-    let mut work = sampled.3;
-    let over = ended(m, clock, cycle, whole, &mut work);
-    let turn = jerk(m, clock, cycle, whole, &mut work);
-    (Ok((state, over, turn)), sampled.1, sampled.2, work)
+    if regular(cycle) { read(m, clock, cycle, whole) } else { NO_CYCLE }
 }
 
 // What the library reports for a cycle that the floats alone decide.
@@ -194,11 +186,13 @@ fn floats(m: &Motion, t: f64) -> bool {
     match &m.main {
         Main::Own(x) => cycles::reading(x, past, t).is_some(),
         Main::Shared(x) => {
-            let turned = match shared::turn(x, past, t) {
-                Some(turned) => turned,
-                None => return false,
-            };
-            shared::moment(x, past, t).is_some() && shared::jerk_of(x, turned).is_some()
+            if !after(past, 0.0) {
+                return false;
+            }
+            match shared::moment(x, past, t) {
+                Some(found) => shared::jerk_of(x, found.turn).is_some(),
+                None => false,
+            }
         },
     }
 }

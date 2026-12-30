@@ -1,0 +1,85 @@
+-- When a group may arrive. "Not before the minimum duration" and "whole cycles" in spec/motion.md.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use ⊤, Option, None, Some, ℕ, ◌+◌, ◌-◌ as ◌∸◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Paced use Last-until
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
+from Rattle.motion.specs use Finite, value
+pub from Rattle.motion.specs.Replan use Pace as Cycle
+from Rattle.pairs.specs use Pair, exact
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+
+-- The word of 7000 s.
+abbrev pub last : ℕ
+last = 4664418596095524864
+
+abbrev pub F : ℕ → ℝ
+F t = rat {R = ℝ} (value t)
+
+-- T is past every binary64 number whose word is before t.
+abbrev pub After : ℕ → ℝ → Type 0
+After t T = (n : ℕ) → n < t → ¬ (T ≤ℝ F n)
+
+-- A minimum duration: a finite number that is not negative.
+abbrev pub Least-duration : ℕ → Type 0
+Least-duration m = Finite m × (Q0 ≼ value m)
+
+-- k cycles of the length c, exactly.
+abbrev pub lasting : ℕ → ℕ → ℚ
+lasting k c = (k // 1) ⊠ value c
+
+-- At t, k cycles of the length c are over, and no more.
+abbrev pub Over-at : (k c t : ℕ) → Type 0
+Over-at k c t = (lasting k c ≼ value t) × (value t ≺ lasting (k + 1) c)
+
+-- t is the least binary64 number that is at least x.
+abbrev pub Up : ℚ → ℕ → Type 0
+Up x t = (t ≤ last) × (x ≼ value t) × ((t ≡ 0) ⊎ (x ≼ value (t ∸ 1) → ⊥))
+
+-- The float c is the number k.
+abbrev pub Counts : Float → ℕ → Type 0
+Counts c k = (k ≤ 2 ^ 53) × IsFinite c × (val c ≡ k // 1)
+
+-- The numbers of the pace are in range.
+abbrev pub Proper : group-Pace → Type 0
+Proper Fastest = ⊤
+Proper (AtLeast m) = Least-duration (to_bits m)
+Proper (Cycles (c, m)) = Least-duration (to_bits m) × Cycle (to_bits c)
+
+abbrev pub least-of : group-Pace → ℚ
+least-of Fastest = Q0
+least-of (AtLeast m) = value (to_bits m)
+least-of (Cycles (c, m)) = value (to_bits m)
+
+-- 0 without cycles.
+abbrev pub cycle-of : group-Pace → ℚ
+cycle-of Fastest = Q0
+cycle-of (AtLeast m) = Q0
+cycle-of (Cycles (c, m)) = value (to_bits c)
+
+-- The number that is given back: the cycles, or 0 without them.
+abbrev pub counted : group-Pace → ℕ → ℕ
+counted Fastest k = 0
+counted (AtLeast m) k = 0
+counted (Cycles c) k = k
+
+-- When k cycles are over, exactly. Without cycles it is the arrival s itself.
+abbrev pub over : group-Pace → (k s : ℕ) → ℚ
+over Fastest k s = value s
+over (AtLeast m) k s = value s
+over (Cycles (c, m)) k s = lasting k (to_bits c)
+
+-- The pace allows the time t, as k cycles. Without cycles k is 0.
+abbrev pub Allows : group-Pace → ℕ → ℕ → Type 0
+Allows Fastest k t = k ≡ 0
+Allows (AtLeast m) k t = (k ≡ 0) × (value (to_bits m) ≼ value t)
+Allows (Cycles (c, m)) k t = (value (to_bits m) ≼ lasting k (to_bits c)) × Up (lasting k (to_bits c)) t
+
+-- A joint that starts after the wait w has the duration d until the common time t: the last binary64 number that is no more than what is left.
+abbrev pub Left : Pair → (t d : ℕ) → Type 0
+Left w t d = (d ≡ to_bits (from_bits d)) × Last-until (value t ⊟ exact w) (from_bits d)

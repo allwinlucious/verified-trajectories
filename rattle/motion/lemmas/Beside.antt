@@ -1,0 +1,208 @@
+-- Phases in words beside those that the planner proved: a word is a number in units brought back to seconds, and the length that only the duration tells is off by
+-- what that is off by. The states along them are off by little too, so what `Follows` says of the speed and the acceleration holds of the words, with that little.
+--
+-- The planner's units are U seconds, in which its jerk limit is the number J of seconds. A phase has the rate k of ±1 or 0, the length t for the planner and l for the
+-- words, in σ = J times seconds. A state is the acceleration a and w, J times the speed.
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.LeastTime.Motion use distance, speed
+from Rattle.fast.specs.Directed use Follows, Held
+from Rattle.motion.specs.Lemmas.Facts use which
+from RattleFloats.Proofs.Real use rat-sub, rat_mono, rat_reflects
+from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, ◌&◌ as ◌&r◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use List, ⊤, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use mul-inv_of_pos, total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.FieldLaws use rat-add, rat-mul
+from reals.Rational.Rat use inv, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_dec
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub Entry : Type 0
+Entry = ℚ × ℚ × ℚ
+
+abbrev pub planned : ℚ → List Entry → List (ℝ × ℝ)
+planned J [] = []
+planned J ((k, t, l) ∷ ps) = (real (k * J), real t) ∷ planned J ps
+
+abbrev pub Two : Type 0
+Two = ℚ × ℚ
+
+abbrev pub step : ℚ → ℚ → Two → Two
+step k l y = (y.0 + k * l, y.1 + y.0 * l + (1 // 2) * (k * (l * l)))
+
+-- |x| ≤ b
+abbrev pub In : ℚ → ℚ → Type 0
+In b x = (𝟘 - b ≤ x) × (x ≤ b)
+
+-- P holds at every instant of the words.
+abbrev pub Along : (Two → Type 0) → List Entry → Two → Type 0
+Along P [] y = ⊤
+Along P ((k, t, l) ∷ ps) y = ((s : ℚ) → 𝟘 ≤ s → s ≤ l → P (step k s y)) × Along P ps (step k l y)
+
+-- The words start with an acceleration that is off by α and a speed that is off by β. A length off by d, with an acceleration of at most z at its end, costs e of the speed.
+-- In the end they are off by at most E and F.
+abbrev pub Close : (J U E F α β : ℚ) → List Entry → Two → Type 0
+Close J U E F α β [] y = (α ≤ E) × (β ≤ F)
+Close J U E F α β ((k, t, l) ∷ ps) y =
+    (𝟘 ≤ l)
+    × ((K d z e : ℚ) × In K k × (𝟘 ≤ K) × (𝟘 ≤ d) × In d (l - J * U * t) × In z (y.0 + k * l) × (d * (z + α + K * d) ≤ e) × (𝟘 ≤ e)
+       × Close J U E F (α + K * d) (β + α * l + e) ps (step k l y))
+
+grows : (J U E F α β : ℚ) (ps : List Entry) (y : Two) → 𝟘 ≤ α → Close J U E F α β ps y → (α ≤ E) × (β ≤ F)
+grows J U E F α β [] y α0 h = h
+grows J U E F α β ((k, t, l) ∷ ps) y α0 (l0, (K, d, z, e, _, K0, d0, _, _, _, e0, rest)) =
+    let more = grows J U E F (α + K * d) (β + α * l + e) ps (step k l y) (lin (α0 & K0 ✕ d0) (reify atom) unfold follows in tt) rest in
+    (lin (more.0 & K0 ✕ d0) (reify atom) unfold follows in tt, lin (more.1 & α0 ✕ l0 & e0) (reify atom) unfold follows in tt)
+
+-- |k x| ≤ K D for 0 ≤ x ≤ D.
+part-of : (K k x D : ℚ) → In K k → 𝟘 ≤ K → 𝟘 ≤ x → x ≤ D → In (K * D) (k * x)
+part-of K k x D (lo, hi) K0 x0 more = (lin (lo ✕ x0 & K0 ✕ more) (reify atom) unfold follows in tt, lin (hi ✕ x0 & K0 ✕ more) (reify atom) unfold follows in tt)
+
+product : (x X y Y : ℚ) → In X x → 𝟘 ≤ X → 𝟘 ≤ y → y ≤ Y → In (X * Y) (y * x)
+product x X y Y h X0 y0 more = let p = part-of X x y Y h X0 y0 more in (lin p.0 (reify atom) unfold follows in tt, lin p.1 (reify atom) unfold follows in tt)
+
+-- What `Held` says, of rational numbers.
+abbrev pub Held-at : (L H N P u b k t : ℚ) → Type 0
+Held-at L H N P u b k t =
+    (𝟘 ≤ t) × ((s : ℚ) → 𝟘 ≤ s → s ≤ t → ((N ≤ b + k * s) × (b + k * s ≤ P)) × ((L ≤ u + b * s + (1 // 2) * k * s * s) × (u + b * s + (1 // 2) * k * s * s ≤ H)))
+
+radd : {x y : ℝ} {a b : ℚ} → x ≡ real a → y ≡ real b → R.◌+◌ x y ≡ real (a + b)
+radd {x} {y} {a} {b} h k = (λ n. R.◌+◌ (h n) (k n)) ∙ sym (rat-add a b)
+
+rmul : {x y : ℝ} {a b : ℚ} → x ≡ real a → y ≡ real b → R.◌*◌ x y ≡ real (a * b)
+rmul {x} {y} {a} {b} h k = (λ n. R.◌*◌ (h n) (k n)) ∙ sym (rat-mul a b)
+
+abbrev same : (a : ℚ) → ◌≡◌ {A = ℝ} (real a) (real a)
+same a = refl
+
+pub rate-is : (b k s : ℚ) → R.◌+◌ (real b) (R.◌*◌ (real k) (real s)) ≡ real (b + k * s)
+rate-is b k s = radd (same b) (rmul (same k) (same s))
+
+pub speed-is : (u b k s : ℚ) → speed (real u) (real b) (real k) (real s) ≡ real (u + b * s + (1 // 2) * k * s * s)
+speed-is u b k s = radd (radd (same u) (rmul (same b) (same s))) (rmul (rmul (rmul (same (1 // 2)) (same k)) (same s)) (same s))
+
+below-real : (x : ℝ) (q l h : ℚ) → x ≡ real q → R.◌≤◌ (real l) x → R.◌≤◌ x (real h) → (l ≤ q) × (q ≤ h)
+below-real x q l h is lo hi = (rat_reflects l q (subst (λ y. R.◌≤◌ (real l) y) is lo), rat_reflects q h (subst (λ y. R.◌≤◌ y (real h)) is hi))
+
+pub held-at : (L H N P u b k t : ℚ) → Held (real L) (real H) (real N) (real P) (real u) (real b) (real k) (real t) → Held-at L H N P u b k t
+held-at L H N P u b k t (t0, on) =
+    (rat_reflects 𝟘 t t0, λ s s0 st.
+       let h = on (real s) (rat_mono 𝟘 s s0) (rat_mono s t st) in
+       (below-real _ _ N P (rate-is b k s) h.0 h.1, below-real _ _ L H (speed-is u b k s) h.2 h.3))
+
+-- The planner's acceleration is in [N, P] and its speed in [L, H].
+abbrev pub Limits : (J U N P L H E F : ℚ) → Two → Type 0
+Limits J U N P L H E F y = ((U * N - E ≤ y.0) × (y.0 ≤ U * P + E)) × ((J * U * U * L - F ≤ y.1) × (y.1 ≤ J * U * U * H + F))
+
+-- The state after the planner's phase, as the words have it.
+abbrev Off : (J U α β u b : ℚ) → Two → Type 0
+Off J U α β u b y = In α (y.0 - U * b) × In β (y.1 - J * U * U * u)
+
+-- As long as the planner's phase lasts too, s = J U r seconds in.
+during : (J U α β u b k r l : ℚ) (y : Two) → 𝟘 ≤ J → 𝟘 ≤ U → 𝟘 ≤ α → 𝟘 ≤ r → J * U * r ≤ l → Off J U α β u b y
+    → In α (y.0 + k * (J * U * r) - U * (b + k * J * r)) × In (β + α * l) ((step k (J * U * r) y).1 - J * U * U * (u + b * r + (1 // 2) * (k * J) * r * r))
+during J U α β u b k r l y J0 U0 α0 r0 inside (off, slow) =
+    let s0 : 𝟘 ≤ J * U * r = lin ((J0 ✕ U0) ✕ r0) (reify atom) unfold follows in tt in
+    let p = part-of α (y.0 - U * b) (J * U * r) l off α0 s0 inside in
+    ((lin off.0 (reify atom) unfold follows in tt, lin off.1 (reify atom) unfold follows in tt),
+     (lin (slow.0 & p.0) (reify atom) unfold follows in tt, lin (slow.1 & p.1) (reify atom) unfold follows in tt))
+
+-- Beyond its end: s is past r = J U t by at most d.
+beyond : (J U α β u b k t l s K d z e : ℚ) (y : Two) → 𝟘 ≤ J → 𝟘 ≤ U → 𝟘 ≤ α → 𝟘 ≤ t → J * U * t ≤ s → s ≤ l → l - J * U * t ≤ d → 𝟘 ≤ K → In K k → In z (y.0 + k * l)
+    → 𝟘 ≤ d → d * (z + α + K * d) ≤ e → Off J U α β u b y
+    → In (α + K * d) (y.0 + k * s - U * (b + k * J * t)) × In (β + α * l + e) ((step k s y).1 - J * U * U * (u + b * t + (1 // 2) * (k * J) * t * t))
+beyond J U α β u b k t l s K d z e y J0 U0 α0 t0 past inside gap K0 kK zz d0 cost off =
+    let r = J * U * t in
+    let D = during J U α β u b k t l y J0 U0 α0 t0 (lin (past & inside) (reify atom) unfold follows in tt) off in
+    let x = s - r in
+    let x0 : 𝟘 ≤ x = lin past (reify atom) unfold follows in tt in
+    let xd : x ≤ d = lin (inside & gap) (reify atom) unfold follows in tt in
+    let turn = part-of K k x d kK K0 x0 xd in
+    let mid0 : 𝟘 ≤ l - (1 // 2) * (s + r) = lin (inside & past) (reify atom) unfold follows in tt in
+    let mid1 : l - (1 // 2) * (s + r) ≤ d = lin (gap & past) (reify atom) unfold follows in tt in
+    let back = part-of K k (l - (1 // 2) * (s + r)) d kK K0 mid0 mid1 in
+    let z0 : 𝟘 ≤ z = lin (zz.0 & zz.1) (reify atom) unfold follows in tt in
+    let Kd : 𝟘 ≤ K * d = lin (K0 ✕ d0) (reify atom) unfold follows in tt in
+    let level : In (z + K * d) (y.0 + k * ((1 // 2) * (s + r))) = (lin (zz.0 & back.1) (reify atom) unfold follows in tt, lin (zz.1 & back.0) (reify atom) unfold follows in tt) in
+    let ran = product _ (z + K * d) x d level (lin (z0 & Kd) (reify atom) unfold follows in tt) x0 xd in
+    let spent = α0 ✕ d0 in
+    ((lin (D.0.0 & turn.0) (reify atom) unfold follows in tt, lin (D.0.1 & turn.1) (reify atom) unfold follows in tt),
+     (lin (D.1.0 & ran.0 & cost & spent) (reify atom) unfold follows in tt, lin (D.1.1 & ran.1 & cost & spent) (reify atom) unfold follows in tt))
+
+-- The words stop first, at most d before it.
+short-of : (J U α β u b k t l K d z e : ℚ) (y : Two) → 𝟘 ≤ α → l ≤ J * U * t → J * U * t - l ≤ d → 𝟘 ≤ l → 𝟘 ≤ K → In K k → In z (y.0 + k * l)
+    → 𝟘 ≤ d → d * (z + α + K * d) ≤ e → Off J U α β u b y
+    → In (α + K * d) (y.0 + k * l - U * (b + k * J * t)) × In (β + α * l + e) ((step k l y).1 - J * U * U * (u + b * t + (1 // 2) * (k * J) * t * t))
+short-of J U α β u b k t l K d z e y α0 less gap l0 K0 kK zz d0 cost (off, slow) =
+    let r = J * U * t in
+    let x = r - l in
+    let x0 : 𝟘 ≤ x = lin less (reify atom) unfold follows in tt in
+    let turn = part-of K k x d kK K0 x0 gap in
+    let half = part-of K k ((1 // 2) * x) d kK K0 (lin x0 (reify atom) unfold follows in tt) (lin (gap & x0) (reify atom) unfold follows in tt) in
+    let z0 : 𝟘 ≤ z = lin (zz.0 & zz.1) (reify atom) unfold follows in tt in
+    let Kd : 𝟘 ≤ K * d = lin (K0 ✕ d0) (reify atom) unfold follows in tt in
+    let level : In (z + α + K * d) (U * b + k * ((1 // 2) * (l + r))) =
+          (lin (zz.0 & off.1 & half.0) (reify atom) unfold follows in tt, lin (zz.1 & off.0 & half.1) (reify atom) unfold follows in tt) in
+    let ran = product _ (z + α + K * d) x d level (lin (z0 & α0 & Kd) (reify atom) unfold follows in tt) x0 gap in
+    let p = part-of α (y.0 - U * b) l l off α0 l0 (lin tt (reify atom) unfold follows in tt) in
+    ((lin (off.0 & turn.1) (reify atom) unfold follows in tt, lin (off.1 & turn.0) (reify atom) unfold follows in tt),
+     (lin (slow.0 & p.0 & ran.1 & cost) (reify atom) unfold follows in tt, lin (slow.1 & p.1 & ran.0 & cost) (reify atom) unfold follows in tt))
+
+-- A number next to one that is within a limit.
+limited : (c l h x y m G : ℚ) → 𝟘 ≤ c → (l ≤ x) × (x ≤ h) → In m (y - c * x) → m ≤ G → (c * l - G ≤ y) × (y ≤ c * h + G)
+limited c l h x y m G c0 (lo, hi) (lo', hi') more =
+    (lin (c0 ✕ lo & lo' & more) (reify atom) unfold follows in tt, lin (c0 ✕ hi & hi' & more) (reify atom) unfold follows in tt)
+
+pub beside : (J U N P L H E F : ℚ) → 𝟘 < J → 𝟘 < U → (ps : List Entry) (α β : ℚ) → 𝟘 ≤ α → (x : ℝ) (u b : ℚ) (y : Two) (End : ℝ → ℝ → ℝ → Type 1)
+    → Off J U α β u b y → Close J U E F α β ps y → Follows (real L) (real H) (real N) (real P) (planned J ps) x (real u) (real b) End → Along (Limits J U N P L H E F) ps y
+beside J U N P L H E F jp up [] α β α0 x u b y End off close f = tt
+beside J U N P L H E F jp up ((k, t, l) ∷ ps) α β α0 x u b y End off (l0, (K, d, z, e, kK, K0, d0, gap, zz, cost, e0, rest)) (h, f) =
+    let J0 : 𝟘 ≤ J = total _ _ jp in
+    let U0 : 𝟘 ≤ U = total _ _ up in
+    let JU0 : 𝟘 ≤ J * U = lin (J0 ✕ U0) (reify atom) unfold follows in tt in
+    let JUU0 : 𝟘 ≤ J * U * U = lin (JU0 ✕ U0) (reify atom) unfold follows in tt in
+    let (t0, on) = held-at L H N P u b (k * J) t h in
+    let Kd : 𝟘 ≤ K * d = lin (K0 ✕ d0) (reify atom) unfold follows in tt in
+    let α1 : 𝟘 ≤ α + K * d = lin (α0 & Kd) (reify atom) unfold follows in tt in
+    let (αE, βF) = grows J U E F (α + K * d) (β + α * l + e) ps (step k l y) α1 rest in
+    let at : (s : ℚ) → 𝟘 ≤ s → s ≤ l → Limits J U N P L H E F (step k s y) = λ s s0 sl. elim (≤_dec s (J * U * t)) [
+          | inl inside ↦
+            let I = inv (J * U) in
+            let JUp : 𝟘 < J * U = positive J U jp up in
+            let one : J * U * I ≡ 1 // 1 = mul-inv_of_pos (J * U) JUp in
+            let I0 : 𝟘 ≤ I = inverse-up (J * U) I JUp one in
+            let r = s * I in
+            let is : J * U * r ≡ s = lin (multiple s one) (reify atom) unfold follows in tt in
+            let r0 : 𝟘 ≤ r = lin (s0 ✕ I0) (reify atom) unfold follows in tt in
+            let rt : r ≤ t = lin ((inside ✕ I0) & multiple t one) (reify atom) unfold follows in tt in
+            let D = during J U α β u b k r l y J0 U0 α0 r0 (lin (is & sl) (reify atom) unfold follows in tt) off in
+            let K = on r r0 rt in
+            subst (λ s. Limits J U N P L H E F (step k s y)) is
+              (limited U N P _ _ α E U0 K.0 D.0 (lin (αE & Kd) (reify atom) unfold follows in tt),
+               limited (J * U * U) L H _ _ (β + α * l) F JUU0 K.1 D.1 (lin (βF & e0) (reify atom) unfold follows in tt))
+          | inr no' ↦
+            let D = beyond J U α β u b k t l s K d z e y J0 U0 α0 t0 (total _ _ no') sl gap.1 K0 kK zz d0 cost off in
+            let K = on t t0 (lin tt (reify atom) unfold follows in tt) in
+            (limited U N P _ _ _ E U0 K.0 D.0 αE, limited (J * U * U) L H _ _ _ F JUU0 K.1 D.1 βF)
+        ] in
+    let next : Off J U (α + K * d) (β + α * l + e) (u + b * t + (1 // 2) * (k * J) * t * t) (b + k * J * t) (step k l y) = elim (≤_dec (J * U * t) l) [
+          | inl past ↦ beyond J U α β u b k t l l K d z e y J0 U0 α0 t0 past (lin tt (reify atom) unfold follows in tt) gap.1 K0 kK zz d0 cost off
+          | inr no' ↦ short-of J U α β u b k t l K d z e y α0 (total _ _ no') (lin gap.0 (reify atom) unfold follows in tt) l0 K0 kK zz d0 cost off
+        ] in
+    let x' = R.◌+◌ x (distance (real u) (real b) (real (k * J)) (real t)) in
+    let b' = b + k * J * t in
+    (at, beside J U N P L H E F jp up ps _ _ α1 x' _ b' (step k l y) End next rest
+       (subst (λ v. Follows (real L) (real H) (real N) (real P) (planned J ps) x' v (real b') End) (speed-is u b (k * J) t)
+         (subst (λ v. Follows (real L) (real H) (real N) (real P) (planned J ps) x' (speed (real u) (real b) (real (k * J)) (real t)) v End) (rate-is b (k * J) t) f)))
+  where
+    positive : (J U : ℚ) → 𝟘 < J → 𝟘 < U → 𝟘 < J * U
+    positive J U a b = native.Rat.mul-pos J U a b
+    inverse-up : (y I : ℚ) → 𝟘 < y → y * I ≡ 1 // 1 → 𝟘 ≤ I
+    inverse-up y I yp one = total I 𝟘 (λ down. no-one (lin (one & total _ _ yp ✕ down) (reify atom) unfold follows in tt))
+      where
+        no-one : 1 // 1 ≤ 𝟘 → ⊥
+        no-one h = lin h (reify atom) unfold follows in tt
