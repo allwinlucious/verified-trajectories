@@ -6,7 +6,7 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, [], cond, eqb, false, length, ltb, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≤◌ as ◌≦◌, ◌+◌, ◌-◌ as ◌-ₙ◌, ◌++◌
 from Rattle.group_motion.types use group-Pace
 from Rattle.joint_modes.specs use All-keep, Keeps, Keeps-as, Keeps-motion, Kept, Planned
-from Rattle.joint_modes.specs.Lemmas.Lengths use All-last, Lasts, planned-lasts
+from Rattle.joint_modes.specs.Lemmas.Origin use Origin, at-once-early, origin-at
 from Rattle.joint_modes.types use
     IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Joint, joints-Mode, joints-Plan, motion-Motion
 from Rattle.motion.specs use Brief
@@ -153,11 +153,11 @@ abbrev Answerable : motion-Motion → Type 0
 Answerable (Own tr) = (Motion tr × Brief tr) ⊎ ((i : input-Input) × Always i tr)
 Answerable (Shared m) = Short m
 
-moving : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → Lasts m → Answerable m
+moving : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → Origin m → Answerable m
 moving i (Own tr) k l = inr (i, k.0)
-moving i (Shared m) k l = short m k.0 l
+moving i (Shared m) k l = short m k.0 (k.0.11, l.lower)
 
-by-mode : (d : joints-Mode) (i : input-Input) (m : motion-Motion) → Keeps-as d i m → Lasts m → Answerable m
+by-mode : (d : joints-Mode) (i : input-Input) (m : motion-Motion) → Keeps-as d i m → Origin m → Answerable m
 by-mode Off i (Own tr) k l = inl ((k.4, k.3, k.7.0), k.7.1)
 by-mode Off i (Shared m) k l = absurd k
 by-mode Time i m k l = moving i m k l
@@ -165,16 +165,17 @@ by-mode Line i m k l = moving i m k l
 by-mode IfNecessary i m k l = moving i m k l
 by-mode Independent i m k l = moving i m k l
 
-one-of : (js : List joints-Joint) (ms : List motion-Motion) (n : ℕ) (m : motion-Motion) → All-keep js ms → All-last ms
+one-of : (js : List joints-Joint) (ms : List motion-Motion) (n : ℕ) (m : motion-Motion) → All-keep js ms → Origin m
     → get_elem? ms n ≡ Some m → Answerable m
 one-of [] [] n m k l at = absurd (grind (at))
 one-of [] (x ∷ ms) n m k l at = absurd k
 one-of (j ∷ js) [] n m k l at = absurd k
-one-of (j ∷ js) (x ∷ ms) zero m k l at = subst Answerable (grind (at)) (by-mode j.mode j.input x k.0 l.0)
-one-of (j ∷ js) (x ∷ ms) (suc n) m k l at = one-of js ms n m k.1 l.1 at
+one-of (j ∷ js) (x ∷ ms) zero m k l at = let is : x ≡ m = grind (at) in by-mode j.mode j.input m (subst (Keeps j) is k.0) l
+one-of (j ∷ js) (x ∷ ms) (suc n) m k l at = one-of js ms n m k.1 l at
 
 pub in-plan : (m : motion-Motion) → In-plan m → Answerable m
-in-plan m (js, pace, p, n, planned, kept, at) = one-of js p.motions n m kept (planned-lasts js pace p planned) at
+in-plan m (js, pace, p, n, planned, kept, at) =
+    one-of js p.motions n m kept (origin-at js _ pace p n m (at-once-early _) planned.0 at) at
 
 pub own-refused : (tr : sample-Trajectory) → Unplanned tr → ¬ (In-plan (Own tr))
 own-refused tr un h = elim (in-plan (Own tr) h) [ | inl a ↦ un.0 a | inr a ↦ un.1 a.0 a.1 ]

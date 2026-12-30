@@ -9,12 +9,12 @@ from RattleFloats.Value use val
 from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.joint_modes.specs use AloneAs
-from Rattle.joint_modes.specs.Lemmas.Origin use Origin, origin-at
+from Rattle.joint_modes.specs.Lemmas.Origin use Origin, at-once-early, origin-at
 from Rattle.joint_modes.types use IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Mode, motion-Motion
 from Rattle.motion.specs use Scale, Size, Zero, a-start, a-target, displacement, p-start, p-target, v-start, v-target
 use Rattle.motion.specs as P
 use Rattle.motion.specs.Answer as R
-from Rattle.motion.specs.Seen use Plainly, Ramp-words
+from Rattle.motion.specs.Seen use Plainly
 from Rattle.motion.specs.Sides use Sided, sided
 from Rattle.motion.specs.Special use Going, Held, Leapt, Opened, Placed-at, Ramped, bent, steady-on
 use Rattle.motion.specs.Special as Z
@@ -23,6 +23,7 @@ from Rattle.motion.specs.Axes use All-hold, Rows, gap, own-reach
 from Rattle.motion.specs.Axes use Near as AskedNear, Safe as SafeAxis
 from Rattle.motion.specs.Lemmas.Kinds use both
 from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Pulled use pulled
 from Rattle.motion.specs.Lemmas.Words use cleared, mag-neg, mag-nonneg, mag-pos, negated, value-one, zero-of, zero-word
 from Rattle.motion.types use Distance, Position, Velocity, axes-Axis, input-Control, input-Error, input-Input, sample-Trajectory
 from Rattle.queries.crate.needs use first-allowed-returns-goal, first-first_time_at-returns-clause-hits-goal, joint-motion_first_time_at-returns-clause-hits-goal
@@ -298,24 +299,19 @@ leapt-near i tr free (inr (_, con, (s, _, limit, (w, (near, low, brief), is)))) 
 ok-not : (tr : sample-Trajectory) (e : input-Error) → Ok tr ≡ Err e → ⊥
 ok-not tr e h = absurd (grind_qf only (h))
 
--- The limit of the planner is one, so its motions without a jerk limit have an acceleration.
-plainly-not : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → tr.lim < 2 ^ 64 → i.control ≡ c → Plainly i tr → Asked-of tr → ⊥
-plainly-not Velocity i tr sl con (_, _, _, _, _, _, _, _, _, _, down, _, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, words)) asked =
-    neither tr 1 (subst (λ z. Ramp-words z i w w0 w1 w2 tr down) con words).0 refl refl refl asked
-plainly-not Position i tr sl con (_, _, c, _, _, _, _, _, m, _, down, _, _, _, _, _, _, (_, (_, (_, limit, _), _, _, _, _), _), _, (w0, w1, w2, w, _, _, _, same, words)) asked =
-    let h = subst (λ z. Ramp-words z i w w0 w1 w2 tr down) con words in
-    elim asked.0 [
-      | inl r ↦ absurd (false≢true (sym (tired tr h.0) ∙ r))
-      | inr g ↦
-        let nil : value w ≡ Q0 = ap value (sym h.9) ∙ zero-of tr.lim sl (glides tr g).2 in
-        let none' : c ⊠ value w ≡ Q0 = ap (λ z. c ⊠ z) nil ∙ ring (reify atom) (unfold alike in tt) in
-        absurd (lin (limit.1 & same & none') (reify atom) unfold follows in tt)
+plainly-not : (i : input-Input) (tr : sample-Trajectory) → tr.lim < 2 ^ 64 → Plainly i tr → Asked-of tr → ⊥
+plainly-not i tr sl h asked = elim (pulled i tr h) [
+  | inl one ↦ neither tr 1 one refl refl refl asked
+  | inr (two, pull) ↦ elim asked.0 [
+      | inl r ↦ absurd (false≢true (sym (tired tr two) ∙ r))
+      | inr g ↦ pull (zero-of tr.lim sl (glides tr g).2)
     ]
+]
 
 found-not : (c : input-Control) (b : Bool) (i : input-Input) (tr : sample-Trajectory) → tr.lim < 2 ^ 64 → i.control ≡ c → R.Found-at c b i tr → Asked-of tr → ⊥
 found-not Position false i tr sl con (_, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, words)) asked = neither tr 3 words.0 refl refl refl asked
-found-not Position true i tr sl con h asked = plainly-not Position i tr sl con h asked
-found-not Velocity b i tr sl con h asked = plainly-not Velocity i tr sl con h asked
+found-not Position true i tr sl con h asked = plainly-not i tr sl h asked
+found-not Velocity b i tr sl con h asked = plainly-not i tr sl h asked
 
 abbrev Small : sample-Trajectory → Type 0
 Small tr = (tr.v0 < 2 ^ 64) × (tr.a0 < 2 ^ 64) × (tr.lim < 2 ^ 64)
@@ -408,7 +404,7 @@ own-from Independent i tr h = inl (inl (i, h.0, h.1))
 own-hit : (tr : sample-Trajectory) (x from' : Float) (r : Result (Option Float) input-Error) → Hits tr x from' r → MotionHits (Own tr) x from' r
 own-hit tr x from' (Ok (some t)) h = h
 own-hit tr x from' (Ok none) h = λ asked (js, pace, p, n, planned, _, at).
-    elim (origin-at js _ pace p n (Own tr) planned.0 at) [
+    elim (origin-at js _ pace p n (Own tr) (at-once-early _) planned.0 at) [
       | inl (j, alone') ↦ elim (own-from j.mode j.input tr alone') [
           | inl issued ↦ h asked issued
           | inr none' ↦ asked.1 (subst (λ z. z ≼ Q0) (sym none') (lin tt (reify atom) unfold follows in tt))
