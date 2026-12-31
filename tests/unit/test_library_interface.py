@@ -413,6 +413,22 @@ class CInterface(unittest.TestCase):
                 for other in group:
                     self.assertEqual(other.sample(1.), rest)
 
+    def test_each_joint_has_its_own_distance(self):
+        joint = motion.Joint((0., 0., 0.), (1., 0., 0.), 1., 1., 1., tolerance=.1, mode="line")
+        far = joint._replace(target=(2., 0., 0.), tolerance=.05)
+        first, second = motion.plan_joints([joint, far])
+        p, q = (m.sample(m.duration + 1).p for m in (first, second))
+        self.assertAlmostEqual(2 * p, q)
+        self.assertGreaterEqual(q, 1.95)
+        self.assertLess(q, 2.)
+        first, second = motion.plan_joints([joint, far._replace(tolerance=0.)])
+        self.assertEqual(second.sample(second.duration + 1).p, 2.)
+        held = joint._replace(mode="time", v_max=0., tolerance=1.)
+        first, second = motion.plan_joints([held, joint._replace(mode="time", tolerance=0.)], min_duration=4.)
+        self.assertEqual(first.duration, second.duration)
+        self.assertEqual(first.sample(5.).p, 0.)
+        self.assertEqual(second.sample(5.).p, 1.)
+
     def test_position_tolerance_errors(self):
         rest = (0., 0., 0.)
         for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (1., INF, 22)):
