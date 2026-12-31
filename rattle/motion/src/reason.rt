@@ -334,7 +334,7 @@ fn holds_sided(input: &Input, rule: Rule) -> bool
         Rule::CurrentPastAcceleration => sides::rate_near(a0, &input.limits),
         Rule::NoStop => !placed || sides::stoppable(input, v0, a0, false),
         Rule::TargetUnreachable => !placed || sides::stoppable(input, vf, af, true),
-        Rule::Tolerance => !placed || zero(input.tolerance.to_bits()),
+        Rule::Tolerance => !placed || spare(input.tolerance.to_bits()),
     }
 }
 
@@ -420,15 +420,16 @@ fn tolerable(input: &Input) -> bool
     ensures back { result ≡ false → ¬ (Rules.Tolerable (unlimited input.now) (to_bits input.now.tolerance)) }
 {
     let w = input.tolerance.to_bits();
-    if input.limits.j_max.to_bits() == INFINITY { zero(w) } else { finite(w) && at_most_word(0, w) }
+    if input.limits.j_max.to_bits() == INFINITY { zero(w) } else { spare(w) }
 }
 
-// Whether no tolerance is asked for.
+// Whether it is a number that is not below 0.
 #[total]
-fn exact(input: &Input) -> bool
-    ensures { result ≡ true → specs.Zero (to_bits input.now.tolerance) }
+fn spare(w: u64) -> bool
+    ensures { result ≡ true → specs.Finite w × (specs.le-words 0 w ≡ true) }
+    ensures back { result ≡ false → ¬ (specs.Finite w × (specs.le-words 0 w ≡ true)) }
 {
-    zero(input.tolerance.to_bits())
+    finite(w) && at_most_word(0, w)
 }
 
 // A limit as most inputs have it.
@@ -553,7 +554,7 @@ fn surely_sided(input: &Input) -> bool
     requires { sided_as input.now ≡ true }
     ensures { result ≡ true → (s : Which) → HoldsSided input.now.control input.now s }
 {
-    if !exact(input) {
+    if !spare(input.tolerance.to_bits()) {
         return false;
     }
     let (s, e, l) = (&input.current, &input.target, &input.limits);
