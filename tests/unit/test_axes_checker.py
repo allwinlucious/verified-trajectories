@@ -1,7 +1,10 @@
 """tests/checks/check_axes.py accepts a joint that arrives and refuses the answers of tests/attacks/axes, which leave one out."""
+import math
+import struct
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_axes
@@ -15,6 +18,10 @@ class Ramp:
         self.start, self.target = start, target
         self.way = (target - start) * share
         self.duration = 4.0 if duration is None else duration
+        self.phases(1.0 if self.duration else 0.0, abs(self.way) / 2)
+
+    def phases(self, r, jerk):
+        self._raw = SimpleNamespace(words=[0] * 6 + [struct.unpack("Q", struct.pack("d", x))[0] for x in (jerk, 0.0, r, 0.0, 0.0, r, 0.0)])
 
     def sample(self, t):
         if t >= self.duration:
@@ -36,6 +43,7 @@ class Slow(Ramp):
     def __init__(self, start, target, factor):
         super().__init__(start, target)
         self.factor, self.duration = factor, 4.0 * factor
+        self.phases(factor, abs(self.way) / 2 / factor**3)
 
     def sample(self, t):
         x = Ramp(self.start, self.target).sample(t / self.factor)
@@ -63,6 +71,14 @@ class AxesChecker(unittest.TestCase):
         for share in (0.0, 0.99, 1 - 1e-12):
             found = check_axes.problems(move(6e12, 0.02), [Ramp(0.0, 6e12), Ramp(0.0, 0.02, share)])
             self.assertEqual(found, ["joint 1 does not arrive at 0.02 by itself"])
+
+    def test_refuses_phases_past_a_limit_by_a_digit_that_no_sample_shows(self):
+        limits = move(2.0, 2.0)
+        for r, jerk, name in ((1.0, math.nextafter(1.0, 2), "jerk"), (1 + 2.0**-49, 1 - 2.0**-50, "acceleration"), (1 + 2.0**-50, 1 - 2.0**-50, "speed")):
+            for line in (False, True):
+                bad = Ramp(0.0, 2.0)
+                bad.phases(r, jerk)
+                self.assertEqual(check_axes.problems(dict(limits, line=line), [Ramp(0.0, 2.0), bad]), [f"joint 1 passes its {name} limit"])
 
     def test_refuses_a_time_that_is_not_the_least(self):
         """Each plan keeps every limit and arrives."""

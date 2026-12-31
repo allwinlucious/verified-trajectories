@@ -340,7 +340,7 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
 - `first_time_at_speed` of a joint's own start speed can be later than 0, or `None`, for a joint on a line that follows another one ([why](../spec/motion.md#promise-the-first-time-at-a-speed)).
 - What `sample` gives after the end is not asked about. So for a joint that is `"off"`, whose motion takes no time, `extrema` gives its start alone and there
   are no phases, although `sample` goes on at its acceleration.
-- `extrema` answers for every motion that `plan` or `plan_joints` returns without a way back, and the first times for every finite position or speed and every finite time `after ≥ 0`.
+- `extrema`, `phases` and the first times answer for every motion that `plan` or `plan_joints` returns without a way back, the first times for every finite position or speed and every finite time `after ≥ 0`. A motion with a way back they refuse.
 
 What this section calls proved is proved over the real numbers. The calls allocate and take many
 exact steps, so make them when planning, not in every control cycle.
@@ -619,7 +619,7 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   Proved is that a short motion within [three quarters of the allowed error](../spec/motion.md#promise-a-target-next-to-a-jump) is taken. How often a detour is left beyond that is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
 - **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and where one that is read differs the joint has to start within them, for a stop only within those of the acceleration where they differ.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
 - **A motion can be missed.** The planner checks each motion that it finds and returns none that does not pass, so it can say `TrajectoryDuration` or `LimitRange`
-  [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. A stop from within its limits is never missed: it is refused only if every stop takes more than 7000 s, or, without an acceleration limit, if it needs one of 1e9 or more (`LimitRange`).
+  [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. A stop from within limits above 0 is never missed: it is refused only if every stop takes more than 7000 s, or, without an acceleration limit, if it needs one of 1e9 or more (`LimitRange`).
 - **Some infinite and zero limits are refused.** Joints on a line of which none has an acceleration or a jerk limit are refused with `LimitRange`; in time they have a motion.
   A joint that a zero limit leaves only one duration makes the group take that one, and if another joint cannot, the error is `TrajectoryDuration` without a joint. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
   Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there
