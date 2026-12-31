@@ -926,10 +926,12 @@ accelerations at the ends, `p` and `z` the two peaks, `E = p² − z²`, and tim
 In both cases there is one exception: if the larger peak reaches its limit while the other one is between 0.268 and 0.25 of it below 0, the way is
 convex for a moment, then concave again. So a piece of time that is tested ends there.
 
-A piece of time is shut if the function stays below the target on it. For the speed the program asks that at both ends of the piece. For the way it uses a bound that is convex in the time, below. A motion that counts may miss by more the longer it takes, so the errors are those of the
-later end of the piece. A piece need not start where the last opening was found exactly. It starts a little before, and the reason before it is tested up to there.
+A piece of time is shut if the function stays below the target on it. For the speed the program asks that at both ends of the piece. For the way it uses a bound that is convex in the time, below.
+One pair of errors holds for a whole piece, of the speed and of the way for each second. It is what counts against an answer, which is the same at every time, and for the roundings a little more: 0.004 of that
+and at most 0.013 of what the acceleration in question allows an answer at one of the two ends, the one where that is more. It need not be the later one: the way that is left
+asks for a larger acceleration in a shorter time. A piece need not start where the last opening was found exactly. It starts a little before, and the reason before it is tested up to there.
 
-So a time that is not shut in one piece is walked from its last time to its first: what is shown for its end stays shown, and before that the smaller errors of an earlier time count.
+So a time that is not shut in one piece is walked from its last time to its first: what is shown for its end stays shown, and a shorter piece is easier to show.
 The bound of the way says how far back it gets, and the next piece ends there. A piece that shows nothing is made shorter, by its ratio if it is a wide one, and after one that is
 shown the next one is as wide as that and wider.
 
