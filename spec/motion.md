@@ -457,7 +457,8 @@ its position and within `k` of its speed, both less a billionth of them for the 
   jerk limit with `af ≠ 0`; `Ramped`, `Opened`), which say how the request and the answer of the planner belong together; `fast one::plan`
   (`Lands`, `Unbeaten`), `fast plain::plan` (`Plain-Lands`, `Plain-NoLater`).
 - **Tested, not proved:** `r` and `k` for a motion of less than about a microsecond that finds no answer in seconds. It is planned in smaller
-  units, where the contract lets the positions count from the start on and a large speed limit count as missing.
+  units, where the contract lets the positions count from the start on and a large speed limit count as missing. Where the limits differ by direction the
+  planner may there also take a lower speed limit than the given one: some requests whose limits are very far apart have an answer only so.
 - **Lean:** the least time itself, as in chapter 1.
 
 ### Promise: a change of the speed
@@ -1768,8 +1769,8 @@ p0|` and `Δv = |vf − v0|`, exactly.
 - In a group a way that is rounded (chapter 5, *no shorter common duration*) counts as rounded for the error of the position too. "One
   binary64 number" means that every common duration that is possible is larger than the binary64 number just before `T`.
 - Terms for underflow: every phase time and every peak of the acceleration may be off by `η` more.
-- A very short motion is planned in a unit of time below its duration, and one next to 7000 s in units of 2 s. The numbers `10⁻⁶` and `10⁹`
-  in the letters count in that unit.
+- A very short motion is planned in a unit of time below its duration, one in motion at an end only where it finds none in seconds, and one next
+  to 7000 s in units of 2 s. The numbers `10⁻⁶` and `10⁹` in the letters count in that unit.
 - What is below `10⁻⁶⁰` and counts as 0 (chapter 2).
 - For a line, a number may also be off by what the reference does in `10⁻¹² s`, times the ratio.
 - The rows of a stop are for equal limits. Under limits per direction it has the last row, *one joint, by velocity*, for its end. An

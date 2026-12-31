@@ -991,6 +991,15 @@ fn stands(x: f64, need: f64) -> f64
     if missing(x) { instead(x, need) } else { x }
 }
 
+// The same for a limit of one direction. In smaller units than seconds it may also be a lower one: limits by direction that are very far apart have an
+// answer only so.
+#[total]
+fn stood(x: f64, need: f64, unit: f64) -> f64
+    ensures { Allowed x → Instead_one x result ⊎ ((F.eq unit (from_bits 4607182418800017408) ≡ false) × (Clause.Limit result × Under x result)) }
+{
+    if unit == 1.0 { stands(x, need) } else { instead(x, need) }
+}
+
 /// `given` for limits that differ by direction.
 #[total]
 pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits
@@ -1117,7 +1126,7 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let turn = turning(&start, &target, j);
     let need = climb(start.a, target.a, j, v, t / unit);
     let far = most(turn, reach(start.v, target.v, least(need, a), t / unit));
-    let (up, down, rise, drop) = (stands(l.v_max, far), stands(low, far), instead(l.a_max, need), instead(fall, need));
+    let (up, down, rise, drop) = (stood(l.v_max, far, unit), stood(low, far, unit), instead(l.a_max, need), instead(fall, need));
     let q = turned(&start, &target, &Limits { v_max: up, a_max: rise, j_max: j, v_min: -down, a_min: -drop, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
@@ -1167,7 +1176,8 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     };
     let mut left: u32 = 8;
     while left > 0 {
-        t = match sizing_sides(input, t, unit_below(if left > 4 { t } else { own_time(input) })) {
+        // The last tries are never in seconds, so that they may take a lower speed limit (`stood`).
+        t = match sizing_sides(input, t, unit_below(if left > 4 { t } else if left > 2 { own_time(input) } else { least(own_time(input), 0.5) })) {
             Ok(q) => {
                 if q.fits {
                     return Ok(q.motion);
