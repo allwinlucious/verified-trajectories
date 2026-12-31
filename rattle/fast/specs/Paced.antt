@@ -6,7 +6,7 @@ from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, eqb, false, length, List, None, Option, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
+from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window, Within
 use Rattle.fast.specs.Directed as D
 from Rattle.fast.specs.Group use Binary64, Drives, Drives-with, Is-time, course, even, Lands, Reaches, Read, Saves, Under-way, Wants, Widened
 from Rattle.fast.specs.GroupSteps use Fresh
@@ -15,10 +15,10 @@ from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Parabola use Bow-Drives, Counted-by, missing
 from Rattle.fast.specs.ParabolaGroup use Arch-Accepted, Arch-Fits
 from Rattle.fast.specs.Plain use Plain-Time, request, Sane
-from Rattle.fast.specs.PlainClause use Plain-Ask
-from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.specs.PlainClause use larger, Plain-Ask
+from Rattle.fast.specs.PlainSided use Equal-limits, Sided-Ask, Sided-Asks
 from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Asks-jerk, Sided-Fits, Sided-Held, Sided-Reaches
-from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches
+from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Wants
 from Rattle.fast.types use
     group-Known, group_check-Move, gaps-Near, mixed-Either, mixed-Near, Jerk, Loose, Plain, Sided, sided_group-Near, With, one_check-Limits, parabola_group-Arch,
     plain-Joint, plain_joint-Turn, pace-Pace, search-Guess, search-Step, sided-Sided
@@ -28,6 +28,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌≤◌
 from native.Bool use eqb
+from std.Bool use not
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, nat, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use Lift, ◌⊎◌
@@ -139,7 +140,6 @@ Waitless waits n = (i : ℕ) (w : Pair) → i <ℕ n → get_elem? waits i ≡ S
 
 pub data Kind : Type 0 where
   Jerky : Ask → Kind
-  Smooth : Plain-Ask → Kind
   -- With a jerk limit, and with limits that differ by direction.
   Uneven : Ask → Bounds → Kind
   -- Without a jerk limit, with a speed from -down to up and with the tolerance k as a number.
@@ -151,7 +151,6 @@ One-number l = Equal-limits l ⊎ ((val l.v_min ≡ Q.𝟘) × (val l.a_min ≡ 
 
 abbrev pub Mixed-Wants : plain-Joint → Kind → Type 0
 Mixed-Wants x (Jerky q) = (¬ (x.limits.j_max ≡ inf false)) × Wants (even x) q × One-number x.limits
-Mixed-Wants x (Smooth q) = ⊥
 Mixed-Wants x (Uneven q l) = (¬ (x.limits.j_max ≡ inf false)) × (x.mode ≡ 0) × (x.control ≡ 0) × Sided-Asks-jerk x.current x.target x.limits q l × (¬ (Equal-limits x.limits))
 Mixed-Wants x (Tolerant q up down l) = (y : parabola_group-Arch) × Arch-Accepted x y × (Tolerant q up down l ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k))
 
@@ -172,7 +171,6 @@ Sided-Driven x t m = (o : ℚ) (q : Ask) → Sound q → Holds o q x.wide → Si
 
 abbrev pub Mixed-Reaches : Window → ℝ → Kind → Type 1
 Mixed-Reaches W s (Jerky q) = Reaches W s q
-Mixed-Reaches W s (Smooth q) = Plain-Reaches W s q
 Mixed-Reaches W s (Uneven q l) = Sided-Reaches W s q l
 Mixed-Reaches W s (Tolerant q up down k) = Counted-by up down k q s
 
@@ -184,8 +182,6 @@ Tolerant-Drives q up down k t m = (m.time ≡ t) × IsFinite m.w × Bow-Drives u
 abbrev pub Mixed-Drives : Window → Float → Kind → mixed-Either → Type 1
 Mixed-Drives W t (Jerky q) (Jerk m) = Drives-with (Lands W) t q m
 Mixed-Drives W t (Jerky q) (Plain m) = Lift ⊥
-Mixed-Drives W t (Smooth q) (Jerk m) = Lift ⊥
-Mixed-Drives W t (Smooth q) (Plain m) = Plain-Drives-with (Plain-Place W) t q m
 Mixed-Drives W t (Uneven q l) (Jerk m) = Drives-with (Lands table) t q m × Sided-Keeps-mix t q l m
 Mixed-Drives W t (Uneven q l) (Plain m) = Lift ⊥
 Mixed-Drives W t (Tolerant q up down k) (Jerk m) = Lift ⊥
@@ -262,17 +258,12 @@ jerked m = Jerk m
 -- The sums stand for a request with a jerk limit.
 abbrev pub Asks-jerk : Kind → gaps-Near → Type 0
 Asks-jerk (Jerky q) x = ((o : ℚ) × Sound q × Holds o q x.s) × Viewed x.s x.q
-Asks-jerk (Smooth q) x = ⊥
 Asks-jerk (Uneven q l) x = ⊥
 Asks-jerk (Tolerant _ _ _ _) x = ⊥
-
-abbrev pub Asks-smooth : Kind → plain_group_near-Near → Type 0
-Asks-smooth q x = Sane x.p × (q ≡ Smooth (request x.p))
 
 -- The sums and the limits stand for a request with such limits.
 abbrev pub Asks-sided : Kind → sided_group-Near → Type 0
 Asks-sided (Jerky q) x = ⊥
-Asks-sided (Smooth q) x = ⊥
 Asks-sided (Tolerant _ _ _ _) x = ⊥
 Asks-sided (Uneven q l) x = (l ≡ bounds x.x) × ((o : ℚ) × Sound q × Holds o q x.x.wide × Sided-Fits q x.x) × Viewed-sided x.x x.q
 
@@ -417,13 +408,12 @@ Driven-beside {M = M} S waits n top q t out =
 -- What is known of a joint fits its request.
 abbrev pub Knows-jerk : Kind → group-Known → Type 1
 Knows-jerk (Jerky q) k = Fresh q k
-Knows-jerk (Smooth _) _ = Lift ⊥
 Knows-jerk (Uneven _ _) _ = Lift ⊥
 Knows-jerk (Tolerant _ _ _ _) _ = Lift ⊥
 
 -- Without a jerk limit nothing has to be known.
-abbrev pub Knows-smooth : Kind → Type 1
-Knows-smooth _ = Lift ⊤
+abbrev pub Knows-nothing : Kind → Type 1
+Knows-nothing _ = Lift ⊤
 
 abbrev pub Knows-uneven : Kind → ⊤ → Type 1
 Knows-uneven _ _ = Lift ⊥
