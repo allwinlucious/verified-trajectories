@@ -720,6 +720,12 @@ fn finer_unit(input: &Input, t: f64) -> f64
     if moves(&input.current, &input.target) || input.tolerance != 0.0 { fine(unit) } else { unit }
 }
 
+// Do not lose the way between two resting positions when trying seconds first.
+#[total]
+fn seconds_cover(input: &Input) -> bool {
+    input.tolerance != 0.0 && (!faint(input.target.p - input.current.p) || crate::extended::covers(input))
+}
+
 // A motion of about the time t between numbers that are too small for the planner in units of the second. In units of that time the speeds can be too
 // large for it, beside a way that is far smaller or under a very large jerk limit. Then it is asked in units of their own.
 #[total]
@@ -732,7 +738,7 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
 {
     // First in seconds: in units of so short a time a given speed limit is past the range of the planner, and the end may miss a share of it.
     let moving = moves(&input.current, &input.target);
-    if moving || input.tolerance != 0.0 {
+    if moving || seconds_cover(input) {
         if let Ok(q) = sizing(input, t, 1.0) {
             if q.fits {
                 return Ok(q.motion);
@@ -1234,7 +1240,7 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     let even = Given { v_max: least(l.v_max, low), a_max: least(l.a_max, fall), j_max: l.j_max, v_min: 0.0, a_min: 0.0 };
     let (start, target) = seen(input, 1.0);
     let quick = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &even);
-    if quick.is_none() || moves(s, e) || input.tolerance != 0.0 {
+    if quick.is_none() || moves(s, e) || seconds_cover(input) {
         if let Ok(q) = turned(&start, &target, &Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: -low, a_min: -fall, tolerance: passed(input, 1.0) }) {
             return Ok(smooth(input, &q, 1.0));
         }
@@ -1245,7 +1251,7 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     };
     let mut left: u32 = 8;
     while left > 0 {
-        let unit = if left > 4 && (moves(s, e) || input.tolerance != 0.0) { 1.0 } else { finer_unit(input, t) };
+        let unit = if left > 4 && (moves(s, e) || seconds_cover(input)) { 1.0 } else { finer_unit(input, t) };
         t = match sizing_sides(input, t, unit) {
             Ok(q) => {
                 if q.fits {

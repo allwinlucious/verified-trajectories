@@ -413,6 +413,18 @@ class CInterface(unittest.TestCase):
                 for other in group:
                     self.assertEqual(other.sample(1.), rest)
 
+    def test_tiny_way_outside_the_tolerance(self):
+        args = (0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.
+        for low in (None, -.5):
+            move = motion.plan(*args, v_min=low, tolerance=1e-200)
+            self.assertGreater(move.duration, 0.)
+            self.assertAlmostEqual(move.sample(move.duration).p / 1e-61, 1.)
+        joint = motion.Joint(*args, mode="time")
+        exact, other = motion.plan_joints([joint, joint._replace(tolerance=1.)])
+        self.assertGreater(exact.duration, 0.)
+        self.assertEqual(exact.duration, other.duration)
+        self.assertEqual(exact.sample(exact.duration).p, 1e-61)
+
     def test_each_joint_has_its_own_distance(self):
         joint = motion.Joint((0., 0., 0.), (1., 0., 0.), 1., 1., 1., tolerance=.1, mode="line")
         far = joint._replace(target=(2., 0., 0.), tolerance=.05)
