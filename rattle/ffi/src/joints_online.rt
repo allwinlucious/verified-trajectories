@@ -13,9 +13,9 @@ use joint_modes::clock::Clock;
 use joint_modes::joints::{Fault, Joint, Mode as Kind};
 use joint_modes::settle::{arrives_moving, choice};
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::input::{Control, Limits, State};
+use motion::input::{Control, Input, Limits, State};
 
-use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, joint_of, joint_with, motion_of, none, packed, place_of};
+use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, how_of, joint_of, joint_with, motion_of, none, packed, place_of};
 use crate::online::{Cycle, answer_of, high, low, passed_of, whole_of};
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK};
@@ -94,10 +94,18 @@ pub(crate) fn held_of(it: &Cell) -> Option<Held>
     if it.joint.mode == ALL_IF_MOVING {
         return None;
     }
-    match (joint_with(&it.joint, it.tolerance), motion_of(&it.motion)) {
-        (Some(joint), Some(motion)) => Some(Held { joint, motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } }),
-        _ => None,
-    }
+    // The joint is put together last: before that its numbers would only be carried along beside those of the motion.
+    let (mode, control) = match how_of(&it.joint) {
+        Some(how) => how,
+        None => return None,
+    };
+    let motion = match motion_of(&it.motion) {
+        Some(motion) => motion,
+        None => return None,
+    };
+    let e = &it.joint;
+    let input = Input { control, current: e.current, target: e.target, limits: e.limits, tolerance: it.tolerance };
+    Some(Held { joint: Joint { mode, input }, motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } })
 }
 
 impl Keep for Cell {
