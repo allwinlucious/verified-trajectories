@@ -148,8 +148,8 @@ impl<level l> Checks<l> for Near
 use pairs::exact::Pair;
 use pairs::once::by;
 use crate::group_answer::{ Mix, gentle, moved, need, settled };
-use crate::group_check::{ Move, Task, around, coasts, glides, one_ramp, ramp_time, rests, seconds, stays,
-  strays, strays_alone, strays_closely, whole, };
+use crate::group_check::{ Move, Task, around, coasts, glides, halts, one_ramp, ramp_time, rests, seconds, stays
+  , strays, strays_alone, strays_closely, whole, };
 use crate::level::{ Row, Sums, View, view };
 use crate::one_answer::{ closer, guess, length, words, words_of_level };
 use crate::one_check::{ Root, Stretch, accept, ends, least, stretch, turned };
@@ -162,9 +162,9 @@ const NONE: Pair =
   Pair { high: 0.0, low: 0.0 };
 pub const EMPTY: Known =
   Known { s: Sums { u: NONE, w: NONE, q0: NONE, q1: NONE, d2: NONE, speed: NONE, a0: 0.0, af: 0.0, cap: 0.0,
-  jerk: 0.0, mass: 0.0, size: 0.0, moving: false, once: 0.0 }, v: View { l: 0.0, r: 0.0, e: 0.0, x2: 0.0, b: 0
-  .0, f: 0.0, cap: 0.0, free: 0.0, back: false, down: false }, at: Stretch { from: 0.0, to: 0.0, first: 0.0,
-  shut: false, ends: 0, why: 0, near: false }, root: Root { kind: 0, x: 0.0 }, time: NONE, };
+  jerk: 0.0, mass: 0.0, size: 0.0, moving: false, once: 0.0, here: false }, v: View { l: 0.0, r: 0.0, e: 0.0,
+  x2: 0.0, b: 0.0, f: 0.0, cap: 0.0, free: 0.0, back: false, down: false }, at: Stretch { from: 0.0, to: 0.0,
+  first: 0.0, shut: false, ends: 0, why: 0, near: false }, root: Root { kind: 0, x: 0.0 }, time: NONE, };
 #[inline(always)] #[total] pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
   where l >= 1, logic l
   requires { specs.Seen k.old.s k.old.v }
@@ -369,6 +369,13 @@ pub const NO_MOVE: Move =
   ensures drives
     { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Steady-ends q → specs.Glides q (specs.val time
   ) → specs.Is-time time → specs.IsFinite span → specs.Drives time q result }
+#[inline(always)] #[total] pub fn halts<level l>(s: &Sums, time: f64) -> Move
+  where l >= 1, logic l
+  ensures drives
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → s.now.here ≡ true → specs.val time ≡ specs.nought →
+  specs.Drives time q result }
+  ensures alone { (result.mix ≡ specs.whole-mix)
+  × (result.high ≡ specs.halt-row s.now) }
 #[inline(always)] #[total] pub fn ramp_time(v: &View) -> Pair
   requires { specs.Upto 900 v.now.b
   × specs.Upto 900 v.now.f }
@@ -432,7 +439,7 @@ use pairs::pair::{ add, multiply, sqrt, subtract };
 use crate::twice::{ neg, scale, times };
 #[derive(Copy, Clone, Drop)] pub struct Sums { pub u: Pair, pub w: Pair, pub q0: Pair, pub q1: Pair, pub d2:
   Pair, pub speed: Pair, pub a0: f64, pub af: f64, pub cap: f64, pub jerk: f64, pub mass: f64, pub size: f64,
-  pub moving: bool, pub once: f64, }
+  pub moving: bool, pub once: f64, pub here: bool, }
 #[derive(Copy, Clone, Drop)] pub struct View { pub l: f64, pub r: f64, pub e: f64, pub x2: f64, pub b: f64, pub
   f: f64, pub cap: f64, pub free: f64, pub back: bool, pub down: bool, }
 #[derive(Copy, Clone, Drop)] pub struct Exact { pub l: Pair, pub r: Pair, pub e: Pair, pub x2: Pair, }
@@ -748,7 +755,7 @@ use crate::twice::{ max, min, neg, over, plus, scale, sqr, times };
 use crate::why;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct State { pub p: f64, pub v: f64, pub a: f64, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Limits { pub v_max: f64, pub a_max: f64, pub j_max: f64, pub
-  v_min: f64, pub a_min: f64, }
+  v_min: f64, pub a_min: f64, pub tolerance: f64, }
 #[derive(Copy, Clone, Drop)] pub struct Stretch { pub from: f64, pub to: f64, pub first: f64, pub shut: bool,
   pub ends: u32, pub why: u32, pub near: bool, }
 pub const FREE: u32 =
@@ -1508,7 +1515,7 @@ use crate::plain_sided::{ below, equal };
 use crate::twice::{ max, min };
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub struct Sided { pub start: State, pub target: State, pub wide: Sums, pub jerk:
-  f64, pub up: f64, pub down: f64, pub rise: f64, pub fall: f64, }
+  f64, pub up: f64, pub down: f64, pub rise: f64, pub fall: f64, pub tolerance: f64, }
 #[total] pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Sided, u32>
   ensures asked { (x : _) → result ≡ Ok x → specs.Sided-Accepted start.now target.now limits.now x }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -1543,9 +1550,9 @@ use pairs::once::{ self, by, plus, rounded, smaller };
 use crate::gaps::shortest;
 use crate::group::{ lands, roughly, spanned };
 use crate::group_answer::{ Sides, gently, moved, need };
-use crate::group_check::{ Move, around, coasts, fair, glides, rests, rides, stays, whole };
+use crate::group_check::{ Move, around, coasts, fair, glides, halts, rests, rides, stays, whole };
 use crate::group_near::mixed_closely;
-use crate::level::{ Row, view };
+use crate::level::view;
 use crate::gaps::{ self, Seen, edge, seen_sided };
 use crate::search::{ Checks, Reason };
 use crate::sided::Sided;
@@ -23107,6 +23114,9 @@ rounding start target =
   λ (x : Float) . leb (size (val x)) Q.𝟘 in
   cond (none start.v && (none start.a && (none target.v && none target.a))) Q.𝟘 (part 49 ⊠ places start target
   )
+abbrev pub missed : one_check-State → one_check-State → one_check-Limits → ℚ
+missed start target limits =
+  rounding start target ⊞ val limits.tolerance
 abbrev pub Asks : ℚ → one_check-State → one_check-State → one_check-Limits → Ask → Type 0
 Asks d start target limits q =
   Finite start
@@ -23129,7 +23139,9 @@ Asks d start target limits q =
   × Counts (size q.u) (val limits.v_max) c
   × Settles q.u q.b q.j (val limits.v_max) c q.v)
   × (settled q.w (Q.neg q.f) q.j ≼ (2 // 1) ⊠ q.j ⊠ q.v)
-  × (q.r ≡ rounding start target)
+  × (q.r ≡ missed start target limits)
+  × (IsFinite limits.tolerance
+  × (Q.𝟘 ≼ val limits.tolerance))
 abbrev pub words : level-Row → Words
 words r =
   (to_bits r.p, to_bits r.z, to_bits r.h, to_bits r.k, to_bits r.c)
@@ -23209,6 +23221,7 @@ Keeps-at q y =
 abbrev pub Or-exact : Ask → (x y : ℝ) → Type 0
 Or-exact q x y =
   Moving q
+  ⊎ (Q.𝟘 ≺ q.r)
   ⊎ ((abs x ≤ 𝟘)
   × (abs y ≤ 𝟘))
 abbrev pub Within : Ask → (s x y : ℝ) → Type 0
@@ -23858,11 +23871,12 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌, ℕ
 from native.Bool use eqb, leb as leb-nat
 from native.List use get_elem?
 from RattleFloats.Ieee use of_bits, Float, inf
+use RattleFloats.Ieee as F
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Ask, Asks, Keeps-at, later, Limit, settled, Soonest, table, Window, Within
-from Rattle.fast.types use level-Row, group_check-Move, one_check-Limits, plain-Joint
+from Rattle.fast.types use level-Row, level-Sums, group_check-Move, one_check-Limits, plain-Joint
 from Rattle.fast.specs.FixedTime.Contract use At, blend, lasts, phases, Small
 from Rattle.fast.specs.FixedTime.Rows use Row
 from Rattle.fast.specs.LeastTime.Contract use real, signed, slack
@@ -23923,7 +23937,8 @@ lifted l =
   lift l.a_max; j_max =
   lift-jerk l.j_max; v_min =
   l.v_min; a_min =
-  l.a_min }
+  l.a_min; tolerance =
+  l.tolerance }
 abbrev pub wide : plain-Joint → plain-Joint
 wide x =
   record { mode =
@@ -23944,7 +23959,8 @@ even x =
   x.limits.a_max; j_max =
   x.limits.j_max; v_min =
   of_bits binary64 0; a_min =
-  of_bits binary64 0 } }
+  of_bits binary64 0; tolerance =
+  x.limits.tolerance } }
 abbrev pub Unless-jumps : one_check-Limits → Type 0 → Type 0
 Unless-jumps l P =
   (l.j_max ≡ inf false)
@@ -24107,6 +24123,17 @@ Drives t q m =
   × Small (v + slack * v) u)
   × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f)
   × Ends-by (near-of q) (real T) (x - real q.d) (u - real q.w)))
+abbrev pub whole-mix : Float
+whole-mix =
+  of_bits binary64 4607182418800017408
+abbrev pub halt-row : level-Sums → level-Row
+halt-row s =
+  record { p =
+  s.a0; z =
+  F.neg s.af; h =
+  of_bits binary64 0; k =
+  of_bits binary64 0; c =
+  of_bits binary64 0 }
 abbrev pub Told : one_check-Limits → (v a : Float) → Type 0
 Told l v a =
   IsFinite v
@@ -25960,12 +25987,13 @@ pub mod Lemmas
 pub mod LeastTime
 pub mod FixedTime
 pub mod SpeedOnly
-pub from Rattle.fast.specs.Clause use Answers, Answers-land, Answers-timely, Answers-unbeaten, Declines, Finite
-  , Limit, places, table
+pub from Rattle.fast.specs.Clause use Asks, places, missed, Answers, Answers-land, Answers-timely,
+  Answers-unbeaten, Declines, Finite, Limit, places, table
 pub from Rattle.fast.specs.Clear use Opens-at, Dips, Lasting-at
-pub from Rattle.fast.specs.One use Accepted, back-row, Beyond-by, Between, Clear-of, cruise-of, Cruises, Enters
-  , Exactly, Follows, Found, Counted, Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened,
-  Ordered, part, Passes, Seen, Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet, Waits-first
+pub from Rattle.fast.specs.One use Is-here, No-more, way, Accepted, back-row, Beyond-by, Between, Clear-of,
+  cruise-of, Cruises, Enters, Exactly, Follows, Found, Counted, Gapped, Goes, Held, Holds, Located, Misses as
+  Level-misses, Opened, Ordered, part, Passes, Seen, Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet,
+  Waits-first
 pub from Rattle.fast.specs.Steps use Ahead, An-eighth, At-most, Blurred, Both-at, Both-long, Bounded, Bounds,
   Brief, Carried, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged, Falls,
   Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Gained, Halved, Held-at, Held-long,
@@ -25991,6 +26019,7 @@ pub from Rattle.fast.specs.Plain use Changed, CountsFor, Guarded, Lags, Lasts, L
   Plain-Whole, request, Sane, Plain-Away, Backwards, Far, Plain-Far, Plain-First, Plain-Last, Plain-Pairs,
   Plain-Rest, Plain-Shaped, Plain-Written, Rated, Reciprocal, Sizes, Terms
 pub mod Group
+pub from Rattle.fast.specs.Group use halt-row, whole-mix
 pub mod GroupSteps
 pub mod GroupRow
 pub mod PlainGroup
@@ -26055,8 +26084,8 @@ from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, eqb, ◌≡◌
-from Rattle.fast.specs.Clause use Answers, Ask, later, NoLater, Right, smaller, table, Within as Ends-within,
-  words
+from Rattle.fast.specs.Clause use Answers, Ask, later, missed, NoLater, Right, smaller, table, Within as
+  Ends-within, words
 from Rattle.fast.specs.Group use Is-time, Liftable, Moves, Saves, Widened
 from Rattle.fast.specs.One use back-row, Follows, Near, part, Side-of
 from Rattle.fast.types use level-Row, level-Sums, level-View, one-Plan, one_check-Limits, one_check-State,
@@ -26277,6 +26306,11 @@ Apart whole x =
   × ((val x ≡ Q.𝟘)
   ⊎ (part 600 ≼ val x))
   × (size (val x ⊟ whole) ≼ part 40 ⊠ whole)
+abbrev pub Is-here : Ask → Type 0
+Is-here q =
+  (size (q.w ⊟ q.u) ≼ part 45 ⊠ q.v)
+  × (q.f ≡ q.b)
+  × (size q.d ≼ q.r)
 abbrev pub Holds : ℚ → Ask → level-Sums → Type 0
 Holds o q s =
   Is (q.u ⊠ q.j) s.u
@@ -26303,6 +26337,7 @@ Holds o q s =
   × (IsFinite s.size
   × Near 48 (bulk q) (bulk q) (val s.size))
   × Apart ((2 // 1) ⊠ q.r ⊠ (q.j ⊠ q.j)) s.once
+  × (s.here ≡ true → Is-here q)
 abbrev pub Sized : ℚ → Type 0
 Sized x =
   (x ≡ Q.𝟘)
@@ -26334,6 +26369,9 @@ way start target false =
   val target.p ⊟ val start.p
 way start target true =
   val (sub binary64 target.p start.p)
+abbrev pub No-more : ℚ → ℚ → Type 0
+No-more x y =
+  x ≼ y
 abbrev pub Accepted : one_check-State → one_check-State → one_check-Limits → Bool → level-Sums → Type 0
 Accepted start target limits once s =
   (q : Ask)
@@ -28422,7 +28460,8 @@ Sided-Planned start target limits r =
   limits.a_max; j_max =
   limits.j_max; v_min =
   of_bits binary64 0; a_min =
-  of_bits binary64 0 }) r)
+  of_bits binary64 0; tolerance =
+  limits.tolerance }) r)
   ⊎ Sided-Answers start target limits r
 abbrev pub sided : plain_sided-Sided → Sided-Ask
 sided p =
@@ -28706,6 +28745,8 @@ Rest-asked start target limits =
   × (val limits.v_min ≡ 𝟘))
   × (IsFinite limits.a_min
   × (val limits.a_min ≡ 𝟘))
+  × (IsFinite limits.tolerance
+  × (val limits.tolerance ≡ 𝟘))
 abbrev pub Rest-late : (start target : one_check-State) → one_check-Limits → Type 1
 Rest-late start target limits =
   Rest-asked start target limits → (val target.p ≡ val start.p → ⊥) → (s : ℝ) → Motion (real (val target.p -
@@ -28717,7 +28758,7 @@ from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use binary64, Float, of_bits
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
-from Rattle.fast.specs.Clause use Ask, Counts, Finite, Lands, later, Limit, places, rounding, speeds, table,
+from Rattle.fast.specs.Clause use Ask, Counts, Finite, Lands, later, Limit, missed, places, speeds, table,
   ten12, Window, Within, words
 from Rattle.fast.specs.Near use forwards, Lasts-as, Misses-by, Planned, row-lasts, Stands-for
 from Rattle.fast.specs.One use back-row, Holds, part, Side, side, Sound
@@ -28839,7 +28880,7 @@ Sided-Asks-jerk start target limits q l =
   × (Q.neg q.w ≼ down)
   × Settled-in q.w (Q.neg q.f) q.j l.up
   × Settled-in (Q.neg q.w) q.f q.j l.down
-  × (q.r ≡ rounding start target)
+  × (q.r ≡ missed start target limits)
 abbrev pub Sided-Fits : Ask → sided-Sided → Type 0
 Sided-Fits q x =
   (IsFinite x.up
@@ -28898,8 +28939,8 @@ Sided-Held x =
   × Sound q
   × Holds o q x.wide
   × Sided-Fits q x
-abbrev pub Sided-Widest : (up down rise fall jerk : Float) → one_check-Limits → Type 0
-Sided-Widest up down rise fall jerk r =
+abbrev pub Sided-Widest : (up down rise fall jerk tolerance : Float) → one_check-Limits → Type 0
+Sided-Widest up down rise fall jerk tolerance r =
   (OneOf up down r.v_max
   × Up up r.v_max
   × Up down r.v_max)
@@ -28909,6 +28950,7 @@ Sided-Widest up down rise fall jerk r =
   × (r.j_max ≡ jerk)
   × (val r.v_min ≡ Q.𝟘)
   × (val r.a_min ≡ Q.𝟘)
+  × (r.tolerance ≡ tolerance)
 abbrev pub Sided-Stays : Ask → Bounds → Bool
   × Words → Type 1
 Sided-Stays q l (t, row) =
@@ -29003,7 +29045,8 @@ Sided-Planned-jerk start target limits p =
   limits.a_max; j_max =
   limits.j_max; v_min =
   of_bits binary64 0; a_min =
-  of_bits binary64 0 }) p)
+  of_bits binary64 0; tolerance =
+  limits.tolerance }) p)
   ⊎ Sided-Answers-jerk start target limits p
 abbrev pub Slight-by : Ask → Bounds → Float → Type 0
 Slight-by q l m =

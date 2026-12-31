@@ -208,12 +208,15 @@ const ONE: u64 =
   ensures others
     { (result.j_max ≡ l.now.j_max)
   × (result.v_min ≡ l.now.v_min)
-  × (result.a_min ≡ l.now.a_min) }
+  × (result.a_min ≡ l.now.a_min)
+  × (result.tolerance ≡ l.now.tolerance) }
 #[total] pub fn about(start: &State, target: &State, l: &Given) -> f64
 #[total] pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits
   ensures { Allowed l.now.v_max → Allowed l.now.a_max → Instead l.now result }
-  ensures lower { (result.v_min ≡ from_bits 0)
-  × (result.a_min ≡ from_bits 0) }
+  ensures lower
+    { (result.v_min ≡ from_bits 0)
+  × (result.a_min ≡ from_bits 0)
+  × (result.tolerance ≡ from_bits 0) }
 #[total] pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
   ensures jerk
     { (r : _) (g : _) → Shrunk_jerk r g l.now → Clause.Limit l.now.j_max → Ordinary_ends start.now target.now →
@@ -304,6 +307,7 @@ const ONE: u64 =
 #[total] pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits
   ensures { Allowed_sides l.now → Instead_sides l.now result }
   ensures two { Allowed_sides l.now → F.eq result.v_min (from_bits 0) ≡ false }
+  ensures none { result.tolerance ≡ from_bits 0 }
 #[total] pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
   ensures jerk
     { (r : _) (g : _) (h : _) → 1 // 1 ≼ r → Shrunk_jerk r g l.now → Shrunk_jerk r h (downs l.now) → Clause.Limit
@@ -2167,6 +2171,7 @@ even-limits l =
   l.a_max; j_max =
   l.j_max; v_min =
   of_bits binary64 0; a_min =
+  of_bits binary64 0; tolerance =
   of_bits binary64 0 }
 abbrev pub Late : input-Input → Type 1
 Late i =
@@ -3968,7 +3973,8 @@ Sided-raised s l m =
   × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
   × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max)
   × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
-  × (m.j_max ≡ l.j_max)
+  × ((m.j_max ≡ l.j_max)
+  × (m.tolerance ≡ l.tolerance))
   × Holds-start s m
 abbrev pub Lifted-to : (share u b l j r : ℚ) → Type 0
 Lifted-to share u b l j r =
@@ -3988,6 +3994,7 @@ Serves-both l =
   × Limit l.a_max
   × Limit (neg l.a_min)
   × Allowed l.j_max
+  × (val l.tolerance ≡ 𝟘)
 abbrev pub Taken-both : one_check-Limits → Type 0
 Taken-both l =
   (IsFinite l.v_max
@@ -4006,7 +4013,8 @@ Holding i s l m =
   × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
   × (m.j_max ≡ l.j_max)
   × (m.v_min ≡ l.v_min)
-  × (m.a_min ≡ l.a_min))
+  × (m.a_min ≡ l.a_min)
+  × (m.tolerance ≡ l.tolerance))
 abbrev pub Worded : one_check-Limits → Type 0
 Worded m =
   T (fits binary64 m.v_max)
@@ -4034,7 +4042,8 @@ Given-jerk full g r s e t l =
   Rate-close (val s.a) (val e.a) j t g.v_max (r * r) in
   (l.j_max ≡ g.j_max)
   × (val l.v_min ≡ 𝟘)
-  × (val l.a_min ≡ 𝟘)
+  × ((val l.a_min ≡ 𝟘)
+  × (val l.tolerance ≡ 𝟘))
   × Stands g.a_max r l.a_max (If full free) close
   × Stands g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g'
   ⊎ free g'))) (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited g.a_max r g'
@@ -4096,7 +4105,8 @@ Instead x y =
   ⊎ (x.a_max ≡ inf false))
   × (y.j_max ≡ x.j_max)
   × (val y.v_min ≡ 𝟘)
-  × (val y.a_min ≡ 𝟘)
+  × ((val y.a_min ≡ 𝟘)
+  × (val y.tolerance ≡ 𝟘))
   × Limit y.v_max
   × Limit y.a_max
 abbrev pub downs : input-Limits → input-Limits
@@ -4180,7 +4190,8 @@ Limits-jerk i r s e t l =
   Rate-close (val s.a) (val e.a) j t given.v_max (r * r) in
   (l.j_max ≡ given.j_max)
   × (val l.v_min ≡ 𝟘)
-  × (val l.a_min ≡ 𝟘)
+  × ((val l.a_min ≡ 𝟘)
+  × (val l.tolerance ≡ 𝟘))
   × Stands given.a_max r l.a_max free close
   × Stands given.v_max (r * r) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g
   ⊎ free g)) (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited given.a_max r g
