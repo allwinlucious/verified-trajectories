@@ -18,7 +18,7 @@ STOP = "rattle/outside/src/stop.rt"
 
 
 # The libraries over the recovery: their promises are stated with its specs, so these lock them too.
-OVER = ("outside", "outside_joints", "controller", "joint_loop", "ffi", "queries")
+OVER = ("outside", "outside_joints", "joint_loop", "ffi", "queries")
 
 
 class Lock(unittest.TestCase):
@@ -109,7 +109,7 @@ class Lock(unittest.TestCase):
 
     def test_added_precondition(self):
         self.assert_fails(STOP, "    ensures kept {", "    requires { specs.Finite 0 }\n    ensures kept {", "outside",
-                          "controller")
+                          "joint_loop")
 
     def test_added_precondition_on_a_public_function(self):
         self.assert_fails(SOLVE, "    ensures fastest {", "    requires { specs.Limit j }\n    ensures fastest {", "recovery")

@@ -1,19 +1,20 @@
 -- What the control loop for several joints promises. In plain words: chapters 6 and 7 of spec/motion.md. A joint's motion and one
--- cycle of it are stated in controller's and motion's specs, a plan for several joints in joint_modes's.
+-- cycle of it are stated in Answer.antt and motion's specs, a plan for several joints in joint_modes's.
+pub mod Answer
 pub mod Cycle
 pub mod Lemmas
 pub mod Places
 pub mod Runs
 pub mod Slices
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
-from RattleFloats.Ieee use Float, eq
+from RattleFloats.Ieee use Float, binary64, eq, of_bits
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, eqb, false, length, take, true, ℕ, ⊤,
     ◌&&◌, ◌||◌, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌⊎◌
-pub from Rattle.controller.specs use at-once
-from Rattle.controller.specs use Answers, Paced, Told, alike, same, unused
-from Rattle.controller.types use
-    control-Controller, control-Mode, control-Output, Idle, Following, Stopping, Released
+pub from Rattle.joint_loop.specs.Answer use at-once
+from Rattle.joint_loop.specs.Answer use Answers, Paced, Told, alike, same
+from Rattle.joint_loop.types use
+    answer-Mode, answer-Output, Idle, Following, Stopping, Released
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use
@@ -33,7 +34,7 @@ from Rattle.outside_joints.specs.Clock use Placed, Reads
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
 from Rattle.shared_motion.specs use Formed
-from Rattle.motion.specs.Stop use halt, still
+from Rattle.motion.specs.Stop use halt
 from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput as Refused
 from native.List use get_elem?, replicate
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -47,14 +48,14 @@ same-state x y = eq x.p y.p && (eq x.v y.v && eq x.a y.a)
 -- A controller: what its head says, and the motion at each place that the caller gives. The first `size` places are in use.
 pub record Controller : Type 0 where
   pub cycle : Float
-  pub mode : control-Mode
+  pub mode : answer-Mode
   pub timing : timing-Timing
   pub size : ℕ
   pub held : List several-Held
 
 -- What one cycle answers: one answer for each joint, in order.
 pub record Output : Type 0 where
-  pub joints : List control-Output
+  pub joints : List answer-Output
   pub finished : Bool
   pub new_calculation : Bool
 
@@ -82,13 +83,13 @@ group-stays hs [] = true
 group-stays [] (j ∷ js) = false
 group-stays (h ∷ hs) (j ∷ js) = (not (grouped j) || unchanged h.joint j) && group-stays hs js
 
-abbrev pub is-following : control-Mode → Bool
+abbrev pub is-following : answer-Mode → Bool
 is-following Idle = false
 is-following Following = true
 is-following Stopping = false
 is-following Released = false
 
-abbrev pub is-stopping : control-Mode → Bool
+abbrev pub is-stopping : answer-Mode → Bool
 is-stopping Idle = false
 is-stopping Following = false
 is-stopping Stopping = true
@@ -240,7 +241,7 @@ coming δ h = on (stepped δ h.clock) δ
 
 -- The next cycle of the motion h, one cycle time later: its answer o at that time exactly, each value rounded toward zero. With `whole` the
 -- motion was planned in whole cycles, and its last one is at its end. The answer is new if this call has planned the motion.
-abbrev pub Goes : Float → Bool → Bool → several-Held → control-Output → several-Held → Type 0
+abbrev pub Goes : Float → Bool → Bool → several-Held → answer-Output → several-Held → Type 0
 Goes δ whole fresh h o next =
     Room δ h.clock × Answers h.motion whole (coming δ h) (fresh && is-new h.clock) o × Told (coming δ h) o.time
     × (next ≡ onward δ h o.state) × (coming δ h ≡ had δ h ⊞ value (to_bits δ)) × (Q0 ≺ value (to_bits δ))
@@ -253,11 +254,11 @@ Ahead δ whole h out = (next : clock-Clock) → Later δ h.clock (Some next) →
 abbrev pub Halted : Float → Bool → several-Held → Type 0
 Halted δ whole h = (¬ (Room δ h.clock)) ⊎ ((t : ℚ) × Placed whole h.motion (coming δ h) t × StateOn h.motion t (Err Refused))
 
-abbrev pub Goes-at : Float → Bool → Bool → Option several-Held → Option control-Output → Option several-Held → Type 0
+abbrev pub Goes-at : Float → Bool → Bool → Option several-Held → Option answer-Output → Option several-Held → Type 0
 Goes-at δ whole fresh (Some h) (Some o) (Some next) = Goes δ whole fresh h o next
 Goes-at δ whole fresh _ _ _ = ⊥
 
-abbrev pub all-finished : List control-Output → Bool
+abbrev pub all-finished : List answer-Output → Bool
 all-finished [] = true
 all-finished (o ∷ os) = o.finished && all-finished os
 
@@ -341,12 +342,12 @@ Sound c =
 
 -- A commanded state keeps to every bound that the part of the motion it is read from keeps to, in each direction for a joint by itself, at the
 -- instant t that was commanded last.
-abbrev pub Within : Float → Bool → several-Held → control-Output → Type 0
+abbrev pub Within : Float → Bool → several-Held → answer-Output → Type 0
 Within δ whole h o = (t : ℚ) → Commanded δ whole h t → (Q0 ≺ t) × BoundsOn h.motion t (Ok o.state) × WaysOn h.motion t o.state
 
-abbrev pub Each : Controller → Result Output joints-Fault → (several-Held → control-Output → Type 0) → Type 0
+abbrev pub Each : Controller → Result Output joints-Fault → (several-Held → answer-Output → Type 0) → Type 0
 Each c (Ok out) P =
-    (n : ℕ) (h : several-Held) (o : control-Output) → n < c.size → get_elem? c.held n ≡ Some h → get_elem? out.joints n ≡ Some o → P h o
+    (n : ℕ) (h : several-Held) (o : answer-Output) → n < c.size → get_elem? c.held n ≡ Some h → get_elem? out.joints n ≡ Some o → P h o
 Each c (Err f) P = ⊤
 
 abbrev pub is-off : joints-Mode → Bool
@@ -371,7 +372,7 @@ Sidewise j m τ s =
 -- The commanded states keep to the limits, with 2·10⁻¹² of room, in every cycle from the end of the way back on, as `Covers` counts them: the acceleration always, and the speed
 -- in position control until the last joint has ended, also for a joint that has ended before. Where a limit differs by direction, this is said with
 -- the larger one, and besides each direction keeps to its own: the speed until the end of the motion or for a target without acceleration.
-abbrev pub Limited : Controller → several-Held → control-Output → Type 0
+abbrev pub Limited : Controller → several-Held → answer-Output → Type 0
 Limited c h o =
     (t : ℚ) → Commanded c.cycle c.timing.whole h t → Covers h.motion.main h.motion.lead t
     → (is-off h.joint.mode ≡ false → Size (value (to_bits o.state.a)) (a-room h.joint.input))
@@ -380,13 +381,13 @@ Limited c h o =
 
 -- A joint that has finished is at its target: the target acceleration; with none, the target velocity; and at rest, in position control,
 -- the target position. The one cycle left out is one that hits the very start of the main part after a way back.
-abbrev pub Arrived : Controller → several-Held → control-Output → Type 0
+abbrev pub Arrived : Controller → several-Held → answer-Output → Type 0
 Arrived c h o =
     is-off h.joint.mode ≡ false → o.finished ≡ true → ((t : ℚ) → Commanded c.cycle c.timing.whole h t → Past h.motion.lead t)
     → At-target h.joint.input o.state
 
 -- The same of the next cycle of h, for a motion that keeps to its request.
-abbrev pub Lands : Float → Bool → several-Held → control-Output → Type 0
+abbrev pub Lands : Float → Bool → several-Held → answer-Output → Type 0
 Lands δ whole h o =
     Keeps-motion h.joint.input h.motion.main → o.finished ≡ true → ((t : ℚ) → Placed whole h.motion (coming δ h) t → Past h.motion.lead t)
     → At-target h.joint.input o.state
@@ -396,8 +397,18 @@ Lands δ whole h o =
 -- What a place holds that no joint has used yet.
 abbrev pub vacant-place : several-Held
 vacant-place = record {
-    joint = record { mode = Off; input = (unused still.p).expected; };
-    motion = (unused still.p).motion;
+    joint = record {
+        mode = Off;
+        input = halt (record { p = of_bits binary64 0; v = of_bits binary64 0; a = of_bits binary64 0; })
+            (record { v_max = of_bits binary64 4607182418800017408; a_max = of_bits binary64 4607182418800017408;
+                      j_max = of_bits binary64 4607182418800017408; v_min = of_bits binary64 0; a_min = of_bits binary64 0; });
+      };
+    motion = record {
+        main = Own (record {
+            row = 0; flip = 0; p0 = 0; v0 = 0; a0 = 0; pf = 0; vf = 0; af = 0; j = 0; lim = 0; w0 = 0; w1 = 0; w2 = 0; w3 = 0; w4 = 0;
+          });
+        lead = O.none;
+      };
     clock = record { count = 0; passed = 0; };
   }
 
@@ -446,7 +457,7 @@ Stopped old ls new (Err f) =
          × O.Stopped h.joint.input.current l (Err e) × (f.error ≡ passed-on e) × (f.joint ≡ Some n)
          × ((m : ℕ) → m < n → (next : several-Held) × Brakes-at (get_elem? old.held m) (get_elem? ls m) (Some next)))
 
-abbrev pub release-mode : control-Mode → control-Mode
+abbrev pub release-mode : answer-Mode → answer-Mode
 release-mode Idle = Idle
 release-mode Following = Following
 release-mode Stopping = Released
@@ -460,7 +471,7 @@ abbrev pub turned : Float → several-Held → several-Held
 turned δ h = record { joint = h.joint; motion = h.motion; clock = held δ h.clock; }
 
 abbrev pub Turns-at : Float → Option several-Held → Option several-Held → Type 0
-Turns-at δ (Some h) (Some next) = (next ≡ turned δ h) × ((δ' : Float) → on next.clock δ' ≡ on h.clock δ)
+Turns-at δ (Some h) (Some next) = (next ≡ turned δ h) × ((δ' : Float) → on next.clock δ' ≡ on h.clock δ) × (next.clock.passed < 2 ^ 128)
 Turns-at δ _ _ = ⊥
 
 abbrev pub All-turned : Float → ℕ → List several-Held → Option (List several-Held) → Type 0

@@ -64,7 +64,7 @@ class Guard(unittest.TestCase):
             for name, values in (("main", main), ("here", here)):
                 (Path(folder) / name).mkdir()
                 (Path(folder) / name / "libmotion.so").write_text(name)
-                about[str((Path(folder) / name).resolve())] = {"instructions": 1000, "refused": 0, "builds": True, **values}
+                about[str((Path(folder) / name).resolve())] = {"instructions": 400, "refused": 0, "builds": True, **values}
             headers = {}
 
             def run(command, env=None, **_):
@@ -89,17 +89,17 @@ class Guard(unittest.TestCase):
 
     def test_the_second_folder_is_the_one_that_may_not_be_slower(self):
         self.assertEqual(self.compare({}, {})[0], 0)
-        code, text = self.compare({}, {"instructions": 1100})
+        code, text = self.compare({}, {"instructions": 440})
         self.assertEqual(code, 1)
-        self.assertIn("| 1,000 | 1,100 | +10.00% |", text)
-        self.assertIn("Slower than main in 54 of 54", text)
-        self.assertEqual(self.compare({}, {"instructions": 1100}, allowed=True)[0], 0)
-        self.assertEqual(self.compare({"instructions": 1100}, {})[0], 0)
+        self.assertIn("| 400 | 440 | +10.00% |", text)
+        self.assertIn("Slower than main in 58 of 58", text)
+        self.assertEqual(self.compare({}, {"instructions": 440}, allowed=True)[0], 0)
+        self.assertEqual(self.compare({"instructions": 440}, {})[0], 0)
 
-    def test_plans_in_motion_have_a_limit_of_their_own(self):
+    def test_plans_of_one_joint_have_a_limit_of_their_own(self):
         self.assertLessEqual(set(library_speed.MOST), {kind for kind, _ in library_speed.guarded()})
         code, text = self.compare({"instructions": 9000}, {"instructions": 9000}, allowed=True)
-        self.assertEqual((code, text.count("**over the limit**")), (1, 4))
+        self.assertEqual((code, text.count("**over the limit**")), (1, 8))
 
     def test_another_interface_needs_the_label(self):
         for allowed, wanted in ((False, 1), (True, 0)):

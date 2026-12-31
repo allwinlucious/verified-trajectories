@@ -86,7 +86,8 @@ Asks d start target limits q =
 
 The answer is a direction and five words, the row. Driven from the start, its phases keep the limits at every instant and end at the target
 within the errors of the table (`Lands`). `NoLater` is the part of `IsLeast` that compares with every motion. It is said of all motions
-that end within three quarters of what the answer may miss, those to the exact target among them.
+that end within three quarters of the errors that count (`Within`), those to the exact target among them. These errors are no more than what
+the answer may miss, and 0 from rest to rest.
 
 [rattle/fast/specs/Clause.antt:186-187](../rattle/fast/specs/Clause.antt#L186-L187)
 
@@ -123,7 +124,7 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:210-213](../rattle/fast/src/one.rt#L210-L213)
+[rattle/fast/src/one.rt:232-235](../rattle/fast/src/one.rt#L232-L235)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>

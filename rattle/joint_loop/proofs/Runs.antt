@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from RattleFloats.Ieee use Float, eq
 from RattleFloats.Solve.Rat use alike as same-as, atom, follows as follows-from, lin, ring
-from Rattle.controller.specs use Answers, Told, alike
+from Rattle.joint_loop.specs.Answer use Answers, Told, alike
 from Rattle.joint_modes.specs.Clock use on, snap, stepped
 use std.Bool
 from RattleFloats.Ieee use binary64
@@ -14,7 +14,7 @@ from RattleFloats.Value use val
 from native.Rat use total
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], false, length, not, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌, drop, eqb
-from Rattle.controller.types use control-Mode, control-Output, Idle, Following, Stopping, Released
+from Rattle.joint_loop.types use answer-Mode, answer-Output, Idle, Following, Stopping, Released
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.crate.proofs.Lists use in-front, some-inside, woven-in, woven-length, woven-out
 from Rattle.joint_loop.specs use
@@ -52,9 +52,9 @@ from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 pub one-more : (n : ℕ) → n + 1 ≡ suc n
 one-more n = omega
 
-pub went : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held)
+pub went : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option answer-Output) (c : Option several-Held)
     → Goes-at δ whole fresh a b c → (h : several-Held) → a ≡ Some h
-    → (o : control-Output) × (next : several-Held) × (b ≡ Some o) × (c ≡ Some next) × Goes δ whole fresh h o next
+    → (o : answer-Output) × (next : several-Held) × (b ≡ Some o) × (c ≡ Some next) × Goes δ whole fresh h o next
 went δ whole fresh (Some x) (Some o) (Some next) g h at =
     (o, next, refl, refl, subst (λ y. Goes δ whole fresh y o next) (some-injective _ _ at) g)
 went δ whole fresh None b c g h at = absurd g
@@ -87,7 +87,7 @@ old-one fresh c δ some =
 -- One cycle of the motion.
 pub full : (k : ℕ) (tr : motion-Motion) (whole : Bool) (t : ℚ) (c new : Controller) (fresh : Bool) (out : Output)
     → (held : Holding k tr whole t c) → Followed c fresh (Ok (out, new))
-    → ((o : control-Output) × (get_elem? out.joints k ≡ Some o)
+    → ((o : answer-Output) × (get_elem? out.joints k ≡ Some o)
        × Answers tr whole (t ⊞ δ-of c) (fresh && is-new held.2.0.clock) o × Told (t ⊞ δ-of c) o.time)
       × Holding k tr whole (t ⊞ δ-of c) new
 full k tr whole t c new fresh out (less, whole-is, (h, at, tr-is, t-is)) f =
@@ -105,7 +105,7 @@ full k tr whole t c new fresh out (less, whole-is, (h, at, tr-is, t-is)) f =
 
 pub turn : (k : ℕ) (tr : motion-Motion) (whole : Bool) (t : ℚ) (c new : Controller) (fresh : Bool) (out : Output)
     → Holding k tr whole t c → Followed c fresh (Ok (out, new))
-    → ((o : control-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ δ-of c) o) × Holding k tr whole (t ⊞ δ-of c) new
+    → ((o : answer-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ δ-of c) o) × Holding k tr whole (t ⊞ δ-of c) new
 turn k tr whole t c new fresh out held f =
     let a = full k tr whole t c new fresh out held f in
     let some = held.2 in
@@ -117,8 +117,8 @@ pub turned-at : (δ : Float) (a b : Option several-Held) → Turns-at δ a b →
 turned-at δ (Some x) (Some y) g h at =
     (y, refl, ends.0, ends.1)
   where
-    ends : (y ≡ turned δ h) × ((δ' : Float) → on y.clock δ' ≡ on h.clock δ)
-    ends = subst (λ z. (y ≡ turned δ z) × ((δ' : Float) → on y.clock δ' ≡ on z.clock δ)) (some-injective _ _ at) g
+    ends : (y ≡ turned δ h) × ((δ' : Float) → on y.clock δ' ≡ on h.clock δ) × (y.clock.passed < 2 ^ 128)
+    ends = subst (λ z. (y ≡ turned δ z) × ((δ' : Float) → on y.clock δ' ≡ on z.clock δ) × (y.clock.passed < 2 ^ 128)) (some-injective _ _ at) g
 turned-at δ None b g h at = absurd g
 turned-at δ (Some x) None g h at = absurd g
 
@@ -175,7 +175,7 @@ after k tr whole t c base js w (less, whole-is, (h, at, tr-is, t-is)) (inr (h', 
 
 pub one-call : (k : ℕ) (tr : motion-Motion) (whole : Bool) (t : ℚ) (c new : Controller) (js : List joints-Joint) (w : timing-Timing)
     (out : Output) → Holding k tr whole t c → Goes-on k c js w → Updates c js w new (Ok out)
-    → ((o : control-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ δ-of c) o) × Holding k tr whole (t ⊞ δ-of c) new
+    → ((o : answer-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ δ-of c) o) × Holding k tr whole (t ⊞ δ-of c) new
 one-call k tr whole t c new js w out held on (inl bad) = absurd (grind_qf (bad.1))
 one-call k tr whole t c new js w out held on (inr (few, updated)) =
     elim (Bool-discrete (follows c js w) true) [
@@ -186,9 +186,9 @@ one-call k tr whole t c new js w out held on (inr (few, updated)) =
     ]
   where
     by : follows c js w ≡ false → UpdatedAs false c js w new (Ok out)
-        → ((o : control-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ δ-of c) o) × Holding k tr whole (t ⊞ δ-of c) new
+        → ((o : answer-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ δ-of c) o) × Holding k tr whole (t ⊞ δ-of c) new
     by is (inl (base, made, stepped)) =
-        subst (λ d. ((o : control-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ value (to_bits d)) o)
+        subst (λ d. ((o : answer-Output) × (get_elem? out.joints k ≡ Some o) × Samples tr whole t (t ⊞ value (to_bits d)) o)
               × Holding k tr whole (t ⊞ value (to_bits d)) new) (ap (λ x. x.cycle) made.0.2.2)
           (turn k tr whole t base new true out (after k tr whole t c base js w held on is made) stepped)
     by is (inr bad) = absurd (grind_qf (bad.2))
@@ -198,7 +198,7 @@ pub so-far : (c : ℕ → Controller) (t : ℚ) (n : ℕ) → since c t n ⊞ δ
 so-far c t nought = refl
 so-far c t (suc n) = assoc t (elapsed c n) (δ-of (c (suc n)))
 
-goes-up : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held)
+goes-up : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option answer-Output) (c : Option several-Held)
     → Goes-at δ whole fresh a b c → Q0 ≺ value (to_bits δ)
 goes-up δ whole fresh (Some x) (Some o) (Some y) g = g.5
 goes-up δ whole fresh None b c g = absurd g
@@ -226,7 +226,7 @@ cycle-up old new js w out (inr (_, updated)) =
 
 -- The answers for joint k at the times t + δ₀, t + δ₀ + δ₁, … have times that never go down.
 pub never-back : (N k : ℕ) (t : ℚ) (c : ℕ → Controller) (out : ℕ → Output) → ((n : ℕ) → n < N → Q0 ≺ δ-of (c n))
-    → ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Told (t ⊞ elapsed c n) o.time) → Never-back N k out
+    → ((n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o) × Told (t ⊞ elapsed c n) o.time) → Never-back N k out
 never-back N k t c out up all n less a b at at' =
     let x = all n omega in
     let y = all (n + 1) less in
@@ -280,7 +280,7 @@ Braking k tr c = (c.mode ≡ Stopping) × (k < c.size) × ((h : several-Held) ×
 
 stop-call : (k : ℕ) (tr : parts-Motion) (c new : Controller) (js : List joints-Joint) (w : timing-Timing) (out : Output)
     → Braking k tr c → Updates c js w new (Ok out)
-    → ((o : control-Output) × (get_elem? out.joints k ≡ Some o)) × Braking k tr new
+    → ((o : answer-Output) × (get_elem? out.joints k ≡ Some o)) × Braking k tr new
 stop-call k tr c new js w out held (inl bad) = absurd (grind_qf (bad.1))
 stop-call k tr c new js w out (stops, less, (h, at, tr-is)) (inr (few, updated)) =
     let is : follows c js w ≡ true =
@@ -414,7 +414,7 @@ stop-reads : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ 
     (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) (stopped : Stopped old ls (c 0) (Ok tt)) → Run N c d i w out
     → (less : k < old.size) (at : get_elem? old.held k ≡ Some h) (at' : get_elem? ls k ≡ Some l)
     → (brakes _ _ _ (stopped.1 k less) h l at at').0.lead ≡ O.none
-    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Reads-of (brakes _ _ _ (stopped.1 k less) h l at at').0.main o.state
+    → (n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o) × Reads-of (brakes _ _ _ (stopped.1 k less) h l at at').0.main o.state
 unfolding Reads-of
 stop-reads N k old ls c d i w out h l stopped run less at at' none-lead n in-run =
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in
@@ -440,7 +440,7 @@ stop-reads N k old ls c d i w out h l stopped run less at at' none-lead n in-run
 pub stop-keeps : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c d : ℕ → Controller) (i : ℕ → List joints-Joint)
     (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) → Stopped old ls (c 0) (Ok tt) → Run N c d i w out
     → k < old.size → get_elem? old.held k ≡ Some h → get_elem? ls k ≡ Some l → even l ≡ true → Inside h.joint.input.current l
-    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-limits l o.state
+    → (n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-limits l o.state
 unfolding Reads-of
 stop-keeps N k old ls c d i w out h l stopped run less at at' is inside n in-run =
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in
@@ -476,7 +476,7 @@ pub stop-keeps-each : (N k : ℕ) (old : Controller) (ls : List input-Limits) (c
     (w : ℕ → timing-Timing) (out : ℕ → Output) (h : several-Held) (l : input-Limits) → Stopped old ls (c 0) (Ok tt) → Run N c d i w out
     → k < old.size → get_elem? old.held k ≡ Some h → get_elem? ls k ≡ Some l → even l ≡ false → Finite (to_bits h.joint.input.current.p) → Brakeable h.joint.input.current l
     → Each-side (value (to_bits h.joint.input.current.a)) (value (a-low l)) (value (to_bits l.a_max))
-    → (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-each l o.state
+    → (n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o) × Within-each l o.state
 unfolding Reads-of
 stop-keeps-each N k old ls c d i w out h l stopped run less at at' uneven place can within n in-run =
     let b = brakes _ _ _ (stopped.1 k less) h l at at' in

@@ -3,8 +3,8 @@
 // The peak and the three lengths of `braking` from pairs of floats. Each word is compared on both sides, with a bound on what the pairs lose. Where that
 // is too near to tell there is no answer, and the exact numbers give one.
 
-use pairs::exact::two_prod;
-use pairs::once::plus as sum;
+use pairs::exact::{Pair, two_prod};
+use pairs::once::{by, fused, minus, plus as sum, size as abs};
 use pairs::pair::{above, below};
 use pairs::watched::{Watched, add, allowance, difference_of, float, half_times, negated, negative, plus, size, times};
 
@@ -15,15 +15,23 @@ use crate::sides::rate_low;
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.motion.specs.Braking use Brakes, Clear, Floor, Settles, Slowable };
 ghost { from Rattle.motion.specs.Swift use Carries, Lengthy, Quotient, Root, Roomy, Signed, Weighs };
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.pairs.specs use Holding, IsSize, Normal, Upto, Within, exact, part, power, val };
+ghost { from Rattle.motion.specs.Special use Passing };
+ghost { from Rattle.motion.specs.Sides use a-low as a_low };
+ghost { from Rattle.motion.specs use Finite, Limit };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
+ghost { from Rattle.pairs.specs use size as size_of, Holding, IsSize, Normal, Upto, Within, exact, part, power, val };
 ghost { from Rattle.ramps.specs use Each };
-ghost { from reals.Rational.Rat use ℚ, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+ghost { from reals.Rational.Rat use ℚ, leb as reaches, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
 
 const SIGN: u64 = 9223372036854775808;
 // The words of 2^100 and 2^80.
 const TOP: u64 = 5057542381537067008;
 const FAST: u64 = 4967470389989679104;
+// The word of 2^-400. What is less is left to others, so no product of two floats here loses a digit.
+const LEAST: u64 = 2805742567851819008;
+// 2^-1000, more than what is lost below the least float, and 2^-400.
+const HAIR: f64 = 9.332636185032189e-302;
+const SMALL: f64 = 3.8725919148493183e-121;
 
 // The sign of the number that x stands for: 1 for 0 or more, 2 for 0, 3 for less, and 0 where that is not known. Its terms have that size together.
 #[inline(always)]
@@ -182,4 +190,162 @@ pub(crate) fn course(state: &State, end: &State, limits: &Limits, free: bool) ->
     let p = if held { top } else { f64::from_bits(root(x, most)?) };
     let (w0, w1, w2) = lengths(x, a, j, p, held, most)?;
     if sum(sum(f64::from_bits(w0), f64::from_bits(w1)), f64::from_bits(w2)) < 6999.0 { Some((down, w0, w1, w2)) } else { None }
+}
+
+// ---- A change from an acceleration of 0, or without a jerk limit: one or two lengths, from plain floats
+
+// The sign of m - w * d. The difference is rounded once, so its sign is right.
+#[inline(always)]
+#[total]
+fn rest(m: f64, d: f64, w: u64) -> u32
+    requires { Upto 120 m × Upto 40 d × (part 20 ≼ val d) × (2805742567851819007 ≤ w) × (w ≤ 5057542381537067009) }
+    ensures { Signed result (val m ⊟ val d ⊠ val (from_bits w)) }
+    ensures known { 1 ≤ result }
+{
+    let r = fused(negated(f64::from_bits(w)), d, m);
+    if r > 0.0 { 1 } else if r < 0.0 { 3 } else { 2 }
+}
+
+// The last word w with w * d at most m.
+#[inline(always)]
+#[total]
+fn share(m: f64, d: f64) -> Option<u64>
+    requires { Upto 120 m × Upto 40 d × (part 20 ≼ val d) }
+    ensures { Each result λ w. (w ≤ 5057542381537067008) × Floor (val m) (val d) w }
+{
+    let guess = guess::ratio(m, d);
+    if guess > TOP || guess < LEAST {
+        return if m == 0.0 { Some(0) } else { None };
+    }
+    let here = rest(m, d, guess);
+    if here == 3 {
+        return if rest(m, d, guess - 1) != 3 { Some(guess - 1) } else { None };
+    }
+    if here == 2 || rest(m, d, guess + 1) == 3 { Some(guess) } else { None }
+}
+
+// The sign of M - w * d for a number M that is within half of `off` of the pair m, where that is known.
+#[inline(always)]
+#[total]
+fn after(m: Pair, d: Pair, w: f64, off: f64) -> u32
+    requires { (Upto 300 m.0 × Upto 300 m.1) × (Upto 110 d.0 × Upto 110 d.1) × Upto 101 w × Upto 300 off × (part 1000 ≼ val off) }
+    ensures { (M : ℚ) → nat 2 ⊠ size_of (exact m ⊟ M) ≼ val off → Signed result (M ⊟ exact d ⊠ val w) }
+{
+    let first = fused(negated(w), d.high, m.high);
+    let less = by(w, d.low);
+    let all = minus(sum(first, m.low), less);
+    let terms = sum(sum(abs(first), abs(m.low)), abs(less));
+    let most = sum(by(terms, 1.7763568394002505e-15), off);
+    if all > most { 1 } else if all < negated(most) { 3 } else { 0 }
+}
+
+// How long the peak p is held for x, the square of what it would be without a limit.
+#[inline(always)]
+#[total]
+fn kept(x: Pair, p: f64, j: f64) -> Option<u64>
+    requires { Within 250 x × Upto 40 p × Upto 40 j × (part 20 ≼ val p) × (part 20 ≼ val j) × (val p ⊠ val p ≼ exact x) }
+    ensures { Each result λ w. (w ≤ 5057542381537067008) × Floor (exact x ⊟ val p ⊠ val p) (val p ⊠ val j) w }
+{
+    let square = two_prod(p, p);
+    let first = difference_of(x.high, square.high, true).at;
+    let over = Pair { high: first.high, low: sum(first.low, minus(x.low, square.low)) };
+    let rate = two_prod(p, j);
+    let off = sum(by(x.high, 7.888609052210118e-31), HAIR);
+    let guess = guess::closer(over, rate);
+    if guess > TOP || guess == 0 {
+        return None;
+    }
+    let here = after(over, rate, f64::from_bits(guess), off);
+    if here == 1 {
+        return if after(over, rate, f64::from_bits(guess + 1), off) == 3 { Some(guess) } else { None };
+    }
+    if here == 3 && after(over, rate, f64::from_bits(guess - 1), off) == 1 { Some(guess - 1) } else { None }
+}
+
+// The last word whose square is at most x.
+#[inline(always)]
+#[total]
+fn peak(x: Pair) -> Option<u64>
+    requires { Within 250 x }
+    ensures { Each result λ w. (w ≤ 5057542381537067008) × (value w ⊠ value w ≼ exact x) × (exact x ≺ value (w + 1) ⊠ value (w + 1)) }
+{
+    let guess = guess::root(x.high);
+    if guess > TOP || guess == 0 {
+        return None;
+    }
+    let here = beyond(x, f64::from_bits(guess));
+    if here == 1 {
+        return if beyond(x, f64::from_bits(guess + 1)) == 3 { Some(guess) } else { None };
+    }
+    if here == 3 && beyond(x, f64::from_bits(guess - 1)) == 1 { Some(guess - 1) } else { None }
+}
+
+// The sign of x - w * w, where it is known.
+#[inline(always)]
+#[total]
+fn beyond(x: Pair, w: f64) -> u32
+    requires { Within 250 x × Upto 101 w }
+    ensures { Signed result (exact x ⊟ val w ⊠ val w) }
+{
+    let first = fused(negated(w), w, x.high);
+    let all = sum(first, x.low);
+    let most = sum(by(sum(abs(first), abs(x.low)), 1.7763568394002505e-15), HAIR);
+    if all > most { 1 } else if all < negated(most) { 3 } else { 0 }
+}
+
+/// `course` from an acceleration of 0 under limits that are the same in both directions: whether it goes down first, the length of the first ramp, which
+/// is that of the last one, and that of the hold.
+#[inline(always)]
+#[total]
+pub(crate) fn swept(state: &State, end: &State, limits: &Limits) -> Option<(bool, u64, u64)>
+    requires { Slowable state.now limits.now × Settles end.now }
+    requires still { (value (to_bits state.now.a) ≡ 𝟘) × (a_low limits.now ≡ to_bits limits.now.a_max) }
+    ensures {
+        Each result λ r. (p : _) × Brakes state.now end.now limits.now r.0 p r.1 r.2 r.1 × (value r.1 ⊞ value r.2 ⊞ value r.1 ≼ nat 7000)
+    }
+{
+    if state.v.to_bits() % SIGN > FAST || end.v.to_bits() % SIGN > FAST {
+        return None;
+    }
+    let gap = difference_of(end.v, state.v, true).at;
+    if gap.low != 0.0 {
+        return None;
+    }
+    let way = abs(gap.high);
+    if way == 0.0 {
+        return Some((false, 0, 0));
+    }
+    if way < SMALL {
+        return None;
+    }
+    let (top, j) = (limits.a_max, limits.j_max);
+    let x = two_prod(j, way);
+    let reach = beyond(x, top);
+    if reach == 0 {
+        return None;
+    }
+    let (p, w1) = if reach == 3 { (f64::from_bits(peak(x)?), 0) } else { (top, kept(x, top, j)?) };
+    let w0 = share(p, j)?;
+    let ramp = f64::from_bits(w0);
+    if sum(sum(ramp, f64::from_bits(w1)), ramp) < 6999.0 { Some((gap.high < 0.0, w0, w1)) } else { None }
+}
+
+/// The time |vf - v0| / a as a word, rounded down, and whether the speed does not fall.
+#[inline(always)]
+#[total]
+pub(crate) fn single(v0: f64, vf: f64, a: f64) -> Option<(bool, u64)>
+    requires { Finite (to_bits v0) × Finite (to_bits vf) × Limit (to_bits a) }
+    ensures {
+        Each result λ r. (r.0 ≡ reaches 𝟘 (value (to_bits vf) ⊟ value (to_bits v0)))
+          × Passing (value (to_bits vf) ⊟ value (to_bits v0)) (value (to_bits a)) (Some r.1)
+    }
+{
+    if v0.to_bits() % SIGN > FAST || vf.to_bits() % SIGN > FAST {
+        return None;
+    }
+    let gap = difference_of(vf, v0, true);
+    let up = vf >= v0;
+    let way = abs(gap.at.high);
+    let w = if gap.at.low == 0.0 { share(way, a)? } else { quotient(if up { gap } else { negative(gap) }, float(a, true), guess::ratio(way, a), sum(way, way))? };
+    if f64::from_bits(w) < 6999.0 { Some((up, w)) } else { None }
 }

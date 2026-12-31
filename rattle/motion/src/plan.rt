@@ -2,23 +2,27 @@
 
 // Which way a request is answered, and the exact comparisons that decide what counts as within a limit.
 
-use ramps::input::{within, within_counted};
+use ramps::input::{limit, within, within_counted};
 use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, lead, minus, minus_counted, plus, sub, times, times_counted};
 
+use crate::braking::words;
 use crate::checked;
-use crate::extended::{extended, frozen, opened, ramp};
+use crate::extended::{extended, frozen, opened, ramp, steady};
 use crate::input::{Control, Error, Input};
 use crate::reason::check;
 use crate::sample::{Trajectory, probe};
-use crate::sides::sided;
+use crate::sides::{matches, sided};
 use crate::stop::formed;
+use crate::swift;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 
 ghost { from Rattle.motion.specs.Late use Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use calm as calm_as, Kept, Planned, Planned-even as Planned_even, Safe, Sought };
+ghost { from Rattle.motion.specs.Answer use Plain-words as Plain_words };
 ghost { from Rattle.motion.specs.Braking use Least };
+ghost { from Rattle.ramps.specs use Each };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
@@ -184,11 +188,37 @@ pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
         return Err(Error::InvalidInput);
     }
     if calm(input) {
+        if let Some(tr) = straight(input) {
+            return Ok(tr);
+        }
         if let Some(r) = formed(&input.current, &input.target, &input.limits, &mut 0) {
             return r;
         }
     }
     sought(input)
+}
+
+// The answer from plain floats, under ordinary limits that are the same in both directions: from an acceleration of 0, or without a jerk limit.
+#[inline(always)]
+#[total]
+fn straight(input: &Input) -> Option<Trajectory>
+    requires { Kept input.now × (calm_as input.now ≡ true) }
+    ensures { Each result λ tr. Plain_words input.now tr }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let a = l.a_max.to_bits();
+    if !limit(a) || !matches(a, l.a_min.to_bits()) {
+        return None;
+    }
+    if l.j_max.to_bits() == INFINITY {
+        let (up, t) = swift::single(s.v, e.v, l.a_max)?;
+        return Some(Trajectory { w0: if up { a } else { a + 9223372036854775808 }, ..steady(input, s.v.to_bits(), t) });
+    }
+    if !limit(l.j_max.to_bits()) || !zero(s.a.to_bits()) {
+        return None;
+    }
+    let (down, w0, w1) = swift::swept(s, e, l)?;
+    Some(words(s, e, l, if down { 1 } else { 0 }, w0, w1, w0))
 }
 
 // Whether the request is by velocity to a speed that is held.

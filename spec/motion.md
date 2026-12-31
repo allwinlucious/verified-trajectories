@@ -428,12 +428,20 @@ move with a jerk limit: `2⁻⁴³ ≈ 1.1·10⁻¹³` of the speed limit, times
 With a jerk limit, and if the start or the target is in motion, the end may also be off by the rounding of the positions: by `2⁻⁴⁹` of
 `|p0| + |pf|`, and by at most `2⁻¹⁰` of the way. With `|p0| + |pf| = 1 m` that is 1.8 fm. In all the end is never off by more than `2⁻⁴³·V·T`.
 
-The duration is compared with **every** motion within the limits that count and that ends within three quarters of the errors *next to its
-own size*. The returned one takes at most `2⁻³⁸` of that time and `2⁻⁴⁰ s` longer: for a motion of 1 s that is 4.5 ps. The motions that
-end exactly on the target are among them. A motion that ends between three quarters and the whole of these errors may be the answer, and
-need not be. So the answer can be shorter than the least time to exactly the target, but only as far as the errors at the end allow. A
-shorter motion that is right only by the rounding of the positions, or whose end speed the target could not keep within its limits, need
-not be the answer either. For [a change of the speed](#promise-a-change-of-the-speed) more is promised, next to other motions.
+The duration is compared with **every** motion within the limits that count and that ends within three quarters of the *errors that count*.
+These are measured by what is known before the motion:
+
+- **By position with a jerk limit** by `o = |v0| + |vf| + (a0² + af²)/j_max`, or `V` if that is less: `2⁻⁴³` of it for the speed, and that
+  times the duration for the position.
+- **By position without one** by the larger of `|v0|` and `|vf|`: `4u` of it for the speed, and `16u` of it, or `8u·V` if that is less, times
+  the duration for the position (`u = 2⁻⁵³`). **By velocity with a jerk limit** it is the same with the accelerations in place of the speeds.
+
+The motions that end exactly on the target are among them, and from rest to rest only these count. The returned one takes at most `2⁻³⁸`
+of that time and `2⁻⁴⁰ s` longer: for a motion of 1 s that is 4.5 ps. A motion that ends between three quarters and the whole of these
+errors may be the answer, and need not be. So the answer can be shorter than the least time to exactly the target, but only as far as the
+errors at the end allow. A shorter motion that is right only by the rounding of the positions, or whose end speed the target could not
+keep within its limits, need not be the answer either. For [a change of the speed](#promise-a-change-of-the-speed) more is promised, next
+to other motions.
 
 Without a jerk limit in velocity control, with a speed limit alone and with a zero limit there is one motion to give, and its duration is
 right up to rounding.
@@ -504,8 +512,8 @@ motion is a long **detour**. The next two promises are about that.
 
 ### Promise: a target next to a jump
 
-A short motion that ends within three quarters of the errors *next to its own size* counts like one that ends on the target (*the least
-time, on the target*). So **it is never passed over for a detour**: the answer takes at most `2⁻³⁸` of its time and `2⁻⁴⁰ s` longer.
+A short motion that ends within three quarters of the errors that count (*the least time, on the target*) counts like one that ends on the
+target. So **it is never passed over for a detour**: the answer takes at most `2⁻³⁸` of its time and `2⁻⁴⁰ s` longer.
 
 Take a joint without a jerk limit that goes from 1 to 2 m/s, with `v_max = 3` and `a_max = 1`, over a way that is `10⁻¹⁵ m` short of
 1.5 m. It gets a motion of 1 s. One that ends exactly on the target has to turn back first, and takes about 5 s.
@@ -762,7 +770,8 @@ All joints of a group start in their own current state, keep to their own limits
   before the end. Both ends are left out: there the state is the given one and the target. If the limits of the group were raised
   (*a start next to a jump*, chapter 3), it is at most `j_max·(1 + 10⁻¹²)·s`.
 - When the motion ends, just before the target is held, it is off the target by at most what the rows *a group* of
-  [the table](#11-all-tolerances) say. These errors are bounded by an acceleration that the move needs, and not by the limits.
+  [the table](#11-all-tolerances) say. With a jerk limit these errors are bounded by what an acceleration that the move needs gains, and by the
+  speeds that the joint has to do with at its ends, and not only by the limits.
 - After the end each joint holds its target as in chapter 3.
 
 - **Contract:** `joint_modes plan_joints: planned, kept, bounded` (the jerk limit: `Jerks-shared` in `Keeps-shared`);
@@ -772,10 +781,15 @@ All joints of a group start in their own current state, keep to their own limits
 ### Promise: no shorter common duration
 
 The duration `T` is compared with every common duration, a binary64 number, at which **each** joint has a motion within its limits that
-ends within three quarters of the errors of its row in [the table](#11-all-tolerances). `T` is at most `2⁻³⁸` of it and `2⁻⁴⁰ s` longer:
-4.5 ps for a duration of 1 s. The durations at which every joint can end exactly on its target are among them. For a joint whose limits
-differ by direction, three quarters of the errors of *one joint* count, and only small ones (chapter 9). On a line, "possible" means
-possible on that line, within the limits of the line (next promise).
+ends within three quarters of its errors. `T` is at most `2⁻³⁸` of it and `2⁻⁴⁰ s` longer: 4.5 ps for a duration of 1 s. The durations at
+which every joint can end exactly on its target are among them. On a line, "possible" means possible on that line, within the limits of the
+line (next promise). The errors are these:
+
+- **By position with a jerk limit** they are the *errors that count* for one joint (chapter 3). So a joint counts in a group as it does
+  alone. The reason: when it is asked again just before it arrives, the rest of its own motion ends a hair beside the target, because the
+  start is rounded. If less counted in a group than alone, this rest would not count there, and the group would make a detour.
+- **Every other joint** has those of its row *a group* in [the table](#11-all-tolerances).
+- Of a joint with a jerk limit whose limits differ by direction only small errors count (chapter 9).
 
 In `plan_axes`, `T` is the time of the slowest joint alone, or on a line that of the longest way under the limits of the line.
 
@@ -1494,8 +1508,7 @@ of a group holds, with these differences:
 
 - *Within the limits* and *on the target* mean the bounds above and the rows *limits per direction* of
   [the table](#11-all-tolerances).
-- For the shortest common duration, three quarters of the errors of *one joint* count for such a joint with a jerk limit, and only small
-  ones, as above. By velocity it counts like a joint with equal limits, with a peak of the acceleration within the limit of its direction.
+- For the shortest common duration, only small errors count for such a joint by position with a jerk limit, as above. By velocity it counts like a joint with equal limits, with a peak of the acceleration within the limit of its direction.
 - No limit of such a joint is raised to save a detour. Those of the others in its group still are.
 - **On a line** the limits of the line are the tightest ones for each direction. A joint whose ratio to the reference is negative
   runs the other way, so its limit downwards is one for the reference upwards. If the limit downwards is left with 0, by
@@ -1583,17 +1596,16 @@ This is proved where the contract of a function admits one answer only:
 | `check`, `check_axes` | proved: theorem |
 | `jerk` | proved for the number, also with a way back: theorem; the sign of a jerk of 0 is open for one joint |
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
-| `controller`, `release`, and an `update` that follows a motion, for one or several joints | proved: contract, and for `update` a theorem. If it is refused, which joint the error names is tested, where several have no next cycle |
+| `controller`, `release`, `set_cycle`, and an `update` that follows a motion, for one or several joints | proved: contract, and for `set_cycle` and `update` a theorem. If an `update` is refused, which joint the error names is tested, where several have no next cycle |
 | `stop`, and `protective_stop` | proved from every state, also for a refusal: contract; a stop depends on the state commanded last and these limits, on nothing else |
 | `plan` by velocity with a jerk limit and an acceleration limit that are not 0, from within the limits to a speed that is held | proved, also for a refusal: theorem |
 | `plan` otherwise, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
-| `set_cycle` of a controller | proved for one joint: contract; for several tested |
 
 - **Contract:** `motion sample: only`, `motion duration: only`, `outside_joints command: only`;
-  `ffi motion_controller_init`, `ffi motion_joints_controller_init` (`InitCall`), `joint_loop release`, `controller set_cycle`; `outside stop: only`,
+  `ffi motion_controller_init`, `ffi motion_joints_controller_init` (`InitCall`), `joint_loop release`; `outside stop: only`,
   `joint_loop protective_stop` (`Halts`).
-- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `updated-one` in
-  [OneCycle.antt](../rattle/joint_loop/lemmas/OneCycle.antt), for `update`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
+- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `updated-one` and `recycled-one` in
+  [OneCycle.antt](../rattle/joint_loop/lemmas/OneCycle.antt), for `update` and `set_cycle`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
   for a joint in a group or alone; `call-one` and `moves-one` in [Called.antt](../tests/attacks/joint_loop/proofs/Called.antt), for
   `motion_move_sample` and `motion_moves_sample`, also with a way back; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
@@ -1698,11 +1710,11 @@ has the bound.
 | **The way back**; at its end: the step to the main part | `2⁻¹⁸` | `2⁻¹⁸` | `2u·T_r + 2η` | `2⁻¹⁸·a_max` | `2⁻¹⁸·v_max`; by velocity `2u·\|v\| + η` | `2u·\|p\| + η` |
 | the same for a joint that follows on a line | – | – | – | `2⁻²⁰·a_max` | `2⁻²⁰·v_max` | – |
 | **`plan_axes`** | `5u` | `5u` | the slowest joint as *by position, jerk limit*; the others `2⁻⁴⁰` of it | 0 | 0 | `24u·D + 2⁻¹⁰³⁴` |
-| **A group**, by position, jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | 0 | `2⁻⁴³·min(P·T, V)` | the smaller of `2⁻⁴²·P·T² + 2⁻⁵⁰·(\|v0\| + \|vf\|)·T` and `2⁻⁴²·V·T` |
+| **A group**, by position, jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | 0 | `2⁻⁴³·min(P·T + o, V)` | `2⁻⁴²·min(P·T + o, V)·T` |
 | a group, by velocity, jerk limit | `2·10⁻¹²` | – | `ε` | 0 | `8u·s·T` | – |
 | a group, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | – | 0 | `8u·s·T` |
 | a group, by velocity, no jerk limit | `2·10⁻¹²` | – | one binary64 number | – | `g·T` | – |
-| a group, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | `ε` | 0 | `2⁻⁴³·min(P·T + 1.01·o, V)` | `2⁻⁴²·min(P·T + 1.01·o, V)·T` |
+| a group, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | `ε` | 0 | `2⁻⁴³·min(P·T + o, V)` | `2⁻⁴²·min(P·T + o, V)·T` |
 | a group, by velocity, limits per direction | `2·10⁻¹²·W`, not a share | – | `ε` | 0 | `8u·s·T` | – |
 | a group, with a speed limit alone | – | 0 of `V` | one binary64 number | – | the speed jumps | one rounding step of the speed, times `T` |
 | a group, with a zero limit, exactly at `T₀` | – | – | the first binary64 number that is not before `T₀` | 0 | `\|a\|·(T − T₀)` | `\|vf\|·(T − T₀) + ½·\|a\|·(T − T₀)²` |
@@ -1735,13 +1747,10 @@ p0|` and `Δv = |vf − v0|`, exactly.
 - `q` is the sum of the speeds that this motion itself has to do with: `|v0| + |vf|`, `a0²/j_max`, `af²/j_max`, and the change of
   speed in each of its two stretches of acceleration. From rest to rest it is twice the top speed.
 - `a₁` is the acceleration at the end of the first phase of a stop.
-- `P` is an acceleration that this move needs: at most `A` if there is a limit, and at most about twice the least one with which the target can be
-  reached in the time `T`, or twice the larger of `|a0|` and `|af|`. So a small move has a small error, whatever its limits; for a
-  joint at rest now and at its target the error of the position is at most `2⁻³⁴·D`. Where a motion begins by taking `a0` to 0 and
-  ends by building up `af` from 0, the settled speeds stand for `|v0|` and `|vf|` in that row.
-- `o` is the sum of the speeds that a joint has to do with at its ends: `|v0| + |vf| + a0²/j_max + af²/j_max`. With limits per direction `P` is at
-  most `W`. A joint at rest now and at its target has no `o`, so its error of the position is at most `2⁻³⁹·D`: it cannot stand still beside a
-  small move.
+- `P` is an acceleration that this move needs: at most `A` if there is a limit, with limits per direction at most `W`, and at most the
+  largest of `|a0|`, `|af|`, `2·|vf − v0|/T` and `4·|2·(pf − p0) − (v0 + vf)·T|/T²`. So a small move has a small error, whatever its limits.
+- `o` is the sum of the speeds that a joint has to do with at its ends: `|v0| + |vf| + a0²/j_max + af²/j_max`. A joint at rest now and at its
+  target has no `o`, so its error of the position is at most `2⁻³⁹·D`: it cannot stand still beside a small move.
 - `g` is at most `2u` times the largest change from the start of the acceleration (velocity control) or of the speed (position
   control), so at most `4u` of the limit; without a jerk limit in velocity control at most `2u` times the largest acceleration.
 - `W` is the larger of `a_max` and `|a_min|`; with limits per direction `V` is the larger of `v_max` and `|v_min|`.
@@ -1798,7 +1807,7 @@ A promise that is not in this list has a proof behind it, named under its headin
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint
   of a group keeps its motion while joints outside of the group change. Each single cycle is proved (chapter 6).
 - That `first_time_at` finds the target position at the end, for the kinds of motion that chapter 8 names.
-- Equal bits of the calls that plan, but for a change of the speed, and of `set_cycle` for several joints (chapter 10), and that equal limits given as `v_min` and `a_min` change none
+- Equal bits of the calls that plan, but for a change of the speed (chapter 10), and that equal limits given as `v_min` and `a_min` change none
   (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
 - That a stop which comes while an `update` of the Python loop runs is kept (chapter 7).
