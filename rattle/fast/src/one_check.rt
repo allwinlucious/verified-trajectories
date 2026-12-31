@@ -174,6 +174,10 @@ fn rests(start: &State, target: &State) -> bool
         result ≡ false → specs.Finite start.now → specs.Finite target.now
         → ¬ ((specs.val start.now.v ≡ specs.nought) × (specs.val start.now.a ≡ specs.nought) × (specs.val target.now.v ≡ specs.nought) × (specs.val target.now.a ≡ specs.nought))
     }
+    ensures stays {
+        result ≡ true → specs.Finite start.now → specs.Finite target.now
+        → (specs.val start.now.v ≡ specs.nought) × (specs.val start.now.a ≡ specs.nought) × (specs.val target.now.v ≡ specs.nought) × (specs.val target.now.a ≡ specs.nought)
+    }
 {
     (start.v == 0.0) & (start.a == 0.0) & (target.v == 0.0) & (target.a == 0.0)
 }
@@ -221,12 +225,14 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let mass = u.high.abs() + w.high.abs() + g0 + g1;
     let size = 2.0f64.mul_add(d2.high.abs(), 3.0 * mass * (a0.abs() + af.abs()));
     let moving = ((v0 != 0.0) | (a0 != 0.0)) & ((vf != 0.0) | (af != 0.0));
-    let room = if rests(start, target) {
-        0.0
+    let (room, once) = if rests(start, target) {
+        (0.0, 0.0)
     } else {
-        2.0 * square.high * min(1.6653345369377348e-15 * (start.p.abs() + target.p.abs()), 9.0e-4 * (target.p - start.p).abs())
+        let places = start.p.abs() + target.p.abs();
+        let room = 2.0 * square.high * min(1.6653345369377348e-15 * places, 9.0e-4 * (target.p - start.p).abs());
+        (room, 3.552713678800501e-15 * places * square.high) // 2^-48
     };
-    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, room })
+    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, room, once })
 }
 
 const NARROW: f64 = 5.684341886080802e-14; // 2^-44
@@ -751,26 +757,15 @@ fn guessed(x: Pair, y: Pair) -> Pair {
     Pair { high: sum, low: (high - sum) + low }
 }
 
-/// The same for a joint of a group, whose row counts from an acceleration that the time alone says, that of `group_check::needed`, and from the
-/// speeds that the joint has to do with itself, as `group_check::room`.
+/// The same for a joint of a group, as `group_check::room`.
 #[inline(always)]
 #[total]
 fn allowed_together(s: &Sums, time: f64) -> (f64, f64) {
     if !(time > 0.0) {
         return (0.0, 0.0);
     }
-    let (speeds, each) = (s.u.high.abs() + s.w.high.abs(), 1.0 / time);
-    let turn = guessed(s.w, Pair { high: -s.u.high, low: -s.u.low }).high.abs() - 1.262177448353619e-29 * speeds;
-    let sum = guessed(s.u, s.w);
-    let far = -sum.high * time;
-    let run = guessed(Pair { high: far, low: (-sum.low).mul_add(time, (-sum.high).mul_add(time, -far)) }, Pair { high: 0.0, low: 0.0 });
-    let left = guessed(s.d2, run);
-    let way = left.high.abs() - 1.1102230246251568e-16 * speeds * time - 1.262177448353619e-29 * s.d2.high.abs();
-    let most = max(1.9999999999 * turn * each, 3.9999999999 * way * each * each);
-    let own = 0.99 * min(speeds + s.q0.high + s.q1.high, s.speed.high);
-    let slack = min(s.cap, max(max(s.a0.abs(), s.af.abs()), most)) * time + own;
-    let small = 1.0658141036401503e-13;
-    (small * min(slack, s.speed.high), 2.0 * time * min(2.0 * small * slack + 8.326672684688674e-16 * speeds, 2.0 * small * s.speed.high))
+    let rate = 2.6645352591003757e-14 * s.speed.high;
+    (rate, 0.9375 * s.once + 2.0 * time * rate)
 }
 
 #[inline(always)]

@@ -23,12 +23,11 @@ from Rattle.fast.crate.proofs.GroupTable use Allowed
 use Rattle.fast.crate.proofs.GroupTold as W
 from Rattle.fast.crate.proofs.GroupTasks use span_bound
 from Rattle.fast.crate.proofs.GroupWay use nonneg
-from Rattle.fast.crate.proofs.GroupYes use Left-longer, leaves-whole, Timed, allowed_by, equal_finite, beside-exact, Good-row, later, lift', near_speed, same_float
-from Rattle.fast.crate.proofs.OwnEnds use own_rest
+from Rattle.fast.crate.proofs.GroupYes use Left-longer, leaves-whole, Timed, allowed_by, in-limit, equal_finite, beside-exact, Good-row, lift', near_speed
 from Rattle.fast.crate.proofs.PlainBase use and_true, bits, no, parts, plain, sizes, Word
-from Rattle.fast.specs use Beyond, Drives, Own-by, Holds, Is-time, Lasts, Sizes
+from Rattle.fast.specs use Drives, Holds, Is-time, Lasts, Sizes
 from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.Group use course, kind, Leaves, Needs
+from Rattle.fast.specs.Group use course, kind, Leaves
 from Rattle.fast.specs.LeastTime.Contract use real
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -56,9 +55,6 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 abbrev pub Fitting-words : level-Row → Type 0
 Fitting-words r = Sizes r.p × Sizes r.z × Lasts r.h × Lasts r.k × Lasts r.c
 
-abbrev pub Rest : Ask → Float → group_check-Move → ℚ → Bool → Type 1
-Rest q tf x P n = (i : ℝ) → real q.j ℝ* i ≡ 𝟙 → Does-by q (val tf) P (val x.mix) (course q (val tf) true x.low i) (course q (val tf) false x.high i)
-
 -- One row as the check has it, and what it misses in all.
 record Told-row (q : Ask) (down : Bool) (t may far : ℚ) (r : level-Row) : Type 0 where
   pub shape : Shape-for q down t r
@@ -70,19 +66,13 @@ record Told-row (q : Ask) (down : Bool) (t may far : ℚ) (r : level-Row) : Type
 within : (x y v d : ℚ) → y ≡ x ⊎ y ≡ neg x → size x ≤ d → size y ≤ d
 within x y v d way le = elim way [ inl is ↦ lin (ap size is & le) (reify atom) unfold follows in tt | inr is ↦ lin (ap size is & O.abs-neg ℚ_algebra x & le) (reify atom) unfold follows in tt ]
 
-near_one : (q : Ask) (T P m may far sh sl wh wl : ℚ) → size (speed-miss q m sh sl) ≤ (nat 1 + 1 // 32) * may → size (way-miss q m wh wl) ≤ (nat 1 + 1 // 32) * far → Allowed q P (T * q.j) may far → Near-target q T P m sh sl wh wl
-near_one q T P m may far sh sl wh wl speeds ways (may0, far0, may-P, may-V, far-P, far-V) = record {
-  speed-P = lin (speeds & may-P & may0) (reify atom) unfold follows in tt; speed-V = lin (speeds & may-V & may0) (reify atom) unfold follows in tt;
-  way-P = lin (ways & far-P & far0) (reify atom) unfold follows in tt; way-V = lin (ways & far-V & far0) (reify atom) unfold follows in tt }
+near_one : (q : Ask) (T m may far sh sl wh wl : ℚ) → size (speed-miss q m sh sl) ≤ (nat 1 + 1 // 32) * may → size (way-miss q m wh wl) ≤ (nat 1 + 1 // 32) * far → Allowed q (T * q.j) may far → Near-target q T m sh sl wh wl
+near_one q T m may far sh sl wh wl speeds ways (may0, far0, may-V, far-V) = record {
+  speed = lin (speeds & may-V & may0) (reify atom) unfold follows in tt; way = lin (ways & far-V & far0) (reify atom) unfold follows in tt }
 
 -- One row that misses little is a motion that the clause asks for.
-mod _ (q : Ask) (tf : Float) (x : group_check-Move) (sound : Sound q) (time : Is-time tf) (same : (F.eq x.time tf ≡ true) × Word x.time × Word tf) (mix-F : IsFinite x.mix)
-    (P1 P may far : ℚ) (own : Float) (needs : Needs q (val tf) P1) (small : Own-by q own) (over : Beyond q (val tf) P1 (val own) P) (allowed : Allowed q P (val tf * q.j) may far) (three : part 500 ≤ far) where
-
-  is-time : x.time ≡ tf
-  is-time =
-      let (may0, _, _, _, _, far-V) = allowed in
-      same_float x.time tf same.0 same.1 same.2 time.0 (later q sound (val tf) far far-V (lin (three & least-far) (reify atom) unfold follows in tt))
+mod _ (q : Ask) (tf : Float) (x : group_check-Move) (sound : Sound q) (time : Is-time tf) (is-time : x.time ≡ tf) (mix-F : IsFinite x.mix)
+    (may far : ℚ) (allowed : Allowed q (val tf * q.j) may far) where
 
   low_alone : val x.mix ≡ 𝟘 → Fitting-words x.low → Leaves q (val tf) true x.low → Good-row x.low → Told-row q true (val tf * q.j) may far x.low → Drives tf q x
   low_alone mix-is fit left words told =
@@ -91,10 +81,10 @@ mod _ (q : Ask) (tf : Float) (x : group_check-Move) (sound : Sound q) (time : Is
       let one : speed-miss q (val x.mix) (neg S) S ≡ neg (S - to-of q true) = lin (multiple (neg S - to-of q false) mix-is & multiple (S - to-of q true) mix-is) (reify atom) unfold follows in tt in
       let two : way-miss q (val x.mix) (neg W) W ≡ neg (twice-at (from-of q true) (to-of q true) (turned true q.b) (turned true q.f) (val tf * q.j) x.low (kind x.low) - (side q true false).x) =
             lin (multiple (neg W - twice-way-of q) mix-is & multiple (W + twice-way-of q) mix-is) (reify atom) unfold follows in tt in
-      let near = near_one q (val tf) P (val x.mix) may far (neg S) S (neg W) W (within _ _ 𝟘 _ (inr one) told.miss) (within _ _ 𝟘 _ (inr two) told.ways) allowed in
+      let near = near_one q (val tf) (val x.mix) may far (neg S) S (neg W) W (within _ _ 𝟘 _ (inr one) told.miss) (within _ _ 𝟘 _ (inr two) told.ways) allowed in
       (is-time, (mix-F, lin mix-is (reify atom) unfold follows in tt, lin mix-is (reify atom) unfold follows in tt), inr (lift' ((fit.0.0, fit.1.0, fit.2.0.0, fit.3.0.0, fit.4.0.0), left)), inl (ap real mix-is),
-       (P1, needs, own_rest q sound (val tf) P1 P (val x.mix) own (λ i. course q (val tf) true x.low i) (λ i. course q (val tf) false x.high i) time.1 small over (λ i ji. does_low q (calm_ends q sound) (lin (sound.1.0) (reify atom) unfold follows in tt, sound.10, sound.8) (val tf) P (val x.mix) i ji x.low x.high mix-is told.shape
-         ((fit.0.0, words.0), (fit.1.0, words.1), (fit.2.0.0, words.2), (fit.3.0.0, words.3)) near)))
+       (λ i ji. does_low q (calm_ends q sound) (lin (sound.1.0) (reify atom) unfold follows in tt, sound.10, sound.8) (val tf) (val x.mix) i ji x.low x.high mix-is told.shape
+         ((fit.0.0, words.0), (fit.1.0, words.1), (fit.2.0.0, words.2), (fit.3.0.0, words.3)) near))
 
   high_alone : val x.mix ≡ nat 1 → Fitting-words x.high → Leaves q (val tf) false x.high → Good-row x.high → Told-row q false (val tf * q.j) may far x.high → Drives tf q x
   high_alone mix-is fit left words told =
@@ -103,10 +93,10 @@ mod _ (q : Ask) (tf : Float) (x : group_check-Move) (sound : Sound q) (time : Is
       let one : speed-miss q (val x.mix) S (neg S) ≡ S - to-of q false = lin (multiple (S - to-of q false) mix-is & multiple (neg S - to-of q true) mix-is) (reify atom) unfold follows in tt in
       let two : way-miss q (val x.mix) W (neg W) ≡ twice-at (from-of q false) (to-of q false) (turned false q.b) (turned false q.f) (val tf * q.j) x.high (kind x.high) - (side q false false).x =
             lin (multiple (W - twice-way-of q) mix-is & multiple (neg W + twice-way-of q) mix-is) (reify atom) unfold follows in tt in
-      let near = near_one q (val tf) P (val x.mix) may far S (neg S) W (neg W) (within _ _ 𝟘 _ (inl one) told.miss) (within _ _ 𝟘 _ (inl two) told.ways) allowed in
+      let near = near_one q (val tf) (val x.mix) may far S (neg S) W (neg W) (within _ _ 𝟘 _ (inl one) told.miss) (within _ _ 𝟘 _ (inl two) told.ways) allowed in
       (is-time, (mix-F, lin mix-is (reify atom) unfold follows in tt, lin mix-is (reify atom) unfold follows in tt), inl (ap real mix-is), inr (lift' ((fit.0.0, fit.1.0, fit.2.0.0, fit.3.0.0, fit.4.0.0), left)),
-       (P1, needs, own_rest q sound (val tf) P1 P (val x.mix) own (λ i. course q (val tf) true x.low i) (λ i. course q (val tf) false x.high i) time.1 small over (λ i ji. does_high q (calm_ends q sound) (lin (sound.1.0) (reify atom) unfold follows in tt, sound.10, sound.8) (val tf) P (val x.mix) i ji x.low x.high mix-is told.shape
-         ((fit.0.0, words.0), (fit.1.0, words.1), (fit.2.0.0, words.2), (fit.3.0.0, words.3)) near)))
+       (λ i ji. does_high q (calm_ends q sound) (lin (sound.1.0) (reify atom) unfold follows in tt, sound.10, sound.8) (val tf) (val x.mix) i ji x.low x.high mix-is told.shape
+         ((fit.0.0, words.0), (fit.1.0, words.1), (fit.2.0.0, words.2), (fit.3.0.0, words.3)) near))
 
 -- ---- The facts of the check
 
@@ -152,11 +142,11 @@ low_peak false r way = way
 low_peak true r way = elim way [ inl a ↦ inr a | inr a ↦ inl a ]
 
 -- What the row says of itself, whether it was followed or is a ramp.
-finish : (q : Ask) (tf : Float) (x : group_check-Move) (sound : Sound q) (time : Is-time tf) (same : (F.eq x.time tf ≡ true) × Word x.time × Word tf) (mix-F : IsFinite x.mix)
-    (P1 P may far : ℚ) (own : Float) (needs : Needs q (val tf) P1) (small : Own-by q own) (over : Beyond q (val tf) P1 (val own) P) (allowed : Allowed q P (val tf * q.j) may far) (three : part 500 ≤ far) (down : Bool)
+finish : (q : Ask) (tf : Float) (x : group_check-Move) (sound : Sound q) (time : Is-time tf) (is-time : x.time ≡ tf) (mix-F : IsFinite x.mix)
+    (may far : ℚ) (allowed : Allowed q (val tf * q.j) may far) (down : Bool)
     → val x.mix ≡ cond down 𝟘 (nat 1) → Fitting-words (pick down x) → Leaves q (val tf) down (pick down x) → Good-row (pick down x) → Told-row q down (val tf * q.j) may far (pick down x) → Drives tf q x
-finish q tf x sound time same mix-F P1 P may far own needs small over allowed three false mix-is fit left words told = high_alone q tf x sound time same mix-F P1 P may far own needs small over allowed three mix-is fit left words told
-finish q tf x sound time same mix-F P1 P may far own needs small over allowed three true mix-is fit left words told = low_alone q tf x sound time same mix-F P1 P may far own needs small over allowed three mix-is fit left words told
+finish q tf x sound time same mix-F may far allowed false mix-is fit left words told = high_alone q tf x sound time same mix-F may far allowed mix-is fit left words told
+finish q tf x sound time same mix-F may far allowed true mix-is fit left words told = low_alone q tf x sound time same mix-F may far allowed mix-is fit left words told
 
 pub one-bits : val (bits 4607182418800017408) ≡ nat 1
 one-bits = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
@@ -225,9 +215,9 @@ group_check-strays_alone-returns-clause-drives k zero o q sound holds time fair 
     let eb : val v.b ≡ (side q v.down v.back).b = sees.4.1 ∙ side_b q q'.d q'.r v.down v.back in
     let ef : val v.f ≡ (side q v.down v.back).f = sees.5.1 ∙ side_f q q'.d q'.r v.down v.back in
     let lasts-so = exactly_lasts o q S k.args.time k.two_prod-all.result sound holds time fair k.two_prod-all.ensures.product in
-    let (own, _, owned, allows) = k.room-may.ensures.allows o q k.args.time sound holds time fair spans lasts-so in
-    let (P1, needs, (P, over, _, _, _, allowed)) = allowed_by q T (val own) may far allows (lin (three & least-far) (reify atom) unfold follows in tt) in
-    let (may0, far0, _, may-V, _, _) = allowed in
+    let allows = k.room-may.ensures.allows o q k.args.time sound holds time fair spans in
+    let allowed = allowed_by q T may far allows in
+    let (may0, far0, may-V, _) = allowed in
     let clock = clock-of q sound S k.args.time k.args.span k.args.span whole o holds time spans k.around-whole.ensures.around (still (val k.args.span) _ (room0 q (val k.args.span) (span_bound q k.args.time k.args.span sound time spans).1)) in
     let ns = near_speed q sound o S holds k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0 in
     let time-is : val k.args.time * val S.jerk ≡ t = ap (λ y. T * y) holds.9.1 in
@@ -281,7 +271,7 @@ group_check-strays_alone-returns-clause-drives k zero o q sound holds time fair 
                          let added' = subst (λ y. size (exact k.add-top.result - (exact k.run-x.result.top + y)) ≤ part 100 * (size (exact k.run-x.result.top) + size y)) start-is k.add-top.ensures.near.1 in
                          inl (slow_below (q.v * q.j) _ (val ts.high) (val k.by.result) (val k.fields_of-s-speed.high) (val (bits 4607182418800017536)) (from-of q v.down) (exact k.run-x.result.top) _ b (val r.p)
                            (hold r (kind r) (t + b - turned v.down q.f)) (val may) some ns more-bits close t-parts.near (at_most ts.high k.by.result t-parts.high.0 R' under) added' (near-of at).top-near refl
-                           (lin high (reify atom) unfold follows in tt) (lengths_pos r (kind r) _ (kinds r) at.hold0 at.last0 at.rest).0 f.start bb may-V)
+                           (lin high (reify atom) unfold follows in tt) (lengths_pos r (kind r) _ (kinds r) at.hold0 at.last0 at.rest).0 f.start bb (in-limit q sound _ may-V))
                      ]
                  | inr other ↦ elim other [
                    | inl low ↦ inr (low_peak v.back r (inl (peak_low _ _ (ap (λ y. y.p) row-is) fit.0.0.0 low)))
@@ -318,4 +308,4 @@ group_check-strays_alone-returns-clause-drives k zero o q sound holds time fair 
               let told = subst (λ y. Followed y v.l v.r v.b v.f k.args.span whole S.cap k.fields_of-s-speed.high k.follow-a.result) row-is k.follow-a.ensures.followed in
               leaves-back q T v.down v.back r k.args.span v.b v.f whole eb ef clock (told.5 last-a)
         ] in
-    finish q k.args.time x sound time (same-time, g.q-time.0, g.time.0) mixed.0 P1 P (val may) (val far) own needs owned over allowed three v.down mixed.1 (words_back v.back r fit.0) left (good v.down) told
+    finish q k.args.time x sound time (k.at.ensures.same same-time time.0) mixed.0 (val may) (val far) allowed v.down mixed.1 (words_back v.back r fit.0) left (good v.down) told
