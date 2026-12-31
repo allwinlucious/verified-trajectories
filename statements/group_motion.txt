@@ -159,14 +159,15 @@ use fast::one_check::{ Limits, State };
 use fast::twice::plus;
 use fast::pace::{ Pace as Beat, ends, lasts };
 use fast::plain::{ Joint as Asked, MOST };
-use fast::plain_group;
+use fast::parabola::Near;
+use fast::parabola_plan;
 use fast::mixed::{ self, Either };
 use fast::plain_joint::Turn;
 use fast::plain_sided::equal;
 use fast::raise::{ even, raised };
 use fast::why;
-use motion::checked::{ self, Units, about, brief, moves, brought, faint, given, given_sides, most, over, peak,
-  serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides };
+use motion::checked::{ self, Units, about, brief, fine, moves, brought, faint, given, given_sides, missed, most
+  , over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides };
 use motion::input::{ Control, Error, Input, Limits as Given, State as At };
 use motion::sides::sided;
 use pairs::exact::{ Pair, two_sum };
@@ -177,7 +178,7 @@ use crate::steady::placed;
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.fast.specs.Clause use Limit };
-ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from Rattle.motion.specs.Seen use Halved, Seconds };
 ghost { from Rattle.shared_motion.specs use Formed };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -284,7 +285,7 @@ from Rattle.motion.specs use Finite as Finite-word, Size, infinity, mag, value
 from Rattle.motion.specs.Rules use unlimited
 from Rattle.motion.specs.Seen use facing, Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides,
   Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain
-  , Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+  , Sided-raised, Unit, Halved, At-rest, Seconds, Rate-raised, Sees-jerk, Sees-plain, Speed-raised, May-miss
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity,
@@ -340,6 +341,7 @@ Sees-by full i r t x =
   × ((l : one_check-Limits)
   × Held (sided i) x.current l x.limits
   × cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target
+  × May-miss i r (1 // 1) x.near
   × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
   × Limits-jerk full i r x.current x.target t l))
 abbrev pub Asks-by : (whole : ℕ → Bool) → List quick-Asking → (r t : ℚ) → List plain-Joint → List Pair → Type 0
@@ -396,6 +398,13 @@ Ready i =
 abbrev pub All-ready : List quick-Asking → Type 0
 All-ready js =
   (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
+abbrev pub All-seconds : List quick-Asking → (r : ℚ) → Type 0
+All-seconds js r =
+  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → unlimited a.input ≡ false → Seconds a.input r
+abbrev pub All-rest : List quick-Asking → Type 0
+All-rest js =
+  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → unlimited a.input ≡ false → At-rest a.input.current
+  a.input.target
 abbrev pub Asked-by : input-Input → input-Limits → (r : ℚ) → plain-Joint → Type 0
 Asked-by i l r q =
   (q.mode ≡ 0)
@@ -407,6 +416,7 @@ Asked-by i l r q =
   l.v_min; a_min =
   l.a_min; tolerance =
   from_bits 0 })
+  × (plainly i ≡ true → May-miss i r (1 // 1) q.near)
   × cond (plainly i) (IsFinite q.current.v → IsFinite q.target.p → IsFinite q.target.v → Sees-plain i r (1 // 1
   ) q.current q.target) (Finite q.current → Finite q.target → Sees-jerk i r q.current q.target)
 abbrev pub From-up : (x y : Float) → Type 0
@@ -530,6 +540,7 @@ Held-as x y =
   × (y.control ≡ x.control)
   × (y.current ≡ x.current)
   × (y.target ≡ x.target)
+  × (y.near ≡ x.near)
   × (Readable y → (two x.limits.v_min ≡ true → All-limits x.limits) → Held (two x.limits.v_min) x.current
   x.limits y.limits)
 abbrev pub All-held : List plain-Joint → List plain-Joint → Type 0
@@ -576,6 +587,7 @@ Filled-as x l y =
   × (y.control ≡ x.control)
   × (y.current ≡ x.current)
   × (y.target ≡ x.target)
+  × (y.near ≡ x.near)
   × Stood l y.limits
 abbrev pub Filled : List plain-Joint → List input-Limits → List plain-Joint → Type 0
 Filled xs ls ys =
@@ -915,11 +927,12 @@ pub from Rattle.group_motion.specs.Seen use Asks, Beats, change, Enough, Evenly,
   Level-said, Middling, Motions, planned, plainly, ramps, Plain-said, Room, Row-said, Said-as, Slow,
   Smooth-said, speed-from, seconds, Sees, Solved, Soonest, Spoken, All-worded, Unsolved, Used, asking
 pub from Rattle.group_motion.specs.Asked use Found, founds, all-founds, founds-from, motion-at, told, One-more
-  , All-held, All-ready, Answered, Answers-at, Asked-by, Ends-by, From-up, Driven-jerk, Past-ends, Ramp-only,
-  Row-exact, Modest, Spare, Worded-ends, chosen, Filled-as, two, Without, Shrunk-by, Stood, Wide-as, Prepared,
-  Ends-at, Filled, Finds, Serves, Standing, Without-end, Held-as, Searched, Moving, Still, Stays, Waited, Fills
-  , span, Fair, Ready, Waits-fit, Waits-longer, When-in, Answer-for, askings, Beat-from, Common, cycles-of,
-  First, firsts-of, pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon, Unplanned, Written
+  , All-held, All-ready, All-seconds, All-rest, Answered, Answers-at, Asked-by, Ends-by, From-up, Driven-jerk,
+  Past-ends, Ramp-only, Row-exact, Modest, Spare, Worded-ends, chosen, Filled-as, two, Without, Shrunk-by,
+  Stood, Wide-as, Prepared, Ends-at, Filled, Finds, Serves, Standing, Without-end, Held-as, Searched, Moving,
+  Still, Stays, Waited, Fills, span, Fair, Ready, Waits-fit, Waits-longer, When-in, Answer-for, askings,
+  Beat-from, Common, cycles-of, First, firsts-of, pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon,
+  Unplanned, Written
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Arrives, Bound,
   Coasted, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar,
   steady
@@ -1645,7 +1658,7 @@ from Rattle.group_motion.types use group-Pace, quick-Kind, Any
 from Rattle.pairs.specs use part
 from Rattle.motion.specs use Size, Toward, infinity, mag, value
 from Rattle.motion.specs.Seen use Worded, Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, Holding
-  , Peak-word, Said, Sees-jerk, Sees-plain, Sided-raised, facing, rate as rate-of, top as top-of
+  , May-miss, Peak-word, Said, Sees-jerk, Sees-plain, Sided-raised, facing, rate as rate-of, top as top-of
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
 from Rattle.pairs.specs use Pair, exact
@@ -1713,6 +1726,7 @@ Sees full i r t x =
   × ((x.limits ≡ l)
   ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)
   × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target
+  × May-miss i r (nat 1) x.near
   × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
   × Limits-jerk full i r x.current x.target t l))
 abbrev pub lag : ℚ
