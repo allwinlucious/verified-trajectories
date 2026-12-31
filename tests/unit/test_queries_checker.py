@@ -123,7 +123,7 @@ class Checker(unittest.TestCase):
                 run(tr, x, after, extrema, first)
 
     def test_words_that_are_not_a_motion(self):
-        for change in ({"row": 7}, {"row": -1}, {"flip": 2}, {"flip": -1}, {"j": word(0.0)}, {"w3": INF}, {"w0": word(-1.0)}):
+        for change in ({"row": 8}, {"row": -1}, {"flip": 2}, {"flip": -1}, {"j": word(0.0)}, {"w3": INF}, {"w0": word(-1.0)}):
             self.assertIsNone(legs({**REST, **change}))
 
     def test_rounding(self):

@@ -423,14 +423,14 @@ def no_time():
     # Every kind of trajectory, with all its phases of length 0 and another acceleration at the end. The phases of row 3
     # are the differences of its accelerations, so it can only keep the one it has.
     word = lambda x: int.from_bytes(struct.pack("<d", x), "little")  # noqa: E731
-    for row in range(7):
-        af = 0.0 if row == 3 else 2.0
+    for row in range(8):
+        af = 0.0 if row in (3, 7) else 2.0
         words = [word(x) for x in (1.0, 0.0, 0.0, 1.0, 0.0, af, 3.0, 1.0)] + [0] * 5
         move = motion.Trajectory(motion._Trajectory(row, 0, (ctypes.c_uint64 * 13)(*words)))
         require(move.duration == 0 and move.sample(0).a == 0 and move.sample(1).a == af, "forged", row, move.duration)
         require(move.jerk(0.0) == 0 and move.jerk(-0.0) == 0, "forged", row, move.jerk(0.0))
         met += 1
-    require(met == 7 * 4 + 7, "a motion without time was left out", met)
+    require(met == 7 * 4 + 8, "a motion without time was left out", met)
 
 
 # ---- The reasons of a refused stop and of a refused cycle.
