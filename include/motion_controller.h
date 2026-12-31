@@ -50,6 +50,7 @@ typedef struct {
     motion_joint joint;
     motion_move motion;
     uint64_t count, passed_low, passed_high;
+    double tolerance; /* 0 */
 } motion_joint_held;
 
 /* Only the functions below should write to a head and to places. The last commanded state of joint i is
