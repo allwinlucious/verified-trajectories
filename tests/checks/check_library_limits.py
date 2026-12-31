@@ -1136,14 +1136,10 @@ def own_end(one, got, T):
     whole, p, v, a = questions.one.ending(legs)
     require(whole == T and a == Q(one.target[2]), "its own motion ends at another time or acceleration", one, T, float(whole), float(a))
     if kind == "sided":
-        d, u, b, w, f, lo, hi, n, top, j = map(Q, q)
-        size, spare = own_size(q, T), 0
-        if not differs(one):
-            needs = min(top, max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
-            size, spare = min(hi, needs*T), (abs(u) + abs(w) + (b*b + f*f)/j)*T/2**50
-        room = min(size*T/2**42 + spare, max(hi, -lo)*T/2**42)
+        size = own_size(q, T)
+        room = size*T/2**42
         # The way that a joint has to go is the difference of the positions, rounded once.
-        require(abs(p - Q(one.current[0]) - d) <= room, "its own motion ends beside the target", one, T, float(p), float(room))
+        require(abs(p - Q(one.current[0]) - Q(q[0])) <= room, "its own motion ends beside the target", one, T, float(p), float(room))
         room = size/2**43
     else:
         room = max(abs(2*c[2] + 6*c[3]*t) for start, end, c in legs for t in (0, end - start))*T/2**50
@@ -1157,14 +1153,15 @@ def own_end(one, got, T):
 
 def beside_its_own_end():
     """A joint that goes on as it is and jumps to a target beside its end is refused from just past the row of the table on, though a motion within the eased limits
-    gets there: beside another joint, with one limit that differs by direction or two, and also if its last sample is the target already."""
+    gets there: beside another joint, with one limit that differs by direction, two or none, and also if its last sample is the target already."""
     ask, unit = motion.plan_joints, 2.0**-43
-    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, (-2.0, -1.0), ((0, True), (1, True), (7, False), (-7, False))),
-            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, (-1.0,), ((0, True), (2, True), (3 + 44/2**10, False), (4, False), (-4, False)))]
+    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, ((-0.5, -2.0), (-0.5, -1.0)), ((0, True), (1, True), (7, False), (-7, False))),
+            ((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 2.0, ((-2.0, -2.0),), ((0, True), (1, True), (4, True), (4 + 1/2**6, False), (-5, False))),
+            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, ((-0.5, -1.0),), ((0, True), (2, True), (3 + 44/2**10, False), (4, False), (-4, False)))]
     for start, end, fast, lows, misses in rows:
         for low in lows:
-            limits = (fast, 2.0, 1.0, "position", "time", -0.5, low)
-            other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), *limits)
+            limits = (fast, 2.0, 1.0, "position", "time", *low)
+            other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), fast, 2.0, 1.0, "position", "time", -0.5, -1.0)
             for miss, may in misses:
                 one = Joint(start, (end[0] + miss*unit, *end[1:]), *limits)
                 straight, still = ask([Joint(start, end, *limits), other], 1.0)
