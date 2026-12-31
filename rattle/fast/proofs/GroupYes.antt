@@ -10,7 +10,8 @@ from Rattle.fast.crate.proofs.GroupDrives use does
 from Rattle.fast.crate.proofs.GroupErrors use closed
 from Rattle.fast.crate.proofs.GroupNeeded use nonneg_gap
 from Rattle.fast.crate.proofs.GroupShape use calm_ends
-from Rattle.fast.crate.proofs.GroupTable use Allowed, near_target
+from Rattle.fast.crate.proofs.GroupTable use Allowed, mass_nonneg, near_target
+from Rattle.fast.crate.proofs.GroupStrays use bulk_top, half, half_is
 from Rattle.fast.crate.proofs.GroupWay use nonneg
 from Rattle.fast.crate.proofs.OwnEnds use own_rest
 from Rattle.fast.crate.proofs.PlainBase use and_true, parts, plain, sizes, u, Word
@@ -154,6 +155,22 @@ leaves-whole q T down r row b f whole eb ef clock (inl one) = inl one
 leaves-whole q T down r row b f whole eb ef clock (inr said) =
     inr (lin (said & eb & ef & clock.near & clock.tight & sizes (T * q.j - val row) & same_size q.b & same_size q.f & nonneg q.b & nonneg q.f & clock.time0) (reify atom) unfold follows in tt)
 
+-- The bulk with half of what the mass moves in the whole time w, W as a float.
+loaded : (B M w S m W v h b : ℚ) → 𝟘 ≤ B → 𝟘 ≤ M → 𝟘 ≤ w → 𝟘 ≤ W → size (B - S) ≤ part 48 * B → size (M - m) ≤ part 50 * M → w ≤ (nat 1 + part 49) * W
+    → size (v - m * W) ≤ part 53 * size (m * W) + part 1075 → size (h - (1 // 2) * v) ≤ part 53 * size ((1 // 2) * v) + part 1075 → size (b - (S + h)) ≤ part 53 * size (S + h)
+    → B + (1 // 2) * (M * w) ≤ (nat 1 + part 45) * b + part 1065
+loaded B M w S m W v h b B0 M0 w0 W0 one two three four five six =
+    let S1 : (nat 1 - part 48) * B ≤ S = lin (one & sizes (B - S)) (reify atom) unfold follows in tt in
+    let m1 : (nat 1 - part 50) * M ≤ m = lin (two & sizes (M - m)) (reify atom) unfold follows in tt in
+    let mW : 𝟘 ≤ m * W = lin (nonneg_gap _ _ m1 ✕ W0 & M0 ✕ W0) (reify atom) unfold follows in tt in
+    let v1 : (nat 1 - part 53) * (m * W) - part 1075 ≤ v = lin (four & plain _ mW & sizes (v - m * W)) (reify atom) unfold follows in tt in
+    let v2 : size ((1 // 2) * v) ≤ (1 // 2) * v + part 1073 = closed _ _ (lin (v1 & mW) (reify atom) unfold follows in tt) (lin (v1 & mW) (reify atom) unfold follows in tt) in
+    let h1 : (nat 1 - part 53) * ((1 // 2) * v) - part 1072 ≤ h = lin (five & v2 & sizes (h - (1 // 2) * v)) (reify atom) unfold follows in tt in
+    let sum : size (S + h) ≤ S + h + part 1070 = closed _ _ (lin (S1 & B0 & h1 & v1 & mW) (reify atom) unfold follows in tt) (lin (S1 & B0 & h1 & v1 & mW) (reify atom) unfold follows in tt) in
+    let b1 : (nat 1 - part 53) * (S + h) - part 1070 ≤ b = lin (six & sum & sizes (b - (S + h))) (reify atom) unfold follows in tt in
+    let moved : M * w ≤ (nat 1 + part 48) * (m * W) = lin (M0 ✕ nonneg_gap _ _ three & nonneg_gap _ _ m1 ✕ W0 & M0 ✕ W0) (reify atom) unfold follows in tt in
+    lin (S1 & h1 & v1 & b1 & moved & mW & B0) (reify atom) unfold follows in tt
+
 -- ---- What the check says of a mix
 
 abbrev pub Good-row : level-Row → Type 0
@@ -168,7 +185,9 @@ mod _ (o : ℚ) (q : Ask) (s : level-Sums) (tf span whole : Float) (t : group_ch
     (told-low : Followed x.low (I.neg t.ul) (I.neg t.ur) (I.neg t.b) (I.neg t.f) t.span whole s.cap high c)
     (last-a : a.lasts ≡ true) (last-c : c.lasts ≡ true) (keep-a : a.keeps ≡ true) (keep-c : c.keeps ≡ true)
     (meets-a : Meets a.off a.doubt t.l t.r s.mass may) (meets-c : Meets c.off c.doubt t.ul t.ur s.mass may)
-    (share : Share x.mix) (hits : Hits x.mix a t.x c t.y s.size far) (small : Own-by q own) (allows : Allows q (val tf) (val own) (may, far))
+    (share : Share x.mix) (moves lifted bulk-of : Float) (hits : Hits x.mix a t.x c t.y bulk-of far)
+    (moves-is : size (val moves - val s.mass * val whole) ≤ part 53 * size (val s.mass * val whole) + part 1075) (lifted-is : size (val lifted - val half * val moves) ≤ part 53 * size (val half * val moves) + part 1075)
+    (bulk-is : size (val bulk-of - (val s.size + val lifted)) ≤ part 53 * size (val s.size + val lifted)) (small : Own-by q own) (allows : Allows q (val tf) (val own) (may, far))
     (same : F.eq x.time tf ≡ true) (wx : Word x.time) (wt : Word tf) where
 
   abbrev T' : ℚ
@@ -188,12 +207,13 @@ mod _ (o : ℚ) (q : Ask) (s : level-Sums) (tf span whole : Float) (t : group_ch
       let neg-f = minus t.f Ff wf in
       let neg-l = minus t.ul UL wul in
       let neg-r = minus t.ur UR wur in
-      let up = asked q sound false x.high t.l t.r t.b t.f t.span whole s.cap high s.mass may a told-high last-a keep-a eb ef cap-is (val tf * q.j) P clock.near (beside-exact _ _ nl) (beside-exact _ _ nr)
-          meets-a nm ns' may-V clock.whole0 clock.wide bP fP in
-      let dn = asked q sound true x.low (I.neg t.ul) (I.neg t.ur) (I.neg t.b) (I.neg t.f) t.span whole s.cap high s.mass may c told-low last-c keep-c (neg-b ∙ ap neg eb) (neg-f ∙ ap neg ef) cap-is (val tf * q.j) P clock.near
-          (turned-exact _ _ _ _ neg-l nul) (turned-exact _ _ _ _ neg-r nur) (meets-turned neg-l neg-r) nm ns' may-V clock.whole0 clock.wide bP fP in
-      let near = near_target q sound (val tf) P P0 clock.time0 x.low x.high a c x.mix may far t.x t.y s.size up dn share.1 share.2 hits
-          (beside-exact _ _ nx) (beside-exact _ _ ny) nb allowed in
+      let up = asked q sound false x.high t.l t.r t.b t.f t.span whole s.cap high s.mass may a told-high last-a keep-a eb ef cap-is (val tf * q.j) clock.near (beside-exact _ _ nl) (beside-exact _ _ nr)
+          meets-a nm ns' may-V in
+      let dn = asked q sound true x.low (I.neg t.ul) (I.neg t.ur) (I.neg t.b) (I.neg t.f) t.span whole s.cap high s.mass may c told-low last-c keep-c (neg-b ∙ ap neg eb) (neg-f ∙ ap neg ef) cap-is (val tf * q.j) clock.near
+          (turned-exact _ _ _ _ neg-l nul) (turned-exact _ _ _ _ neg-r nur) (meets-turned neg-l neg-r) nm ns' may-V in
+      let near = near_target q sound (val tf) P P0 clock.time0 x.low x.high a c x.mix may far t.x t.y bulk-of up dn share.1 share.2 hits
+          (beside-exact _ _ nx) (beside-exact _ _ ny) (loaded (bulk q) (mass q) (val tf * q.j + size q.b + size q.f) (val s.size) (val s.mass) (val whole) (val moves) (val lifted) (val bulk-of) (bulk_top q sound).1 (mass_nonneg q) (lin (clock.time0 & nonneg q.b & nonneg q.f) (reify atom) unfold follows in tt) clock.whole0 nb nm clock.wide moves-is
+            (subst (λ y. size (val lifted - y) ≤ part 53 * size y + part 1075) (ap (λ y. y * val moves) half_is) lifted-is) bulk-is) allowed in
       let fit-up = (told-high.4 last-a).0.0 in
       let fit-dn = (told-low.4 last-c).0.0 in
       (same_float x.time tf same wx wt time.0 (later q sound (val tf) (val far) far-V hits.1), share, inr (lift' ((fit-dn.0.0, fit-dn.1.0, fit-dn.2.0.0, fit-dn.3.0.0, fit-dn.4.0.0), (leaves-whole q (val tf) true x.low t.span (I.neg t.b) (I.neg t.f) whole (neg-b ∙ ap neg eb) (neg-f ∙ ap neg ef) clock (told-low.5 last-c)))), inr (lift' ((fit-up.0.0, fit-up.1.0, fit-up.2.0.0, fit-up.3.0.0, fit-up.4.0.0), (leaves-whole q (val tf) false x.high t.span t.b t.f whole eb ef clock (told-high.5 last-a)))),
@@ -233,5 +253,6 @@ group_check-strays-returns-clause-drives k zero o q sound holds time fair spans 
       own k.room-may.result.0 k.room-may.result.1 sound holds time spans (k.requires.1 k.args.time) k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0
       (r.q-high-p.0, r.q-high-z.0, r.q-high-h.0, r.q-high-k.0) (r.q-low-p.0, r.q-low-z.0, r.q-low-h.0, r.q-low-k.0) r.t-ul.0 r.t-ur.0 r.t-b.0 r.t-f.0
       k.around-whole.ensures.around k.follow-a.ensures.followed k.follow-c.ensures.followed last-a last-c keep-a keep-c (k.meets.ensures.meets meets-a) (k.meets-2.ensures.meets meets-c)
-      (k.mixes-shares.ensures.share mixed) (subst (λ y. Hits y k.follow-a.result k.args.t.now.x k.follow-c.result k.args.t.now.y k.args.s.now.size k.room-may.result.1) mix-is hits)
+      (k.mixes-shares.ensures.share mixed) k.by.result k.by-2.result k.plus-bulk.result (subst (λ y. Hits y k.follow-a.result k.args.t.now.x k.follow-c.result k.args.t.now.y k.plus-bulk.result k.room-may.result.1) mix-is hits)
+      k.by.ensures.close.1 k.by-2.ensures.close.1 k.plus-bulk.ensures.near.1
       small allows same-time r.q-time.0 r.time.0
