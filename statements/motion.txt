@@ -120,7 +120,7 @@ use fast::plain_check::Ramps;
 use fast::why;
 use ramps::nat::{ at_most_counted, constant_counted, decode_counted, plus_counted };
 use crate::input::{ Control, Error, Input, Limits as Given };
-use crate::plan::INFINITY;
+use crate::plan::{ INFINITY, zero };
 use crate::sample::Trajectory;
 use crate::sides::enough;
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
@@ -129,16 +129,16 @@ ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
 ghost
-  { from Rattle.motion.specs.Seen use At-rest as At_rest, Seconds, Stood, Allowed, Roomy, Reads, Asks-plain as
-  Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as
-  Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth,
-  Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under,
-  Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales,
-  Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by
-  as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as
-  Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as
-  Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain, Even, Missed, moving as
-  moves_from, Moves-as as Moves_as, Sound }
+  { from Rattle.motion.specs.Seen use At-rest as At_rest, Seconds, Exactly, Passed-on as Passed_on, On-target as
+  On_target, Stood, Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told,
+  Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk
+  as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest,
+  Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as
+  In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as
+  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place
+  , Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as
+  Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk
+  , Reached-plain as Reached_plain, Even, Missed, moving as moves_from, Moves-as as Moves_as, Sound }
   ;
 ghost
   { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as
@@ -275,6 +275,11 @@ const ONE: u64 =
   ensures { Searched input.now result }
   ensures late { Refused_late input.now result }
 #[derive(Copy, Clone, Drop)] struct Sized { motion: Trajectory, time: f64, fits: bool, }
+#[inline(always)] #[total] pub fn passed(input: &Input, unit: f64) -> f64
+  requires { IsFinite input.now.tolerance }
+  ensures
+    { (k : ℕ) → Halved unit k → Exactly input.now (whole (2 ^ k)) → Passed_on input.now.tolerance (whole (2 ^ k))
+  result }
 #[total] pub fn moves(s: &crate::input::State, e: &crate::input::State) -> bool
   ensures { result ≡ false → At_rest s.now e.now }
 #[total] pub fn fine(unit: f64) -> f64
@@ -505,7 +510,7 @@ use ramps::guess::Lead;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Limits { pub v_max: f64, pub a_max: f64, pub j_max: f64, pub
   v_min: f64, pub a_min: f64, }
 #[derive(Copy, Clone, Drop)] pub struct Input { pub control: Control, pub current: State, pub target: State,
-  pub limits: Limits, }
+  pub limits: Limits, pub tolerance: f64, }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
   , }
 
@@ -727,13 +732,14 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
 ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { use Rattle.motion.specs.Rules as Rules };
 ghost { from Rattle.pairs.specs use size };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
 #[derive(Copy, Clone, Drop)] pub enum Rule { Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit,
   CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration,
   Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration,
-  NoStop, TargetUnreachable, }
+  NoStop, TargetUnreachable, Tolerance, }
 #[derive(Copy, Clone, Drop)] pub struct Reason { pub rule: Rule, pub joint: usize, pub value: f64, }
 #[total] pub(crate) fn turns(u: &D, b: &D, v: &D, j: &D) -> bool
   requires { (u.now.1 ≤ 1074)
@@ -1387,9 +1393,9 @@ from Rattle.fast.specs.PlainClause use lasted
 from Rattle.fast.specs.PlainSided use other-limit
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, parabola-Near, plain-Plan
 pub from Rattle.motion.specs.Seen use larger-of
-from Rattle.motion.specs.Seen use Limited, Rate-close, Rate-free, Sees-jerk, Sees-plain, Serves-both, Shrinks,
-  Sided-raised, Any-rate, Speed-close, Speed-near, Speed-free, Stands, Stands-side, Unit, Worded, Words-jerk,
-  Words-plain, May-miss, moving
+from Rattle.motion.specs.Seen use Limited, Rate-close, Rate-free, Passed-on, Sees-jerk, Sees-plain, Serves-both
+  , Shrinks, Sided-raised, Any-rate, Speed-close, Speed-near, Speed-free, Stands, Stands-side, Unit, Worded,
+  Words-jerk, Words-plain, May-miss, moving
 from Rattle.motion.specs.Sides use HoldsSided
 from Rattle.motion.types use input-Control, input-Error, input-Input, input-Limits, InvalidInput, Position,
   reason-Rule, sample-Trajectory, TrajectoryDuration, Velocity
@@ -1420,9 +1426,11 @@ Held-sides s l m =
   × ((m ≡ l)
   ⊎ Sided-raised s l m)
   × Serves-both l
-abbrev pub Limits-jerk-sides : input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+abbrev pub Limits-jerk-sides : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
   one_check-Limits → Type 0
-Limits-jerk-sides g r s e t l =
+Limits-jerk-sides i r s e t l =
+  let g =
+  i.limits in
   let j =
   val g.j_max in
   let v =
@@ -1440,6 +1448,7 @@ Limits-jerk-sides g r s e t l =
   Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited a r g
   ⊎ close g) in
   (l.j_max ≡ g.j_max)
+  × Passed-on i.tolerance r l.tolerance
   × Stands g.a_max r l.a_max free Any-rate
   × Stands (low-rate g) r (neg l.a_min) free Any-rate
   × Stands-side (low-speed g) g.v_max (r * r) l.v_max free-speed close-speed
@@ -1453,7 +1462,7 @@ Smooth-sides i tr =
   × (Unit u r
   × (u ≤ nat 1))
   × Sees-jerk i r s e
-  × Limits-jerk-sides i.limits r s e (val q.time) l
+  × Limits-jerk-sides i r s e (val q.time) l
   × Held-sides s l m
   × Sided-Planned-jerk s e m q
   × Words-jerk i u r q tr
@@ -1468,7 +1477,8 @@ Limits-plain-sides i r c s e t l =
   Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
   (l.j_max ≡ inf false)
   × (val l.a_max ≡ a)
-  × (l.a_min ≡ neg l.a_max)
+  × ((l.a_min ≡ neg l.a_max)
+  × (val l.tolerance ≡ 𝟘))
   × Stands i.limits.a_max (r * c) l.v_max free close
   × Stands (low-rate i.limits) (r * c) (neg l.v_min) free close
 abbrev pub Plainly-sides : input-Input → sample-Trajectory → Type 1
@@ -1580,7 +1590,8 @@ resting d l =
   l.a_max; j_max =
   l.j_max; v_min =
   from_bits 0; a_min =
-  from_bits 0 };
+  from_bits 0 }; tolerance =
+  from_bits 0;
 }
 abbrev pub Own-time : Float → input-Limits → Float → Type 1
 Own-time d l t =
@@ -1674,7 +1685,8 @@ alone a =
   a.target; v =
   from_bits 0; a =
   from_bits 0 }; limits =
-  a.limits;
+  a.limits; tolerance =
+  from_bits 0;
 }
 abbrev pub own-reach : ℚ → ℚ
 own-reach m =
@@ -1976,7 +1988,8 @@ steer s e l =
   Velocity; current =
   s; target =
   e; limits =
-  l; }
+  l; tolerance =
+  zero }
 abbrev pub still : input-State
 still =
   record { p =
@@ -2126,6 +2139,8 @@ from Rattle.motion.specs.Sides use sided
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use input-Control, input-Error, input-Input, input-Limits, input-State, Position,
   sample-Trajectory
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use 𝟘
 from std.Path use ◌≡◌
 abbrev pub as-given : input-State → one_check-State
 as-given s =
@@ -2149,7 +2164,8 @@ abbrev pub Refused-late : input-Input → Result sample-Trajectory input-Error �
 Refused-late i (Ok _) =
   Lift ⊤
 Refused-late i (Err _) =
-  Keeps-rules i → i.control ≡ Position → sided i ≡ false → Late i
+  Keeps-rules i → i.control ≡ Position → sided i ≡ false → IsFinite i.tolerance
+  × (val i.tolerance ≡ 𝟘) → Late i
 
 == rattle/motion/specs/Lemmas.antt
 pub mod Facts
@@ -2366,7 +2382,8 @@ abbrev pub phase : sample-Trajectory → ℕ → Phase
 phase tr i =
   cond (eqb tr.row 0) (velocity_phase tr i) (cond (eqb tr.row 1) (ramp_phase tr i) (cond (eqb tr.row 2) (
   position_phase tr i) (cond (eqb tr.row 3) (general_phase tr i) (cond (eqb tr.row 4) (symmetric_phase tr i) (
-  cond (eqb tr.row 5) (trapezoid_phase tr i) (swept_phase tr i))))))
+  cond (eqb tr.row 5) (trapezoid_phase tr i) (cond (eqb tr.row 7) (general_phase tr i) (swept_phase tr i))))))
+  )
 abbrev pub initial : sample-Trajectory → State3
 initial tr =
   let j =
@@ -2378,7 +2395,7 @@ walked tr t =
   1) (step (phase tr 0) ((initial tr, value tr.j ⊠ t), false)))))))
 abbrev pub velocity_row : ℕ → Bool
 velocity_row row =
-  cond (RattleGenerated.Prelude.ltb row 2) true (eqb row 6)
+  cond (RattleGenerated.Prelude.ltb row 2) true (eqb row 6 || eqb row 7)
 abbrev pub target : sample-Trajectory → State3 → State3
 target tr reached =
   let j =
@@ -2476,7 +2493,7 @@ Beyond tr s =
   ⊎ (overflow ⊠ six-jj tr ≼ mag s.2))
 abbrev pub Wellformed : sample-Trajectory → Type 0
 Wellformed tr =
-  (tr.row ≤ 6)
+  (tr.row ≤ 7)
   × (tr.flip ≤ 1)
   × Finite tr.p0
   × Finite tr.v0
@@ -2525,8 +2542,8 @@ abbrev pub ordered : sample-Trajectory → Bool
 ordered tr =
   cond (eqb tr.row 0) (le-words 0 tr.w1) (cond (eqb tr.row 1) (ordered-three tr) (cond (eqb tr.row 2) (
   ordered-three tr) (cond (eqb tr.row 3) (ordered-general tr) (cond (eqb tr.row 4) (le-words 0 tr.w0 && (
-  le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4)))) (le-words 0 tr.w0 &&
-  covers-words tr.w1 tr.w0)))))
+  le-words 0 tr.w1 && (le-words 0 tr.w2 && (le-words 0 tr.w3 && le-words 0 tr.w4)))) (cond (eqb tr.row 7) (
+  ordered-general tr) (le-words 0 tr.w0 && covers-words tr.w1 tr.w0))))))
 abbrev pub Proper : sample-Trajectory → Type 0
 Proper tr =
   Wellformed tr
@@ -2760,6 +2777,14 @@ Ends-p-under tr pf tol =
 abbrev pub Lasting : sample-Trajectory → (ℚ → Type 0) → Type 0
 Lasting tr P =
   (T : ℚ) → value tr.j ⊠ T ≡ length-of tr → P T
+abbrev pub settles-as : input-Control → (w : ℕ) → input-Control
+settles-as Position w =
+  cond (zero? w) Position Velocity
+settles-as Velocity w =
+  Velocity
+abbrev pub settles : input-Input → input-Control
+settles i =
+  settles-as i.control (to_bits i.tolerance)
 abbrev pub At-place : input-Control → ℚ → ℚ → Type 0
 At-place Position p pf =
   p ≡ pf
@@ -2775,13 +2800,13 @@ Holds-exact i tr =
   (t τ : ℚ) → Q0 ≺ value tr.j ⊠ t → length-of tr ≼ value tr.j ⊠ t → value tr.j ⊠ τ ≡ value tr.j ⊠ t ⊟ length-of
   tr → ((exact tr t) .0 ≡ a-target i)
   × ((exact tr t) .1 ≡ value tr.j ⊠ (v-target i ⊞ a-target i ⊠ τ))
-  × Moved-on i.control i tr τ (exact tr t) .2
+  × Moved-on (settles i) i tr τ (exact tr t) .2
 abbrev pub Holds-target : input-Input → sample-Trajectory → Type 0
 Holds-target i tr =
   (t : Float) (out : input-State) → Sampled tr t (Ok out) → Q0 ≺ value (to_bits t) → length-of tr ≼ value tr.j
   ⊠ value (to_bits t) → (value (to_bits out.a) ≡ a-target i)
   × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
-  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+  × (v-target i ≡ Q0 → At-place (settles i) (value (to_bits out.p)) (p-target i)))
 abbrev pub change : input-Input → ℚ
 change i =
   v-target i ⊟ v-start i
@@ -3135,8 +3160,8 @@ Settled tr t top =
 from RattleGenerated.Prelude use Bool, eqb, ℕ, ◌%◌, ◌+◌, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Accelerates, At-place, Fit-target, Given, Holds-exact, Jerks, Proper, Scale, Size
-  , Speeds, Unramped, a-target, exact, length-of, moment, p-target, v-target, value
+from Rattle.motion.specs use Accelerates, At-place, settles, Fit-target, Given, Holds-exact, Jerks, Proper,
+  Scale, Size, Speeds, Unramped, a-target, exact, length-of, moment, p-target, v-target, value
 from Rattle.motion.specs.Jerk use Turning
 from Rattle.motion.specs.Quick use Tells
 from Rattle.motion.types use input-Input, input-State, sample-Trajectory
@@ -3165,7 +3190,7 @@ Aimed tr t out =
   (i : input-Input) → Fit-target i → Holds-exact i tr → Q0 ≺ t → length-of tr ≼ value tr.j ⊠ t → (value (
   to_bits out.a) ≡ a-target i)
   × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
-  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+  × (v-target i ≡ Q0 → At-place (settles i) (value (to_bits out.p)) (p-target i)))
 abbrev pub Turns : sample-Trajectory → ℚ → Float → Type 0
 Turns tr t out =
   JerkAt tr t out
@@ -3201,7 +3226,7 @@ from Rattle.motion.types use axes-Axis, input-Control, input-Error, InvalidInput
   Velocity, sample-Trajectory, reason-Reason, reason-Rule, Control, Line, Joints, SpeedLimit, AccelerationLimit
   , JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity,
   TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed,
-  CurrentPastAcceleration, NoStop, TargetUnreachable
+  CurrentPastAcceleration, NoStop, TargetUnreachable, Tolerance
 from Rattle.fast.specs.LeastTime.Contract use Turns
 from native.List use get_elem?
 from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌<◌ as ◌≺◌
@@ -3249,6 +3274,8 @@ number NoStop =
   19
 number TargetUnreachable =
   20
+number Tolerance =
+  21
 abbrev pub Holds : input-Input → reason-Rule → Type 0
 Holds i s =
   cond (sided i) (HoldsSided i.control i s) (HoldsEven i s)
@@ -3294,6 +3321,8 @@ named i NoStop =
   i.current.v
 named i TargetUnreachable =
   i.target.v
+named i Tolerance =
+  i.tolerance
 named i _ =
   from_bits 0
 abbrev pub Checked : input-Input → Option reason-Reason → Type 0
@@ -3357,6 +3386,7 @@ from Rattle.motion.types use input-Control, Position, Velocity, input-Input, inp
 from Rattle.motion.specs.Answer use Always, Jerk-on, Planned, Safe
 from Rattle.motion.specs.Sides use Directed
 from Rattle.motion.specs use value, infinity, velocity_row, Finite, Sampled, Scale, Proper, length-of
+from std.Bool use cond
 abbrev pub Pace : ℕ → Type 0
 Pace cycle =
   Finite cycle
@@ -3380,19 +3410,22 @@ same x y =
   std.Bool.beq position (is-position y.control) && (not position || eq x.target.p y.target.p) && eq x.target.v
   y.target.v && eq x.target.a y.target.a && (not position || eq x.limits.v_max y.limits.v_max) && eq
   x.limits.a_max y.limits.a_max && eq x.limits.j_max y.limits.j_max && (not position || eq x.limits.v_min
-  y.limits.v_min) && eq x.limits.a_min y.limits.a_min
+  y.limits.v_min) && eq x.limits.a_min y.limits.a_min && (not position || eq x.tolerance y.tolerance)
 abbrev pub product : ℕ → Float → Float
 product k δ =
   F.mul binary64 (F.of_int binary64 (pos k)) δ
 abbrev pub here : Bool → input-State → input-State → Bool
 here free x y =
   eq x.p y.p && eq x.v y.v && (free || eq x.a y.a)
+abbrev pub turns : ℕ → Bool
+turns row =
+  cond (RattleGenerated.Prelude.ltb row 2) true (eqb row 6)
 abbrev pub aims-at : input-Control → input-Input → sample-Trajectory → Bool
 aims-at c i held =
   let position =
   is-position c in
-  std.Bool.beq position (not (velocity_row held.row)) && (not position || eqb held.pf (to_bits i.target.p)) &&
-  eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)
+  std.Bool.beq position (not (turns held.row)) && (not position || eqb held.pf (to_bits i.target.p)) && eqb
+  held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)
 abbrev pub aims : input-Input → sample-Trajectory → Bool
 aims i held =
   aims-at i.control i held
@@ -3449,7 +3482,8 @@ from-state i s =
   i.control; current =
   s; target =
   i.target; limits =
-  i.limits; }
+  i.limits; tolerance =
+  i.tolerance }
 abbrev pub motion-after : { H : Type 0 } → Result (Option H) input-Error → H → H
 motion-after (Ok (Some fresh)) h =
   fresh
@@ -3521,12 +3555,12 @@ Clear x off =
 == rattle/motion/specs/Rules.antt
 from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ⊤, ◌%◌, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, extended, frozen, served, Finite, Limit, Near, Within, Zero, Relaxed,
-  Settled, Speeding, Unless-infinite, infinity
+from Rattle.motion.specs use value, extended, frozen, le-words, served, Finite, Limit, Near, Within, Zero,
+  Relaxed, Settled, Speeding, Unless-infinite, infinity
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity, reason-Rule, Control, Line, Joints
   , SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration,
   TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
-  TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+  TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable, Tolerance
 from Rattle.fast.specs.LeastTime.Contract use Turns
 from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌<◌ as ◌≺◌
 from std.Bool use cond
@@ -3568,6 +3602,12 @@ SettlesAt u i s b =
 abbrev pub Settles : input-Input → ℚ → ℚ → Type 0
 Settles i s b =
   SettlesAt (unlimited i) i s b
+abbrev pub Tolerable : Bool → ℕ → Type 0
+Tolerable true w =
+  Zero w
+Tolerable false w =
+  Finite w
+  × (le-words 0 w ≡ true)
 abbrev pub HoldsAt : input-Control → Bool → input-Input → reason-Rule → Type 0
 HoldsAt c u i Control =
   ⊤
@@ -3612,6 +3652,8 @@ HoldsAt c u i NoStop =
   Placed c (Jerking u (SettlesAt u i (value (to_bits i.current.v)) (value (to_bits i.current.a))))
 HoldsAt c u i TargetUnreachable =
   Placed c (Jerking u (SettlesAt u i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a)))))
+HoldsAt c u i Tolerance =
+  Placed c (Tolerable u (to_bits i.tolerance))
 abbrev pub Unfrozen : input-Input → Type 0 → Type 0
 Unfrozen i P =
   cond (frozen i) ⊤ P
@@ -3668,7 +3710,7 @@ from Rattle.fast.specs.PlainClause use Words, lasted
 from Rattle.fast.specs.Near use forwards
 from Rattle.fast.types use level-Row, one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan,
   parabola-Near
-from Rattle.motion.specs use value, flag, one, Holds
+from Rattle.motion.specs use zero?, value, flag, one, Holds
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, Position, Velocity,
   sample-Trajectory
@@ -4041,7 +4083,6 @@ Serves-both l =
   × Limit l.a_max
   × Limit (neg l.a_min)
   × Allowed l.j_max
-  × (val l.tolerance ≡ 𝟘)
 abbrev pub Taken-both : one_check-Limits → Type 0
 Taken-both l =
   (IsFinite l.v_max
@@ -4102,8 +4143,7 @@ Given-jerk full g r s e t l =
   Rate-close (val s.a) (val e.a) j t g.v_max (r * r) in
   (l.j_max ≡ g.j_max)
   × (val l.v_min ≡ 𝟘)
-  × ((val l.a_min ≡ 𝟘)
-  × (val l.tolerance ≡ 𝟘))
+  × (val l.a_min ≡ 𝟘)
   × Stands g.a_max r l.a_max (If full free) Any-rate
   × Stands-top g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g'
   ⊎ free g'))) (Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited g.a_max r g'
@@ -4165,8 +4205,7 @@ Instead x y =
   ⊎ (x.a_max ≡ inf false))
   × (y.j_max ≡ x.j_max)
   × (val y.v_min ≡ 𝟘)
-  × ((val y.a_min ≡ 𝟘)
-  × (val y.tolerance ≡ 𝟘))
+  × (val y.a_min ≡ 𝟘)
   × Limit y.v_max
   × Limit y.a_max
 abbrev pub downs : input-Limits → input-Limits
@@ -4237,6 +4276,23 @@ Reached-plain s e l t (a, v) =
   × ((val turn ≡ size (val s.v))
   ⊎ (val turn ≡ size (val e.v)))
   × Reached-speed s e a turn t v)
+abbrev pub On-target : input-Input → Type 0
+On-target i =
+  val i.tolerance ≡ 𝟘
+abbrev pub Exactly : input-Input → (r : ℚ) → Type 0
+Exactly i r =
+  (r ≡ nat 1)
+  ⊎ ((val i.tolerance ≡ 𝟘)
+  ⊎ (nat (2 ^ 20) ≤ r))
+abbrev pub Passed-on : (w : Float) → (r : ℚ) → (t : Float) → Type 0
+Passed-on w r t =
+  ((r ≡ nat 1)
+  × ((t ≡ w)
+  ⊎ ((val t ≡ nat (2 ^ 190))
+  × (nat (2 ^ 190) ≤ val w))))
+  ⊎ ((val t ≡ 𝟘)
+  × ((val w ≤ 1 // (2 ^ 199))
+  ⊎ (nat (2 ^ 20) ≤ r)))
 abbrev pub Limits-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits
   → Type 0
 Limits-jerk i r s e t l =
@@ -4251,7 +4307,7 @@ Limits-jerk i r s e t l =
   (l.j_max ≡ given.j_max)
   × (val l.v_min ≡ 𝟘)
   × ((val l.a_min ≡ 𝟘)
-  × (val l.tolerance ≡ 𝟘))
+  × Passed-on i.tolerance r l.tolerance)
   × Stands given.a_max r l.a_max free Any-rate
   × Stands-top given.v_max (r * r) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g
   ⊎ free g)) (Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited given.a_max r g
@@ -4305,6 +4361,9 @@ abbrev pub Answer-worded : one-Plan → Type 0
 Answer-worded q =
   T (fits binary64 q.jerk)
   × Row-worded (forwards q)
+abbrev pub row-for : input-Input → ℕ
+row-for i =
+  cond (zero? (to_bits i.tolerance)) 3 7
 abbrev pub Words-jerk : input-Input → (u r : ℚ) → one-Plan → sample-Trajectory → Type 0
 Words-jerk i u r q tr =
   let row =
@@ -4317,8 +4376,8 @@ Words-jerk i u r q tr =
   × Said u row.c w4
   × Onward (facing q.down (val i.current.a)) (facing q.down (val i.target.a)) (val row.c) w0 w1 w2 w3 w4
   × Answer-worded q
-  × Holds tr 3 (flag q.down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits
-  i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits q.jerk) 0 w0 w1 w2 w3 w4
+  × Holds tr (row-for i) (flag q.down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (
+  to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits q.jerk) 0 w0 w1 w2 w3 w4
 abbrev pub Smooth-by : input-Input → one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
 Smooth-by i start target l q =
   (m : one_check-Limits)
@@ -4486,14 +4545,14 @@ from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, None, Ok, Option, Result, Some, eqb, false, leb, ltb, max,
   true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, served, usual, zero?, sign-bit, infinity, mag, flag, Finite, Jerks, Limit,
-  Holds, Unramped, Sampled, Lasting, Ends-a, Ends-v, Ends-p, unity, atleast-one, over, exact, j-limit, p-target
-  , v-target, a-target
+from Rattle.motion.specs use le-words, value, served, usual, zero?, sign-bit, infinity, mag, flag, Finite,
+  Jerks, Limit, Holds, Unramped, Sampled, Lasting, Ends-a, Ends-v, Ends-p, unity, Zero, atleast-one, over,
+  exact, j-limit, p-target, v-target, a-target
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Limits, input-State,
   input-Error, InvalidInput, LimitRange, sample-Trajectory, reason-Rule, SpeedLimit, AccelerationLimit,
   JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity,
   TargetAcceleration, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration,
-  NoStop, TargetUnreachable
+  NoStop, TargetUnreachable, Tolerance
 from Rattle.motion.specs.Rules use Placed
 from RattleFloats.Ieee use Float
 from reals.Rational.Rat use ℚ, ◌//◌, leb as leq, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌
@@ -4668,6 +4727,9 @@ HoldsSided c i NoStop =
   Placed c (Stoppable i (to_bits i.current.v) (to_bits i.current.a) false)
 HoldsSided c i TargetUnreachable =
   Placed c (Stoppable i (to_bits i.target.v) (to_bits i.target.a) true)
+HoldsSided c i Tolerance =
+  Placed c (Finite (to_bits i.tolerance)
+  × (le-words 0 (to_bits i.tolerance) ≡ true))
 HoldsSided c i _ =
   ⊤
 abbrev pub larger : ℚ → ℚ → ℚ
