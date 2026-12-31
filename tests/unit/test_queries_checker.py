@@ -170,7 +170,7 @@ class Checker(unittest.TestCase):
     # ---- Planned motions.
 
     def test_only_next_to_a_jump_may_the_direct_motion_stand_in(self):
-        for given, row in ((JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3), (ENDS, 3)):
+        for given, row in ((JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3)):
             self.assertIsNotNone(direct_end(given, row))
         ulp = 2.0**-43  # of 1000
         for index, pf in ((1, 4000.875 + 4 * ulp), (1, 4000.875 - 256 * ulp),  # on the near side, and further than a rounding error

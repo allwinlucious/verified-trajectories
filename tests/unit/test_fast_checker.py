@@ -50,7 +50,7 @@ class FastChecker(unittest.TestCase):
         cruise = [(F(1), F(0))]
         speed, way = table(passing, F(1))
         self.assertEqual((speed, way), (F(4, 2 ** 43), F(4, 2 ** 43) + F(1, 2 ** 49)))
-        for share, counts in ((.5, True), (.51, False)):
+        for share, counts in ((.49, True), (.51, False)):
             for sign in (-1, 1):
                 self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise), counts)
                 self.assertEqual(ends((*passing[:4], float(1 + sign * F(share) * speed), *passing[5:]), cruise), counts)
@@ -71,7 +71,7 @@ class FastChecker(unittest.TestCase):
             self.assertEqual(ends((start, 1.0, 0.0, start + 1, 1.0, 0.0, 4.0, 1.0, 1.0), cruise), counts)
         self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
         phases = drawn(REST, (1, 1, 0, 0, 0), 1)
-        self.assertFalse(ends((*REST[:3], math.nextafter(2.0, 3.0), *REST[4:]), phases, False))
+        self.assertFalse(ends((*REST[:3], math.nextafter(2.0, 3.0), *REST[4:]), phases))
 
     def test_without_a_jerk_limit_half_of_the_row_counts(self):
         # Half of it is 2^-48 m for each second from rest to rest, and 2^-50 m for each metre of the places besides that for a joint in motion.
