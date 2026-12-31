@@ -968,13 +968,12 @@ a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.r
 ### Next to a tie, with a jerk limit
 
 For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
-are guesses with the errors that count, and each piece between them is tested.
+are guesses with the misses that count, and each piece between them is tested.
 
 **Of two right answers the shorter one.** An answer may miss the target by all that the table of the specification allows. Against it count only the
-motions that end within 3/4 of the errors that count, which are measured by the speeds and accelerations at both ends and leave out the rounding of
-the positions. After its state was rounded, the rest of a motion can end a hair outside of these 3/4. Then the detour that ends exactly at the target
-is right too. So the first motion that is found is the answer only if nothing within 97/100 of the errors that count is shorter. The 3/4 decide for the
-motions that are tried after it, and for it again if none of them is right.
+motions that end within half of that. After its state was rounded, the rest of a motion can end a hair outside of this half. Then the detour that
+ends exactly at the target is right too. So the first motion that is found is the answer only if nothing that ends within 97/100 of what an answer may
+miss is shorter. The half decides for the motions that are tried after it, and for it again if none of them is right.
 
 **Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
 target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.
