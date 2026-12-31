@@ -16,6 +16,9 @@ use crate::one_check::sound;
 use crate::plain_check::{Plain, lasting};
 use crate::plain_near::{added, joined, product, scaled};
 
+/// How much of k the roots aim at. `shut` needs 0.6 of it and `within` 0.87, with the room for their rounding.
+const AIM: f64 = 0.735;
+
 /// A ramp to the speed w at the full acceleration, w, and a ramp to the speed `end`, which is the target's but for ties.
 #[derive(Copy, Clone, Drop)]
 pub struct Bow {
@@ -208,7 +211,7 @@ pub fn level(p: &Plain, s: &Sums, up: f64, down: f64, time: f64) -> f64 {
 #[inline(always)]
 #[total]
 fn blocked(ramp: f64, each: f64, past: f64, top: f64, limit: f64, k: f64) -> (f64, f64) {
-    let aim = 0.75 * k;
+    let aim = AIM * k;
     let (b, n) = (top + aim, past - aim * ramp);
     let g = b * b + n;
     if !(g > 0.0) {
@@ -228,13 +231,35 @@ pub fn gaps(s: &Sums, up: f64, down: f64, k: f64) -> [(f64, f64); 2] {
     [blocked(s.ramp, s.each, s.past, s.high, up, k), blocked(s.ramp, s.each, -s.past, -s.low, down, k)]
 }
 
+/// The end `to` of a blocked time once more, from what is left of the way then: the tests have room for few roundings of it.
+/// `turn` is 1.0 upward and -1.0 downward.
+#[inline(always)]
+#[total]
+fn closer(p: &Plain, s: &Sums, turn: f64, top: f64, limit: f64, k: f64, to: f64) -> f64 {
+    let ramp = joined(s.high, -s.low);
+    let ends = -2.0 * (s.high + s.low);
+    let (past, rest) = (turn * ramp.high.mul_add(ends, 4.0 * p.ad.high), turn * ramp.low.mul_add(ends, 4.0 * p.ad.low));
+    let left = p.a.mul_add(to, -ramp.high);
+    let twice = 2.0 * (limit - top);
+    let (over, slope) = if left > twice {
+        let most = 4.0 * limit;
+        (twice.mul_add(twice, (-left).mul_add(most, past)), most)
+    } else {
+        let bend = 4.0 * top + left;
+        ((-left).mul_add(bend, past), bend + left)
+    };
+    let all = ramp.high + left;
+    let more = (over + ramp.low.mul_add(slope, rest) - 4.0 * AIM * k * all) / slope;
+    if more.abs() < 4e-15 * all { to + more * s.each } else { to }
+}
+
 /// The end of the gap in which `time` is, or `time`.
 #[inline(always)]
 #[total]
-pub fn after(gaps: &[(f64, f64); 2], time: f64) -> f64 {
+pub fn after(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down: f64, k: f64, time: f64) -> f64 {
     let (one, two) = (gaps[0], gaps[1]);
-    let time = if (time > one.0) & (time < one.1) { one.1 } else { time };
-    if (time > two.0) & (time < two.1) { two.1 } else { time }
+    let time = if (time > one.0) & (time < one.1) { closer(p, s, 1.0, s.high, up, k, one.1).max(time) } else { time };
+    if (time > two.0) & (time < two.1) { closer(p, s, -1.0, -s.low, down, k, two.1).max(time) } else { time }
 }
 
 // ---- The two answers
@@ -283,7 +308,7 @@ fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
     }
     let q = ending(p, end);
     let s = sums(&q);
-    let time = after(&gaps(&s, up, down, k), ramped(&s));
+    let time = after(&q, &s, &gaps(&s, up, down, k), up, down, k, ramped(&s));
     let w = level(&q, &s, up, down, time);
     if within(&q, up, down, k, time, w) && soon(p, k, time) { Some(Bow { time, w, end }) } else { None }
 }
@@ -311,8 +336,8 @@ pub fn least<level l>(p: &Plain, up: f64, down: f64, k: f64) -> Option<Bow>
     let s = sums(p);
     let gaps = gaps(&s, up, down, k);
     // Each direction blocks one stretch of time, so two looks are enough.
-    let one = after(&gaps, ramped(&s));
-    let two = after(&gaps, one);
+    let one = after(p, &s, &gaps, up, down, k, ramped(&s));
+    let two = after(p, &s, &gaps, up, down, k, one);
     if soon(p, k, two) {
         return motion(p, &s, up, down, k, two);
     }
