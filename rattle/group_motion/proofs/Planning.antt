@@ -23,7 +23,7 @@ from Rattle.motion.specs.Lemmas.Allowing use opposite
 from Rattle.motion.specs.Sides use sided
 from Rattle.group_motion.specs.Seen use All-limits
 from Rattle.group_motion.specs.Asked use Found, two, Asks-by, Held, Readable, Sees-by, Shrunk-by, Waits-for
-from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, Spoken, Used, Wait-in
+from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, Spared-as, Spoken, Used, Wait-in
 from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, quick-Answers, quick-Asking, quick-Kind, quick-When
 from Rattle.pairs.specs use part
 from Rattle.motion.specs use Size, infinity, value
@@ -105,7 +105,7 @@ fits-some w kind bs xs (many, L, l0, C, none) =
 -- The joint y is what is asked for a, in units of which 1 s has r, under numbers for the limits l.
 abbrev pub First-as : quick-Asking → (r : ℚ) → input-Limits → plain-Joint → Type 0
 First-as a r l y =
-    (y.mode ≡ 0) × (y.control ≡ 0) × Stands-for l y.limits × Unit-limits a.input r l
+    (y.mode ≡ 0) × ((y.control ≡ 0) × Spared-as a.input r y.limits.tolerance) × Stands-for l y.limits × Unit-limits a.input r l
     × (plainly a.input ≡ true → May-miss a.input r (1 // 1) y.near)
     × cond (plainly a.input)
         (IsFinite y.current.v → IsFinite y.target.p → IsFinite y.target.v → Sees-plain a.input r (1 // 1) y.current y.target)
@@ -124,7 +124,7 @@ firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (in
       let (shrunk, (mode, control, _, may, sees)) = each n k a l x at-a at-l at-x halved in
       let (mode', control', from, to, near', stood) = filled n x y l at-x at-l at-y in
       let small = unit-limits a.input (nat (2 ^ k)) l shrunk in
-      (mode' ∙ mode, control' ∙ control, stands-for a.input (nat (2 ^ k)) l y.limits small stood, small, (λ on. subst (May-miss a.input (nat (2 ^ k)) (1 // 1)) (sym near') (may on)),
+      (mode' ∙ mode, (control'.0 ∙ control.0, subst (Spared-as a.input (nat (2 ^ k))) (sym control'.1) control.1), stands-for a.input (nat (2 ^ k)) l y.limits small stood, small, (λ on. subst (May-miss a.input (nat (2 ^ k)) (1 // 1)) (sym near') (may on)),
        subst₂ (λ s e. cond (plainly a.input) (IsFinite s.v → IsFinite e.p → IsFinite e.v → Sees-plain a.input (nat (2 ^ k)) (1 // 1) s e) (Finite s → Finite e → Sees-jerk a.input (nat (2 ^ k)) s e))
          (sym from) (sym to) sees))
 firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (inr (all, same)) =
@@ -138,13 +138,17 @@ firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (in
 -- What the limits l of the joint i in units and the numbers m for them have in common.
 two-as : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Stands-for l m → (two m.v_min ≡ sided i) × (two m.v_min ≡ true → All-limits m)
 two-as i r l m (inl (differ, _, _, _, _)) (inl (_, two-m, _, all)) = (two-m ∙ sym differ, λ _. all)
-two-as i r l m (inr (even, _, _, _, _, _)) (inr (_, one, _, _, _, _)) = (one ∙ sym even, λ two-m. absurd (false≢true (sym one ∙ two-m)))
-two-as i r l m (inl (_, twos, _, _, _)) (inr (one, _, _, _, _, _)) = absurd (false≢true (sym one ∙ twos.0))
+two-as i r l m (inr (even, _, _, _, _, _)) (inr (_, one, _, _, _)) = (one ∙ sym even, λ two-m. absurd (false≢true (sym one ∙ two-m)))
+two-as i r l m (inl (_, twos, _, _, _)) (inr (one, _, _, _, _)) = absurd (false≢true (sym one ∙ twos.0))
 two-as i r l m (inr (_, one, _, _, _, _)) (inl (two-l, _, _, _)) = absurd (false≢true (sym one ∙ two-l))
 
 jerk-stands : (l : input-Limits) (m : one_check-Limits) → Stands-for l m → m.j_max ≡ l.j_max
 jerk-stands l m (inl (_, _, it, _)) = it.4
-jerk-stands l m (inr (_, _, _, _, _, it)) = it.2
+jerk-stands l m (inr (_, _, _, _, it)) = it.2
+
+kept-w : (b : Bool) (s : one_check-State) (l m : one_check-Limits) → Held b s l m → m.tolerance ≡ l.tolerance
+kept-w true s l m (_, h) = elim h [ | inl e ↦ ap (λ l. l.tolerance) e | inr h ↦ h.4.1 ]
+kept-w false s l m h = elim h [ | inl e ↦ ap (λ l. l.tolerance) e | inr h ↦ h.5 ]
 
 kept-j : (b : Bool) (s : one_check-State) (l m : one_check-Limits) → Held b s l m → m.j_max ≡ l.j_max
 kept-j true s l m (_, h) = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.4.0 ]
@@ -191,7 +195,7 @@ asks-by js pace k w kind ls ys xs ws whole t ready (many-w, _, _, _, _, waits) f
       let one = one-more k in
       let u-is = same-wait w kind (length js) ws fit for n v u at-v at-u in
       let waited = (waits n a v at-a at-v).0 in
-      ((mode' ∙ mode, control' ∙ control,
+      ((mode' ∙ mode, (control' ∙ control.0, subst (Spared-as a.input (nat (2 ^ k))) (sym (kept-w (two y.limits.v_min) y.current y.limits x.limits holds)) control.1),
         (y.limits, subst₂ (λ b s. Held b s y.limits x.limits) sided-is (sym from) holds,
          joined a.input (nat (2 ^ k)) (whole n) x.current x.target x.near (val t) y.limits (λ on. subst (May-miss a.input (nat (2 ^ k)) (1 // 1)) (sym near') (may on))
            (seen a.input l x (ready n a at-a) (kinds-of a.input (nat (2 ^ k)) l small)
@@ -307,14 +311,14 @@ apart-all js k ls ys xs many-l (many-y, first) (many-x, held) reads n x at-x =
     nothing : nat 1 ≤ 𝟘 → ⊥
     nothing h = lin h (reify atom) unfold follows in tt
     told : (l : input-Limits) (y x : plain-Joint) → Stands-for l y.limits → Held (two y.limits.v_min) y.current y.limits x.limits → Told-apart x
-    told l y x (inr (_, one, v-is, a-is, _, _)) h =
+    told l y x (inr (_, one, v-is, a-is, _)) h =
         let same : (x.limits.v_min ≡ y.limits.v_min) × (x.limits.a_min ≡ y.limits.a_min) = elim (subst (λ b. Held b y.current y.limits x.limits) one h) [
             | inl e ↦ (ap (λ l. l.v_min) e, ap (λ l. l.a_min) e)
             | inr h ↦ (h.3, h.4)
           ] in
         inl ((inl (zero-both x.limits.v_min x.limits.v_max (same.0 ∙ v-is)), inl (zero-both x.limits.a_min x.limits.a_max (same.1 ∙ a-is))),
           λ i. record x { limits = record { v_max = x.limits.v_max; a_max = x.limits.a_max; j_max = x.limits.j_max; v_min = sym (same.0 ∙ v-is) i; a_min = sym (same.1 ∙ a-is) i; tolerance = x.limits.tolerance } })
-    told l y x (inl (_, two-m, _, (_, V, _, _, _))) h = inr (λ none. elim (subst (λ b. Held b y.current y.limits x.limits) two-m h).1 [
+    told l y x (inl (_, two-m, _, (_, V, _, _))) h = inr (λ none. elim (subst (λ b. Held b y.current y.limits x.limits) two-m h).1 [
         | inl e ↦ nothing (lin (V.1 & opposite y.limits.v_min & ap (λ l. val l.v_min) e & none) (reify atom) unfold follows in tt)
         | inr (_, (w0, _), _, _, _, _) ↦ nothing (lin (V.1 & opposite y.limits.v_min & w0 & none) (reify atom) unfold follows in tt)
       ])

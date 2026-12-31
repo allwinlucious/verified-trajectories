@@ -32,9 +32,9 @@ use crate::steady::placed;
 
 ghost { from Rattle.motion.specs use zero? as motion_zero };
 ghost { from native.List use get_elem? as item_at };
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.fast.specs.Clause use Limit };
-ghost { from Rattle.motion.specs.Seen use Halved, Seconds };
+ghost { from Rattle.motion.specs.Seen use Halved, Seconds, Exactly, Passed-on as Passed_on };
 ghost { from Rattle.shared_motion.specs use Formed };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -103,7 +103,11 @@ pub fn beat(pace: Pace, first: f64) -> Beat
 // The tolerance of a joint with a jerk limit, which is asked of the planner in seconds only.
 #[inline(always)]
 #[total]
-fn spared(input: &Input, unit: f64) -> f64 {
+fn spared(input: &Input, unit: f64) -> f64
+    requires { specs.unlimited input.now ≡ false → IsFinite input.now.tolerance }
+    ensures none { specs.unlimited input.now ≡ true → result ≡ from_bits 0 }
+    ensures some { (k : ℕ) → specs.unlimited input.now ≡ false → Halved unit k → Exactly input.now (nat (2 ^ k)) → Passed_on input.now.tolerance (nat (2 ^ k)) result }
+{
     if loose(input) { 0.0 } else { checked::passed(input, unit) }
 }
 
@@ -111,7 +115,7 @@ fn spared(input: &Input, unit: f64) -> f64 {
 #[total]
 fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     requires { specs.Ready input.now }
-    ensures { (k : ℕ) → Halved unit k → (specs.unlimited input.now ≡ false → Seconds input.now (nat (2 ^ k))) → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
+    ensures { (k : ℕ) → Halved unit k → (specs.unlimited input.now ≡ false → Seconds input.now (nat (2 ^ k)) × Exactly input.now (nat (2 ^ k))) → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
 {
     let ((current, target), near) = if loose(input) {
         let (s, e) = (&input.current, &input.target);
@@ -395,6 +399,7 @@ fn in_units(own: &Input, unit: f64) -> Given
 #[total]
 fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
     ensures { specs.Stood l.now result }
+    ensures same { result.tolerance ≡ q.now.limits.tolerance }
 {
     let used = if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) };
     Limits { tolerance: q.limits.tolerance, ..used }
