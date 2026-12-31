@@ -119,6 +119,13 @@ no-time b = ap (λ x. x ⊠ value b) (zero-// (2 ^ 0)) ∙ ring (reify atom) (un
 scaled : (k n b : ℕ) → tick n ≡ value b → tick (k * n) ≡ moment k b
 scaled k n b h = sym (nat-mul-// k n (2 ^ 72)) ∙ ap (λ x. nat k ⊠ x) h
 
+fitting : (k n : ℕ) → k ≤ 340282366920938463463374607431768211455 / n → k * n < 2 ^ 128
+fitting k n h =
+    let q = 340282366920938463463374607431768211455 / n in
+    let row : k * n ≤ q * n = mul-le-mul_right n h in
+    let all : q * n + 340282366920938463463374607431768211455 % n ≡ 340282366920938463463374607431768211455 = div-add-mod' _ n in
+    omega only (row, all)
+
 pub clock-turned-returns {𝓁} : clock-turned-returns-goal {𝓁}
 clock-turned-returns k =
     let c = k.args.clock.now in
@@ -127,6 +134,7 @@ clock-turned-returns k =
     let got : M.Ticks δ n = subst (M.Ticked δ) k.in-Some.is k.ticks.ensures.value in
     let is : c.passed ≡ 0 = omega only k.if-passed-ne0.is in
     let X : ℕ → clock-Clock = λ m. record { count = c.count; passed = c.count * m; } in
+    let few : c.count ≤ 340282366920938463463374607431768211455 / n = omega only k.if-count.is in
     let same : (δ' : Float) → on (X n) δ' ≡ on c δ = λ δ'.
             elim (whether c.count) [
               | inl none ↦
@@ -134,7 +142,8 @@ clock-turned-returns k =
                 ∙ sym (on-count c δ is ∙ ap (λ m. moment m (to_bits δ)) none ∙ no-time (to_bits δ))
               | inr some ↦
                 on-ticks (X n) δ' (some-ticks c.count n some got.2) ∙ scaled c.count n (to_bits δ) got.1 ∙ sym (on-count c δ is) ] in
-    (ap X got.0 ∙ sym (ap (λ b. cond b (X (ticks-of δ)) c) (counting c.passed is)), same)
+    (ap X got.0 ∙ sym (ap (λ b. cond b (X (ticks-of δ)) c) (counting c.passed is)), same,
+     fitting c.count n few)
   where
     whether : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
     whether n = omega

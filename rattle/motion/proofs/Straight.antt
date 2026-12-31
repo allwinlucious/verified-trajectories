@@ -1,0 +1,186 @@
+-- The answers that `plan` gives from plain floats: `straight` in src/plan.rt.
+from RattleGenerated.Prelude use ThisTarget
+mod Straight ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, eqb, false, Lift, None, Ok, Option, Result, Some, true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌%◌, ◌+◌, ◌<◌
+from Rattle.motion.crate.needs use
+    plan-straight-single-up-requires-goal, plan-straight-overflow_add-result-goal, plan-straight-swept-down-requires-clause-unnamed-1-goal, plan-straight-swept-down-requires-clause-still-goal, plan-straight-returns-goal,
+    plan-plan-returns-in-Some-clause-planned-goal, plan-plan-returns-in-Some-clause-safe-goal, plan-plan-returns-in-Some-clause-least-goal, plan-plan-straight-requires-goal
+from Rattle.motion.types use input-Control, input-Error, Position, CurrentPosition, CurrentVelocity, input-Input, input-Limits, input-State, reason-Rule, sample-Trajectory, Velocity
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.proofs.ExtendedGoals use ramp-words
+from Rattle.motion.crate.proofs.Plan use fine, kept-by, option-some, settling-end, steered-safe
+from Rattle.motion.crate.proofs.SafeGoals use kept
+from Rattle.motion.crate.proofs.Soonest use soonest, stop-own, stop-rests
+from Rattle.motion.crate.proofs.StopGoals use formed-safe
+from Rattle.motion.crate.proofs.SurelyGoals use usual-extended
+from Rattle.motion.specs use flag, a-limit, change, extended, Finite, infinity, Limit, sign-bit, value, Zero, zero?
+from Rattle.motion.specs.Answer use calm, Kept, Plain-words, Planned, Planned-even, ramping, Safe, Searched, Sought, special, without
+from Rattle.motion.specs.Apart use Keeps-sided, Sided
+from Rattle.motion.specs.Braking use Braked, Formed, Least, Rests, Rests-own, Served, Settles, Slowable, Soonest, Stoppable
+from Rattle.motion.specs.Lemmas.Aims use calmly
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-rate
+from Rattle.motion.specs.Lemmas.Served use word-is
+from Rattle.motion.specs.Lemmas.Halting use finite-word
+from Rattle.motion.specs.Lemmas.Words use nothing
+from Rattle.motion.specs.Rules use HoldsEven, HoldsFor, unlimited
+from Rattle.motion.specs.Sides use a-low, matches, sided
+from Rattle.motion.specs.Special use Keeps-rules, Opened, Passing, Ramped, ramped, signed-limit, steady-on
+from RattleFloats.Ieee use binary64
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from reals.Rational.Rat use leb, 𝟘, ◌//◌, ◌≤◌
+from std.Bool use cond, false≢true, not
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- By velocity, with a lower limit of the acceleration that asks for the same as the upper one.
+even-by : (i : input-Input) → calm i ≡ true → matches (to_bits i.limits.a_max) (to_bits i.limits.a_min) ≡ true → sided i ≡ false
+even-by i held same = by i.control (calmly i held).0
+  where
+    by : (c : _) → c ≡ Velocity → Rattle.motion.specs.Sides.sided-at c i.limits ≡ false
+    by c is = subst (λ c. Rattle.motion.specs.Sides.sided-at c i.limits ≡ false) (sym is) (ap not same)
+
+rules-of : (i : input-Input) → sided i ≡ false → Kept i → Keeps-rules i
+rules-of i even = subst (λ b. cond b (Keeps-sided i) (Keeps-rules i)) even
+
+finite-start : (i : input-Input) → Keeps-rules i → Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
+finite-start i all = (at-p (extended i) (all CurrentPosition), at-v (extended i) (all CurrentVelocity))
+  where
+    at-p : (e : Bool) → HoldsFor e i CurrentPosition → Finite (to_bits i.current.p)
+    at-p true h = h
+    at-p false h = h
+    at-v : (e : Bool) → HoldsFor e i CurrentVelocity → Finite (to_bits i.current.v)
+    at-v true h = h
+    at-v false h = h
+
+settled-end : (i : input-Input) → Keeps-rules i → calm i ≡ true → Settles i.target
+settled-end i all held = (by (extended i) (all Rattle.motion.types.TargetVelocity), (calmly i held).1)
+  where
+    by : (e : Bool) → HoldsFor e i Rattle.motion.types.TargetVelocity → Finite (to_bits i.target.v)
+    by true h = h
+    by false h = h
+
+low-is : (hi lo : ℕ) → matches hi lo ≡ true → Rattle.motion.specs.Sides.low hi lo ≡ hi
+low-is hi lo same = grind_qf only (same)
+
+pub plan-straight-single-up-requires {𝓁} : plan-straight-single-up-requires-goal {𝓁}
+plan-straight-single-up-requires k =
+    let i = k.args.input.now in
+    let even = even-by i k.requires.1 (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is)) in
+    let all = rules-of i even k.requires.0 in
+    ((finite-start i all).1, (settled-end i all k.requires.1).0, (subst Limit k.to_bits-a.ensures.value (k.limit.ensures.value k.if-not-limit.is)))
+
+pub plan-straight-overflow_add-result {𝓁} : plan-straight-overflow_add-result-goal {𝓁}
+plan-straight-overflow_add-result k =
+    let low = limit-low _ (k.limit.ensures.value k.if-not-limit.is) in
+    omega (low)
+
+slowable-by : (i : input-Input) → to_bits i.current.a < 2 ^ 64 → Keeps-rules i → Limit (to_bits i.limits.a_max) → Limit (to_bits i.limits.j_max) → a-low i.limits ≡ to_bits i.limits.a_max → Zero (to_bits i.current.a) → Slowable i.current i.limits
+slowable-by i word all A J low none =
+    let a0 = nothing _ word none in
+    ((fin.1, omega (none)), (subst Rattle.motion.specs.Braking.Rate (sym low) (limit-rate _ A), limit-rate _ A, J),
+      (lin (a0 & least & ap value low) (reify atom) unfold follows in tt, lin (a0 & least) (reify atom) unfold follows in tt))
+  where
+    fin : Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
+    fin = finite-start i all
+    least : 4722366482869645 // (2 ^ 72) ≤ value (to_bits i.limits.a_max)
+    least = (limit-rate _ A).0
+
+pub plan-straight-swept-down-requires-clause-unnamed-1 {𝓁} : plan-straight-swept-down-requires-clause-unnamed-1-goal {𝓁}
+plan-straight-swept-down-requires-clause-unnamed-1 k =
+    let i = k.args.input.now in
+    let even = even-by i k.requires.1 (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is)) in
+    let all = rules-of i even k.requires.0 in
+    (slowable-by i (to_bits-lt binary64 k.args.input.now.current.a k.ranges.input-current-a.0) all (subst Limit k.to_bits-a.ensures.value (k.limit.ensures.value k.if-not-limit.is)) (subst Limit k.to_bits-3.ensures.value (k.limit-2.ensures.value k.if-not-limit-2.is)) (low-is _ _ (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is))) (subst Zero k.to_bits-else-not-limit.ensures.value (k.zero.ensures.value k.if-not-zero.is)), settled-end i all k.requires.1)
+
+pub plan-straight-swept-down-requires-clause-still {𝓁} : plan-straight-swept-down-requires-clause-still-goal {𝓁}
+plan-straight-swept-down-requires-clause-still k = (nothing _ (to_bits-lt binary64 k.args.input.now.current.a k.ranges.input-current-a.0) (subst Zero k.to_bits-else-not-limit.ensures.value (k.zero.ensures.value k.if-not-zero.is)), low-is _ _ (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is)))
+
+stoppable-by : (i : input-Input) → Keeps-rules i → Slowable i.current i.limits → Limit (a-low i.limits) → Limit (to_bits i.limits.a_max) → Stoppable i.current i.limits
+stoppable-by i all slow low high = (((finite-start i all).0, low, high), slow)
+
+pub plan-straight-returns {𝓁} : plan-straight-returns-goal {𝓁}
+plan-straight-returns k tr said =
+    let i = k.args.input.now in
+    let even = even-by i k.requires.1 (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is)) in
+    let all = rules-of i even k.requires.0 in
+    let slow = slowable-by i (to_bits-lt binary64 k.args.input.now.current.a k.ranges.input-current-a.0) all (subst Limit k.to_bits-a.ensures.value (k.limit.ensures.value k.if-not-limit.is)) (subst Limit k.to_bits-3.ensures.value (k.limit-2.ensures.value k.if-not-limit-2.is)) (low-is _ _ (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is))) (subst Zero k.to_bits-else-not-limit.ensures.value (k.zero.ensures.value k.if-not-zero.is)) in
+    let r = k.in_ok-down.field-0 in
+    let (p, brakes, short) = k.swept-down.ensures.value r k.in_ok-down.is in
+    let flip-is : k.if-down.value ≡ flag r.0 = elim k.if-down.branch [
+          | inl w ↦ w.value-is ∙ sym (ap flag w.if-down.is)
+          | inr w ↦ w.value-is ∙ sym (ap flag w.if-down.is)
+        ] in
+    subst (Plain-words i) (some-injective _ _ said)
+      (even, inr (stoppable-by i all slow (subst Limit (sym (low-is _ _ (subst₂ (λ h l. matches h l ≡ true) k.to_bits-a.ensures.value k.to_bits.ensures.value (sym k.matches.ensures.value ∙ k.if-not-matches.is)))) (subst Limit k.to_bits-a.ensures.value (k.limit.ensures.value k.if-not-limit.is))) (subst Limit k.to_bits-a.ensures.value (k.limit.ensures.value k.if-not-limit.is)),
+        (r.0, p, r.1, r.2, r.1, brakes, (λ never. absurd (false≢true never)), short,
+          k.words.ensures.value ∙ ap (λ n. record {
+            row = 1; flip = n; p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = to_bits i.current.a; pf = 0; vf = to_bits i.target.v; af = to_bits i.target.a;
+            j = to_bits i.limits.j_max; lim = 0; w0 = r.1; w1 = r.2; w2 = r.1; w3 = 0; w4 = 0;
+          }) flip-is)))
+
+-- ---- What `plan` promises of them
+
+-- Without a jerk limit the formula serves no state.
+unserved : (s : input-State) (l : input-Limits) → to_bits l.j_max ≡ infinity → ¬ (Served s l)
+unserved s l is served = absurd (none (elim served [ | inl h ↦ h.1.1.2 | inr (inl h) ↦ h.2 | inr (inr h) ↦ h.2.2 ]))
+  where
+    none : ¬ (Limit (to_bits l.j_max))
+    none J = false≢true (sym (finite-word _ J) ∙ ap (λ w. eqb w infinity) is)
+
+ramp-planned : (i : input-Input) (r : Result sample-Trajectory input-Error) → calm i ≡ true → sided i ≡ false → without i ≡ true → Limit (to_bits i.limits.a_max) → Ramped i r → Planned-even i r
+ramp-planned i r held even free A ramp =
+    subst (λ b. cond b (Lift (Opened i r)) (cond (ramping i.control i) (Lift (Ramped i r)) (Searched i r))) (sym usual')
+      (subst (λ c. cond (ramping c i) (Lift (Ramped i r)) (Searched i r)) (sym way)
+        (subst (λ b. cond b (Lift (Ramped i r)) (Searched i r)) (sym free) (record { lower = ramp })))
+  where
+    way : i.control ≡ Velocity
+    way = (calmly i held).0
+    plainly : extended i ≡ false
+    plainly = usual-extended i.control _ _ _ (λ place. absurd (subst (λ (c : input-Control). elim c [ Position ↦ ⊥ | Velocity ↦ ⊤ ]) (sym way ∙ place) tt)) A (inl (word-is _ _ free))
+    usual' : special i ≡ false
+    usual' = grind_qf only (plainly)
+
+planned-by : (i : input-Input) (tr : sample-Trajectory) → Kept i → calm i ≡ true → Plain-words i tr → Planned i (Ok tr)
+planned-by i tr all held (even, inl (free, A, ramp)) =
+    inr ((λ h. unserved i.current i.limits (word-is _ _ free) h.1),
+      subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) (sym even) (ramp-planned i (Ok tr) held even free A ramp))
+planned-by i tr all held (even, inr stop) = inl ((all, held), inl stop)
+
+safe-by : (i : input-Input) (tr : sample-Trajectory) → Fit i → to_bits i.target.a < 2 ^ 64 → Kept i → calm i ≡ true → Plain-words i tr → Safe i (Ok tr)
+safe-by i tr fit word all held (even, inl (free, A, ramp)) = kept i (Ok tr) even fit (rules-of i even all) (ramp-planned i (Ok tr) held even free A ramp)
+safe-by i tr fit word all held (even, inr stop) =
+    steered-safe i (Ok tr) held (formed-safe i.current i.target i.limits (Ok tr) fit word (settled-end i (rules-of i even all) held) (inl stop))
+
+least-by : (i : input-Input) (tr : sample-Trajectory) → to_bits i.current.a < 2 ^ 64 → Plain-words i tr → Least i.current i.target i.limits (Ok tr)
+least-by i tr word (even, inl (free, _, _)) =
+    let never = unserved i.current i.limits (word-is _ _ free) in
+    ((λ h. absurd (never (inl h))), (λ _ h. absurd (never (inr (inr h)))), (λ h. absurd (never (inr (inl h)))), (λ h. absurd (never h)))
+least-by i tr word (even, inr (ready, answer)) =
+    ((λ _. (soonest i.current i.target i.limits (Ok tr) word ready.1 answer, record { lower = stop-rests i.current i.target i.limits tr word ready.1 answer })),
+      (λ never _. absurd (never ready)),
+      (λ open_. absurd (false≢true (sym (finite-word _ ready.0.2) ∙ ap (λ w. eqb w infinity) open_.1))),
+      λ _. record { lower = stop-own i.current i.target i.limits tr word ready.1 answer })
+
+pub plan-plan-straight-requires {𝓁} : plan-plan-straight-requires-goal {𝓁}
+plan-plan-straight-requires k = ((kept-by k.args.input.now (fine k.args.input.now _ _ k.check.ensures.checked (option-some _ _ k.is_some.ensures.value).1 k.if-is_some.is)), (sym k.calm.ensures.value ∙ k.if-calm.is))
+
+pub plan-plan-returns-in-Some-clause-planned {𝓁} : plan-plan-returns-in-Some-clause-planned-goal {𝓁}
+plan-plan-returns-in-Some-clause-planned k = planned-by k.args.input.now _ (kept-by k.args.input.now (fine k.args.input.now _ _ k.check.ensures.checked (option-some _ _ k.is_some.ensures.value).1 k.if-is_some.is)) (sym k.calm.ensures.value ∙ k.if-calm.is) (k.straight.ensures.value _ k.in-Some.is)
+
+pub plan-plan-returns-in-Some-clause-safe {𝓁} : plan-plan-returns-in-Some-clause-safe-goal {𝓁}
+plan-plan-returns-in-Some-clause-safe k =
+    let r = k.ranges in
+    safe-by k.args.input.now _
+      (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+       r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0)
+      (to_bits-lt binary64 k.args.input.now.target.a r.input-target-a.0) (kept-by k.args.input.now (fine k.args.input.now _ _ k.check.ensures.checked (option-some _ _ k.is_some.ensures.value).1 k.if-is_some.is)) (sym k.calm.ensures.value ∙ k.if-calm.is) (k.straight.ensures.value _ k.in-Some.is)
+
+pub plan-plan-returns-in-Some-clause-least {𝓁} : plan-plan-returns-in-Some-clause-least-goal {𝓁}
+plan-plan-returns-in-Some-clause-least k _ _ =
+    least-by k.args.input.now _ (to_bits-lt binary64 k.args.input.now.current.a k.ranges.input-current-a.0) (k.straight.ensures.value _ k.in-Some.is)

@@ -82,17 +82,17 @@ pub fn keeps_its_speed<level l>(input: &Input) -> Result<Trajectory, Error>
     })
 }
 
-/// By velocity with a jerk limit: a second at full jerk down, whatever is asked, and a jump to the target.
+/// By velocity with a jerk limit: any row of three phases, and a jump to the target.
 #[total]
-pub fn turns_too_far<level l>(input: &Input) -> Result<Trajectory, Error>
+pub fn turns_by<level l>(input: &Input, flip: u32, j: u64, w0: u64, w1: u64, w2: u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    ensures refused { specs.Passes input.now → ¬ Planned input.now result }
+    ensures refused { (tr : sample_Trajectory) → result ≡ Ok tr → specs.Strays input.now tr → ¬ Planned input.now result }
 {
     Ok(Trajectory {
-        row: 1, flip: 1,
+        row: 1, flip,
         p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
         pf: 0, vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
-        j: input.limits.j_max.to_bits(), lim: 0, w0: ONE, w1: 0, w2: 0, w3: 0, w4: 0,
+        j, lim: 0, w0, w1, w2, w3: 0, w4: 0,
     })
 }
 
@@ -158,12 +158,15 @@ fn turns_between_two_accelerations() {
     assert!(turns(0.0, 0.5, 0.25, -0.5, 1.0, 1.0));
 }
 
-// From 1e-6 to nearly 0 in a second at the jerk 1e-6 gains 5e-7. The next speed is 2.4e-7 away, up or down. `plan` does not answer with that second.
+// To the next speed, 2.4e-7 up or 1.2e-7 down. From 1e-6 a second down at the jerk 1e-6 gains 5e-7, 7/8 of it 4.9e-7 and 3/4 4.7e-7. `plan` does not answer with these rows.
 #[test]
 fn passes_the_next_speed() {
     for vf in [1073741824.0000002, 1073741823.9999999] {
         let input = turning(1073741824.0, 1e-6, vf, 1e-100, 9.99e8, 1e-6);
-        assert!(matches!(turns_too_far(&input), Ok(tr) if tr.row == 1 && tr.flip == 1 && tr.w0 == ONE && tr.w1 == 0 && tr.w2 == 0));
-        assert!(matches!(plan(&input), Ok(tr) if tr.row == 1 && !(tr.flip == 1 && tr.w0 == ONE && tr.w1 == 0 && tr.w2 == 0)));
+        for w0 in [1.0f64, 0.875, 0.75] {
+            let row = turns_by(&input, 1, 1e-6f64.to_bits(), w0.to_bits(), 0, 0);
+            assert!(matches!(row, Ok(tr) if tr.row == 1 && tr.flip == 1 && tr.w0 == w0.to_bits() && tr.w1 == 0 && tr.w2 == 0));
+            assert!(matches!(plan(&input), Ok(tr) if tr.row == 1 && !(tr.flip == 1 && tr.w0 == w0.to_bits() && tr.w1 == 0 && tr.w2 == 0)));
+        }
     }
 }

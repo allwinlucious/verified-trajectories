@@ -2,6 +2,7 @@
 import random
 import sys
 import unittest
+from fractions import Fraction as Q
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -9,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_library_limits as checker  # noqa: E402
 from motion import Joint, State  # noqa: E402
+from motion.queries import Phase  # noqa: E402
 
 
 class Motion:
@@ -19,11 +21,12 @@ class Motion:
         self.end = State(*end) if end else self.at(self.duration)
 
     def at(self, t):
-        p, v, a = self.start
+        """The exact state, each number rounded toward zero as the library does."""
+        t, (p, v, a) = Q(t), map(Q, self.start)
         for length, jerk in self.pieces:
-            u = min(t, length)
-            p, v, a, t = p + v*u + a*u*u/2 + jerk*u**3/6, v + a*u + jerk*u*u/2, a + jerk*u, t - u
-        return State(p, v, a)
+            u, j = min(t, Q(length)), Q(jerk)
+            p, v, a, t = p + v*u + a*u*u/2 + j*u**3/6, v + a*u + j*u*u/2, a + j*u, t - u
+        return State(*map(checker.questions.toward_zero, (p, v, a)))
 
     def sample(self, t):
         return self.at(t) if t < self.duration else self.end
@@ -31,8 +34,16 @@ class Motion:
     def phases(self):
         out, start = [], 0.0
         for length, jerk in self.pieces:
-            out.append(SimpleNamespace(start=start, length=length, jerk=jerk, **self.at(start)._asdict()))
+            out.append(Phase(start, length, jerk, *self.at(start)))
             start += length
+        return out
+
+    def legs(self):
+        """What the words of a motion of the library say, in fractions: (start, end, the cubic of the position)."""
+        out, start, (p, v, a) = [], Q(0), map(Q, self.start)
+        for t, j in ((Q(length), Q(jerk)) for length, jerk in self.pieces):
+            out.append((start, start + t, (p, v, a/2, j/6)))
+            p, v, a, start = p + v*t + a*t*t/2 + j*t**3/6, v + a*t + j*t*t/2, a + j*t, start + t
         return out
 
 
@@ -47,7 +58,8 @@ STILL = SPEED._replace(target=(0.0, 0.0, 0.0))
 
 class Groups(unittest.TestCase):
     def arrive(self, joints, motions, least=None, own=None):
-        with patch.object(checker.motion, "plan_joints", lambda *_: Plan(motions)), patch.object(checker.motion, "plan", lambda *_, **__: own):
+        with patch.object(checker.motion, "plan_joints", lambda *_: Plan(motions)), patch.object(checker.motion, "plan", lambda *_, **__: own), \
+             patch.object(checker.questions, "legs_of", Motion.legs):
             return checker.arrive(random.Random(1), joints, None, least)
 
     def refused(self, why):
@@ -93,7 +105,7 @@ class Groups(unittest.TestCase):
         jump = Motion(SPEED.current, RIGHT)
         first, second = whole
         for name, why in (("a", "acceleration"), ("v", "speed"), ("p", "position")):
-            jump.phases = lambda name=name: [first, SimpleNamespace(**{**vars(second), name: getattr(second, name) + 1e-6})]
+            jump.phases = lambda name=name: [first, second._replace(**{name: getattr(second, name) + 1e-6})]
             with self.refused(f"another {why} than the phase has"):
                 self.arrive([SPEED, SPEED], [jump, jump])
 

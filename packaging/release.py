@@ -35,7 +35,7 @@ GLIBC_PROMISED = (2, 34)
 GLIBC_LIBRARIES = {"libc.so.6", "libm.so.6", "ld-linux-x86-64.so.2"}
 DISTRIBUTION = "verified_trajectories_motion"
 # A library's theorem needs those of every crate below it, so these check the proofs of all that is linked.
-TARGETS = ("//motion", "//controller", "//ffi:motion_ffi", "//ffi:motion_shared")
+TARGETS = ("//motion", "//joint_loop", "//ffi:motion_ffi", "//ffi:motion_shared")
 # Targets whose build would not check all of their proofs.
 UNPROVED = " + ".join(f"attr({name}, {value}, //...)" for name, value in
                       (("unproved", r'"\[.+\]"'), ("axioms", r'"\[.+\]"'), ("proves_on_build", 0), ("proved", 0)))
