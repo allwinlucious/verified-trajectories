@@ -214,8 +214,8 @@ refused "a walk from the end with the signs of the way there" "quick-turned-retu
   "code: if p.code == 1 { 2 } else { if p.code == 2 { 1 } else { 0 } }" "code: p.code"
 refused "a walk from the end that begins at the start" "quick-along-walk-requires-clause-legs" src/quick.rt \
   "if ends { [turned(p6)," "if false { [turned(p6),"
-refused "a held speed of one row for a joint that follows both" "quick-cruising" src/quick.rt \
-  "|| !(down || m.weight == ONE) || n != 1" "|| n != 1"
+refused "a state near the start at the time without its second float" "quick-steps-returns" src/quick.rt \
+  "if let Some(y) = early(m, t) {" "if let Some(y) = early(m, exactly(t.high)) {"
 
 # ---- The counted search of rattle/recovery: its number is specs.probes of the word returned, and at most 93.
 next_package recovery
