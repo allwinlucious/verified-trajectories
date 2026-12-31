@@ -542,7 +542,10 @@ A joint whose target is in motion goes on, and with `af ≠ 0` sooner or later p
 
 - **Contract:** For one joint, `motion plan: planned` implies `Continues` by `plan-continues`. With a positive tolerance
   this selects the reached position in `Moved-on`, the position equation of `motion plan: safe` (`Holds-exact`).
-  `Holds-target` gives the sampled target components. Continuity within the motion follows from the phases.
+  `Holds-target` gives the sampled target components. In a group, `Keeps-own` includes `Continues`.
+  For shared motions, `Keeps-shared` gives `Aimed-shared`, which selects the last phase endpoint in
+  `shared_motion`'s `arrived`. The definition of `going` advances that state at the target acceleration.
+  Continuity within the motion follows from the phases.
 
 ### Jumps of the least time
 
