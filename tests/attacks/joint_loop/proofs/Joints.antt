@@ -7,24 +7,24 @@ from RattleFloats.Solve.Rat use atom, follows as follows-from, lin, ◌&◌
 from RattleFloats.Value use val
 from RattleGenerated.Prelude use
     Bool, Err, List, Ok, Option, None, Some, [], cond, eqb, false, length, take, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌&&◌, ◌||◌, ◌⊎◌
-from Rattle.attack_joint_loop.crate.proofs.Refused use no-lost-timing, turn-at, went
+from Rattle.attack_joint_loop.crate.proofs.Refused use no-jump, no-lost-timing, went
 from Rattle.joint_loop.specs.Answer use alike
-from Rattle.joint_loop.types use answer-Mode, answer-Output, Idle, Following, Stopping, Released
+from Rattle.joint_loop.types use answer-Output, Stopping
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.specs use
-    Brakes, Built, Commanded, Controller, Followed, Goes, Output, Recycled, Stoppable, Stopped, Turns-at, Updates, UpdatedAs, all-finished, all-unchanged, asked, coming,
+    Brakes, Brakes-at, Built, Commanded, Controller, Followed, Goes, Goes-at, Output, Recycled, Stoppable, Stopped, Turns-at, Updates, UpdatedAs, all-finished, all-unchanged, coming,
     current, follows, had, is-following, is-stopping, unchanged, vacant-place
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use passed-on
 from Rattle.joint_modes.specs.Clock use snap, stepped
 from Rattle.joint_modes.specs.Timing use Timely
-from Rattle.joint_modes.types use motion-Motion as Main, Own, Shared, TrajectoryDuration, joints-Error, joints-Fault, joints-Joint, timing-Timing
+from Rattle.joint_modes.types use motion-Motion as Main, Own, Shared, InvalidInput as Invalid, TrajectoryDuration, joints-Fault, joints-Joint, timing-Timing
 from Rattle.motion.specs use Limit, served, value
 from Rattle.motion.specs.Lemmas.Halting use inside-stoppable
 from Rattle.motion.specs.Lemmas.Kinds use limit-usual, or-true
 from Rattle.motion.specs.Sides use Speed-allowed, even, matches, v-low
 from Rattle.motion.specs.Stop use Exactly, Inside, Stops, halt
-from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration as TooLong
+from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput, NoMotion, Unbounded, LimitRange, TrajectoryDuration as TooLong
 use Rattle.outside.specs as O
 from Rattle.outside.specs.Lemmas.Halting use not-out
 from Rattle.outside_joints.specs use EndedOn, UnderwayOn
@@ -37,7 +37,7 @@ from reals.Rational.Rat use ℚ, leb, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼�
 from std.Bool use false≢true, not
 from std.Logic use inl, inr
 from std.Option use some-injective
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 -- ---- The last cycle.
 
@@ -124,13 +124,51 @@ no-plan-again old new js w out is (inr (_, step)) =
        (g.0, g.1, g.2, g.3, g.4.1.1, ap (λ y. y.motion) g.4.3, ap (λ y. y.joint.input.target) g.4.3, ap (λ y. y.clock) g.4.3,
         ap (λ y. had old.cycle y) g.4.3 ∙ g.4.4))
 
+-- What a call that is answered has done: every motion that it set out from has had one cycle, whether it was planned in this call or not.
+step-of : (old new : Controller) (js : List joints-Joint) (w : timing-Timing) (out : Output) → Updates old js w new (Ok out)
+    → (base : Controller) × (fresh : Bool) × Followed base fresh (Ok (out, new))
+step-of old new js w out (inl bad) = absurd (grind (bad.1))
+step-of old new js w out (inr (_, step)) = by (follows old js w) step
+  where
+    by : (b : Bool) → UpdatedAs b old js w new (Ok out) → (base : Controller) × (fresh : Bool) × Followed base fresh (Ok (out, new))
+    by true step = (old, false, step.lower)
+    by false (inl (base, _, step)) = (base, true, step)
+    by false (inr (_, _, bad, _)) = absurd (grind_qf (bad))
+
+inside : {A : Type 0} (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → n < length xs
+inside [] n x at = absurd (grind (at))
+inside (y ∷ xs) nought x at = omega
+inside (y ∷ xs) (suc n) x at = let rest = inside xs n x at in omega
+
+told : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option answer-Output) (c : Option several-Held) → Goes-at δ whole fresh a b c
+    → (o : answer-Output) → b ≡ Some o → (h : several-Held) × (next : several-Held) × (a ≡ Some h) × (c ≡ Some next) × Goes δ whole fresh h o next
+told δ whole fresh (Some h) (Some x) (Some next) g o at = (h, next, refl, refl, subst (λ y. Goes δ whole fresh h y next) (some-injective _ _ at) g)
+told δ whole fresh None b c g o at = absurd g
+told δ whole fresh (Some h) None c g o at = absurd g
+told δ whole fresh (Some h) (Some x) None g o at = absurd g
+
+later : (δ δ' : Float) (whole whole' fresh fresh' : Bool) (h next turned last : several-Held) (o o' : answer-Output)
+    → Goes δ whole fresh h o next → had δ' turned ≡ had δ next → Goes δ' whole' fresh' turned o' last → val o.time ≼ val o'.time
+later δ δ' whole whole' fresh fresh' h next turned last o o' g turn g' =
+    let same : had δ' turned ≡ coming δ h = turn ∙ ap (λ x. had δ x) g.3 in
+    let more : coming δ h ≼ coming δ' turned = lin (g'.4 & same & total _ _ g'.5) (reify atom) (unfold follows-from in tt) in
+    lin (fl_mono binary64 _ _ more & g.2.1 & g'.2.1) (reify atom) (unfold follows-from in tt)
+
 -- The time in the answers of a joint does not go down from one call to the next one that follows, also if the cycle time has been changed between them.
-pub no-time-back : (δ δ' : Float) (whole fresh fresh' : Bool) (h next turned last : several-Held) (o o' : answer-Output)
-    → Goes δ whole fresh h o next → Turns-at δ (Some next) (Some turned) → Goes δ' whole fresh' turned o' last → val o.time ≼ val o'.time
-no-time-back δ δ' whole fresh fresh' h next turned last o o' g turn g' =
-    let same : had δ' turned ≡ coming δ h = turn.1 δ' ∙ ap (λ x. had δ x) g.3 in
-    let later : coming δ h ≼ coming δ' turned = lin (g'.4 & same & total _ _ g'.5) (reify atom) (unfold follows-from in tt) in
-    lin (fl_mono binary64 _ _ later & g.2.1 & g'.2.1) (reify atom) (unfold follows-from in tt)
+pub no-time-back : (old mid turned new : Controller) (js ks : List joints-Joint) (w v : timing-Timing) (δ : Float) (u : ⊤) (out next : Output)
+    (n : ℕ) (o o' : answer-Output) → Updates old js w mid (Ok out) → Recycled mid δ turned (Ok u) → follows turned ks v ≡ true
+    → Updates turned ks v new (Ok next) → get_elem? out.joints n ≡ Some o → get_elem? next.joints n ≡ Some o' → val o.time ≼ val o'.time
+no-time-back old mid turned new js ks w v δ u out next n o o' h change is (inl bad) at at' = absurd (grind (bad.1))
+no-time-back old mid turned new js ks w v δ u out next n o o' h change is (inr (_, h')) at at' =
+    let (base, fresh, one) = step-of old mid js w out h in
+    let two = (subst (λ b. UpdatedAs b turned ks v new (Ok next)) is h').lower in
+    let less : n < base.size = subst (λ k. n < k) one.2.0 (inside out.joints n o at) in
+    let less' : n < turned.size = subst (λ k. n < k) two.2.0 (inside next.joints n o' at') in
+    let (a, b, _, is-b, g) = told base.cycle base.timing.whole fresh (get_elem? base.held n) (get_elem? out.joints n) (get_elem? mid.held n) (one.1 n less) o at in
+    let (c, d, is-c, _, g') = told turned.cycle turned.timing.whole false (get_elem? turned.held n) (get_elem? next.joints n) (get_elem? new.held n) (two.1 n less') o' at' in
+    let (x, is-x, _, _, time) = no-jump mid turned δ u n b change (subst (λ k. n < k) (sym one.7) less) is-b in
+    later base.cycle turned.cycle base.timing.whole turned.timing.whole fresh false a b c d o o' g
+      (ap (λ y. had turned.cycle y) (some-injective _ _ (sym is-c ∙ is-x)) ∙ time ∙ ap (λ y. had y b) one.5) g'
 
 -- At 2^53 cycles of any joint no call that follows is answered.
 pub no-endless-count : (old new : Controller) (js : List joints-Joint) (w : timing-Timing) (out : Output) (n : ℕ) (h : several-Held)
@@ -171,21 +209,56 @@ stop-refuses-only-unfound old new ls f ready all (_, inr (n, h, l, e, _, less, a
     let fine = all n h l less at at' in is ∙ ap passed-on (unfound h.joint.input.current l e fine.0 fine.1 bad)
 
 -- An accepted stop is followed from its start on, and from a state within the limits it keeps them exactly and ends at rest.
-pub stop-brakes : (h next : several-Held) (l : input-Limits) → even l ≡ true → Inside h.joint.input.current l → Brakes h l next
-    → (next.clock ≡ record { count = 0; passed = 0; })
-      × ((tr : sample-Trajectory) × (next.motion ≡ record { main = Own tr; lead = O.none }) × Exactly h.joint.input.current l tr)
-stop-brakes h next l same within (m, inr (_, out, _), is) = absurd (not-out h.joint.input.current l within out.lower.1)
-stop-brakes h next l same within (m, inl (lead, _, halts), is) =
-    (ap (λ c. c.clock) is,
-     (m.main, ap (λ c. c.motion) is ∙ ap (λ x. record { main = Own m.main; lead = x }) lead.lower, halts.lower.1 same within))
+pub stop-brakes : (old new : Controller) (ls : List input-Limits) (u : ⊤) (n : ℕ) (h : several-Held) (l : input-Limits)
+    → Stopped old ls new (Ok u) → n < old.size → get_elem? old.held n ≡ Some h → get_elem? ls n ≡ Some l → even l ≡ true
+    → Inside h.joint.input.current l
+    → (new.mode ≡ Stopping)
+      × ((next : several-Held) × (get_elem? new.held n ≡ Some next) × (next.clock ≡ record { count = 0; passed = 0; })
+         × ((tr : sample-Trajectory) × (next.motion ≡ record { main = Own tr; lead = O.none }) × Exactly h.joint.input.current l tr))
+stop-brakes old new ls u n h l (_, each, _, _, mode, _, _) less at at' same within =
+    let (next, there, brakes) = braked (get_elem? old.held n) (get_elem? ls n) (get_elem? new.held n) (each n less) at at' in
+    let went = by next brakes in
+    (mode, (next, there, went.0, went.1))
+  where
+    braked : (a : Option several-Held) (b : Option input-Limits) (c : Option several-Held) → Brakes-at a b c → a ≡ Some h → b ≡ Some l
+        → (next : several-Held) × (c ≡ Some next) × Brakes h l next
+    braked (Some x) (Some y) (Some next) g is is' =
+        (next, refl, subst₂ (λ p q. Brakes p q next) (some-injective _ _ is) (some-injective _ _ is') g)
+    braked None b c g is is' = absurd g.lower
+    braked (Some x) None c g is is' = absurd g.lower
+    braked (Some x) (Some y) None g is is' = absurd g.lower
 
--- From a state outside the limits a stop is refused as invalid only if the way back or the stop after it is: that the state is outside
--- is no reason.
-pub stop-from-outside : (s : input-State) (l : input-Limits) → even l ≡ true → served (to_bits l.v_max) ≡ true → O.Out (halt s l)
-    → O.Stopped s l (Err InvalidInput) → O.Caught s l (Err InvalidInput)
-stop-from-outside s l is fast out (inl (_, reason)) =
-    absurd (elim reason.lower [ | inl other ↦ other refl | inr rest ↦ elim rest [ | inl slow ↦ slow (allowed-of l is fast) | inr inside ↦ inside out ] ])
-stop-from-outside s l is fast out (inr (_, _, h)) = h
+    by : (next : several-Held) → Brakes h l next → (next.clock ≡ record { count = 0; passed = 0; })
+        × ((tr : sample-Trajectory) × (next.motion ≡ record { main = Own tr; lead = O.none }) × Exactly h.joint.input.current l tr)
+    by next (m, inr (_, out, _), is) = absurd (not-out h.joint.input.current l within out.lower.1)
+    by next (m, inl (lead, _, halts), is) =
+        (ap (λ c. c.clock) is,
+         (m.main, ap (λ c. c.motion) is ∙ ap (λ x. record { main = Own m.main; lead = x }) lead.lower, halts.lower.1 same within))
+
+-- If a stop is refused as invalid for a joint outside its limits, then its way back or the stop after it is: that the state is outside is no
+-- reason.
+pub stop-from-outside : (old new : Controller) (ls : List input-Limits) (f : joints-Fault) (n : ℕ) (h : several-Held) (l : input-Limits)
+    → Stopped old ls new (Err f) → f.error ≡ Invalid → f.joint ≡ Some n → get_elem? old.held n ≡ Some h → get_elem? ls n ≡ Some l
+    → even l ≡ true → served (to_bits l.v_max) ≡ true → O.Out (halt h.joint.input.current l)
+    → O.Caught h.joint.input.current l (Err InvalidInput)
+stop-from-outside old new ls f n h l (_, inl (_, unnamed-is)) invalid named at at' is fast out = absurd (grind (unnamed-is, named))
+stop-from-outside old new ls f n h l (_, inr (m, x, y, e, _, _, here, here', why, says, joint, _)) invalid named at at' is fast out =
+    let k : m ≡ n = some-injective _ _ (sym joint ∙ named) in
+    let x-is : x ≡ h = some-injective _ _ (sym here ∙ ap (λ i. get_elem? old.held i) k ∙ at) in
+    let y-is : y ≡ l = some-injective _ _ (sym here' ∙ ap (λ i. get_elem? ls i) k ∙ at') in
+    by e (sym says ∙ invalid) (subst₂ (λ p q. O.Stopped p.joint.input.current q (Err e)) x-is y-is why)
+  where
+    s : input-State
+    s = h.joint.input.current
+
+    by : (e : input-Error) → passed-on e ≡ Invalid → O.Stopped s l (Err e) → O.Caught s l (Err InvalidInput)
+    by InvalidInput same (inl (_, reason)) =
+        absurd (elim reason.lower [ | inl other ↦ other refl | inr rest ↦ elim rest [ | inl slow ↦ slow (allowed-of l is fast) | inr inside ↦ inside out ] ])
+    by InvalidInput same (inr (_, _, h)) = h
+    by TooLong same why = absurd (grind_qf (same))
+    by NoMotion same why = absurd (grind_qf (same))
+    by Unbounded same why = absurd (grind_qf (same))
+    by LimitRange same why = absurd (grind_qf (same))
 
 -- ---- What a new controller holds.
 
@@ -198,18 +271,6 @@ filled h (suc n) (suc k) at = filled h n k at
 -- `Built` names every place of it: a controller whose stored motion is another one is refused, although no call reads it before it plans.
 pub no-dirty-place : (δ : Float) (n k : ℕ) (c : Controller) (h : several-Held) → Built δ n (Ok c) → get_elem? c.held k ≡ Some h → h ≡ vacant-place
 no-dirty-place δ n k c h (_, is) at = filled h n k (ap (λ x. get_elem? x.held k) (sym is) ∙ at)
-
--- It asks for a plan of every joint, whatever its places hold.
-pub idle-forgets : (c : Controller) (js : List joints-Joint) (w : timing-Timing) (group : Bool) → c.mode ≡ Idle → length js ≤ length c.held
-    → (follows c js w ≡ false) × (asked (current c js w) group c.held js ≡ js)
-idle-forgets c js w group idle room =
-    (ap (λ m. is-stopping m || (is-following m && (eqb c.size (length js) && alike c.timing w) && all-unchanged c.held js)) idle,
-     ap (λ m. asked (is-following m && (eqb c.size (length js) && alike c.timing w)) group c.held js) idle ∙ every c.held js room)
-  where
-    every : (hs : List several-Held) (js : List joints-Joint) → length js ≤ length hs → asked false group hs js ≡ js
-    every hs [] room = refl
-    every [] (j ∷ js) room = absurd omega
-    every (h ∷ hs) (j ∷ js) room = ap (λ rest. j ∷ rest) (every hs js omega)
 
 -- ---- What a call answers.
 
