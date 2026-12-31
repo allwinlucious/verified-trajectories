@@ -31,7 +31,7 @@ def functions():
 def contract(crate, function):
     """The recorded clauses of a public function."""
     text = (ROOT / "statements" / f"{crate}.txt").read_text()
-    found = re.findall(rf"^#\[total\] pub fn {function}\b.*?(?=^#\[|^== |^pub |^const |^ghost )", text, re.M | re.S)
+    found = re.findall(rf"^(?:#\[inline\(always\)\] )?#\[total\] pub fn {function}\b.*?(?=^#\[|^== |^pub |^const |^ghost )", text, re.M | re.S)
     if len(found) != 1:
         raise AssertionError(f"{crate} {function}: {len(found)} functions")
     return found[0]
@@ -57,15 +57,15 @@ def bounds(crate, name):
 def expected_work():
     """The rows of the table in spec/motion.md: its cells as they have to be written, the call with its
     conditions, the steps, the numbers tried and the words."""
-    text = (ROOT / "statements" / "controller.txt").read_text()
-    follow = contract("controller", "follow_counted")
-    if "ensures steps { result.3 ≤ specs.steps-of c.now }" not in follow or "ensures limbs { result.2 ≤ specs.longest-of c.now }" not in follow:
-        raise AssertionError("controller follow_counted has other clauses")
-    own, shared = bounds("controller", "steps-as")
-    short, long = bounds("controller", "longest-as")
-    back = int(re.search(r"^steps-of c =\s+cond \(eqb c\.motion\.lead\.kind 0\) \(steps-as c\.motion\.main\) "
-                         r"\(steps-as c\.motion\.main \+ (\d+)\)$", text, re.M).group(1))
-    tried = bound("controller", "follow_counted", "most", "result.1 ≤ N")
+    text = (ROOT / "statements" / "outside_joints.txt").read_text()
+    follow = contract("outside_joints", "command")
+    if "ensures steps { result.3 ≤ steps_of m.now }" not in follow or "ensures limbs { result.2 ≤ longest_as m.now.main }" not in follow:
+        raise AssertionError("outside_joints command has other clauses")
+    own, shared = bounds("outside_joints", "steps-as")
+    short, long = bounds("outside_joints", "longest-as")
+    back = int(re.search(r"^steps-of m =\s+cond \(eqb m\.lead\.kind 0\) \(steps-as m\.main\) "
+                         r"\(steps-as m\.main \+ (\d+)\)$", text, re.M).group(1))
+    tried = bound("outside_joints", "command", "most", "result.1 ≤ N")
 
     def stop(clause, form):
         return bound("motion", "stop_counted", clause, form)

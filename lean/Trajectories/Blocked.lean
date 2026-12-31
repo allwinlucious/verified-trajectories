@@ -15,20 +15,22 @@ open PositionJerkGeneral1D FixedDuration
 
 noncomputable section
 
-variable {D v a w f V A T T' l r m n p z h k c : ℝ}
+variable {D v a w f V A P N T T' l r m n p z h k c : ℝ}
 
-/-! ### Two ramps that meet at the speed `m`, from the extended end speeds `l` and `r` -/
+/-! ### Two ramps that meet at the speed `m`, from the extended end speeds `l` and `r`
+
+The first ramp is under the limit `P`, the last one under `N`. -/
 
 /-- How long both ramps take. -/
-def ramps (A l r m : ℝ) : ℝ :=
-  2*((ramp A (m-l)).1 + (ramp A (m-r)).1) + (ramp A (m-l)).2 + (ramp A (m-r)).2
+def ramps (P N l r m : ℝ) : ℝ :=
+  2*((ramp P (m-l)).1 + (ramp N (m-r)).1) + (ramp P (m-l)).2 + (ramp N (m-r)).2
 
 /-- How far they go. -/
-def dist (A l r m : ℝ) : ℝ :=
-  ((m+l)*(2*(ramp A (m-l)).1 + (ramp A (m-l)).2) + (m+r)*(2*(ramp A (m-r)).1 + (ramp A (m-r)).2))/2
+def dist (P N l r m : ℝ) : ℝ :=
+  ((m+l)*(2*(ramp P (m-l)).1 + (ramp P (m-l)).2) + (m+r)*(2*(ramp N (m-r)).1 + (ramp N (m-r)).2))/2
 
 /-- How fast the distance grows with the duration. -/
-def rate (A l r m : ℝ) : ℝ := m + (ramp A (m-l)).1 * (ramp A (m-r)).1/2
+def rate (P N l r m : ℝ) : ℝ := m + (ramp P (m-l)).1 * (ramp N (m-r)).1/2
 
 lemma ramp_low {g : ℝ} (ha : 0 < A) (h : g ≤ A^2) : ramp A g = (√g, 0) := by
   have : g/A ≤ A := by rw [div_le_iff₀ ha]; nlinarith
@@ -56,35 +58,35 @@ lemma ramp_gain (ha : 0 < A) (p0 : 0 ≤ p) (pA : p ≤ A) (h0 : 0 ≤ h) (ph : 
     congr 1
     field_simp; ring
 
-lemma ramps_mono (ha : 0 < A) (h : m ≤ n) : ramps A l r m ≤ ramps A l r n := by
-  have x := ramp_le ha (sub_le_sub_right h l)
-  have y := ramp_le ha (sub_le_sub_right h r)
+lemma ramps_mono (hP : 0 < P) (hN : 0 < N) (h : m ≤ n) : ramps P N l r m ≤ ramps P N l r n := by
+  have x := ramp_le hP (sub_le_sub_right h l)
+  have y := ramp_le hN (sub_le_sub_right h r)
   unfold ramps; linarith [x.1, x.2, y.1, y.2]
 
-lemma rate_mono (ha : 0 < A) (h : m ≤ n) : rate A l r m ≤ rate A l r n := by
-  have x := ramp_le ha (sub_le_sub_right h l)
-  have y := ramp_le ha (sub_le_sub_right h r)
-  have := mul_le_mul x.1 y.1 (ramp_nonneg ha _).1 (ramp_nonneg ha _).1
+lemma rate_mono (hP : 0 < P) (hN : 0 < N) (h : m ≤ n) : rate P N l r m ≤ rate P N l r n := by
+  have x := ramp_le hP (sub_le_sub_right h l)
+  have y := ramp_le hN (sub_le_sub_right h r)
+  have := mul_le_mul x.1 y.1 (ramp_nonneg hN _).1 (ramp_nonneg hP _).1
   unfold rate; linarith
 
 /-- The distance lies above its tangent. -/
-private def Above (A l r m n : ℝ) : Prop :=
-  rate A l r m * (ramps A l r n - ramps A l r m) ≤ dist A l r n - dist A l r m
+private def Above (P N l r m n : ℝ) : Prop :=
+  rate P N l r m * (ramps P N l r n - ramps P N l r m) ≤ dist P N l r n - dist P N l r m
 
-private lemma above_symm (h : Above A l r m n) : Above A r l m n := by
+private lemma above_symm (h : Above N P r l m n) : Above P N l r m n := by
   unfold Above rate ramps dist at *; linarith
 
--- No holds: `x` and `y` are the changes of the two switches.
+-- No holds: `q - p` and `s - z` are the changes of the two switches.
 private lemma above_none {q s : ℝ} (p0 : 0 ≤ p) (z0 : 0 ≤ z) (q0 : 0 ≤ q) (s0 : 0 ≤ s)
     (e : q^2 - p^2 = s^2 - z^2) (pz : z ≤ p) :
     0 ≤ (q^2-p^2)*((q-p)+(s-z)) + p*(q-p)^2 + z*(s-z)^2 + (p-z)*((s-z)-(q-p))*((q-p)+(s-z))/2 := by
-  have sq : s ≤ q := by
-    refine abs_le_of_sq_le_sq' ?_ q0 |>.2
-    nlinarith
   have t1 : 0 ≤ (q^2-p^2)*(q-p) := by
     rw [show (q^2-p^2)*(q-p) = (q-p)^2*(q+p) by ring]; positivity
   have t2 : 0 ≤ (q^2-p^2)*(s-z) := by
     rw [e, show (s^2-z^2)*(s-z) = (s-z)^2*(s+z) by ring]; positivity
+  have sq : s ≤ q := by
+    refine abs_le_of_sq_le_sq' ?_ q0 |>.2
+    nlinarith
   have t3 : 0 ≤ ((s-z)-(q-p))*((q-p)+(s-z)) := by
     rcases (add_nonneg s0 z0).eq_or_lt with t | t
     · have : s = 0 := by linarith
@@ -106,11 +108,11 @@ private lemma above_none {q s : ℝ} (p0 : 0 ≤ p) (z0 : 0 ≤ z) (q0 : 0 ≤ q
   have t6 := mul_nonneg z0 (sq_nonneg (s-z))
   nlinarith
 
-private lemma above_low (ha : 0 < A) (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n) (rn : r ≤ n)
-    (h1 : m - l ≤ A^2) (h2 : n - l ≤ A^2) (h3 : m - r ≤ A^2) (h4 : n - r ≤ A^2) :
-    Above A l r m n := by
+private lemma above_low (hP : 0 < P) (hN : 0 < N) (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n) (rn : r ≤ n)
+    (h1 : m - l ≤ P^2) (h2 : n - l ≤ P^2) (h3 : m - r ≤ N^2) (h4 : n - r ≤ N^2) :
+    Above P N l r m n := by
   unfold Above rate ramps dist
-  rw [ramp_low ha h1, ramp_low ha h2, ramp_low ha h3, ramp_low ha h4]
+  rw [ramp_low hP h1, ramp_low hP h2, ramp_low hN h3, ramp_low hN h4]
   dsimp only
   have e1 := Real.sq_sqrt (sub_nonneg.mpr lm)
   have e2 := Real.sq_sqrt (sub_nonneg.mpr ln)
@@ -136,96 +138,94 @@ private lemma above_low (ha : 0 < A) (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n
     have s2 : s^2 = q^2 - p^2 + z^2 := by linarith
     nlinarith
 
-private lemma above_mixed (ha : 0 < A) (rm : r ≤ m) (rn : r ≤ n)
-    (h1 : A^2 ≤ m - l) (h2 : A^2 ≤ n - l) (h3 : m - r ≤ A^2) (h4 : n - r ≤ A^2) :
-    Above A l r m n := by
+private lemma above_mixed (hP : 0 < P) (hN : 0 < N) (rm : r ≤ m) (rn : r ≤ n)
+    (h1 : P^2 ≤ m - l) (h2 : P^2 ≤ n - l) (h3 : m - r ≤ N^2) (h4 : n - r ≤ N^2) :
+    Above P N l r m n := by
   unfold Above rate ramps dist
-  rw [ramp_high ha h1, ramp_high ha h2, ramp_low ha h3, ramp_low ha h4]
+  rw [ramp_high hP h1, ramp_high hP h2, ramp_low hN h3, ramp_low hN h4]
   dsimp only
   have e3 := Real.sq_sqrt (sub_nonneg.mpr rm)
   have e4 := Real.sq_sqrt (sub_nonneg.mpr rn)
   have n3 := Real.sqrt_nonneg (m-r)
   have n4 := Real.sqrt_nonneg (n-r)
-  have zA : √(m-r) ≤ A := Real.sqrt_le_iff.mpr ⟨ha.le, h3⟩
-  obtain ⟨h, hh⟩ : ∃ h, (m-l)/A - A = h := ⟨_, rfl⟩
-  obtain ⟨g, hg⟩ : ∃ g, (n-l)/A - A = g := ⟨_, rfl⟩
+  obtain ⟨h, hh⟩ : ∃ h, (m-l)/P - P = h := ⟨_, rfl⟩
+  obtain ⟨g, hg⟩ : ∃ g, (n-l)/P - P = g := ⟨_, rfl⟩
   rw [hh, hg]
-  have eh : m - l = A*(A+h) := by rw [← hh]; field_simp; ring
-  have eg : n - l = A*(A+g) := by rw [← hg]; field_simp; ring
-  generalize √(m-r) = z at e3 n3 zA ⊢
+  have eh : m - l = P*(P+h) := by rw [← hh]; field_simp; ring
+  have eg : n - l = P*(P+g) := by rw [← hg]; field_simp; ring
+  generalize √(m-r) = z at e3 n3 ⊢
   generalize √(n-r) = s at e4 n4 ⊢
   obtain rfl : r = m - z^2 := by linarith
-  obtain rfl : l = m - A*(A+h) := by linarith
-  obtain rfl : n = m + A*(g-h) := by linarith
-  have e : A*(g-h) = s^2 - z^2 := by linarith
-  have t1 : 0 ≤ (A-z)*(s-z)^2 := mul_nonneg (sub_nonneg.mpr zA) (sq_nonneg _)
-  have t2 : 0 ≤ A*(g-h)^2 := mul_nonneg ha.le (sq_nonneg _)
-  have t3 : 0 ≤ (s-z)*(A*(g-h)) := by
+  obtain rfl : l = m - P*(P+h) := by linarith
+  obtain rfl : n = m + P*(g-h) := by linarith
+  have e : P*(g-h) = s^2 - z^2 := by linarith
+  have t1 : 0 ≤ (P+z)*(s-z)^2 := by positivity
+  have t2 : 0 ≤ P*(g-h)^2 := mul_nonneg hP.le (sq_nonneg _)
+  have t3 : 0 ≤ (s-z)*(P*(g-h)) := by
     rw [e, show (s-z)*(s^2-z^2) = (s-z)^2*(s+z) by ring]; positivity
-  have t4 : 0 ≤ z*(s-z)^2 := mul_nonneg n3 (sq_nonneg _)
-  have id : dist A 0 0 0 = dist A 0 0 0 := rfl
-  have key : (m + A*(g-h) + (m - A*(A+h)))*(2*A+g) + (m + A*(g-h) + (m - z^2))*(2*s+0)
-      - ((m + (m - A*(A+h)))*(2*A+h) + (m + (m - z^2))*(2*z+0))
-      - 2*((m + A*z/2)*(2*(A+s)+g+0 - (2*(A+z)+h+0))) =
-      (A-z)*(s-z)^2 + A*(g-h)^2 + 2*((s-z)*(A*(g-h))) + 2*(z*(s-z)^2) := by
-    linear_combination (A + z) * e
+  have key : (m + P*(g-h) + (m - P*(P+h)))*(2*P+g) + (m + P*(g-h) + (m - z^2))*(2*s+0)
+      - ((m + (m - P*(P+h)))*(2*P+h) + (m + (m - z^2))*(2*z+0))
+      - 2*((m + P*z/2)*(2*(P+s)+g+0 - (2*(P+z)+h+0))) =
+      (P+z)*(s-z)^2 + P*(g-h)^2 + 2*((s-z)*(P*(g-h))) := by
+    linear_combination (P + z) * e
   linarith
 
-private lemma above_high (ha : 0 < A) (h1 : A^2 ≤ m - l) (h2 : A^2 ≤ n - l) (h3 : A^2 ≤ m - r)
-    (h4 : A^2 ≤ n - r) : Above A l r m n := by
+private lemma above_high (hP : 0 < P) (hN : 0 < N) (h1 : P^2 ≤ m - l) (h2 : P^2 ≤ n - l) (h3 : N^2 ≤ m - r)
+    (h4 : N^2 ≤ n - r) : Above P N l r m n := by
   unfold Above rate ramps dist
-  rw [ramp_high ha h1, ramp_high ha h2, ramp_high ha h3, ramp_high ha h4]
+  rw [ramp_high hP h1, ramp_high hP h2, ramp_high hN h3, ramp_high hN h4]
   dsimp only
-  have t : 0 ≤ (n-m)^2/A := by positivity
-  have id : ((n+l)*(2*A+((n-l)/A-A)) + (n+r)*(2*A+((n-r)/A-A)))/2 -
-      ((m+l)*(2*A+((m-l)/A-A)) + (m+r)*(2*A+((m-r)/A-A)))/2 -
-      (m+A*A/2)*(2*(A+A)+((n-l)/A-A)+((n-r)/A-A) - (2*(A+A)+((m-l)/A-A)+((m-r)/A-A))) =
-      (n-m)^2/A := by field_simp; ring
+  have t : 0 ≤ (n-m)^2/P + (n-m)^2/N := by positivity
+  have id : ((n+l)*(2*P+((n-l)/P-P)) + (n+r)*(2*N+((n-r)/N-N)))/2 -
+      ((m+l)*(2*P+((m-l)/P-P)) + (m+r)*(2*N+((m-r)/N-N)))/2 -
+      (m+P*N/2)*(2*(P+N)+((n-l)/P-P)+((n-r)/N-N) - (2*(P+N)+((m-l)/P-P)+((m-r)/N-N))) =
+      ((n-m)^2/P + (n-m)^2/N)/2 := by field_simp; ring
   linarith
 
 /-- Tangents chain through a speed in between. -/
-private lemma above_trans (ha : 0 < A) {b : ℝ} (bet : m ≤ b ∧ b ≤ n ∨ n ≤ b ∧ b ≤ m)
-    (h1 : Above A l r m b) (h2 : Above A l r b n) : Above A l r m n := by
+private lemma above_trans (hP : 0 < P) (hN : 0 < N) {b : ℝ} (bet : m ≤ b ∧ b ≤ n ∨ n ≤ b ∧ b ≤ m)
+    (h1 : Above P N l r m b) (h2 : Above P N l r b n) : Above P N l r m n := by
   unfold Above at *
-  have : 0 ≤ (rate A l r b - rate A l r m) * (ramps A l r n - ramps A l r b) := by
+  have : 0 ≤ (rate P N l r b - rate P N l r m) * (ramps P N l r n - ramps P N l r b) := by
     rcases bet with ⟨x, y⟩ | ⟨x, y⟩
-    · exact mul_nonneg (sub_nonneg.mpr (rate_mono ha x)) (sub_nonneg.mpr (ramps_mono ha y))
-    · exact mul_nonneg_of_nonpos_of_nonpos (sub_nonpos.mpr (rate_mono ha y))
-        (sub_nonpos.mpr (ramps_mono ha x))
+    · exact mul_nonneg (sub_nonneg.mpr (rate_mono hP hN x)) (sub_nonneg.mpr (ramps_mono hP hN y))
+    · exact mul_nonneg_of_nonpos_of_nonpos (sub_nonpos.mpr (rate_mono hP hN y))
+        (sub_nonpos.mpr (ramps_mono hP hN x))
   nlinarith
 
 /-- **The distance of two ramps lies above all its tangents,** as a function of their duration. -/
-theorem tangent (ha : 0 < A) (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n) (rn : r ≤ n) :
-    rate A l r m * (ramps A l r n - ramps A l r m) ≤ dist A l r n - dist A l r m := by
+theorem tangent (hP : 0 < P) (hN : 0 < N) (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n) (rn : r ≤ n) :
+    rate P N l r m * (ramps P N l r n - ramps P N l r m) ≤ dist P N l r n - dist P N l r m := by
   -- Pairs on one side of both speeds at which a hold starts.
   have near {m n : ℝ} (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n) (rn : r ≤ n)
-      (x : m ≤ l+A^2 ∧ n ≤ l+A^2 ∨ l+A^2 ≤ m ∧ l+A^2 ≤ n)
-      (y : m ≤ r+A^2 ∧ n ≤ r+A^2 ∨ r+A^2 ≤ m ∧ r+A^2 ≤ n) : Above A l r m n := by
+      (x : m ≤ l+P^2 ∧ n ≤ l+P^2 ∨ l+P^2 ≤ m ∧ l+P^2 ≤ n)
+      (y : m ≤ r+N^2 ∧ n ≤ r+N^2 ∨ r+N^2 ≤ m ∧ r+N^2 ≤ n) : Above P N l r m n := by
     rcases x with ⟨x1, x2⟩ | ⟨x1, x2⟩ <;> rcases y with ⟨y1, y2⟩ | ⟨y1, y2⟩
-    · exact above_low ha lm rm ln rn (by linarith) (by linarith) (by linarith) (by linarith)
-    · exact above_symm (above_mixed ha lm ln (by linarith) (by linarith) (by linarith) (by linarith))
-    · exact above_mixed ha rm rn (by linarith) (by linarith) (by linarith) (by linarith)
-    · exact above_high ha (by linarith) (by linarith) (by linarith) (by linarith)
-  have a0 := sq_nonneg A
+    · exact above_low hP hN lm rm ln rn (by linarith) (by linarith) (by linarith) (by linarith)
+    · exact above_symm (above_mixed hN hP lm ln (by linarith) (by linarith) (by linarith) (by linarith))
+    · exact above_mixed hP hN rm rn (by linarith) (by linarith) (by linarith) (by linarith)
+    · exact above_high hP hN (by linarith) (by linarith) (by linarith) (by linarith)
+  have p0 := sq_nonneg P
+  have n0 := sq_nonneg N
   -- Pairs on one side of the second speed.
   have half {m n : ℝ} (lm : l ≤ m) (rm : r ≤ m) (ln : l ≤ n) (rn : r ≤ n)
-      (y : m ≤ r+A^2 ∧ n ≤ r+A^2 ∨ r+A^2 ≤ m ∧ r+A^2 ≤ n) : Above A l r m n := by
-    rcases le_total m (l+A^2) with x1 | x1 <;> rcases le_total n (l+A^2) with x2 | x2
+      (y : m ≤ r+N^2 ∧ n ≤ r+N^2 ∨ r+N^2 ≤ m ∧ r+N^2 ≤ n) : Above P N l r m n := by
+    rcases le_total m (l+P^2) with x1 | x1 <;> rcases le_total n (l+P^2) with x2 | x2
     · exact near lm rm ln rn (.inl ⟨x1, x2⟩) y
-    · refine above_trans ha (.inl ⟨x1, x2⟩) (near lm rm (by linarith) (by linarith) (.inl ⟨x1, le_rfl⟩) ?_)
+    · refine above_trans hP hN (.inl ⟨x1, x2⟩) (near lm rm (by linarith) (by linarith) (.inl ⟨x1, le_rfl⟩) ?_)
         (near (by linarith) (by linarith) ln rn (.inr ⟨le_rfl, x2⟩) ?_)
       · exact y.imp (fun y => ⟨y.1, by linarith⟩) (fun y => ⟨y.1, by linarith⟩)
       · exact y.imp (fun y => ⟨by linarith, y.2⟩) (fun y => ⟨by linarith, y.2⟩)
-    · refine above_trans ha (.inr ⟨x2, x1⟩) (near lm rm (by linarith) (by linarith) (.inr ⟨x1, le_rfl⟩) ?_)
+    · refine above_trans hP hN (.inr ⟨x2, x1⟩) (near lm rm (by linarith) (by linarith) (.inr ⟨x1, le_rfl⟩) ?_)
         (near (by linarith) (by linarith) ln rn (.inl ⟨le_rfl, x2⟩) ?_)
       · exact y.imp (fun y => ⟨y.1, by linarith⟩) (fun y => ⟨y.1, by linarith⟩)
       · exact y.imp (fun y => ⟨by linarith, y.2⟩) (fun y => ⟨by linarith, y.2⟩)
     · exact near lm rm ln rn (.inr ⟨x1, x2⟩) y
-  rcases le_total m (r+A^2) with y1 | y1 <;> rcases le_total n (r+A^2) with y2 | y2
+  rcases le_total m (r+N^2) with y1 | y1 <;> rcases le_total n (r+N^2) with y2 | y2
   · exact half lm rm ln rn (.inl ⟨y1, y2⟩)
-  · exact above_trans ha (.inl ⟨y1, y2⟩) (half lm rm (by linarith) (by linarith) (.inl ⟨y1, le_rfl⟩))
+  · exact above_trans hP hN (.inl ⟨y1, y2⟩) (half lm rm (by linarith) (by linarith) (.inl ⟨y1, le_rfl⟩))
       (half (by linarith) (by linarith) ln rn (.inr ⟨le_rfl, y2⟩))
-  · exact above_trans ha (.inr ⟨y2, y1⟩) (half lm rm (by linarith) (by linarith) (.inr ⟨y1, le_rfl⟩))
+  · exact above_trans hP hN (.inr ⟨y2, y1⟩) (half lm rm (by linarith) (by linarith) (.inr ⟨y1, le_rfl⟩))
       (half (by linarith) (by linarith) ln rn (.inl ⟨le_rfl, y2⟩))
   · exact half lm rm ln rn (.inr ⟨y1, y2⟩)
 
@@ -245,9 +245,9 @@ private lemma as_ramps (ha : 0 < A) (hv : Safe v a V A) (hw : Safe w (-f) V A)
     (fit : Fits v a w f V A T p z h k c) (p0 : 0 ≤ p) (z0 : 0 ≤ z) :
     ∃ m, m = base v a + gain p h ∧ base v a ≤ m ∧ base w f ≤ m ∧ m ≤ V ∧ 0 ≤ c ∧ (c = 0 ∨ m = V) ∧
       ramp A (m - base v a) = (p, h) ∧ ramp A (m - base w f) = (z, k) ∧
-      T = ramps A (base v a) (base w f) m + c + f - a ∧
-      area v a w f p z h k c = dist A (base v a) (base w f) m + m*c - offset v a + offset w f ∧
-      rate A (base v a) (base w f) m = m + p*z/2 := by
+      T = ramps A A (base v a) (base w f) m + c + f - a ∧
+      area v a w f p z h k c = dist A A (base v a) (base w f) m + m*c - offset v a + offset w f ∧
+      rate A A (base v a) (base w f) m = m + p*z/2 := by
   obtain ⟨⟨_, _, _, pA, zA, h0, k0, c0, ph, zk, _, time⟩, eq, cv, cap⟩ := fit
   have x1 : 0 ≤ gain p h := add_nonneg (sq_nonneg _) (mul_nonneg p0 h0)
   have x2 : 0 ≤ gain z k := add_nonneg (sq_nonneg _) (mul_nonneg z0 k0)
@@ -281,16 +281,16 @@ private lemma area_later {p' z' h' k' c' : ℝ} (fit : Fits v a w f V A T p z h 
     area v a w f p z h k c ≤ area v a w f p' z' h' k' c' := by
   obtain ⟨m, em, lm, rm, mV, c0, cv, _, _, t, d, rt⟩ := as_ramps ha hv hw fit p0 z0
   obtain ⟨n, _, ln, rn, nV, c0', cv', _, _, t', d', _⟩ := as_ramps ha hv hw fit' p0' z0'
-  have tan := tangent ha lm rm ln rn
+  have tan := tangent ha ha lm rm ln rn
   rw [rt] at tan
   rw [← em] at up
   have pz : 0 ≤ p*z/2 := by positivity
   rw [d, d']
   rcases cv' with rfl | rfl
-  · have : c ≤ ramps A (base v a) (base w f) n - ramps A (base v a) (base w f) m := by linarith
+  · have : c ≤ ramps A A (base v a) (base w f) n - ramps A A (base v a) (base w f) m := by linarith
     have := mul_le_mul_of_nonneg_left this up
     nlinarith [mul_nonneg c0 pz]
-  · have mono := ramps_mono (l := base v a) (r := base w f) ha mV
+  · have mono := ramps_mono (l := base v a) (r := base w f) ha ha mV
     have := mul_nonneg up (sub_nonneg.mpr mono)
     rcases cv with rfl | rfl
     · nlinarith [mul_nonneg hV.le c0']
@@ -303,7 +303,7 @@ private lemma area_earlier {p' z' h' k' c' : ℝ} (fit : Fits v a w f V A T p z 
     area v a w f p z h k c ≤ area v a w f p' z' h' k' c' := by
   obtain ⟨m, em, lm, rm, mV, c0, cv, _, _, t, d, rt⟩ := as_ramps ha hv hw fit p0 z0
   obtain ⟨n, _, ln, rn, nV, c0', cv', _, _, t', d', _⟩ := as_ramps ha hv hw fit' p0' z0'
-  have tan := tangent ha lm rm ln rn
+  have tan := tangent ha ha lm rm ln rn
   rw [rt] at tan
   rw [← em] at down
   have pz : 0 ≤ p*z/2 := by positivity
@@ -312,11 +312,11 @@ private lemma area_earlier {p' z' h' k' c' : ℝ} (fit : Fits v a w f V A T p z 
   have z' : c' = 0 := by
     rcases cv' with x | rfl
     · exact x
-    · have := ramps_mono (l := base v a) (r := base w f) ha mV
+    · have := ramps_mono (l := base v a) (r := base w f) ha ha mV
       linarith
   subst z'
   have := mul_nonneg_of_nonpos_of_nonpos down
-    (show ramps A (base v a) (base w f) n - ramps A (base v a) (base w f) m ≤ 0 by linarith)
+    (show ramps A A (base v a) (base w f) n - ramps A A (base v a) (base w f) m ≤ 0 by linarith)
   linarith
 
 omit hV in
@@ -334,7 +334,7 @@ theorem steady_of_contact (dom : Domain v a w f A T) (p0 : 0 ≤ (contact v a w 
 
 omit hV in
 /-- **From the time of the two ramps to the speed limit on, the furthest motion is steady.** -/
-theorem steady_of_ge (hT : ramps A (base v a) (base w f) V + f - a ≤ T) : Steady v a w f V A T := by
+theorem steady_of_ge (hT : ramps A A (base v a) (base w f) V + f - a ≤ T) : Steady v a w f V A T := by
   have gl : 0 ≤ V - base v a := by unfold base; linarith [hv.2.2.2.1, sq_nonneg a]
   have gr : 0 ≤ V - base w f := by unfold base; linarith [hw.2.2.2.1, sq_nonneg f]
   obtain ⟨l1, l2, l3, l4, l5⟩ := ramp_spec ha gl
@@ -342,7 +342,7 @@ theorem steady_of_ge (hT : ramps A (base v a) (base w f) V + f - a ≤ T) : Stea
   have sl := start_le hv
   have sr := start_le hw
   rw [show base w (-f) = base w f by simp [base]] at sr
-  refine ⟨_, _, _, _, T - (ramps A (base v a) (base w f) V + f - a),
+  refine ⟨_, _, _, _, T - (ramps A A (base v a) (base w f) V + f - a),
     ⟨⟨sl, sr, add_nonneg l1 r1, l2, r2, l3, r3, by linarith, l4, r4, .inr ⟨l1, r1⟩, ?_⟩,
       by rw [l5, r5]; ring, .inr (by rw [l5]; ring), .inr (.inr (by rw [l5]; linarith))⟩, l1, r1⟩
   unfold ramps; ring
@@ -350,11 +350,11 @@ theorem steady_of_ge (hT : ramps A (base v a) (base w f) V + f - a ≤ T) : Stea
 omit hV in
 /-- **Once steady, steady at every longer duration.** -/
 theorem Steady.mono (s : Steady v a w f V A T) (le : T ≤ T') : Steady v a w f V A T' := by
-  by_cases late : ramps A (base v a) (base w f) V + f - a ≤ T'
+  by_cases late : ramps A A (base v a) (base w f) V + f - a ≤ T'
   · exact steady_of_ge ha hv hw late
   obtain ⟨p, z, h, k, c, fit, p0, z0⟩ := s
   obtain ⟨m, em, lm, rm, mV, c0, cv, r1, r2, t, _, _⟩ := as_ramps ha hv hw fit p0 z0
-  have cont : Continuous (ramps A (base v a) (base w f)) := by unfold ramps ramp; fun_prop
+  have cont : Continuous (ramps A A (base v a) (base w f)) := by unfold ramps ramp; fun_prop
   obtain ⟨n, ⟨mn, nV⟩, en⟩ := intermediate_value_Icc mV cont.continuousOn
     (show T' + a - f ∈ Icc _ _ from ⟨by linarith, by linarith⟩)
   obtain ⟨l1, l2, l3, l4, l5⟩ := ramp_spec ha (show 0 ≤ n - base v a by linarith)

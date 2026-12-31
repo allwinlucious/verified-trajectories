@@ -19,7 +19,7 @@ first command downloads into `build/rattle-src` ([what it trusts](reproduce.md#t
 ```sh
 tools/fetch_rattle.sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
-    //motion //controller //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
+    //motion //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
 ```
 
 ## Call it
@@ -45,7 +45,7 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
   [`include/motion_joints_controller.h`](../include/motion_joints_controller.h) for that of several joints, or
   [`include/motion_queries.h`](../include/motion_queries.h) for [questions about a motion](#how-far-a-motion-goes-and-when-it-is-at-a-position), and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
-  in Rattle depends on `//motion`, `//controller` or `//joint_loop` instead.
+  in Rattle depends on `//motion` or `//joint_loop` instead.
 
 ## The functions
 
@@ -340,7 +340,7 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
 - `first_time_at_speed` of a joint's own start speed can be later than 0, or `None`, for a joint on a line that follows another one ([why](../spec/motion.md#promise-the-first-time-at-a-speed)).
 - What `sample` gives after the end is not asked about. So for a joint that is `"off"`, whose motion takes no time, `extrema` gives its start alone and there
   are no phases, although `sample` goes on at its acceleration.
-- `extrema` answers for every motion that `plan` or `plan_joints` returns, and the first times for every finite position or speed and every time `after ≥ 0`.
+- `extrema`, `phases` and the first times answer for every motion that `plan` or `plan_joints` returns without a way back, the first times for every finite position or speed and every finite time `after ≥ 0`. A motion with a way back they refuse.
 
 What this section calls proved is proved over the real numbers. The calls allocate and take many
 exact steps, so make them when planning, not in every control cycle.
@@ -457,7 +457,7 @@ arm = motion.plan_joints([
 | `"independent"` | takes its own fastest motion |
 | `"off"` | is not planned, and goes on at its acceleration |
 
-The group arrives together in the least time in which it can, also if its joints start or arrive moving, are controlled by velocity or have no jerk limit.
+The group arrives together in the least time in which it can, up to `2⁻³⁸` of it and `2⁻⁴⁰ s` (for 4 s 15.5 ps, and [rarely more](../spec/motion.md#12-what-is-not-proved)), also if its joints start or arrive moving, are controlled by velocity or have no jerk limit.
 Several joints with `"line"` stay on it also if they start or arrive moving, as after a replan on the way. For that their speeds, accelerations and ways have to be in one ratio, up to
 rounding; otherwise, or if the limits of all together leave no motion, the error is `motion.NoLine`. No joint is ever sent off a line that was asked for. If a joint ends with an
 acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. An error's `joint` is the place of a joint that
@@ -561,7 +561,7 @@ How long a cycle takes for 1 to 128 joints is in [a table](performance.md#the-co
 A sampled state is rounded. On the way to a target **in motion** it can miss by a hair the only motion that is as fast, and within the exact limits the joint then has to turn back and come again: up to minutes later.
 So `plan`, `plan_joints` and the loops do this:
 
-- **The limits as given are tried first.** A short motion that ends at the target within [three quarters of the allowed error](../spec/motion.md#promise-a-target-next-to-a-jump) is never passed over for a detour, for one joint and for a group.
+- **The limits as given are tried first.** A short motion that ends at the target within [three quarters of the errors that count](../spec/motion.md#promise-a-target-next-to-a-jump) is never passed over for a detour, for one joint and for a group.
 - Where the target may be next to a jump of the least time and raised limits save at least `2⁻¹⁰` (0.1 %) of the time, `v_max` (in position control), `a_max` and `j_max` may be [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
   Joints that arrive together are raised alike.
 - **A joint is not raised** if it starts too far past a limit, for one joint if a limit is 0, or in position control if `v_max` is finite and above
@@ -575,16 +575,20 @@ So `plan`, `plan_joints` and the loops do this:
 
 | New plans on the way, position control, target in motion | Number | Detours |
 |---|---:|---:|
-| one joint, with a jerk limit | 50,000 | 66 |
-| one joint, without | 50,000 | 58 |
-| seven joints together, with a jerk limit | 3,000 | 43 |
-| seven joints together, without | 3,000 | 20 |
+| one joint, with a jerk limit | 50,000 | 39 |
+| one joint, without | 50,000 | 52 |
+| seven joints together, with a jerk limit | 3,000 | 5 |
+| seven joints together, without | 3,000 | 21 |
 
 A detour is a new motion that takes longer than the rest of the old one by more than 0.1 %. The rule may leave one, and
 [a test](../tests/checks/check_late_replans.py) has a fixed limit for how many.
 
-**`plan` in every cycle uses up the room**, because each new state is rounded again, and then a joint can still arrive late. Use `replan`, `Controller` or
-`JointsController`: they keep the rest of the motion instead.
+**`plan` in every cycle uses up the room**, because each new state is rounded again. In 541 of 1,000 random loops of 1 ms to a target in motion the joint then arrived late, half of these by more
+than 5.8 s; with `replan` in none. The controllers keep their motion by themselves. To a target at rest none of 1,000 loops was late. Use `replan`, `Controller` or
+`JointController` (`JointsController` in C++): they keep the rest of the motion instead.
+
+**`plan_joints` in every cycle does not arrive at a target in motion:** in 997 random loops of seven joints and 1 ms none was there after four times the
+duration of its first plan. To targets at rest none was late. There is no `replan` for several joints: use `JointController`.
 
 On the way to a target in motion a `plan` took 0.5 µs (median; 1 µs for 99 of 100), and 1 to 2 µs where the limits were raised, 30 µs for 99 of 100. Joints together are planned a second time only
 where they could arrive early enough. Three joints took 0.02 ms without and 0.06 ms with a jerk limit, six 0.03 and 0.11 ms, and about twice as long where the limits were raised (2026-12-28, one PC, through Python).
@@ -612,10 +616,10 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
 - **The questions about a motion** ([its phases, how far it goes, when it is at a position or has a speed](#how-far-a-motion-goes-and-when-it-is-at-a-position)) **refuse a motion with a way back** as invalid: they are
   answered for motions that start within the limits. The duration, the states and the jerk are there for every motion.
 - **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.
-  Proved is that a short motion within [three quarters of the allowed error](../spec/motion.md#promise-a-target-next-to-a-jump) is taken. How often a detour is left beyond that is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
+  Proved is that a short motion within [three quarters of the errors that count](../spec/motion.md#promise-a-target-next-to-a-jump) is taken. How often a detour is left beyond that is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
 - **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and where one that is read differs the joint has to start within them, for a stop only within those of the acceleration where they differ.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
 - **A motion can be missed.** The planner checks each motion that it finds and returns none that does not pass, so it can say `TrajectoryDuration` or `LimitRange`
-  [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. A stop from within its limits is never missed: it is refused only if every stop takes more than 7000 s.
+  [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. A stop from within limits above 0 is never missed: it is refused only if every stop takes more than 7000 s, or, without an acceleration limit, if it needs an acceleration of 1e9 or more (`LimitRange`). With neither an acceleration nor a jerk limit there is no shortest stop, and a joint in motion gets `Unbounded`.
 - **Some infinite and zero limits are refused.** Joints on a line of which none has an acceleration or a jerk limit are refused with `LimitRange`; in time they have a motion.
   A joint that a zero limit leaves only one duration makes the group take that one, and if another joint cannot, the error is `TrajectoryDuration` without a joint. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
   Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there

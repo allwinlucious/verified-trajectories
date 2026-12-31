@@ -8,7 +8,7 @@ int main() {
     const motion::Trajectory move = motion::plan(input).value();  // value() throws if there is no motion
 
     std::printf("the move takes %.4f s\n", move.duration().value());
-    for (double t : {0.25, 0.5, 1.0}) {
+    for (double t : {0.25, 0.5, 0.75}) {
         const motion::State state = move.sample(t).value();
         std::printf("at %.4f s: %.4f m, %.4f m/s, %.4f m/s^2\n", t, state.p, state.v, state.a);
     }

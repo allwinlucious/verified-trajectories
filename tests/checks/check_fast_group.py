@@ -35,8 +35,17 @@ DETOURS = (
        78.995796081469109)]),
     ("a cruise at the speed limit to a target one number slower", 1.2169378787801077,
      [(0.9283931315569847, 1.8200597318864984, 0.0, 3.143292760932032, 1.8200597318864982, 0.0, 1.8200597318864984, 3.414691411307271, 93.05199664306913)] * 2),
+    ("one that only the look at the slowest joint settles, not the search", 4.295532586074555,
+     [(-0.23480008592017917, 2.2610535052240555, 1.169978004866719, 2.013289391295876, -1.9153573582079615, 0.0, 2.478045164058436, 1.169978004866719,
+       20.192212431455978),
+      (2.0245633329182104, 0.04517646058667288, 0.0, 2.1432398629512077, -0.051100088805121874, 0.0, 2.4230138200998255, 4.408193509447189,
+       77.10674663190227)]),
+    ("a stiff joint with its target just ahead", 63.99999999185522,
+     [(0.0, 1.0, 0.0, 1e-8, 1.0, 0.0, 3.0, .0625, 7e7), (1.5, -1.0, 0.0, 1.51, -1.0, 0.0, 2.0, .2, 4e4)]),
+    ("a stiff joint with its target just behind", 64.00000000285522,
+     [(0.0, 1.0, 0.0, -1e-9, 1.0, 0.0, 3.0, .0625, 7e7), (1.5, -1.0, 0.0, 1.51, -1.0, 0.0, 2.0, .2, 4e4)]),
 )
-KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted")
+KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted", "stiff")
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
 # short motion that may end within the table's row, and there the exact planner has to answer.
 MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0032, (True, True, 7): .0036,
@@ -62,6 +71,10 @@ class Limits(ctypes.Structure):
 
 class Joint(ctypes.Structure):
     _fields_ = [("mode", ctypes.c_uint32), ("control", ctypes.c_uint32), ("current", State), ("target", State), ("limits", Limits)]
+
+
+class Request(ctypes.Structure):
+    _fields_ = [("control", ctypes.c_uint32), ("current", State), ("target", State), ("limits", Limits)]
 
 
 class Row(ctypes.Structure):
@@ -106,6 +119,10 @@ class Planner:
     def judge(self, joints, answers, jerk):
         """The clauses that the answers break, 256 if the request is none, and 512 if the planner has no answer: then the times are not compared."""
         return self.call("fast_judge_group" if jerk else "fast_judge_plain_group", joints, answers)
+
+    def unbeaten(self, q, time):
+        """Whether surely no motion of this joint with a jerk limit is shorter than the time by more than the contract allows."""
+        return self.library.fast_unbeaten(ctypes.byref(Request(q.control, q.current, q.target, q.limits)), ctypes.c_double(time)) == 0
 
 
 def read_cases():
@@ -174,7 +191,7 @@ def along(q, r, t):
 
 
 def nearest(q):
-    """How many times the table's row for groups this joint's single ramp or its shortest motion of all misses the target, whichever ends nearer."""
+    """How many times the errors that count (chapter 3 of the spec) this joint's single ramp or its shortest motion of all misses the target, whichever ends nearer."""
     with localcontext() as context:
         context.prec = 60
         u, b, w, f, v, a, j = [D(x) for x in (q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_max, q.limits.a_max, q.limits.j_max)]
@@ -193,8 +210,8 @@ def nearest(q):
         found = []
         for phases, time in [(ramp, ramp[0][0]), *((x, time) for x, time in zip(turns, lasts) if time == min(lasts))]:
             x, speed, _ = ride((D(0), u, b), phases, time)
-            size = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * way - (u + w) * time) / time ** 2)) if time else D(0)
-            rows = (min(size * time, v) / 2 ** 43, min(size * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42))
+            size = min(v, abs(u) + abs(w) + (b * b + f * f) / j)
+            rows = (size / 2 ** 43, size * time / 2 ** 43)
             found.append(max(miss / (row + D("1e-300")) for miss, row in zip((abs(speed - w), abs(x - way)), rows)))
         return float(min(found))
 
@@ -246,10 +263,14 @@ def off(q, r):
 
 
 def bad_answer(planner, joints, answers, jerk):
-    """Whether an answer of `plan` is wrong, under the limits that it was found with. The check itself is asked too."""
+    """Whether an answer of `plan` is wrong, under the limits that it was found with. The check itself is asked too. It looks for the least time by the
+    search alone, which may have no answer where `plan` has one: then one of the joints has to need all of the time by itself."""
     if planner.raised:
         joints = (Joint * len(joints))(*map(lifted, joints))
-    return len({r.time for r in answers}) != 1 or any(map(off, joints, answers)) or planner.judge(joints, answers, jerk) != 0
+    if len({r.time for r in answers}) != 1 or any(map(off, joints, answers)):
+        return True
+    said = planner.judge(joints, answers, jerk)
+    return said != 0 and not (said == 512 and any(planner.unbeaten(q, answers[0].time) for q in joints))
 
 
 def fresh(rng, kind, jerk, first):
@@ -264,6 +285,9 @@ def fresh(rng, kind, jerk, first):
             x[5] = rng.uniform(-.8, .8) * a
         if kind == "short beside long" and not first:
             x[3] = x[0] + rng.uniform(-.3, .3)
+        if kind == "stiff":  # the acceleration changes in next to no time, and the target is a little before or behind a joint in motion
+            a = 10 ** rng.uniform(-2, 1.5)
+            x[1:] = [x[1], 0.0, x[0] + rng.uniform(-1, 1) * 10 ** rng.uniform(-14, 0) * v * v / a, x[1], 0.0, v, a, min(a * 10 ** rng.uniform(4, 9), 1e8)]
         if max(abs(x[1] + x[2] * abs(x[2]) / (2 * j)), abs(x[4] - x[5] * abs(x[5]) / (2 * j))) <= .99 * v:
             return x
 
@@ -343,14 +367,16 @@ def main():
     failed |= wrong > 0
     print("limits for both directions,", wrong, "wrong of", count + 2, "groups,", raised, "under raised limits")
 
+    others = random.Random(f"{seed} stiff")  # numbers of its own for this kind, so that the other kinds keep their requests
     for jerk in (True, False):
         for kind in KINDS:
-            if kind == "target accelerates" and not jerk:
+            numbers = others if kind == "stiff" else rng
+            if kind in ("target accelerates", "stiff") and not jerk:
                 continue
             for n in (2, 7):
                 asked = refused = alone = wrong = unstarted = rescued = 0
                 while asked < count:
-                    joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
+                    joints = (Joint * n)(*(joint(fresh(numbers, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
                         code, answers = planner.plan(joints, jerk)
                         if code:

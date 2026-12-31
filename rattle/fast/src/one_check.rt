@@ -45,10 +45,6 @@ pub struct Stretch {
     pub near: bool,
 }
 
-pub const NEAR: u32 = 0;
-pub const FIRST: u32 = 1;
-pub const PAST: u32 = 2;
-
 pub const FREE: u32 = 0;
 pub const HELD: u32 = 1;
 pub const BOTH: u32 = 2;
@@ -343,7 +339,7 @@ pub struct Gap {
 
 #[inline(always)]
 #[total]
-fn gap_of<level l>(s: &Sums, v: &View, fine: bool) -> Gap
+fn gap_of<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
     ensures sized { specs.Sized-gap result }
@@ -359,7 +355,7 @@ fn gap_of<level l>(s: &Sums, v: &View, fine: bool) -> Gap
     let end = gap(v);
     if end > 0.0 {
         let hair = blur(s, end);
-        if fine | ((v.f.abs() - end).abs() <= hair) {
+        if (v.f.abs() - end).abs() <= hair {
             return gap_exact(s, v);
         }
         Gap { end, hair, past: min(end + hair, v.cap), sure: true }
@@ -624,7 +620,7 @@ fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
 /// The stretch that follows the level `from`, whose way does not reach the target.
 #[inline(always)]
 #[total]
-fn onward<level l>(s: &Sums, v: View, from: f64, fine: bool) -> (View, Stretch)
+fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
     requires { specs.Seen s.now v × specs.Upto 240 from }
     ensures onward {
@@ -637,7 +633,7 @@ fn onward<level l>(s: &Sums, v: View, from: f64, fine: bool) -> (View, Stretch)
     if from >= 0.0 {
         return (v, Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false });
     }
-    waiting(s, v, from, fine)
+    waiting(s, v, from)
 }
 
 /// The part of the levels from `from` on that the turn of their way leaves. `end` and `hair` are those of the gap that ends them, or 0.
@@ -674,7 +670,7 @@ fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stret
 /// The same where the joint waits.
 #[inline(always)]
 #[total]
-fn waiting<level l>(s: &Sums, v: View, from: f64, fine: bool) -> (View, Stretch)
+fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
     requires { specs.Seen s.now v × specs.Upto 240 from }
     ensures onward {
@@ -684,7 +680,7 @@ fn waiting<level l>(s: &Sums, v: View, from: f64, fine: bool) -> (View, Stretch)
     }
     ensures sees { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q result.0 }
 {
-    let gap = gap_of(s, &v, fine);
+    let gap = gap_of(s, &v);
     let Gap { end: g, hair, past: behind, .. } = gap;
     let lens = (g > 0.0) & (g < v.f);
     let mut at = turning(s, &v, from, if lens { g } else { 0.0 }, if lens { hair } else { 0.0 });
@@ -755,8 +751,8 @@ fn guessed(x: Pair, y: Pair) -> Pair {
     Pair { high: sum, low: (high - sum) + low }
 }
 
-/// The same by the table's row for a joint of a group, which counts from an acceleration that the time alone says: that of
-/// `group_check::needed`, up to twice the largest one of the motion.
+/// The same for a joint of a group, whose row counts from an acceleration that the time alone says, that of `group_check::needed`, and from the
+/// speeds that the joint has to do with itself, as `group_check::room`.
 #[inline(always)]
 #[total]
 fn allowed_together(s: &Sums, time: f64) -> (f64, f64) {
@@ -771,7 +767,8 @@ fn allowed_together(s: &Sums, time: f64) -> (f64, f64) {
     let left = guessed(s.d2, run);
     let way = left.high.abs() - 1.1102230246251568e-16 * speeds * time - 1.262177448353619e-29 * s.d2.high.abs();
     let most = max(1.9999999999 * turn * each, 3.9999999999 * way * each * each);
-    let slack = min(s.cap, max(max(s.a0.abs(), s.af.abs()), most)) * time;
+    let own = 0.99 * min(speeds + s.q0.high + s.q1.high, s.speed.high);
+    let slack = min(s.cap, max(max(s.a0.abs(), s.af.abs()), most)) * time + own;
     let small = 1.0658141036401503e-13;
     (small * min(slack, s.speed.high), 2.0 * time * min(2.0 * small * slack + 8.326672684688674e-16 * speeds, 2.0 * small * s.speed.high))
 }
@@ -859,28 +856,12 @@ pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
     }
     ensures sees { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q result.0 }
 {
-    stretch_to(s, group, NEAR)
-}
-
-/// The same with a target that the first level is taken for in any case (`FIRST`), or never where it only ends next to it (`PAST`).
-#[inline(always)]
-#[total]
-pub fn stretch_to<level l>(s: &Sums, group: bool, first_is: u32) -> (View, Stretch)
-    where l >= 1, logic l
-    requires { specs.Held s.now }
-    ensures located {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → result.1.why ≡ 0
-        → specs.Sees q result.0 × specs.Located q result.0 result.1
-    }
-    ensures sees { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q result.0 }
-{
     let (up, sure) = read(s, false);
     let v = if s.a0 < s.af { view(s, true) } else { up };
-    if (first_is == NEAR) && ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v, group) {
+    if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v, group) {
         return (v, Stretch { from: -v.f, to: -v.f, first: v.b - v.f, shut: true, ends: 2, why: 0, near: false });
     }
-    let fine = first_is != NEAR;
-    let mut g = gap_of(s, &up, fine);
+    let mut g = gap_of(s, &up);
     let lens = (g.end > 0.0) & (up.f > g.end);
     let mut doubt = if unsure(&up, &g) | !sure { why::LENS } else { 0 };
     let (mut y, mut at_gap) = first_level(&up, &g);
@@ -889,7 +870,7 @@ pub fn stretch_to<level l>(s: &Sums, group: bool, first_is: u32) -> (View, Stret
     if x < 0.0 {
         let (down, sure) = read(s, true);
         v = down;
-        g = gap_of(s, &v, fine);
+        g = gap_of(s, &v);
         if unsure(&v, &g) | !sure {
             doubt = why::LENS;
         }
@@ -898,10 +879,10 @@ pub fn stretch_to<level l>(s: &Sums, group: bool, first_is: u32) -> (View, Stret
     let (p, h) = peak(&v, y);
     let first = 2.0 * (p + y) + h + v.f - v.b;
     let (_, end) = errors(s, p * (p + h) + y * y, first, group);
-    if (first_is == FIRST) || !lens && (first_is == NEAR) && (x.abs() <= end) {
+    if !lens && (x.abs() <= end) {
         return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: doubt, near: false });
     }
-    let (v, mut at) = onward(s, v, if at_gap { g.past } else { y }, fine);
+    let (v, mut at) = onward(s, v, if at_gap { g.past } else { y });
     at.first = first;
     // The end moves by the root of a raise where the speeds are those of the one ramp.
     at.near |= next | (up.e <= 7.275957614183426e-12 * (up.l.abs() + up.r.abs())) | (v.e <= 7.275957614183426e-12 * (v.l.abs() + v.r.abs()));
@@ -1208,6 +1189,7 @@ pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<P
         (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → specs.Bounds (specs.Side-of q v.now) at.now → specs.Found q v.now at.now t
     }
+    ensures cruises { root.now.kind ≡ 3 → specs.Cruises s.now v.now result }
 {
     let x = root.x;
     if !fair(x) {

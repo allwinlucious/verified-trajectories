@@ -83,6 +83,10 @@ FIXED = (
       ((0.0, 256.0, 0.0, 1901036.7635090423, 302.7300415039032, (7000 - 2.0 ** -32) / 2 ** 19, 1024.0, (7000 - 2.0 ** -32) / 2 ** 19, 2.0 ** -19),
        1, (0.0, 0.0, 0.0, 0.0, 2.0 ** -51)))),
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
+    ("two joints from a rounding below the acceleration limit, which the speed limit lets arrive only after a gap",
+     tuple(((-17.10497416157964 * s, 0.4923465435292089 * s, 0.003277318463194941 * s, -1.6940333496827469 * s, -0.3833939592092752 * s, 0.0,
+             0.5859861875132154, 0.003277318463194942, 62.75003646168306), s,
+            (0.003277318463194942, 0.003277318463194942, 54.27501002113334, 16821.86831062241, 0.0)) for s in (1, -1))),
 )
 
 # Requests of one joint, rows p z h k c for them, and whether these take at most `LONGEST`: a joint that passes at 1 m/s through 7000 m, one whose
@@ -124,15 +128,13 @@ def follow(given, phases):
 
 
 def table(given, time, group, peak=0):
-    """What the end may miss of the speed and of the way after the time: the row for one joint, by sizes that are known before the motion, or that for a
-    joint of a group. Without a jerk limit this one counts the greatest speed on the way, so that between the ramps too."""
+    """What the end of a motion may miss of the speed and of the way after the time, by sizes that are known before the motion. With a jerk limit it is
+    the same for a joint of a group. Without one the row of a group counts the greatest speed on the way, so that between the ramps too."""
     p0, u, b, pf, w, f, v, a = map(F, given[:8])
     if given[8] == INF:
         size = max(abs(u), abs(w))
         return (F(0), 8 * max(size, abs(peak)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
-    if group:
-        return row_of_group(u, b, w, f, v, a, pf - p0, time)
-    size = min(v, abs(u) + abs(w) + (b * b + f * f) / F(given[8]))
+    size = min(v, own(u, b, w, f, F(given[8])))
     return size / 2 ** 43, size * time / 2 ** 43
 
 
@@ -183,10 +185,16 @@ def turn(given, phases):
     return min(low, high, key=abs) if low * high > 0 else F(0)
 
 
-def row_of_group(u, b, w, f, v, a, d, time):
-    """The errors of a joint of a group with a jerk limit, counted from an acceleration that the motion needs."""
+def own(u, b, w, f, j):
+    """The speeds that a joint with a jerk limit has to do with, whatever its motion is."""
+    return abs(u) + abs(w) + (b * b + f * f) / j
+
+
+def row_of_group(u, b, w, f, v, a, j, d, time):
+    """The errors of an answer for a joint of a group with a jerk limit, counted from an acceleration that the motion needs and from its own speeds."""
     most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2)) if time else F(0)
-    return min(most * time, v) / 2 ** 43, min(most * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42)
+    size = min(most * time + own(u, b, w, f, j), v)
+    return size / 2 ** 43, size * time / 2 ** 42
 
 
 def ends(given, phases, group, room=0):
@@ -329,10 +337,10 @@ def faulty(given, q, r, group):
     (way, speed, acceleration), fastest, hardest, _ = found
     time, d = lasts(r, phases), pf - p0
     if group:
-        rooms = row_of_group(u, b, w, f, v, a, d, time)
+        rooms = row_of_group(u, b, w, f, v, a, j, d, time)
     else:
         p, z, h, k, _ = map(F, r.words[8:])
-        size = min(v, abs(u) + abs(w) + (b * b + f * f + p * (p + h) + z * (z + k)) / j)
+        size = min(v, own(u, b, w, f, j) + (p * (p + h) + z * (z + k)) / j)
         rooms = size / 2 ** 43, min(size * time / 2 ** 43 + rounded(given), v * time / 2 ** 43)
     return fastest > over or hardest > a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
 
@@ -959,6 +967,36 @@ def faults(planner, given, row):
     return ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), float(time), float(time - F(float(time))))
 
 
+# From rest or to rest at the speed limit 1 or next to it: what is asked, the row, its time, and whether the check has to say yes. The two halves of a row
+# give the speed between the peaks twice. The motion is run from its start, so the start's half has the speed that it really gets to, however the
+# check reads it: in the first two cases backwards in time.
+TOPS = [
+    ("the start's half past the limit, read backwards", (0, .5, 0, 10, 0, 0, 1, 1, 1),
+     (0.7071054129280907, 1.0, 2.7365197380945664e-06, 2.7284841053187846e-14, 7.939339828217326), F(11.353553390593273), False),
+    ("neither half past it, read backwards", (0, .5, 0, 10, 0, 0, 1, 1, 1), (0.7071067811865476, 1.0, 0, 0, 7.939339828220179), F(11.353553390593273), True),
+    ("only the target's half past it", (0, 0, 0, 10, .5, 0, 1, 1, 1),
+     (1.0, 0.7071054129280907, 2.7284841053187846e-14, 2.7365197380945664e-06, 7.939339828217326), F(11.353553390593273), True),
+    ("only the target's half past it, without a hold", (0, 0, 0, 2 + 3 * 2.0 ** -45, 0, 0, 1, 2, 1), (1.0, 1 + 2.0 ** -45, 0, 0, 0), 4 + F(1, 2 ** 44), True),
+]
+
+
+def tops(planner):
+    """Whether the check lets a motion pass its speed limit by more than the table has, or refuses one that does not."""
+    ask, failed = planner.library.fast_faults, False
+    ask.argtypes = ctypes.POINTER(one.Request), ctypes.POINTER(Motion), ctypes.c_double, ctypes.c_double
+    for what, given, row, time, right in TOPS:
+        p, h = F(row[0]), F(row[2])
+        # The table has 2^-43, and the check a quarter of it.
+        if (F(given[1]) + p * (p + h) <= F(given[6]) * (1 + F(1, 2 ** 45))) != right:
+            sys.exit(f"the known speed is another one: {what}")
+        q = one.Request(0, one.State(*given[:3]), one.State(*given[3:6]), one.Limits(*given[6:], 0.0, 0.0))
+        said = ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), float(time), float(time - F(float(time))))
+        good = said == (0 if right else 8)
+        failed |= not good
+        print(f"{'ok' if good else 'FAIL':5}{what}: {'taken' if said == 0 else f'refused, {said}'}")
+    return failed
+
+
 def spare(given, row):
     """What the row leaves of `LONGEST`, times the jerk limit."""
     p, z, h, k, c = map(F, row)
@@ -1056,6 +1094,7 @@ def main():
     if count < 1:
         sys.exit("REQUESTS has to be at least 1")
     failed = fixed(Planner(sys.argv[1]))
+    failed |= tops(Planner(sys.argv[1]))
     failed |= allowed_times(Planner(sys.argv[1]))
     failed |= timed(Planner(sys.argv[1]))
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)

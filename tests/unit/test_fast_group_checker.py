@@ -99,6 +99,13 @@ class FastGroupChecker(unittest.TestCase):
             for jerk in (True, False):
                 self.assertEqual(planner.judge([], [], jerk), said)
 
+    def test_an_answer_that_the_judge_cannot_compare_needs_a_joint_that_is_no_sooner(self):
+        joints = (Joint * 2)(*[joint([0, 0, 0, 0, 0, 0, 1, 1, 1])] * 2)
+        for said, sure, wrong in ((0, False, False), (512, True, False), (512, False, True), (513, True, True), (1, True, True)):
+            planner = SimpleNamespace(raised=False, judge=lambda *asked: said, unbeaten=lambda q, time: sure)
+            with patch.object(check_fast_group, "off", lambda q, r: False):
+                self.assertEqual(check_fast_group.bad_answer(planner, joints, (Move * 2)(), True), wrong)
+
     def test_the_judge_is_told_how_many_answers_there_are(self):
         planner = object.__new__(Planner)
         planner.library = SimpleNamespace(fast_judge_group=lambda joints, n, answers, m: 0 if n.value == m.value else 256)

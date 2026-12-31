@@ -1,12 +1,11 @@
 -- Joints with a jerk limit that arrive together: what the steps promise each other. Units as in One.antt: the jerk limit is 1.
 from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌, ◌^◌
-from native.Bool use eqb
 from native.List use get_elem?
-from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, cond, false, List, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, table
-from Rattle.fast.specs.Group use After, Driven, Drives, Drives-with, Is-late, Is-time, kind, Lands, Needs, NoLater, Reaches, Wants
+from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, kind, Needs, NoLater, own-speeds, Reaches, Wants
 from Rattle.fast.specs.GroupRow use speed-down, speed-up, taken
 from Rattle.fast.specs.One use bulk, Counted, Holds, Level-of, Located, mass, Near, part, Sees, Side, side, Side-of, Sound, turned
 from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Row, level-Sums, level-View, plain-Joint
@@ -14,11 +13,10 @@ from Rattle.pairs.specs use exact, Normal, Pair, Upto
 from Rattle.fast.specs.LeastTime.Contract use real, signed
 from Rattle.fast.specs.LeastTime.Motion use Motion
 from Rattle.ramps.specs use size
-from RattleIeee.Bits use of_bits
 use RattleIeee.Compare as F
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.CompleteField use abs, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use nat, ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use ◌⊎◌
@@ -73,12 +71,16 @@ Once-of x y r = IsFinite r × (size (val r ⊟ (val x ⊞ val y)) ≼ part 53 �
 abbrev pub Beyond : Ask → (T P own P' : ℚ) → Type 0
 Beyond q T P own P' = (P ≼ P') × ((P' ⊟ P) ⊠ (T ⊠ q.j) ≼ own)
 
--- The end is within the row for such an acceleration.
-abbrev pub Lands-own : ℚ → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
-Lands-own own q T P x u = (P' : ℚ) × Beyond q T P own P' × Lands q T P' x u
+-- A share of the speeds that the joint has to do with itself, times the jerk limit.
+abbrev pub Own-by : Ask → Float → Type 0
+Own-by q own = val own ≼ (127 // 128) ⊠ (own-speeds q ⊠ q.j)
 
-abbrev pub Drives-own : Float → Float → Ask → group_check-Move → Type 1
-Drives-own own = Drives-with (Lands-own (val own))
+-- The end is within the errors that such an acceleration alone allows.
+abbrev pub Lands-by : Ask → (T P : ℚ) → (x u : ℝ) → Type 0
+Lands-by q T P x u =
+    (abs (u - real q.w) ≤ real (part 43 ⊠ (P ⊠ T))) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
+    × (abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
+    × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
 
 -- An acceleration that is not below those at the ends.
 abbrev pub Above-ends : Ask → ℚ → Type 0
@@ -92,6 +94,9 @@ Allows q T own (may, far) =
     × ((P : ℚ) × (Needs q T P × Above-ends q P) × (P' : ℚ) × Beyond q T P own P' × (val may ≼ spare ⊠ (part 43 ⊠ (P' ⊠ s))) × (val may ≼ spare ⊠ (part 43 ⊠ (q.v ⊠ q.j)))
        × (Q.𝟘 ≼ val far → (val far ≼ spare ⊠ ((2 // 1) ⊠ (s ⊠ (part 42 ⊠ (P' ⊠ s) ⊞ part 50 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j))))))
           × (val far ≼ spare ⊠ ((2 // 1) ⊠ (s ⊠ (part 42 ⊠ (q.v ⊠ q.j)))))))
+
+abbrev pub Allows-own : Ask → ℚ → Float × Float → Type 0
+Allows-own q T r = (own : Float) × Own own × Own-by q own × Allows q T (val own) r
 
 -- What is known of a joint, and that the levels of its least time are.
 abbrev pub Knows : Ask → group-Known → Type 0
@@ -119,10 +124,6 @@ Is-ramp v time = Normal time × (exact time ≡ (2 // 1) ⊠ (val v.b ⊟ val v.
 abbrev pub Gets-to : Bool → ℝ → Ask → Type 1
 Gets-to down X q = (x : ℝ) × Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) X × (signed down (real q.d) ≤ signed down x)
 
--- A hair less than the time.
-abbrev pub less-than : Float → ℚ
-less-than span = ((1 // 1) ⊟ part 51 ⊟ part 52) ⊠ val span
-
 abbrev pub At-rest : Ask → Type 0
 At-rest q = (q.u ≡ Q.𝟘) × (q.b ≡ Q.𝟘) × (q.w ≡ Q.𝟘) × (q.f ≡ Q.𝟘) × (q.d ≡ Q.𝟘)
 
@@ -149,10 +150,6 @@ Task-of s time span t =
 -- What a yes of the check means.
 abbrev pub Rides-by : level-Sums → (time span : Float) → group_check-Move → Type 1
 Rides-by s time span m = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span → Drives time q m
-
--- The same with what the joint may miss by itself.
-abbrev pub Rides-own : level-Sums → (time span own : Float) → group_check-Move → Type 1
-Rides-own s time span own m = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span → Drives-own own time q m
 
 -- The row is a motion of the whole time T in the direction `down`: no phase is negative, and the peaks are no more than `first` and `last`. Its speed
 -- between them is no more than `top`, times the jerk limit, and at its end that of the target, each up to a part of the larger limit.
@@ -191,10 +188,7 @@ Driven-by q n t out = Driven Drives n q t out
 abbrev pub Not-beaten : (ℕ → Ask) → ℕ → Float → Type 1
 Not-beaten q n t = NoLater (Reaches table) n q (real (val t))
 
--- In no time up to t, or none between the two but the first itself, do all joints arrive.
-abbrev pub Barred-until : (ℕ → Ask) → ℕ → Float → Type 1
-Barred-until q n t = (s : ℝ) → s ≤ real (val t) → ((i : ℕ) → i <ℕ n → Reaches table s (q i)) → ⊥
-
+-- At no time after the first up to the second do all joints arrive.
 abbrev pub Barred-from : (ℕ → Ask) → ℕ → (from to : Float) → Type 1
 Barred-from q n from to = (s : ℝ) → (s ≤ real (val from) → ⊥) → s ≤ real (val to) → ((i : ℕ) → i <ℕ n → Reaches table s (q i)) → ⊥
 

@@ -18,7 +18,7 @@ ghost { from native.List use get_elem? as item_at };
 
 #[total]
 fn unled(mains: &[Main]) -> Vec<Motion>
-    ensures { result ≡ specs.unled mains.now }
+    ensures { result ≡ specs.joined mains.now [] }
 {
     let mut out = Vec::with_capacity(mains.len());
     for main in mains {
@@ -155,6 +155,33 @@ fn leaves_out_the_way_back() {
     let joints = [joint(2.0, 5.0), joint(0.0, 1.0)];
     match jumps(&joints, Pace::Fastest) {
         Ok(plan) => assert!(plan.motions.len() == 2 && plan.motions[0].lead.kind == 0),
+        Err(_) => assert!(false),
+    }
+}
+
+// From the speed 1 to 2 over 1/2 without a jerk limit: 1/3 s, or 5/3 s and longer. The other joint gets back from 1.01 to its speed limit 1 and ends sooner.
+#[test]
+fn arrives_in_a_third() {
+    let fast = Joint {
+        mode: Mode::Time,
+        input: Input {
+            control: Control::Velocity,
+            current: State { p: 0.0, v: 1.01, a: 0.0 },
+            target: State { p: 0.0, v: 1.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1000.0, v_min: 0.0, a_min: 0.0 },
+        },
+    };
+    let gains = Joint {
+        mode: Mode::Time,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: 1.0, a: 0.0 },
+            target: State { p: 0.5, v: 2.0, a: 0.0 },
+            limits: Limits { v_max: 5.0, a_max: 3.0, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
+        },
+    };
+    match plan_joints_at(&[fast, gains], Pace::Fastest) {
+        Ok(plan) => assert!(matches!(plan.motions[1].main, Main::Shared(x) if x.t >= 0.333333333333f64.to_bits() && x.t <= 0.333333333334f64.to_bits())),
         Err(_) => assert!(false),
     }
 }

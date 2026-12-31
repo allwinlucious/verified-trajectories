@@ -1,0 +1,79 @@
+-- Sizes of floats and pairs by powers of 2, and what comparisons of floats say of numbers.
+from RattleGenerated.Prelude use ThisTarget
+mod FloatSizes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.fast.crate.proofs.PlainBase use both, plain, sizes, triangle
+from Rattle.fast.specs.Lemmas.Floats use times
+from Rattle.pairs.specs use HasProduct, part, power, Rounds, size, Upto, exact, IsSum, Pair, SumNear, Within
+from RattleFloats.Ieee use fin, Float, inf, nan, binary64
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val, step
+from reals.Rational.Rat use computes, nat, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, neg
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+from reals.Dedekind.Real use ℝ_field
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.fast.crate.proofs.GroupPairs use neg_is
+from RattleFloats.Proofs.Exact use Multiple-add, Multiple-neg, val_units, zero_or_step
+from RattleFloats.Proofs.Bounds use true_of_T
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Proofs.Real use ℝ_algebra
+from RattleTriples.Tests use T as Truth
+use RattleFloats.Ieee as F
+
+-- ---- Sizes
+
+pub more_room : {a : Float} (n k : ℕ) → power n ≤ power k → Upto n a → Upto k a
+more_room n k le (F, p) = (F, lin (p & le) (reify atom) unfold follows in tt)
+
+pub by_has : {a b : Float} (n m : ℕ) → Upto n a → Upto m b → power n * power m ≤ power 1000 → HasProduct a b
+by_has {a} {b} n m (Fa, p) (Fb, q) top = (Fa, Fb, lin (times (val a) (val b) (power n) (power m) p q & top) (reify atom) unfold follows in tt)
+
+pub up_by : {a b c : Float} (n m k : ℕ) → Upto n a → Upto m b → Rounds (val a * val b) c → nat 2 * (power n * power m) + nat 1 ≤ power k → Upto k c
+up_by {a} {b} {c} n m k (_, p) (_, q) (F, near) top =
+    let facts = near & sizes (val c - val a * val b) & times (val a) (val b) (power n) (power m) p q & sizes (val a * val b) & top in
+    (F, both _ _ (lin (facts) (reify atom) unfold follows in tt) (lin (facts) (reify atom) unfold follows in tt))
+
+pub wide : {p : Pair} (n m : ℕ) → power n ≤ power m → Within n p → Within m p
+wide n m more (N, top) = (N, lin (top & more) (reify atom) unfold follows in tt)
+
+pub sum_in : {a b : Float} {r : Pair} (n m k : ℕ) → Upto n a → Upto m b → IsSum a b r → power n + power m ≤ power k → Within k r
+sum_in {a} {b} n m k (_, x) (_, y) (N, is) room = (N, lin (ap size is & triangle (val a) (val b) & x & y & room) (reify atom) unfold follows in tt)
+
+pub less_in : {x y r : Pair} (n m k : ℕ) → Within n x → Within m y → SumNear (exact x) (neg (exact y)) r → nat 2 * (power n + power m) ≤ power k → Within k r
+less_in {x} {y} {r} n m k (_, a) (_, b) (N, near) room =
+    let c = near & neg_is (exact y) & sizes (exact r - (exact x + neg (exact y))) & sizes (exact x) & sizes (exact y) & a & b & room in
+    (N, both _ _ (lin c (reify atom) unfold follows in tt) (lin c (reify atom) unfold follows in tt))
+
+-- ---- Comparisons
+
+pub last_fin : (x y hi : Float) → IsFinite hi → IsFinite x → F.le x y ≡ true → F.le y hi ≡ true → IsFinite y
+last_fin x (fin _ _ _) hi _ _ _ _ = tt
+last_fin (fin _ _ _) (nan _ _ _) hi _ _ h _ = absurd (false≢true h)
+last_fin (fin _ _ _) (inf true) hi _ _ h _ = absurd (false≢true h)
+last_fin x (inf false) (fin _ _ _) _ _ _ h = absurd (false≢true h)
+last_fin x (inf false) (inf _) h _ _ _ = absurd h
+last_fin x (inf false) (nan _ _ _) h _ _ _ = absurd h
+last_fin (inf _) y hi _ h _ _ = absurd h
+last_fin (nan _ _ _) y hi _ h _ _ = absurd h
+
+-- Two floats, where one is found not to be less.
+pub not_under_float : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ false → val y ≤ val x
+not_under_float x y X_ Y_ no_ = elim (≤_dec (val y) (val x)) [
+      | inl le ↦ le
+      | inr less_ ↦ absurd (false≢true (sym no_ ∙ true_of_T _ ((lt_iff x y X_ Y_).1 less_)))
+    ]
+
+-- Every float is a whole number of the least step.
+pub no_less : (x r : Float) → Truth (F.fits binary64 x) → Truth (F.fits binary64 r) → IsFinite x → IsFinite r → val x < val r + part 1074 → val x ≤ val r
+no_less x r fx fr X_ R_ near = elim (≤_dec (val x) (val r)) [
+      | inl le ↦ le
+      | inr gt ↦ elim (zero_or_step binary64 0 _ (Multiple-add binary64 0 (val x) (neg (val r)) (val_units binary64 x fx X_) (Multiple-neg binary64 0 _ (val_units binary64 r fr R_)))) [
+        | inl z ↦ (lin (z) (reify atom) unfold follows in tt)
+        | inr far ↦ absurd (near (lin (far & plain (val x - val r) (lin (gt) (reify atom) unfold follows in tt) & least) (reify atom) unfold follows in tt))
+        ]
+    ] where
+    least : part 1074 ≤ step binary64 0
+    least = unfold computes in tt

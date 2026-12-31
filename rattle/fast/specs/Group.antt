@@ -7,7 +7,7 @@ from RattleFloats.Ieee use of_bits, Float, inf
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs.Clause use Ask, Asks, In-place, In-speed, Keeps-at, later, Limit, settled, Soonest, Window
+from Rattle.fast.specs.Clause use Ask, Asks, In-place, In-speed, Keeps-at, later, Limit, settled, Soonest, table, Window, Within
 from Rattle.fast.types use level-Row, group_check-Move, one_check-Limits, plain-Joint
 from Rattle.fast.specs.FixedTime.Contract use At, blend, lasts, phases, Small
 from Rattle.fast.specs.FixedTime.Rows use Row
@@ -22,7 +22,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, leb, nat, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, leb, nat, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use Bool, not, true, ◌&&◌
 from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use Lift, ◌⊎◌
@@ -128,42 +128,22 @@ Needs q T P =
     × ((P ≼ size q.b) ⊎ ((P ≼ size q.f) ⊎ ((P ⊠ T ≼ nat 2 ⊠ size (q.w ⊟ q.u))
       ⊎ (P ⊠ (T ⊠ T) ≼ nat 4 ⊠ size (nat 2 ⊠ q.d ⊟ (q.u ⊞ q.w) ⊠ T)))))
 
--- The row of the table: what the end may miss of the speed and of the target.
-abbrev pub Lands : Ask → (T P : ℚ) → (x u : ℝ) → Type 0
-Lands q T P x u =
-    (abs (u - real q.w) ≤ real (part 43 ⊠ (P ⊠ T))) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
-    × (abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
-    × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
+-- The speeds that a joint has to do with itself: those at its ends, and those that its accelerations there need.
+abbrev pub own-speeds : Ask → ℚ
+own-speeds q = size q.u ⊞ size q.w ⊞ ((q.b ⊠ q.b ⊞ q.f ⊠ q.f) / q.j)
 
--- The row for limits that differ by direction.
-abbrev pub Lands-wide : Ask → (T P : ℚ) → (x u : ℝ) → Type 0
-Lands-wide q T P x u = (abs (u - real q.w) ≤ real (part 43 ⊠ q.v)) × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
+-- With what P gains in the time T.
+abbrev pub speeds-in : Ask → (T P : ℚ) → ℚ
+speeds-in q T P = P ⊠ T ⊞ own-speeds q
 
--- The same, or within the windows.
-abbrev pub Lands-window : Window → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
-Lands-window W q T P x u =
-    (((abs (u - real q.w) ≤ real (part 43 ⊠ (P ⊠ T))) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))) ⊎ In-speed W (nat 1) (u - real q.w))
-    × (((abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
-        × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))) ⊎ In-place W (size q.d) (nat 1) (x - real q.d))
+-- The row of the table: what the end may miss of the speed and of the target, or the windows.
+abbrev pub Lands : Window → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
+Lands W q T P x u =
+    (((abs (u - real q.w) ≤ real (part 43 ⊠ speeds-in q T P)) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))) ⊎ In-speed W (nat 1) (u - real q.w))
+    × (((abs (x - real q.d) ≤ real (part 42 ⊠ (speeds-in q T P ⊠ T))) × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T))))
+       ⊎ In-place W (size q.d) (nat 1) (x - real q.d))
 
 -- ---- The short motions of a joint: the times that a common duration may not be past if every joint may take them
-
--- `Needs` and `Lands` for a time that need not be a float.
-abbrev pub Needs-in : Ask → (T P : ℝ) → Type 0
-Needs-in q T P =
-    let gap = real (nat 2 ⊠ q.d) - real (q.u ⊞ q.w) * T in
-    (𝟘 ≤ P) × (P ≤ real q.a)
-    × ((P ≤ real (size q.b)) ⊎ ((P ≤ real (size q.f)) ⊎ ((P * T ≤ real (nat 2 ⊠ size (q.w ⊟ q.u))) ⊎ (P * (T * T) ≤ real (nat 4) * abs gap))))
-
--- A motion of the time s that misses the place by x and the speed by y ends within the share θ of what a joint of a group may miss. This is the
--- row of a group and not that of one joint, which is wider: a motion within that one may be shorter than all in which the joint could land.
--- As for one joint, an end at which the target could not keep the limits may be an answer (`Lands-window`), but does not count against one.
-abbrev pub Within : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 1
-Within W q θ s x y =
-    (P : ℝ) × Needs-in q s P × Keeps-at q y
-    × (((abs y ≤ real (θ ⊠ part 43) * (P * s)) × (abs y ≤ real (θ ⊠ (part 43 ⊠ q.v)))) ⊎ In-speed W θ y)
-    × (((abs x ≤ real (θ ⊠ part 42) * (P * (s * s)) + real (θ ⊠ (part 50 ⊠ (size q.u ⊞ size q.w))) * s)
-        × (abs x ≤ real (θ ⊠ (part 42 ⊠ q.v)) * s)) ⊎ In-place W (size q.d) θ x)
 
 -- The times s in which the joint has a motion that ends within three quarters of its errors.
 abbrev pub Reaches : Window → ℝ → Ask → Type 1
@@ -247,7 +227,7 @@ Drives-with End t q m =
 
 -- For the steps of the check, which know no windows.
 abbrev pub Drives : Float → Ask → group_check-Move → Type 1
-Drives = Drives-with Lands
+Drives = Drives-with (Lands table)
 
 -- ---- What the steps of the raise promise
 

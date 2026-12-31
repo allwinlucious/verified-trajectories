@@ -187,6 +187,7 @@ def _load():
         "motion_move_sample": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(_State)],
         "motion_move_duration": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
         "motion_move_recovery": [ctypes.POINTER(_Move), ctypes.POINTER(ctypes.c_double)],
+        "motion_moves_sample": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.c_double, ctypes.POINTER(_State), ctypes.c_size_t],
         "motion_moves_duration": [ctypes.POINTER(_Move), ctypes.c_size_t, ctypes.POINTER(_Span)],
         "motion_move_jerk": [ctypes.POINTER(_Move), ctypes.c_double, ctypes.POINTER(ctypes.c_double)],
         # include/motion_queries.h: queries.py passes these structs by reference.
@@ -215,10 +216,26 @@ def _load():
         "motion_joints_controller_release": [ctypes.c_void_p],
     }
     for name, arguments in signatures.items():
-        function = getattr(library, name)
+        function = getattr(library, name, None)
+        if function is None:
+            raise ImportError(f"{library._name} is not the library of this package: it has no {name}. Both have to come from the same build")
         function.argtypes = arguments
         function.restype = ctypes.c_uint32
+    _raise("motion_controller_init", _refuse_other_controller(library))
     return library
+
+
+def _refuse_other_controller(library):
+    """Raises ImportError if the controller of the library has another size than the one here, and else returns what the call that shows it answers.
+    The library writes a whole controller, which ends in a number that is 0, so the last byte that changes is the last one of it."""
+    from .controller import _Controller
+    room = (ctypes.c_ubyte * (16 * ctypes.sizeof(_Controller)))(*[255] * (16 * ctypes.sizeof(_Controller)))
+    code = library.motion_controller_init(ctypes.byref(room), 1.0)
+    size = len(bytes(room).rstrip(b"\xff"))
+    if code == 0 and size != ctypes.sizeof(_Controller):
+        raise ImportError(f"{library._name} is not the library of this package: its controller has {size} bytes, and here it has "
+                          f"{ctypes.sizeof(_Controller)}. Both have to come from the same build")
+    return code
 
 
 _library = None
@@ -836,7 +853,8 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     Every joint can start and arrive moving. The joints with "time" or "line", and those with "time_if_necessary" that have
     to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
-    least time in which it can. One joint alone takes its own fastest motion. Several joints with "line" that
+    least time in which it can, up to a relative 2^-38 and 2^-40 s: for 4 s that is 15.5 ps. A longer time is found instead where a shorter one is
+    missed, which is rare (chapter 12 of spec/motion.md). One joint alone takes its own fastest motion. Several joints with "line" that
     start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to rounding.
     Otherwise NoLine is raised. Limits may be math.inf or 0 in a group too. A limit of 0 can leave a joint one duration only: the group takes it, or raises
     TrajectoryDuration without a joint if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in `plan`, but not
@@ -862,6 +880,9 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
+
+    Do not call this in every cycle from the states of the last plan: joints whose targets are in motion may then never arrive. Keep the plan and
+    sample it, or use `JointController`.
 
     No joint gets a motion on an error, and the error's `joint` is the place of one that caused it. InvalidInput has a
     `reason` if `plan` refuses that joint. What each mode promises: chapter 5 of spec/motion.md.

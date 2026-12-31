@@ -23,6 +23,8 @@ Nothing is published yet: there is no release to download and no package index h
 - Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. Calls on
   [one controller](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
   [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
+- **Headers and library have to be of the same version.** After an update compile C and C++ programs again, and compare the structs that a Rust
+  program declares by hand with the headers. The size of `motion_controller` changes between versions, and no call can notice a struct that is too small.
 - No bound on the time or memory of a call is proved, so it makes no real-time promise.
 
 ## License

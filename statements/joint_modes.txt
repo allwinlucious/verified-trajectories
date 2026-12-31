@@ -118,7 +118,7 @@ pub const START: Clock =
 #![dialect(Rattle)]
 use crate::motion::{ Motion, rate, span };
 use group_motion::group::Pace;
-use group_motion::line::{ self, Member, arrange };
+use group_motion::line::{ self, Member, abreast, arrange };
 use motion::axes::{ Axis, plan_axes };
 use motion::extended::extended;
 use motion::input::{ Control, Error as Refusal, Input };
@@ -149,6 +149,8 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures { result ≡ specs.on-line joint.now }
 #[total] pub fn crowd(joints: &[Joint]) -> Vec<Member>
   ensures { result ≡ specs.crowd joints.now }
+#[total] pub fn lined(joints: &[Joint]) -> bool
+  ensures { result ≡ false → specs.Off-line joints.now }
 #[total] pub fn place(joints: &[Joint], k: usize) -> usize
   requires { (m : _)
   × (item_at (specs.crowd joints.now) k ≡ Some m) }
@@ -177,10 +179,9 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures { result ≡ specs.free pace }
 #[total] pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
-  requires { length waits.now ≡ length joints.now }
-  ensures { specs.Moved-at joints.now waits.now pace result }
-#[total] pub fn no_waits(n: usize) -> Vec<Pair>
-  ensures { result ≡ specs.unwaited n }
+  requires { (length waits.now ≡ 0)
+  ⊎ (length waits.now ≡ length joints.now) }
+  ensures { specs.Moved-at joints.now (specs.given joints.now waits.now) pace result }
 #[total] pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures planned { specs.Planned joints.now pace result }
@@ -228,8 +229,8 @@ ghost
   { from Rattle.joint_modes.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept,
   Timed, Timely, Unspread, pace-of as pace_of, single }
   ;
-use crate::joints::{ Error, Fault, Joint, Mode, first_leaves, free, grouped, motions, no_waits, plan_joints_at
-  , stands, zero };
+use crate::joints::{ Error, Fault, Joint, Mode, first_leaves, free, grouped, motions, plan_joints_at, stands,
+  zero };
 use crate::motion::Motion;
 use group_motion::group::Pace;
 use motion::input::Input;
@@ -307,6 +308,7 @@ abbrev pub Turned : Float → clock-Clock → Option clock-Clock → Type 0
 Turned δ c (Some next) =
   (next ≡ held δ c)
   × ((δ' : Float) → on next δ' ≡ on c δ)
+  × (next.passed < 2 ^ 128)
 Turned δ c None =
   (c.passed ≡ 0)
   × (2 ^ 128 ≤ c.count * ticks-of δ)
@@ -483,8 +485,8 @@ from Rattle.motion.specs use value, Finite, Zero, Size, Scale, Timely, Wellforme
   frozen
 from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Answer use Always, Planned as Solved, Safe
-pub from Rattle.fast.specs.Paced use At-once, unwaited
-from Rattle.group_motion.specs use Arranged, Arranged-as, Unarranged
+pub from Rattle.fast.specs.Paced use Waitless, unwaited
+from Rattle.group_motion.specs use inputs as asked-of, lines, Arranged, Arranged-as, Unarranged
 from Rattle.pairs.specs use Pair
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, Velocity, input-Error,
@@ -653,6 +655,17 @@ crowd [] =
   []
 crowd (j ∷ js) =
   cond (grouped j) [member j] [] ++ crowd js
+abbrev pub Off-line : List joints-Joint → Type 0
+Off-line js =
+  lines (crowd js) ≡ 0
+abbrev pub inputs : List joints-Joint → List input-Input
+inputs js =
+  asked-of (crowd js)
+abbrev pub given : List joints-Joint → List Pair → List Pair
+given js [] =
+  unwaited (length js)
+given js (w ∷ ws) =
+  w ∷ ws
 abbrev pub waiting : List joints-Joint → List Pair → List Pair
 waiting [] ws =
   []
@@ -789,6 +802,9 @@ dealt (j ∷ js) (m ∷ own) moved =
 abbrev pub endless : input-Input → Bool
 endless i =
   eqb (to_bits i.limits.v_max) infinity || eqb (to_bits i.limits.a_max) infinity
+abbrev pub None-endless : List joints-Joint → Type 0
+None-endless js =
+  (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → endless j.input ≡ false
 abbrev pub Alone-as : joints-Joint → motion-Motion → Type 1
 Alone-as j (Own tr) =
   Alone j (Ok tr)
@@ -808,13 +824,14 @@ Besides (j ∷ js) [] =
 Besides (j ∷ js) (m ∷ ms) =
   Beside j m
   × Besides js ms
-abbrev pub Dealt : List joints-Joint → List motion-Motion → Option (List motion-Motion) → Type 1
-Dealt js moved (Some ms) =
+abbrev pub Dealt : List joints-Joint → List motion-Motion → Result (List motion-Motion) (List motion-Motion) →
+  Type 1
+Dealt js moved (Ok ms) =
   (own : List motion-Motion)
   × Besides js own
   × (ms ≡ dealt js own moved)
-Dealt js moved None =
-  Lift ⊤
+Dealt js moved (Err ms) =
+  Lift (ms ≡ moved)
 abbrev pub free : group-Pace → Bool
 free Soonest =
   true
@@ -831,7 +848,7 @@ rests js pace =
 abbrev pub Goes : List joints-Joint → List Pair → group-Pace → Type 0
 Goes js ws pace =
   (rests js pace ≡ false)
-  ⊎ (¬ (ws ≡ unwaited (length ws)))
+  ⊎ (¬ (Waitless ws (length ws)))
 abbrev pub Lonely : List joints-Joint → group-Pace → joints-Plan → Type 1
 Lonely js pace p =
   (lonely js pace ≡ true)
@@ -855,7 +872,7 @@ Motions-at js ws pace p =
   × Besides js own
   × (lonely js pace ≡ false)
   × ◌⊎◌ { 1, 1 } ((free pace ≡ true)
-  × At-once (waiting js ws) (length (waiting js ws))
+  × Waitless (waiting js ws) (length (waiting js ws))
   × ((line : Bool)
   × (together line js ≡ true)
   × Rested js own line p)) (Goes js (waiting js ws) pace
@@ -920,7 +937,7 @@ abbrev pub Group-found : List joints-Joint → List Pair → group-Pace → Resu
   × List motion-Motion) joints-Fault → Type 1
 Group-found js ws pace r =
   ◌⊎◌ { 1, 1 } ((free pace ≡ true)
-  × At-once ws (length ws)
+  × Waitless ws (length ws)
   × ((line : Bool)
   × (together line js ≡ true)
   × Group-rests js line r)) (Goes js ws pace
@@ -934,7 +951,7 @@ Group-refused js ws pace e n =
   × (e ≡ passed-on e')
   × (n ≡ None)
   × (free pace ≡ true)
-  × At-once (waiting js ws) (length (waiting js ws))
+  × Waitless (waiting js ws) (length (waiting js ws))
   × ((line : Bool)
   × (together line js ≡ true)
   × PlannedAxes (members js) line (Err e'))) (Lift ((e' : line-Error)

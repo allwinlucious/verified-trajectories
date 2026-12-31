@@ -58,9 +58,15 @@ class FastChecker(unittest.TestCase):
 
     def test_the_table_of_a_group(self):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
-        self.assertEqual(table(passing, F(1), True), (0, F(1, 2 ** 49)))
         faster = (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)
-        self.assertEqual(table(faster, F(1), True), (F(2, 2 ** 43), F(2, 2 ** 42) + F(3, 2 ** 50)))
+        for given in (passing, faster):
+            self.assertEqual(table(given, F(1), True), table(given, F(1), False))
+        self.assertEqual(table(faster, F(1), True), (F(3, 2 ** 43), F(3, 2 ** 43)))
+        # An answer may miss by what its move needs besides, up to the limit of the speed.
+        row = lambda x, time: check_fast.row_of_group(*(F(x[i]) for i in (1, 2, 4, 5, 6, 7, 8)), F(x[3]) - F(x[0]), F(time))
+        self.assertEqual(row(passing, 1), (F(2, 2 ** 43), F(2, 2 ** 42)))
+        self.assertEqual(row((*faster[:6], 9.0, 3.0, 1.0), 1), (F(5, 2 ** 43), F(5, 2 ** 42)))
+        self.assertEqual(row(faster, 1), (F(4, 2 ** 43), F(4, 2 ** 42)))
         self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(8, 2 ** 53)))
 
     def test_the_rounding_of_the_positions_is_no_promise(self):
@@ -367,11 +373,11 @@ class FastChecker(unittest.TestCase):
         near = (*PLAIN[:3], 1 + 2.0 ** -52, 0.0, 0.0, 2.0, 1.0, INF)
         self.assertTrue(ends(near, [(F(1), F(1)), (F(1), F(-1))], True))
         self.assertEqual(whole(0.0, .5, check_fast.rest_time([near] * 2))[0], 2)
-        # The speed at the end may be off as well.
+        # With a jerk limit a joint from rest to rest has no speeds of its own that errors could be counted from.
         both = (*PLAIN[:3], .25 + 6200 * 2.0 ** -54, 0.0, 0.0, 2.0, 1.0, 1.0)
         e = F(1, 2 ** 45)
-        self.assertTrue(ends(both, [(F(1, 2) + e, F(1)), (F(1), F(-1)), (F(1, 2) - e, F(1))], True))
-        self.assertEqual(whole(0.0, .5, check_fast.rest_time([both] * 2))[0], 2)
+        self.assertFalse(ends(both, [(F(1, 2) + e, F(1)), (F(1), F(-1)), (F(1, 2) - e, F(1))], True))
+        self.assertEqual(whole(0.0, .5, check_fast.rest_time([both] * 2))[0], F(5, 2))
         # Nothing is added to the least time itself, not even the rounding to a float.
         time = 2 - 6 * F(1, 2 ** 52) + F(1, 2 ** 98)
         unit = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)

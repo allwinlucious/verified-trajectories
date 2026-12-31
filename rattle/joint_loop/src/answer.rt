@@ -1,0 +1,125 @@
+#![dialect(Rattle)]
+
+// What one cycle of the control loop answers for a joint, when a request is the one that is held, and the time in an answer. The loop itself
+// is in several.rt, for one joint and for several. The durations and the change of the cycle time are in chapter 6 of spec/motion.md.
+
+ghost { from Rattle.joint_modes.specs.Clock use on };
+ghost { use Rattle.joint_loop.specs.Answer as A };
+
+use joint_modes::clock::Clock;
+use joint_modes::timing::Timing;
+use motion::input::{Control, Input, State};
+
+use crate::nearest::nearest;
+
+/// What the next `update` does.
+#[derive(Copy, Clone, Drop)]
+pub enum Mode {
+    /// No state has been commanded yet: plan.
+    Idle,
+    /// Follow the motion while the input is the expected one, and plan when it is not.
+    Following,
+    /// Follow the stop, whatever the input.
+    Stopping,
+    /// Plan, whatever the input. The last commanded state is still known.
+    Released,
+}
+
+/// What one cycle answers.
+#[derive(Copy, Clone, Drop)]
+pub struct Output {
+    /// The state to command.
+    pub state: State,
+    /// Whether the motion has ended by now.
+    pub finished: bool,
+    /// Whether this call planned.
+    pub new_calculation: bool,
+    /// Seconds since the motion was planned, rounded to nearest: the count times the cycle time, as long as that has not changed on this
+    /// motion. It never goes down while the motion is followed.
+    pub time: f64,
+    /// The jerk of the motion from the time of the commanded state on, also after a change of the cycle time: 0 when the motion has ended.
+    /// Exact for a joint planned for itself, and rounded toward zero for a motion planned with a timing.
+    pub jerk: f64,
+}
+
+#[total]
+fn is_position(control: Control) -> bool
+    ensures { result ≡ A.is-position control }
+{
+    match control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+#[total]
+fn is_unlimited(j_max: f64) -> bool
+    ensures { result ≡ A.unlimited j_max }
+{
+    j_max.to_bits() == 9218868437227405312
+}
+
+/// Whether two inputs ask the same: every field that is not ignored is equal as a number.
+#[total]
+pub(crate) fn same(x: &Input, y: &Input) -> bool
+    ensures { result ≡ A.same x.now y.now }
+{
+    let position = is_position(x.control);
+    let unlimited = is_unlimited(x.limits.j_max);
+    position == is_position(y.control)
+        && x.current.p == y.current.p
+        && x.current.v == y.current.v
+        && (unlimited || x.current.a == y.current.a)
+        && (!position || x.target.p == y.target.p)
+        && x.target.v == y.target.v
+        && x.target.a == y.target.a
+        && (!position || x.limits.v_max == y.limits.v_max)
+        && x.limits.a_max == y.limits.a_max
+        && x.limits.j_max == y.limits.j_max
+        && (!position || x.limits.v_min == y.limits.v_min)
+        && x.limits.a_min == y.limits.a_min
+}
+
+/// Whether two timings are the same: equal as numbers, and both in whole cycles or both not.
+#[total]
+pub(crate) fn alike(x: &Timing, y: &Timing) -> bool
+    ensures { result ≡ A.alike x.now y.now }
+{
+    x.least == y.least && x.whole == y.whole
+}
+
+/// Whether a cycle time is from 1e-6 to 1e3 seconds.
+#[total]
+pub(crate) fn paced(cycle: f64) -> bool
+    ensures { result ≡ true → A.Paced cycle }
+    ensures back { result ≡ false → ¬ (A.Paced cycle) }
+{
+    1e-6 <= cycle && cycle <= 1e3
+}
+
+// The time of cycle `count`, rounded to nearest.
+#[total]
+fn seconds(count: u64, cycle: f64) -> f64
+    requires { A.Paced cycle }
+    requires few { count ≤ 9007199254740992 }
+    ensures { A.Clock count cycle result }
+{
+    (count as f64) * cycle
+}
+
+// 2^-72, the length of a tick in seconds.
+const TICK: f64 = 2.1175823681357508e-22;
+
+/// The time on the clock in seconds, as an answer has it: rounded to nearest, also once the cycle time has changed, so it never goes
+/// back. The number of ticks is rounded once, and the product with a power of two is exact.
+#[total]
+pub(crate) fn stamp(clock: &Clock, cycle: f64) -> f64
+    requires { A.Paced cycle }
+    requires few { clock.now.passed ≡ 0 → (0 < clock.now.count) × (clock.now.count ≤ 9007199254740992) }
+    ensures { A.Told (on clock.now cycle) result }
+{
+    if clock.passed == 0 {
+        return seconds(clock.count, cycle);
+    }
+    nearest(clock.passed) * TICK
+}

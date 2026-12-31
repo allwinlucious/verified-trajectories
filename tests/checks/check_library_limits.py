@@ -19,6 +19,7 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
   whole cycles: no shorter duration is possible by the exact tables of check_durations.py, and each keeps each limit.
 """
 import bisect
+import copy
 import math
 import multiprocessing
 import os
@@ -33,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import check_durations as durations  # noqa: E402
+import check_fast_sided as judge  # noqa: E402
 import check_group_queries as questions  # noqa: E402
 import check_position_jerk_directional as position  # noqa: E402
 import check_reasons as rules  # noqa: E402
@@ -738,6 +740,11 @@ def sided_inputs(count, seed):
         v0 = side*(hi if side > 0 else lo)*past - rng.choice((0, 1))*a0*abs(a0)/(2*j)
         yield dict(current=(0.0, v0, a0), target=(rng.uniform(-9, 9), rng.uniform(-lo, hi)/4, 0.0), v_max=hi, a_max=p, j_max=j,
                    control=rng.choice(("position", "position", "velocity")), v_min=-lo, a_min=rng.choice((-n, None, -p)))
+    # From 6999.5 s to 7000 s, and just above.
+    for way in (6997.5, 6997.999, 6997.9999999, 6998.0 - 2.0**-37, 6998.0, 6998.0000001, 6998.5):
+        for side in (1, -1):
+            yield dict(current=(0.0, 0.0, 0.0), target=(side*way, 0.0, 0.0), v_max=1.0 if side > 0 else 0.5, a_max=1.0, j_max=1.0, control="position",
+                       v_min=-0.5 if side > 0 else -1.0, a_min=-1.0)
     good = dict(current=(0.0, 0.0, 0.0), target=(1.0, 0.0, 0.0), v_max=2.0, a_max=3.0, j_max=30.0, control="position", v_min=-1.0, a_min=-5.0)
     for name in ("v_max", "a_max", "j_max", "v_min", "a_min"):
         for x in (0.0, INF, -INF, NAN, 1.0, -1.0, 9e-7, -9e-7, 1e-6, -1e-6, 1e9, -1e9):
@@ -783,35 +790,84 @@ def directed(c):
     if not isinstance(got, motion.Trajectory):
         return f"{c['control']} too long"
     samples(c, got)
-    lands(c, got)
+    replayed(c, got, lo, hi, n, p)
     return c["control"]
+
+
+def numbers(got):
+    """The words of a motion without a way back, as numbers."""
+    return struct.unpack("<13d", bytes(got._raw)[8:112])
+
+
+def replayed(c, got, lo, hi, n, p, speed=None):
+    """Raises ValueError unless the phases that the motion holds, followed in fractions, keep the limits at every instant and end at the target within
+    the rows of the table for limits per direction. `speed` is a pair of limits that hold exactly."""
+    (p0, v0, a0), (pf, vf, af), j, raw = c["current"], c["target"], c["j_max"], got._raw
+    words, placed = numbers(got), c["control"] == "position"
+    require(raw.row == (3 if placed else 1) and raw.flip <= 1 and raw.lead == 0, "not the row of its kind", c, raw.row)
+    require(words[1:3] == (v0, a0) and (not placed or words[0] == p0), "another start", c, words)
+    require(words[6] == j, "another jerk than the limit", c, words)
+    q = judge.Request(0 if placed else 1, judge.State(p0, v0, a0), judge.State(pf if placed else p0, vf, af), judge.Limits(hi if placed else 1.0, p, j, lo if placed else -1.0, n))
+    if placed:
+        r = judge.Motion()
+        r.flip, r.words[:] = raw.flip, words
+        parts, broken = judge.phases(q, r), judge.fault(q, r)
+        require(broken is None, "the phases break", broken, c, words)
+    else:
+        parts = [(Q(words[8 + i]), rate*Q(j)*(-1 if raw.flip else 1)) for i, rate in enumerate((1, 0, -1))]
+        found = judge.follow(q, parts)
+        require(found is not None, "a phase below 0", c, words)
+        (_, v, a), (slowest, fastest), (least, most) = found
+        whole, u, size = sum(t for t, _ in parts), Q(1, 2**53), Q(max(p, -n))
+        room = 0 if af == 0 else 4*u*size
+        require(Q(n) - room <= least and most <= Q(p) + room, "the phases pass an acceleration limit", c, words)
+        require(abs(a - Q(af)) <= 4*u*size and abs(v - Q(vf)) <= 8*u*size*whole, "the phases do not end at the target", c, words)
+        require(speed is None or speed[0] <= slowest and fastest <= speed[1], "the phases pass a speed limit", c, words)
+    whole = sum(t for t, _ in parts)
+    require(whole <= 7000 and abs(Q(got.duration) - whole) <= whole/2**52, "another duration than that of the phases", c, got.duration, float(whole))
 
 
 def quickest(asks, got, share=Q(0)):
     """Raises ValueError if a motion is possible that is shorter by more than the tolerance and the share, or one where there is no answer."""
     if isinstance(got, motion.TrajectoryDuration):
-        require(durations.possible_from([asks], Q(0), Q(6999)) is None, "refused, but a motion takes at most 6999 s", asks)
+        require(durations.possible_from([asks], Q(0), Q(7000)) is None, "refused, but a motion takes at most 7000 s", asks)
     else:
         require(durations.possible_from([asks], Q(0), sooner(got.duration)/(1 + share)) is None, "a shorter motion is possible", asks, got.duration)
 
 
-def lands(c, got):
-    """Raises ValueError if the motion does not end at its target up to a share of what its limits reach in its time."""
-    fast, hard = map(max, sizes(c))
-    last, (pf, vf, af), (p0, v0, _) = got.duration*(1 - 2**-52), c["target"], c["current"]
-    end, room = got.sample(last), Q(1, 10**13)             # the sample lies up to two steps of the time before the end
-    require(abs(Q(end.a) - Q(af)) <= 100*room*hard + Q(c["j_max"])*Q(last)/2**50, "not at the target acceleration", c, end)
-    placed = c["control"] == "position"
-    require(abs(Q(end.v) - Q(vf)) <= room*(fast if placed else hard*Q(last) + abs(Q(v0)) + abs(Q(vf))) + abs(Q(af))*Q(last)/2**50 + Q(2)**-1070, "not at the target speed", c, end)
-    if placed:
-        require(abs(Q(end.p) - Q(pf)) <= room*(fast*Q(last) + abs(Q(p0)) + abs(Q(pf))) + Q(2)**-1070, "not at the target position", c, end)
+def misled():
+    """The replay sees a phase that is a 2^-30th longer, half of the jerk, a motion the other way round and a peak past its limit."""
+    limits = dict(v_max=2.0, a_max=3.0, j_max=30.0, v_min=-1.0, a_min=-5.0)
+    for control, places in (("position", (8, 9, 10, 11)), ("velocity", (8, 9, 10))):
+        c = dict(current=(0.0, 0.0, 0.0), target=(1.0 if control == "position" else NAN, 0.0 if control == "position" else 1.5, 0.0), control=control, **limits)
+        got = motion.plan(**c)
+        replayed(c, got, -1.0, 2.0, -5.0, 3.0)
+        for place, factor in [*((place, 1 + 2.0**-30) for place in places), (6, 0.5), (None, 1), (8, 1.5)]:
+            raw = type(got._raw).from_buffer_copy(got._raw)
+            if place is None:
+                raw.flip ^= 1
+            elif not numbers(got)[place]:
+                continue
+            else:
+                raw.words[place] = struct.unpack("<Q", struct.pack("<d", numbers(got)[place]*factor))[0]
+            try:
+                replayed(c, motion.Trajectory(raw), -1.0, 2.0, -5.0, 3.0)
+            except ValueError:
+                continue
+            raise ValueError(f"the replay misses a wrong word: {control}, {place}")
 
 
-def samples(c, trajectory, count=12):
-    """Each limit by itself, with the room that the spec gives it, in every sample."""
-    for k in range(count + 1):
-        state = trajectory.sample(trajectory.duration * k / count)
-        within(c, state, c["control"] == "position")
+def beside_its_own_size():
+    """A joint that goes on at 1 m/s may miss its target by the row for that speed, and not by one for a limit of 4096 m/s."""
+    for miss, may in ((2.0**-42, True), (2.0**-30, False)):
+        ask = asked(Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -4096.0, -1.0))
+        require(possible_beside(ask, Q(1)) is may, "the room of a joint beside others", miss)
+
+
+def samples(c, trajectory):
+    """Each limit by itself, with the room that the spec gives it, in samples all over the motion."""
+    for t in moments(trajectory):
+        within(c, trajectory.sample(t), c["control"] == "position")
     pf, vf, af = c["target"]
     state = trajectory.sample(2*trajectory.duration + 1)       # the target is held from the end on
     require(state.a == af and (af != 0 or state.v == vf and (vf != 0 or c["control"] == "velocity" or state.p == pf)), "not at the target", state)
@@ -888,7 +944,7 @@ def directed_stops(count, seed):
             quickest(("band", (v0, 0.0, a0, 0.0, lo, hi, j)), got, abs(Q(a0))/abs(Q(lo if settled > 0 else hi))/2**50)
             if isinstance(got, motion.Trajectory):
                 c = dict(limits, current=(1.0, v0, a0), target=(NAN, 0.0, 0.0), control="velocity")
-                lands(c, got)
+                replayed(c, got, None, None, lo, hi, (Q(v_lo), Q(v_hi)) if inside else None)
                 for t in moments(got):
                     within(dict(c, control="position" if inside else "velocity"), got.sample(t), inside)
             status = "a stop within the limits" if inside else "a change to rest"
@@ -1047,6 +1103,90 @@ def sooner(duration):
     return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
 
 
+def own_size(q, T):
+    """The speed that the table takes a share of, for a joint of a group: what the acceleration that its move needs gains in the time, beside its own speeds, and at most its limit."""
+    d, u, b, w, f, lo, hi, n, p, j = map(Q, q)
+    needs = min(max(p, -n), max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
+    return min(max(hi, -lo), needs*T + abs(u) + abs(w) + (b*b + f*f)/j)
+
+
+def possible_beside(ask, T):
+    """Whether a joint of a group has a motion of just this time to the target, or to one that is off by the errors of the table."""
+    kind, q = ask
+    if kind == "sided":
+        size = own_size(q, T)
+        near = [(Q(q[0]) + x*size*T/2**42, *q[1:3], Q(q[3]) + y*size/2**43, *q[4:]) for x in (0, 1, -1) for y in (0, 1, -1)]
+    else:
+        size = max(map(abs, map(Q, q[4:6])))
+        near = [(q[0], Q(q[1]) + y*size*T/2**50, *q[2:]) for y in (0, 1, -1)]
+    return any(durations.possible_from([(kind, one)], T, T) is not None for one in near)
+
+
+def differs(one):
+    """Whether a limit of the joint differs by direction."""
+    return one.v_min != -one.v_max or one.a_min != -one.a_max
+
+
+def own_end(one, got, T):
+    """The motion that the joint was given is on its target at T, by the row of the table for a joint of a group and nothing more: its words are followed in
+    fractions. Its phases are those of the words, and its last sample before the end is the state that they have there, rounded."""
+    legs, T, kind, q = questions.legs_of(got), Q(T), *asked(one)
+    questions.check_phases(got.phases(), legs)
+    require((legs[0][2][0], legs[0][2][1], 2*legs[0][2][2]) == tuple(map(Q, one.current)), "its own motion begins elsewhere", one, legs[0])
+    whole, p, v, a = questions.one.ending(legs)
+    require(whole == T and a == Q(one.target[2]), "its own motion ends at another time or acceleration", one, T, float(whole), float(a))
+    if kind == "sided":
+        d, u, b, w, f, lo, hi, n, top, j = map(Q, q)
+        size, spare = own_size(q, T), 0
+        if not differs(one):
+            needs = min(top, max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
+            size, spare = min(hi, needs*T), (abs(u) + abs(w) + (b*b + f*f)/j)*T/2**50
+        room = min(size*T/2**42 + spare, max(hi, -lo)*T/2**42)
+        # The way that a joint has to go is the difference of the positions, rounded once.
+        require(abs(p - Q(one.current[0]) - d) <= room, "its own motion ends beside the target", one, T, float(p), float(room))
+        room = size/2**43
+    else:
+        room = max(abs(2*c[2] + 6*c[3]*t) for start, end, c in legs for t in (0, end - start))*T/2**50
+    require(abs(v - Q(one.target[1])) <= room, "its own motion ends at another speed", one, T, float(v), float(room))
+    last = math.nextafter(float(T), 0)
+    start, _, c = next(leg for leg in legs if last <= leg[1])
+    t, state = Q(last) - start, got.sample(last)
+    exact = c[0] + t*(c[1] + t*(c[2] + t*c[3])), c[1] + t*(2*c[2] + 3*t*c[3])
+    require(state[:2] == tuple(map(questions.toward_zero, exact)), "its last sample is not on its own motion", one, state, T)
+
+
+def beside_its_own_end():
+    """A joint that goes on as it is and jumps to a target beside its end is refused from just past the row of the table on, though a motion within the eased limits
+    gets there: beside another joint, with one limit that differs by direction or two, and also if its last sample is the target already."""
+    ask, unit = motion.plan_joints, 2.0**-43
+    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, (-2.0, -1.0), ((0, True), (1, True), (7, False), (-7, False))),
+            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, (-1.0,), ((0, True), (2, True), (3 + 44/2**10, False), (4, False), (-4, False)))]
+    for start, end, fast, lows, misses in rows:
+        for low in lows:
+            limits = (fast, 2.0, 1.0, "position", "time", -0.5, low)
+            other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), *limits)
+            for miss, may in misses:
+                one = Joint(start, (end[0] + miss*unit, *end[1:]), *limits)
+                straight, still = ask([Joint(start, end, *limits), other], 1.0)
+                raw = type(straight._raw).from_buffer_copy(straight._raw)
+                raw.words[15 + questions.FIELDS.index("pf")] = struct.unpack("<Q", struct.pack("<d", one.target[0]))[0]
+                for hidden in (False, True):
+                    bent = copy.copy(straight)
+                    bent._raw = raw
+                    if hidden and miss:
+                        bent.sample = lambda t, read=bent.sample: motion.State(*one.target) if t == math.nextafter(1.0, 0) else read(t)  # noqa: B023
+                    motion.plan_joints = lambda *_: [bent, still]  # noqa: B023
+                    try:
+                        arrive(random.Random(1), [one, other], None, 1.0, None)
+                    except ValueError as error:
+                        require(("its own motion ends beside" if not may else "sample") in str(error) and not (may and not (hidden and miss)),
+                                "a joint within the table is refused", low, miss, str(error))
+                    else:
+                        require(may and not (hidden and miss), "a joint past the table is taken", low, miss, hidden)
+                    finally:
+                        motion.plan_joints = ask
+
+
 def beside_missing(rng, count):
     """Joints whose limits differ next to one without a limit: they keep theirs, and nothing shorter is possible. How many groups arrive."""
     most, seen = lambda x: 1e5 if x == INF else x, 0  # noqa: E731
@@ -1156,17 +1296,17 @@ def arrive(rng, joints, ratios, least=None, unit=None):
             require(T >= start, "before the minimum", T)
             early = durations.possible_from(wants, start, sooner(T))
         require(early is None, "a shorter duration is possible", T, early and float(early))
-        if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
+        if all(map(differs, joints)):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
             eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
-            # The motions that are compared may end off the target by their errors, so the first that ends on it can be later by the tolerance.
-            require(durations.possible_from(eased, max(low, start), Q(T)*(1 + Q(1, 2**38)) + Q(1, 2**40)) is not None, "not possible", T)
+            # Exactly on the targets, or for each joint by itself at this very time to a target that is off by the errors of the table.
+            require(durations.possible_from(eased, max(low, start), Q(T)) is not None or all(possible_beside(one, Q(T)) for one in eased), "not possible", T)
     for i, (one, got) in enumerate(zip(joints, plan)):
         c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
         if not got.duration:
             continue
         end, before = got.sample(T), got.sample(math.nextafter(T, 0))
-        phases, sided = got.phases(), one.v_min != -one.v_max or one.a_min != -one.a_max
+        phases, sided = got.phases(), differs(one)
         ends = [0.0] + [phase.start + phase.length for phase in phases]
         require(all(abs(x - y) <= 1e-12*T for x, y in zip(ends, [phase.start for phase in phases] + [T])), "phases that leave a gap", one, phases)
         # Limits that differ by direction are not raised, and so is no jerk limit beside them.
@@ -1187,6 +1327,8 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         # The duration of a motion that `plan` gives is rounded toward zero, that of a group is exact.
         require(close(end, target) if alone else end == target, "not at the target", one, end)
         require(close(before, end), "jumps to the target", one, before, end)
+        if not alone and not ratios:
+            own_end(one, got, T)
         require(got.sample(0.0) == one.current, "another start", one)
     if ratios:
         for k in range(1, 16):
@@ -1371,6 +1513,9 @@ def directions(pool):
     same = written_out(random.Random(9), 20)
     lone_joints()
     refused_together()
+    misled()
+    beside_its_own_size()
+    beside_its_own_end()
     print(f"limits per direction on lines: {dict(sorted(named_on_lines(random.Random(8), 6000).items()))}")
     met = pool.map(one_group, range(600), chunksize=8)
     groups, wrong = Counter(good for good, _ in met if good), wrong + [why for _, why in met if why]

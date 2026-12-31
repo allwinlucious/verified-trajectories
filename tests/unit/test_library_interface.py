@@ -409,6 +409,20 @@ class CInterface(unittest.TestCase):
             self.assertAlmostEqual(found, seconds, delta=1e-9)
             model.check_case(self.library, case, rng, 10)
 
+    def test_an_ordinary_request_keeps_the_limits_as_given(self):
+        """Limits may be raised by a hair where none was found under those given (chapter 3). Far from a jump that must not happen: the jerk of an answer
+        is then past the one that was given."""
+        rng = random.Random(11)
+        cases = [((0, 1, 0), (10, 1, 0), 2, 2, 2)]
+        for _ in range(1000):
+            v, a, j = rng.uniform(.5, 3), rng.uniform(.5, 5), rng.uniform(1, 50)
+            cases.append(((0, rng.uniform(-.9, .9) * v, 0), (rng.choice((-1, 1)) * rng.uniform(5, 50), rng.uniform(-.9, .9) * v, 0), v, a, j))
+        for current, target, v, a, j in cases:
+            joint = motion.Joint(current, target, v, a, j)
+            with self.subTest(joint=joint):
+                for found in (motion.plan(current, target, v, a, j), *motion.plan_joints([joint, joint])):
+                    self.assertLessEqual(max(abs(found.jerk(k * found.duration / 16)) for k in range(16)), j)
+
     def late(self, **limits):
         """A state sampled 0.42 s before the end of a motion. Under the limits as given the target takes 1.45 s from there."""
         word = lambda x: struct.unpack("d", struct.pack("Q", x))[0]
@@ -449,6 +463,23 @@ class CInterface(unittest.TestCase):
                     with self.subTest(size=size, jerks=jerks, pace=pace):
                         slight = motion.plan_joints(joints, **pace)[2]
                         self.assertAlmostEqual(slight.sample(slight.duration)[0], size, delta=1e-3*size)
+
+    def test_a_joint_whose_speed_jumps_arrives_in_the_first_cycle_that_is_enough(self):
+        """The end of the cycles is rounded up, and that is when the joint has to be there: three cycles of 100.1 s are a
+        digit less than 300.3 s, and end at 300.3 s."""
+        rng = random.Random(7)
+        cases = [(300.3, 100.1), (7.0, 0.7)] + [(rng.randrange(1, 9000) * cycle, cycle) for cycle in [.001, .002, .7, rng.random()] * 50]
+        for way, cycle in cases:
+            count = 0
+            while model.upward(Fraction(cycle) * count) < way:
+                count = max(count + 1, int(way / cycle) - 2)
+            for joint in (motion.Joint((0, 0, 0), (way, 0, 0), 1, math.inf, math.inf),
+                          motion.Joint((0, 0, 0), (0, way, 0), math.inf, 1, math.inf, control="velocity")):
+                with self.subTest(way=way, cycle=cycle, control=joint.control):
+                    plan = motion.plan_joints([joint], cycle=cycle)
+                    self.assertEqual(count, plan.cycles)
+                    slow = motion.Joint((0, 0, 0), (1e-3, 0, 0), 1, 1000, 1e6)
+                    self.assertEqual(max(count, motion.plan_joints([slow], cycle=cycle).cycles), motion.plan_joints([slow, joint], cycle=cycle).cycles)
 
     def test_a_group_so_slight_that_its_two_limits_become_one(self):
         """In the units of so short a time the limits of both directions are the same number, and are written out twice: that is no wrong request."""
@@ -618,6 +649,7 @@ class CInterface(unittest.TestCase):
         """A thread's first call maps a stack of 8 MiB. Where that is refused, the process dies of SIGTRAP: the
         header has no code for it."""
         run = python("""import motion, resource
+motion._refuse_other_controller = lambda library: 0  # it would be the first call
 motion._library = motion._load()
 size = int(open('/proc/self/statm').read().split()[0])*4096 + 2**20
 resource.setrlimit(resource.RLIMIT_AS, (size, size))
@@ -1083,6 +1115,19 @@ class Wrapper(unittest.TestCase):
             still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
             self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
 
+    def test_a_limit_takes_nothing_of_the_other_direction(self):
+        """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""
+        slow = motion.Joint((0., 0., 0.), (1e-4, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+        for v, a in ((1 + 1e-7, 0.), (0.875 + 1e-8, 0.5)):
+            past = motion.Joint((0., v, a), (50., 0., 0.), 1., 1., 1., v_min=-1e6, a_min=-1.)
+            with self.subTest(v=v):
+                kept = motion.plan_joints([slow, past])[0]
+                self.assertLessEqual(max(kept.sample(kept.duration * i / 1000).v for i in range(1001)), 1e-6 * (1 + 1e-12))
+        for v in (1.0005e-6, 1e-5, 8e-4):
+            with self.subTest(v=v):
+                past = motion.plan((0., v, 0.), (1e-3, 0., 0.), 1e-6, 1., 1., v_min=-9e8, a_min=-1.)
+                self.assertLessEqual(max(past.sample(past.duration * i / 1000).v for i in range(1001)), v * (1 + 1e-12))
+
     def test_errors_say_what_is_wrong(self):
         with self.assertRaisesRegex(motion.InvalidInput, r"^v_max is not in .*: -1\.0$"):
             self.plan(v_max=-1)
@@ -1354,6 +1399,23 @@ print(motion.plan((0, 0, 0), (1, 0, 0), 1, 1).duration)
 """, MOTION_LIBRARY="/nowhere/libmotion.so", GOOD=str(FOUND))
         self.assertEqual(run.stdout.split(), ["True", "2.0"], run.stderr)
 
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_a_library_with_another_controller(self):
+        """A library that has every function, but a controller of another size, is refused before it can write past the end of one."""
+        names = {name for header in (ROOT/"include").glob("*.h") for name in re.findall(r"^uint32_t (motion_\w+)\(", header.read_text(), re.M)}
+        for size in (536, ctypes.sizeof(motion.controller._Controller) + 8):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as work:
+                source = Path(work)/"other.c"
+                source.write_text("#include <string.h>\n" + "".join(f"unsigned {name}(void) {{ return 0; }}\n" for name in sorted(names - {"motion_controller_init"}))
+                                  + f"unsigned motion_controller_init(void *c, double cycle) {{ memset(c, 0, {size}); return cycle > 0 ? 0 : 1; }}\n")
+                subprocess.run(["gcc", "-shared", "-fPIC", str(source), "-o", f"{work}/libmotion.so"], check=True)
+                run = python("""import motion
+try:
+    motion.Controller(0.001)
+except ImportError as error:
+    print(error)
+""", MOTION_LIBRARY=f"{work}/libmotion.so")
+                self.assertIn(f"its controller has {size} bytes", run.stdout, run.stderr)
 
 if __name__ == "__main__":
     unittest.main()

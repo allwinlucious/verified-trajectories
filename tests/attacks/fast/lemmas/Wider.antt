@@ -1,20 +1,24 @@
 -- A motion within some limits is one within wider limits, also as one that counts.
-from Rattle.fast.specs.Clause use Ask, Keeps-at, Window
+from Rattle.fast.specs.Clause use Ask, Keeps-at, smaller, speeds, table
 from Rattle.fast.specs.Group use Reaches
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.LeastTime.Motion use Motion
 from Rattle.fast.specs.SpeedOnly.Motion use Changes
 from Rattle.pairs.specs use part, size
+use Rattle.ramps.specs as R
+from RattleGenerated.Prelude use cond, false, true
+from native.Rat use leb
 from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat_mono, rat-mul
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
 use RattleFloats.Solve.Real as RR
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
-from reals.Rational.Rat use nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌//◌, ◌≤◌
-from reals.Rational.RatLaws use ℚ_algebra
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌+◌, ◌/◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use mul-inv, ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl
+from std.Path use ◌≡◌
 
 pub wider-motion : (d u b w f v a j v' a' j' t : ℝ) → C.◌≤◌ v v' → C.◌≤◌ a a' → C.◌≤◌ j j' → Motion d u b w f v a j t → Motion d u b w f v' a' j' t
 wider-motion d u b w f v a j v' a' j' t V A J (g, r, x, t0, b-is, f-is, u-is, w-is, d-is, inside, jerks, speeds, places) =
@@ -68,19 +72,38 @@ wider-keeps q v a j y V J low high j0 keeps =
     above : {x y : ℝ} → C.◌≤◌ x y → C.◌≤◌ C.𝟘 (C.◌-◌ y x)
     above h = RR.lin h (reify RR.atom) unfold RR.follows in tt
 
-pub wider-reaches : (W : Window) (s : ℝ) (q : Ask) (v a j : ℚ) → 𝟘 ≤ q.j → q.v ≤ v → q.a ≤ a → q.j ≤ j → Reaches W s q → Reaches W s (with-limits q v a j)
-wider-reaches W s q v a j j0 V A J (x, y, moves, (P, (P0, P1, need), keeps, speed, place)) =
+-- A motion of the time s whose ends count by the speed r alone. With a wider jerk limit the speeds of a request can fall, but not below those
+-- at its ends.
+abbrev pub Reaches-by : (r : ℚ) → ℝ → Ask → Type 1
+Reaches-by r s q =
+    (x y : ℝ) × Motion (C.◌+◌ (real q.d) x) (real q.u) (real q.b) (C.◌+◌ (real q.w) y) (real q.f) (real q.v) (real q.a) (real q.j) s × Keeps-at q y
+      × C.◌≤◌ (C.abs y) (real ((3 // 4) * (part 43 * r))) × C.◌≤◌ (C.abs x) (C.◌*◌ (real ((3 // 4) * (part 43 * r))) s)
+
+pub wider-reaches : (r : ℚ) (s : ℝ) (q : Ask) (v a j : ℚ) → 𝟘 ≤ q.j → q.v ≤ v → q.a ≤ a → q.j ≤ j → Reaches-by r s q → Reaches-by r s (with-limits q v a j)
+wider-reaches r s q v a j j0 V A J (x, y, moves, keeps, speed, place) =
     let (g, r, _, s0, _, _, _, w-is, _, inside, _, _, _) = moves in
     let (_, _, v1, v2) = inside s s0 (RR.lin tt (reify RR.atom) unfold RR.follows in tt) in
     let end = RR.of_≡ w-is in
-    let wide-speed : (3 // 4) * (part 43 * q.v) ≤ (3 // 4) * (part 43 * v) = lin V (reify atom) unfold follows in tt in
-    let wide-place : (3 // 4) * (part 42 * q.v) ≤ (3 // 4) * (part 42 * v) = lin V (reify atom) unfold follows in tt in
-    let more : C.◌≤◌ C.𝟘 (C.◌-◌ (real ((3 // 4) * (part 42 * v))) (real ((3 // 4) * (part 42 * q.v)))) = RR.lin (rat_mono _ _ wide-place) (reify RR.atom) unfold RR.follows in tt in
     (x, y, wider-motion _ _ _ _ _ _ _ _ _ _ _ _ (rat_mono _ _ V) (rat_mono _ _ A) (rat_mono _ _ J) moves,
-     (P, (P0, RR.lin (RR.◌&◌ P1 (rat_mono _ _ A)) (reify RR.atom) unfold RR.follows in tt, need),
-      wider-keeps q v a j y V J (RR.lin (RR.◌&◌ v1 end) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.◌&◌ v2 end) (reify RR.atom) unfold RR.follows in tt) j0 keeps,
-      elim speed [ | inl (one, two) ↦ inl (one, RR.lin (RR.◌&◌ two (rat_mono _ _ wide-speed)) (reify RR.atom) unfold RR.follows in tt) | inr window ↦ inr window ],
-      elim place [
-        | inl (one, two) ↦ inl (one, RR.lin (RR.◌&◌ two (RR.◌✕◌ s0 more)) (reify RR.atom) unfold RR.follows in tt)
-        | inr window ↦ inr window
-      ]))
+     wider-keeps q v a j y V J (RR.lin (RR.◌&◌ v1 end) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.◌&◌ v2 end) (reify RR.atom) unfold RR.follows in tt) j0 keeps,
+     speed, place)
+
+-- It counts for a request with a speed limit and speeds at the ends of at least r.
+pub counts-by : (r : ℚ) (s : ℝ) (q : Ask) → 𝟘 < q.j → r ≤ q.v → r ≤ R.size q.u + R.size q.w → Reaches-by r s q → Reaches table s q
+counts-by r s q positive V ends (x, y, moves, keeps, speed, place) =
+    let (_, _, _, s0, _, _, _, _, _, _, _, _, _) = moves in
+    let turn = q.b * q.b + q.f * q.f in
+    let turn0 : 𝟘 ≤ turn = lin (O.square_nonneg ℚ_algebra q.b & O.square_nonneg ℚ_algebra q.f) (reify atom) unfold follows in tt in
+    let over : (turn / q.j) * q.j ≡ turn = lin (multiple turn (mul-inv q.j (λ is. positive (lin is (reify atom) unfold follows in tt)))) (reify atom) unfold follows in tt in
+    let over0 : 𝟘 ≤ turn / q.j = O.mul_cancel ℚ_algebra 𝟘 (turn / q.j) q.j positive (lin (over & turn0) (reify atom) unfold follows in tt) in
+    let low : r ≤ speeds q = smaller_of r q.v _ V (lin (ends & over0) (reify atom) unfold follows in tt) in
+    let wide : (3 // 4) * (part 43 * r) ≤ (3 // 4) * (part 43 * speeds q) = lin low (reify atom) unfold follows in tt in
+    let wide' : (3 // 4) * (part 43 * r) ≤ (3 // 4) * (part 43 * q.v) = lin V (reify atom) unfold follows in tt in
+    (x, y, moves, (keeps, inl (RR.lin (RR.◌&◌ speed (rat_mono _ _ wide)) (reify RR.atom) unfold RR.follows in tt),
+     inl (RR.lin (RR.◌&◌ place (RR.◌✕◌ s0 (above (rat_mono _ _ wide)))) (reify RR.atom) unfold RR.follows in tt,
+          RR.lin (RR.◌&◌ place (RR.◌✕◌ s0 (above (rat_mono _ _ wide')))) (reify RR.atom) unfold RR.follows in tt)))
+  where
+    above : {x y : ℝ} → C.◌≤◌ x y → C.◌≤◌ C.𝟘 (C.◌-◌ y x)
+    above h = RR.lin h (reify RR.atom) unfold RR.follows in tt
+    smaller_of : (r x y : ℚ) → r ≤ x → r ≤ y → r ≤ smaller x y
+    smaller_of r x y X Y = elim (leb x y) as (λ b. r ≤ cond b x y) [ true ↦ X | false ↦ Y ]

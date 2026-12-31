@@ -457,11 +457,11 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   The cycles take 5 ms, and those that follow also 0.05 ms, for the first millisecond after a start from rest or in motion, there also for four joints and with the
   jerk limit 7. It fails if a kind
   of call needs over 2% more instructions, counted by valgrind, or over 25% more time with every round slower than all of `main`'s, unless
-  the pull request has the label `slower-on-purpose`. A plan of one joint in motion also has a fixed limit (`MOST` in the tool), which no label
-  lifts: it fails if an exact solver runs beside the planner in floating point. The same library gives the same count to the last instruction; its times differed by
+  the pull request has the label `slower-on-purpose`. A plan of one joint in motion, and a change of its speed also from rest, has a fixed limit too (`MOST` in the tool), which no label
+  lifts: it fails if exact numbers run beside the planner in floating point. The same library gives the same count to the last instruction; its times differed by
   up to 3.4% in four runs on GitHub. If the calls of the tool do not build with the headers of `main`, nothing is compared, and the job fails
-  too without that label. All moves are in position control, in the least time and with the same limits both ways: velocity control, minimum
-  durations, lines, limits per direction, stops and the way back into the limits are not compared. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:
+  too without that label. All moves are in the least time and with the same limits both ways, and in position control, but for the plan of a change of the speed of one joint: velocity control of
+  groups and in cycles, minimum durations, lines, limits per direction, stops and the way back into the limits are not compared. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:
   `python3 tools/library_speed.py guard MAIN HERE`.
 
 - **The hard cases of a control cycle:** [`tools/cycle_speed.cpp`](determinism-and-running-time.md#the-allocator-counted).

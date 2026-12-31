@@ -90,6 +90,25 @@ ghost { from reals.Rational.Rat use nat, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠
   ensures freely { free ≡ true → Soonest_free state.now end.now limits.now result }
   ensures steps { work.new ≤ work.old + 1050000 }
   ensures grows { work.old ≤ work.new }
+#[total] pub(crate) fn words(state: &State, end: &State, limits: &Limits, flip: u32, w0: u64, w1: u64, w2: u64
+  ) -> Trajectory
+  ensures
+    { result ≡ record { row =
+  1; flip =
+  flip; p0 =
+  to_bits state.now.p; v0 =
+  to_bits state.now.v; a0 =
+  to_bits state.now.a; pf =
+  0; vf =
+  to_bits end.now.v; af =
+  to_bits end.now.a; j =
+  to_bits limits.now.j_max; lim =
+  0; w0 =
+  w0; w1 =
+  w1; w2 =
+  w2; w3 =
+  0; w4 =
+  0; } }
 
 == rattle/motion/src/checked.rt
 #![dialect(Rust)]
@@ -101,6 +120,7 @@ use ramps::nat::{ at_most_counted, constant_counted, decode_counted, plus_counte
 use crate::input::{ Control, Error, Input, Limits as Given };
 use crate::plan::INFINITY;
 use crate::sample::Trajectory;
+use crate::sides::enough;
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
@@ -112,8 +132,8 @@ ghost
   as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest,
   Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as
   In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as
-  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to
-  , Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as
+  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Lifted-to as Lifted_to,
+  Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as
   Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as
   Reached_plain }
   ;
@@ -216,6 +236,9 @@ const ONE: u64 =
 #[total] pub fn peak(x: f64, unit: f64, beside: f64) -> f64
   ensures
     { (k : ℕ) → Halved unit k → IsFinite x → IsFinite beside → Peak_word (val unit) x (val beside) (to_bits result) }
+  ensures exact
+    { Halved unit 0 → IsFinite x → IsFinite beside → val beside ≼ val x → IsFinite result
+  × (value (to_bits result) ≡ val x) }
 #[total] pub fn seen(input: &Input, unit: f64) ->(State, State)
   ensures
     { (r : _) → In_units unit r → IsFinite input.now.current.p → IsFinite input.now.target.p → Clause.Finite result.0
@@ -425,6 +448,8 @@ const ONE: u64 =
   × specs.Near y l) }
   ensures back { result ≡ false → ¬ (specs.Unless-infinite l (specs.Within x l
   × specs.Near y l)) }
+#[total] pub(crate) fn steady(input: &Input, v: u64, t: u64) -> Trajectory
+  ensures { result ≡ steady_on input.now v t }
 #[total] pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
   requires { Keeps_rules input.now }
@@ -444,9 +469,11 @@ const ONE: u64 =
 
 == rattle/motion/src/guess.rt
 #![dialect(Rust)]
+use pairs::exact::Pair;
 use ramps::guess::Lead;
 #[total] pub fn quotient(m: Lead, y: Lead) -> u64
 #[total] pub fn ratio(x: f64, y: f64) -> u64
+#[inline(always)] #[total] pub fn closer(m: Pair, d: Pair) -> u64
 #[total] pub fn root(x: f64) -> u64
 
 == rattle/motion/src/input.rt
@@ -516,23 +543,27 @@ pub mod times;
 
 == rattle/motion/src/plan.rt
 #![dialect(Rattle)]
-use ramps::input::{ within, within_counted };
+use ramps::input::{ limit, within, within_counted };
 use ramps::nat::{ D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, lead, minus
   , minus_counted, plus, sub, times, times_counted };
+use crate::braking::words;
 use crate::checked;
-use crate::extended::{ extended, frozen, opened, ramp };
+use crate::extended::{ extended, frozen, opened, ramp, steady };
 use crate::input::{ Control, Error, Input };
 use crate::reason::check;
 use crate::sample::{ Trajectory, probe };
-use crate::sides::sided;
+use crate::sides::{ matches, sided };
 use crate::stop::formed;
+use crate::swift;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 ghost { from Rattle.motion.specs.Late use Refused-late as Refused_late };
 ghost
   { from Rattle.motion.specs.Answer use calm as calm_as, Kept, Planned, Planned-even as Planned_even, Safe, Sought }
   ;
+ghost { from Rattle.motion.specs.Answer use Plain-words as Plain_words };
 ghost { from Rattle.motion.specs.Braking use Least };
+ghost { from Rattle.ramps.specs use Each };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
@@ -973,15 +1004,16 @@ ghost
   eased as eased_as }
   ;
 ghost
-  { from Rattle.motion.specs.Sides use upper as upper_as, lower as lower_as, left as left_as, Cleared, Speeds-under
-  as Speeds_under }
+  { from Rattle.motion.specs.Sides use upper as upper_as, lower as lower_as, left as left_as, Cleared, Enough,
+  Speeds-under as Speeds_under }
   ;
 ghost { from Rattle.motion.specs.Sides use rates as rates_as, Ranged, Ranging, Among };
 ghost
   { from Rattle.motion.specs.Sides use v-low as v_low, a-low as a_low, Nearly, Speed-allowed as Speed_allowed,
   Stoppable, blamed as blamed_as }
   ;
-ghost { from Rattle.motion.specs use Finite, Limit };
+ghost { from Rattle.motion.specs use Finite, Limit, value };
+ghost { from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 #[total] pub(crate) fn matches(hi: u64, lo: u64) -> bool
   ensures { result ≡ matches_as hi lo }
@@ -999,6 +1031,10 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
   × (result.1 < 9223372036854775808) }
   ensures steps { work.new ≤ work.old + 28000 }
   ensures grows { work.old ≤ work.new }
+#[total] pub(crate) fn enough(own: u64, u: u64, a: u64, j: u64) -> u64
+  ensures
+    { own < 9223372036854775808 → specs.Positive (2 // (2 ^ 0) ⊠ value j) → Enough (left_as u a j) (2 // (2 ^ 0) ⊠
+  value j) own result }
 #[total] pub(crate) fn speeds(input: &Input) ->(u64, u64)
   requires { Ranged input.now }
   ensures { Speeds_under input.now result }
@@ -1110,8 +1146,8 @@ ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌ };
 
 == rattle/motion/src/swift.rt
 #![dialect(Rattle)]
-use pairs::exact::two_prod;
-use pairs::once::plus as sum;
+use pairs::exact::{ Pair, two_prod };
+use pairs::once::{ by, fused, minus, plus as sum, size as abs };
 use pairs::pair::{ above, below };
 use pairs::watched::{ Watched, add, allowance, difference_of, float, half_times, negated, negative, plus, size
   , times };
@@ -1121,10 +1157,18 @@ use crate::sides::rate_low;
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.motion.specs.Braking use Brakes, Clear, Floor, Settles, Slowable };
 ghost { from Rattle.motion.specs.Swift use Carries, Lengthy, Quotient, Root, Roomy, Signed, Weighs };
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.pairs.specs use Holding, IsSize, Normal, Upto, Within, exact, part, power, val };
+ghost { from Rattle.motion.specs.Special use Passing };
+ghost { from Rattle.motion.specs.Sides use a-low as a_low };
+ghost { from Rattle.motion.specs use Finite, Limit };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
+ghost
+  { from Rattle.pairs.specs use size as size_of, Holding, IsSize, Normal, Upto, Within, exact, part, power, val }
+  ;
 ghost { from Rattle.ramps.specs use Each };
-ghost { from reals.Rational.Rat use ℚ, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+ghost
+  { from reals.Rational.Rat use ℚ, leb as reaches, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as
+  ◌⊟◌ }
+  ;
 #[total] pub(crate) fn course(state: &State, end: &State, limits: &Limits, free: bool) -> Option<(bool, u64,
   u64, u64)>
   requires { Slowable state.now limits.now }
@@ -1134,6 +1178,23 @@ ghost { from reals.Rational.Rat use ℚ, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤
   × Brakes state.now end.now limits.now r.0 p r.1 r.2 r.3
   × Clear free limits.now r.0 p
   × (value r.1 ⊞ value r.2 ⊞ value r.3 ≼ nat 7000) }
+#[inline(always)] #[total] pub(crate) fn swept(state: &State, end: &State, limits: &Limits) -> Option<(bool,
+  u64, u64)>
+  requires { Slowable state.now limits.now
+  × Settles end.now }
+  requires still { (value (to_bits state.now.a) ≡ 𝟘)
+  × (a_low limits.now ≡ to_bits limits.now.a_max) }
+  ensures
+    { Each result λ r. (p : _)
+  × Brakes state.now end.now limits.now r.0 p r.1 r.2 r.1
+  × (value r.1 ⊞ value r.2 ⊞ value r.1 ≼ nat 7000) }
+#[inline(always)] #[total] pub(crate) fn single(v0: f64, vf: f64, a: f64) -> Option<(bool, u64)>
+  requires { Finite (to_bits v0)
+  × Finite (to_bits vf)
+  × Limit (to_bits a) }
+  ensures
+    { Each result λ r. (r.0 ≡ reaches 𝟘 (value (to_bits vf) ⊟ value (to_bits v0)))
+  × Passing (value (to_bits vf) ⊟ value (to_bits v0)) (value (to_bits a)) (Some r.1) }
 
 == rattle/motion/src/ticks.rt
 #![dialect(Rattle)]
@@ -1166,11 +1227,11 @@ from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ⊤, ◌&&◌, ◌≡◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use Turns
-from Rattle.motion.specs use value, Within, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target
-  , Wellformed, Timely, Unless-infinite, infinity, extended, frozen, over, a-limit, v-limit, j-limit, a-start,
-  v-start, zero?
+from Rattle.motion.specs use value, Limit, Within, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact,
+  Holds-target, Wellformed, Timely, Unless-infinite, infinity, extended, frozen, over, a-limit, v-limit,
+  j-limit, a-start, v-start, zero?
 from Rattle.motion.specs.Apart use Keeps-sided, Sided
-from Rattle.motion.specs.Braking use Formed, Served
+from Rattle.motion.specs.Braking use Braked, Formed, Served, Stoppable
 from Rattle.motion.specs.Seen use Plainly, Smooth
 from Rattle.motion.specs.Sides use Within-sides, a-room, sided, v-room
 from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
@@ -1238,6 +1299,14 @@ Planned i r =
   × (calm i ≡ true))
   × Served i.current i.limits))
   × Sought i r)
+abbrev pub Plain-words : input-Input → sample-Trajectory → Type 0
+Plain-words i tr =
+  (sided i ≡ false)
+  × (((without i ≡ true)
+  × Limit (to_bits i.limits.a_max)
+  × Ramped i (Ok tr))
+  ⊎ (Stoppable i.current i.limits
+  × Braked false i.current i.target i.limits (Ok tr)))
 abbrev pub Always : input-Input → sample-Trajectory → Type 0
 Always i tr =
   Scale tr
@@ -3716,10 +3785,6 @@ Modest x =
   IsFinite x
   × (𝟘 ≤ val x)
   × (val x ≤ nat (2 ^ 100))
-abbrev pub Fair : Float → Type 0
-Fair x =
-  IsFinite x
-  × (size (val x) ≤ nat (2 ^ 200))
 abbrev pub Ordinary : Float → Type 0
 Ordinary x =
   IsFinite x
@@ -3826,18 +3891,19 @@ Rate-raised l b m =
   (l ≤ m)
   × ((m ≡ l)
   ⊎ (m ≡ size b))
-abbrev pub A-bit : (R y x : ℚ) → Type 0
-A-bit R y x =
-  y ≤ x + (1 // (2 ^ 46)) * R
-abbrev pub Speed-raised-up : (l other u b : ℚ) → (j : Float) → ℚ → Type 0
-Speed-raised-up l other u b j m =
-  let R =
-  l + other + size u + m in
+abbrev pub settled-speed : (u b j : ℚ) → ℚ
+settled-speed u b j =
+  nat 2 * (j * u) + b * size b
+abbrev pub Speed-raised-up : (l u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised-up l u b j m =
+  let left =
+  settled-speed u b (val j) in
   (l ≤ m)
-  × (A-bit R m l
-  ⊎ (A-bit R m u
+  × ((m ≡ l)
+  ⊎ ((m ≡ u)
   ⊎ (IsFinite j
-  × A-bit (nat 2 * (val j * R)) (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
+  × (nat 2 * (val j * l) < left)
+  × (nat 2 * (val j * m) ≤ left + (1 // (2 ^ 46)) * left))))
 abbrev pub Rate-raised-up : (l b m : ℚ) → Type 0
 Rate-raised-up l b m =
   (l ≤ m)
@@ -3852,33 +3918,30 @@ Holds-start s m =
   let j =
   val m.j_max in
   let left =
-  nat 2 * (j * val s.v) + val s.a * size (val s.a) in
-  let R =
-  nat 2 * (j * (up + down)) in
+  settled-speed (val s.v) (val s.a) j in
   (val s.v ≤ up)
   × (𝟘 - val s.v ≤ down)
-  × (IsFinite m.j_max → A-bit R left (nat 2 * (j * up))
-  × A-bit R (𝟘 - left) (nat 2 * (j * down)))
+  × (IsFinite m.j_max → (left ≤ nat 2 * (j * up))
+  × (𝟘 - left ≤ nat 2 * (j * down)))
 abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Limits → Type 0
 Sided-raised s l m =
-  let up =
-  val l.v_max in
-  let down =
-  𝟘 - val l.v_min in
-  Speed-raised-up up down (val s.v) (val s.a) l.j_max (val m.v_max)
-  × Speed-raised-up down up (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
+  Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max)
+  × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
   × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max)
   × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
   × (m.j_max ≡ l.j_max)
   × Holds-start s m
-abbrev pub Lifted-to : (x y l lost r : ℚ) → Type 0
-Lifted-to x y l lost r =
-  let e =
-  (34 // (2 ^ 52)) * r in
-  (r ≤ l + e)
-  ⊎ ((r ≤ x + e)
-  ⊎ ((r ≤ y + lost + e)
-  × (y ≤ r + e)))
+abbrev pub Lifted-to : (share u b l j r : ℚ) → Type 0
+Lifted-to share u b l j r =
+  let left =
+  settled-speed u b j in
+  (l ≤ r)
+  × (u ≤ r)
+  × (left ≤ nat 2 * (j * r))
+  × ((r ≡ l)
+  ⊎ ((r ≡ u)
+  ⊎ ((nat 2 * (j * l) < left)
+  × (nat 2 * (j * r) ≤ left + share * left))))
 abbrev pub Serves-both : one_check-Limits → Type 0
 Serves-both l =
   Limit l.v_max
@@ -4328,6 +4391,15 @@ Cleared t y a m cur r =
   × (value (r - 1) ⊠ y ≺ t))
   ⊎ ((¬ (Past t y a m cur))
   × (r ≡ cur))
+abbrev pub Enough : (t y : ℚ) → (own r : ℕ) → Type 0
+Enough t y own r =
+  ((t ≼ value own ⊠ y)
+  × (r ≡ own))
+  ⊎ ((value own ⊠ y ≺ t)
+  × (0 < r)
+  × (r ≤ infinity)
+  × (value (r - 1) ⊠ y ≺ t)
+  × (r < infinity → t ≼ value r ⊠ y))
 abbrev pub Speeds-under : input-Input → ℕ
   × ℕ → Type 0
 Speeds-under i s =

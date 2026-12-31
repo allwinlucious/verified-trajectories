@@ -2,7 +2,7 @@
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the search of rattle/recovery, the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
 # of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, a place without a motion in
-# rattle/joint_loop, and the states of all joints in rattle/ffi.
+# rattle/joint_loop and motions that go on there, and the states of all joints and such a motion in rattle/ffi.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -297,27 +297,36 @@ refused "a time on pairs of floats before the main part" "motion-sample-start_at
         }
         let found" "        let found"
 
-# ---- rattle/switches. After its first switch the place of a motion is not that of its first ramp, and a row that begins with the ramp of an
-# acceleration does not begin with the next one.
+# ---- rattle/switches. After its first switch the place of a motion is not that of its first ramp, and only
+# a row that does not count may be past its own.
 next_package switches
 
 refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
   "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
-refused "the first ramp of one row for both" "shared-states-returns" src/shared.rt \
-  "let fresh = both(down.fresh, up.fresh);" "let fresh = down.fresh;"
+refused "a row that counts, after its first ramp" "shared-states-returns" src/shared.rt \
+  "either(down.fresh, equal(c, all(1.0)))" "either(down.fresh, equal(c, all(0.0)))"
+refused "the sort of the other row" "shared-states-returns" src/shared.rt \
+  "sorted(words(m1.h0, m2.h0, m3.h0, m4.h0))" "sorted(words(m1.l0, m2.l0, m3.l0, m4.l0))"
 
 # ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
+# Motions that go on get their states and their clocks in place.
 next_package joint_loop
 
 refused "a place without a motion that names a joint" "several-serve-returns-then-not-legible" src/several.rt \
   "            if !legible(places, n) {
                 return Err(UNNAMED);" "            if !legible(places, n) {
                 return Err(Fault { error: Error::InvalidInput, joint: Some(0) });"
+refused "joints whose clocks stand still" "several-follow-loop-i-preserved" src/several.rt \
+  "places[i].next.go(&answer.state, &clock)" "places[i].next.go(&answer.state, &one.clock)"
+refused "one joint whose clock stands still" "several-go_on-returns" src/several.rt \
+  "places[0].now.go(&answer.state, &clock)" "places[0].now.go(&answer.state, &one.clock)"
 
-# ---- The states of all joints of a plan in rattle/ffi: each place has the state of its own joint, a joint with an error ends the call, and an output
+# ---- A motion that goes on in the memory of C, and the states of all joints of a plan in rattle/ffi: each place has the state of its own joint, a joint with an error ends the call, and an output
 # of another length is refused.
 next_package ffi
 
+refused "a clock whose upper half stays" "joints_online-impl-Keep-for-Cell-go-returns" src/joints_online.rt \
+  "self.passed_high = high(clock.passed);" "self.passed_high = self.passed_high;"
 refused "the states of two joints exchanged" "samples-four-returns" src/samples.rt \
   "moment::quicks(&m1.group, &m2.group," "moment::quicks(&m2.group, &m1.group,"
 refused "a joint with an error passed over" "samples-motion_moves_sample-loop-i-preserved" src/samples.rt \
@@ -328,4 +337,4 @@ refused "an output of another length that is no error" "samples-motion_moves_sam
         return OK;"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 60 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 64 ]
