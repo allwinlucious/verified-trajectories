@@ -38,7 +38,15 @@ listed v a b f x = cond (leb (value x.4) Q0) (straight v a b f (V x.0) (V x.1) (
 abbrev pub long : ℝ → ℝ → Words → ℝ
 long b f x = Long b f (V x.0) (V x.1) (V x.2) (V x.3) (V x.4)
 
--- What the row does for a problem in scaled units.
+-- The state at the end, by a rate ρ for each second. γ is what the time is counted longer for underflow.
+abbrev pub Ends-in : (ρ γ d w f i T : ℝ) → ℝ → ℝ → ℝ → Type 1
+Ends-in ρ γ d w f i T x u b = (abs (x - d) ≤ ρ * (T + γ * i)) × (abs (u - w) ≤ ρ) × (b ≡ f)
+
+-- What the row does for a problem in scaled units, within the speed v, with the rate e at the end.
+abbrev pub Does-by : (v a e γ : ℝ) → Problem → Words → Type 1
+Does-by v a e γ (d, u, b, w, f) x = Follows v a (listed v a b f x) 𝟘 u b (Close d w f e (e * (long b f x + rat (3 // 1) * γ)))
+
+-- The same with one share of v for both.
 abbrev pub Does : ℝ → ℝ → ℝ → Problem → Words → Type 1
 Does v a k (d, u, b, w, f) x = Follows (v + k) a (listed (v + k) a b f x) 𝟘 u b (Close d w f k (k * (long b f x + tiny)))
 
@@ -129,17 +137,21 @@ mod _ (d u b w f v a j i : ℝ) (j0 : 𝟘 ≤ j) (i0 : 𝟘 ≤ i) (ji : j * i 
   abbrev whole : ℝ → ℝ → ℝ
   whole β φ = real (value x.0) - β + real (value x.2) + (real (value x.0) + real (value x.1)) + real (value x.4) + real (value x.3) + (real (value x.1) + φ)
 
+  -- The rate ρ at the end, in scaled units.
+  abbrev by_nine : ℝ → ℝ
+  by_nine ρ = three * (three * j) * ρ
+
   -- The state at the end, in the units of the input.
-  ends : (β φ X U B : ℝ) → Close (big.0) (big.3) (big.4) k (k * (long (three * β) (three * φ) x + tiny)) X U B
-      → Arrives d w f v i (i * whole β φ) (third * i' * i' * X) (third * i' * U) (third * B)
-  ends β φ X U B ((xl, xh), (ul, uh), eb) =
+  ends : (ρ γ β φ X U B : ℝ) → Close (big.0) (big.3) (big.4) (by_nine ρ) (by_nine ρ * (long (three * β) (three * φ) x + three * γ)) X U B
+      → Ends-in ρ γ d w f i (i * whole β φ) (third * i' * i' * X) (third * i' * U) (third * B)
+  ends ρ γ β φ X U B ((xl, xh), (ul, uh), eb) =
       let c0 = times_nonneg _ _ (times_nonneg _ _ third0 i'0) i'0 in
       let c1 = times_nonneg _ _ third0 i'0 in
-      let size : third * i' * i' * (k * (long (three * β) (three * φ) x + tiny)) ≡ slack * v * (i * whole β φ + rat (1 // (2 ^ 1022)) * i) =
-        to_≡ (lin (multiple (i * v * slack * (whole β φ + small)) (of_≡ ji) & multiple (third * i' * i' * k) (of_≡ tiny_three)) (reify atom) unfold follows in tt) in
+      let size : third * i' * i' * (by_nine ρ * (long (three * β) (three * φ) x + three * γ)) ≡ ρ * (i * whole β φ + γ * i) =
+        to_≡ (lin (multiple (i * ρ * (whole β φ + γ)) (of_≡ ji)) (reify atom) unfold follows in tt) in
       let far : third * i' * i' * big.0 ≡ d = to_≡ (lin (multiple (d * (j * i) + d) (of_≡ ji)) (reify atom) unfold follows in tt) in
       let fast : third * i' * big.3 ≡ w = to_≡ (lin (multiple w (of_≡ ji)) (reify atom) unfold follows in tt) in
-      let less : third * i' * k ≡ slack * v = to_≡ (lin (multiple (slack * v) (of_≡ ji)) (reify atom) unfold follows in tt) in
+      let less : third * i' * by_nine ρ ≡ ρ = to_≡ (lin (multiple ρ (of_≡ ji)) (reify atom) unfold follows in tt) in
       (abs-≤ ℝ_algebra _ _ (lin (mul_mono ℝ_algebra _ _ _ c0 xh & of_≡ size & of_≡ far) (reify atom) unfold follows in tt)
           (lin (mul_mono ℝ_algebra _ _ _ c0 xl & of_≡ size & of_≡ far) (reify atom) unfold follows in tt),
        abs-≤ ℝ_algebra _ _ (lin (mul_mono ℝ_algebra _ _ _ c1 uh & of_≡ fast & of_≡ less) (reify atom) unfold follows in tt)
@@ -197,19 +209,30 @@ mod _ (d u b w f v a j i : ℝ) (j0 : 𝟘 ≤ j) (i0 : 𝟘 ≤ i) (ji : j * i 
   fast_u' : third * i' * neg (neg (big.1)) ≡ u
   fast_u' = to_≡ (lin (multiple u (of_≡ ji)) (reify atom) unfold follows in tt)
 
-  pub home : (t : Bool) → Does V' (three * a) k (cond t (negated big) big) x
-      → Follows (v + slack * v) a (phases t x b f j i) 𝟘 u b (Arrives d w f v i (i * total t x b f))
-  home false h =
-      moved (Arrives d w f v i (i * whole b f)) speed_is acc_is (plain (leb (value x.4) Q0)) (ring (reify atom) (unfold alike in tt)) fast_u (ring (reify atom) (unfold alike in tt))
+  pub home_by : (ρ γ : ℝ) (t : Bool) → Does-by (V' + k) (three * a) (by_nine ρ) γ (cond t (negated big) big) x
+      → Follows (v + slack * v) a (phases t x b f j i) 𝟘 u b (Ends-in ρ γ d w f i (i * total t x b f))
+  home_by ρ γ false h =
+      moved (Ends-in ρ γ d w f i (i * whole b f)) speed_is acc_is (plain (leb (value x.4) Q0)) (ring (reify atom) (unfold alike in tt)) fast_u (ring (reify atom) (unfold alike in tt))
         (follows_scaled third i' m' third0 i'0 m'0 mi (V' + k) (three * a) (listed (V' + k) (three * a) (three * b) (three * f) x) 𝟘 (big.1) (big.2)
-          (Close (big.0) (big.3) (big.4) k (k * (long (three * b) (three * f) x + tiny))) (Arrives d w f v i (i * whole b f)) (ends b f) h)
-  home true h =
-      let m = k * (long (neg (three * b)) (neg (three * f)) x + tiny) in
-      let same : m ≡ k * (long (three * neg b) (three * neg f) x + tiny) = ring (reify atom) (unfold alike in tt) in
+          (Close (big.0) (big.3) (big.4) (by_nine ρ) (by_nine ρ * (long (three * b) (three * f) x + three * γ))) (Ends-in ρ γ d w f i (i * whole b f)) (ends ρ γ b f) h)
+  home_by ρ γ true h =
+      let e = by_nine ρ in
+      let m = e * (long (neg (three * b)) (neg (three * f)) x + three * γ) in
+      let same : m ≡ e * (long (three * neg b) (three * neg f) x + three * γ) = ring (reify atom) (unfold alike in tt) in
       let turned = follows_flipped (V' + k) (three * a) (listed (V' + k) (three * a) (neg (three * b)) (neg (three * f)) x) 𝟘 (neg (big.1)) (neg (big.2))
-        (Close (neg (big.0)) (neg (big.3)) (neg (big.4)) k m) (Close (big.0) (big.3) (big.4) k (k * (long (three * neg b) (three * neg f) x + tiny)))
+        (Close (neg (big.0)) (neg (big.3)) (neg (big.4)) e m) (Close (big.0) (big.3) (big.4) e (e * (long (three * neg b) (three * neg f) x + three * γ)))
         (λ X U B (dx, du, db). (subst (λ q. Within q (neg X - big.0)) same (lin dx.1 (reify atom) unfold follows in tt, lin dx.0 (reify atom) unfold follows in tt),
           (lin du.1 (reify atom) unfold follows in tt, lin du.0 (reify atom) unfold follows in tt), ap neg db ∙ ring (reify atom) (unfold alike in tt))) h in
-      moved (Arrives d w f v i (i * whole (neg b) (neg f))) speed_is acc_is (over (leb (value x.4) Q0)) (ring (reify atom) (unfold alike in tt)) fast_u' (ring (reify atom) (unfold alike in tt))
+      moved (Ends-in ρ γ d w f i (i * whole (neg b) (neg f))) speed_is acc_is (over (leb (value x.4) Q0)) (ring (reify atom) (unfold alike in tt)) fast_u' (ring (reify atom) (unfold alike in tt))
         (follows_scaled third i' m' third0 i'0 m'0 mi (V' + k) (three * a) (flipped (listed (V' + k) (three * a) (neg (three * b)) (neg (three * f)) x)) (neg 𝟘) (neg (neg (big.1))) (neg (neg (big.2)))
-          (Close (big.0) (big.3) (big.4) k (k * (long (three * neg b) (three * neg f) x + tiny))) (Arrives d w f v i (i * whole (neg b) (neg f))) (ends (neg b) (neg f)) turned)
+          (Close (big.0) (big.3) (big.4) e (e * (long (three * neg b) (three * neg f) x + three * γ))) (Ends-in ρ γ d w f i (i * whole (neg b) (neg f))) (ends ρ γ (neg b) (neg f)) turned)
+
+  pub home : (t : Bool) → Does V' (three * a) k (cond t (negated big) big) x
+      → Follows (v + slack * v) a (phases t x b f j i) 𝟘 u b (Arrives d w f v i (i * total t x b f))
+  home t h = home_by (slack * v) small t (as_rate (cond t (negated big) big) h)
+    where
+      rate_is : k ≡ by_nine (slack * v)
+      rate_is = ring (reify atom) (unfold alike in tt)
+      as_rate : (p : Problem) → Does V' (three * a) k p x → Does-by (V' + k) (three * a) (by_nine (slack * v)) small p x
+      as_rate (d', u', b', w', f') h = subst (λ y. y) (λ i. Follows (V' + k) (three * a) (listed (V' + k) (three * a) b' f' x) 𝟘 u' b'
+          (Close d' w' f' (rate_is i) (rate_is i * (long b' f' x + tiny_three i)))) h

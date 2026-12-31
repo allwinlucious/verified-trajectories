@@ -225,14 +225,8 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let mass = u.high.abs() + w.high.abs() + g0 + g1;
     let size = 2.0f64.mul_add(d2.high.abs(), 3.0 * mass * (a0.abs() + af.abs()));
     let moving = ((v0 != 0.0) | (a0 != 0.0)) & ((vf != 0.0) | (af != 0.0));
-    let (room, once) = if rests(start, target) {
-        (0.0, 0.0)
-    } else {
-        let places = start.p.abs() + target.p.abs();
-        let room = 2.0 * square.high * min(1.6653345369377348e-15 * places, 9.0e-4 * (target.p - start.p).abs());
-        (room, 3.552713678800501e-15 * places * square.high) // 2^-48
-    };
-    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, room, once })
+    let once = if rests(start, target) { 0.0 } else { 3.552713678800501e-15 * (start.p.abs() + target.p.abs()) * square.high }; // 2^-48
+    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, once })
 }
 
 const NARROW: f64 = 5.684341886080802e-14; // 2^-44
@@ -725,27 +719,6 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     (v, at)
 }
 
-/// What the end of a motion may miss, as the specification's table says for one joint, less a 16th for the rounding
-/// here: the speed, which the limit bounds too, and twice the way by the time. `gained` is what the peaks p and z with
-/// their holds h and k change the speed by, p (p + h) + z (z + k). Below 0, no error is allowed.
-#[inline(always)]
-#[total]
-fn allowed(s: &Sums, gained: f64) -> f64
-    ensures allowed {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Upto 240 gained → specs.Allowed s.now gained result
-    }
-{
-    let size = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high;
-    let q = size + gained;
-    if q < 1e-12 * size + 1e-200 {
-        if q < 1e-12 * size {
-            return -1.0; // too much cancels for the sum to say anything
-        }
-        return 0.0; // the product may lose digits
-    }
-    1.0658141036401503e-13 * min(q, s.speed.high) // 15/16 of 2^-43
-}
-
 /// `add` of `pairs` for any numbers at all: it promises nothing, and asks for nothing.
 #[inline(always)]
 #[total]
@@ -757,55 +730,27 @@ fn guessed(x: Pair, y: Pair) -> Pair {
     Pair { high: sum, low: (high - sum) + low }
 }
 
-/// The same for a joint of a group, as `group_check::room`.
+/// What the end of a motion may miss, less a 16th for the rounding here: of the speed, and of twice the way. `whole` is its time, times the
+/// jerk limit. Below 0, no error is allowed.
 #[inline(always)]
 #[total]
-fn allowed_together(s: &Sums, time: f64) -> (f64, f64) {
-    if !(time > 0.0) {
+pub fn errors(s: &Sums, whole: f64) -> (f64, f64)
+    ensures allows {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Upto 100 whole → specs.At-most specs.nought (specs.val whole)
+        → specs.Allows-in (specs.near-of q) q (specs.val whole) result
+    }
+{
+    if !(whole >= 0.0) {
         return (0.0, 0.0);
     }
-    let rate = 2.6645352591003757e-14 * s.speed.high;
-    (rate, 0.9375 * s.once + 2.0 * time * rate)
-}
-
-#[inline(always)]
-#[total]
-fn most(s: &Sums, gained: f64) -> f64
-    ensures most {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Upto 240 gained → specs.Allowed s.now gained result
-    }
-{
-    allowed(s, gained)
-}
-
-/// The errors allowed for the end of a motion of the time `time`: of the speed, and of twice the way.
-#[inline(always)]
-#[total]
-pub fn errors(s: &Sums, gained: f64, time: f64, group: bool) -> (f64, f64) {
-    if group {
-        return allowed_together(s, time);
-    }
-    let may = most(s, gained);
-    (may, wide(s, may, time))
-}
-
-#[inline(always)]
-#[total]
-fn wide(s: &Sums, may: f64, time: f64) -> f64
-    ensures wide {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Upto 240 may → specs.Upto 240 time
-        → specs.At-most specs.nought (specs.val may) → specs.At-most specs.nought (specs.val time)
-        → specs.Wide s.now may time result
-    }
-{
-    let way = max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.high * time));
-    if way < 1e-290 { 0.0 } else { way } // below that a product loses digits
+    let rate = 2.6645352591003757e-14 * s.speed.high; // 15/16 of 2^-45
+    (rate, 0.9375 * s.once + 2.0 * whole * rate)
 }
 
 /// Whether one ramp from the start's acceleration to the target's ends at the target.
 #[inline(always)]
 #[total]
-fn ramp(s: &Sums, v: &View, group: bool) -> bool
+fn ramp(s: &Sums, v: &View) -> bool
     requires { specs.Seen s.now v.now }
     ensures ramps {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → result ≡ true
@@ -818,7 +763,7 @@ fn ramp(s: &Sums, v: &View, group: bool) -> bool
     }
     let m = v.l + p * p;
     let n = v.r + z * z;
-    let (speed, way) = errors(s, p * p + z * z, p + z, group);
+    let (speed, way) = errors(s, p + z);
     let x = (m + v.l) * 2.0 * p + (n + v.r) * 2.0 * z - v.x2;
     let hair = 8.881784197001252e-16;
     let wide = s.mass + p * p + z * z;
@@ -842,7 +787,7 @@ fn ramp_exact(s: &Sums, v: &View, speed: f64, way: f64) -> bool
 /// The direction, and the levels between which the least time lies.
 #[inline(always)]
 #[total]
-pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
+pub fn stretch<level l>(s: &Sums) -> (View, Stretch)
     where l >= 1, logic l
     requires { specs.Held s.now }
     ensures located {
@@ -853,7 +798,7 @@ pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
 {
     let (up, sure) = read(s, false);
     let v = if s.a0 < s.af { view(s, true) } else { up };
-    if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v, group) {
+    if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v) {
         return (v, Stretch { from: -v.f, to: -v.f, first: v.b - v.f, shut: true, ends: 2, why: 0, near: false });
     }
     let mut g = gap_of(s, &up);
@@ -873,7 +818,7 @@ pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
     }
     let (p, h) = peak(&v, y);
     let first = 2.0 * (p + y) + h + v.f - v.b;
-    let (_, end) = errors(s, p * (p + h) + y * y, first, group);
+    let (_, end) = errors(s, first);
     if !lens && (x.abs() <= end) {
         return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: doubt, near: false });
     }
@@ -1377,41 +1322,41 @@ pub fn brief(q: &Row, v: &View, jerk: f64) -> bool
 /// speed, it lands on the target, and it keeps the limits.
 #[inline(always)]
 #[total]
-pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
+pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> u32
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
     ensures right {
         result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
-        → specs.Follows o q v.now time next row.now
+        → specs.Follows q v.now time row.now
     }
 {
-    let first = faults_by(s, v, time, row, next, false);
+    let first = faults_by(s, v, time, row, false);
     // In doubles the speeds of a motion next to its limits may lose more than half of what is allowed.
-    if (first == JOINS) | (first == LANDS) | (first == JOINS + LANDS) { faults_closely(s, v, time, row, next) } else { first }
+    if (first == JOINS) | (first == LANDS) | (first == JOINS + LANDS) { faults_closely(s, v, time, row) } else { first }
 }
 
 #[inline(never)]
 #[total]
-fn faults_closely<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
+fn faults_closely<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> u32
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
     ensures right {
         result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
-        → specs.Follows o q v.now time next row.now
+        → specs.Follows q v.now time row.now
     }
 {
-    faults_by(s, v, time, row, next, true)
+    faults_by(s, v, time, row, true)
 }
 
 /// The same by one way to run the words: in doubles, or `close`, in twice the digits.
 #[inline(always)]
 #[total]
-fn faults_by<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool, close: bool) -> u32
+fn faults_by<level l>(s: &Sums, v: &View, time: Pair, row: &Row, close: bool) -> u32
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
     ensures right {
         result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
-        → specs.Follows o q v.now time next row.now
+        → specs.Follows q v.now time row.now
     }
 {
     if !bounded(row) {
@@ -1421,14 +1366,14 @@ fn faults_by<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool, clo
     let m = row.p.mul_add(row.p + row.h, v.l);
     let n = row.z.mul_add(row.z + row.k, v.r);
     let gained = row.p.mul_add(row.p + row.h, row.z * (row.z + row.k));
-    let may = most(s, gained);
+    let (may, end) = errors(s, whole);
     let miss = if close { closely(s, v, row, whole) } else { roughly(s, v, row, whole, gained) };
     // Shorter rows allow less than what the products next to 0 lose.
     let long = if close { whole >= 1e-60 } else { whole >= 1e-100 };
     broken(
         lasts(time, whole, row) & ((whole < 6999.99999999999 * s.jerk) || ((whole < 7001.0 * s.jerk) && brief(row, v, s.jerk))),
         (miss.speed.abs() + miss.by <= may) & (((may > 0.0) & long) | (!close & (whole <= 0.0))),
-        miss.way.abs() + miss.lag <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
+        miss.way.abs() + miss.lag <= end,
         keeps(s, v, if v.back { n } else { m }, row), // a view backwards in time has the start's half last
     )
 }
@@ -1453,7 +1398,8 @@ pub fn roughly(s: &Sums, v: &View, row: &Row, whole: f64, gained: f64) -> Miss
     }
 {
     let (speed, way) = missed(s, v, row, whole);
-    let by = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained); // of the sums in `missed`
+    // Of the sums in `missed`, and of the speed itself: a slow motion may miss more than a share of its own speeds.
+    let by = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained) + 5.684341886080802e-14 * speed.abs();
     Miss { speed, by, way: 2.0 * way, lag: 2.0 * (by * whole) }
 }
 
@@ -1481,7 +1427,8 @@ pub fn closely(s: &Sums, v: &View, row: &Row, whole: f64) -> Miss
     let hair = 2.5849394142282115e-26; // 2^-85
     let speeds = s.mass + gain.high.abs() + loss.high.abs();
     let times = v.b.abs() + v.f.abs() + 2.0 * (one.high.abs() + two.high.abs()) + row.c;
-    Miss { speed: off.high, by: hair * speeds, way, lag: hair * (s.size + speeds * times) + 8.881784197001252e-16 * (off.high * long).abs() }
+    let own = 1.4210854715202004e-14 * off.high.abs(); // 2^-46, for the digits of `off` after its first
+    Miss { speed: off.high, by: hair * speeds + own, way, lag: hair * (s.size + speeds * times) + own * times }
 }
 
 /// The speed and the way after one phase more, in which the acceleration goes from a to b.
