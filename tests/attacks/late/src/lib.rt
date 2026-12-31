@@ -13,6 +13,7 @@ mod tests {
     use super::wrong::{above, group_above, group_heeds, group_needless, group_vain, heeds, needless, vain};
     use fast::{group_all, group_check, one, one_check, pace};
     use fast::plain::Joint;
+    use fast::parabola::Near;
     use group_motion::group::{Pace, Plan};
     use group_motion::line::{Error as Refusal, Fault, Member};
     use group_motion::line;
@@ -89,7 +90,7 @@ mod tests {
         let (p, said) = hasty(&start, &target, &limits).unwrap();
         assert_eq!((p.jerk.to_bits(), said), (JERK + 1024, 2));
         assert!(own.is_some_and(|q| q.time - p.time < q.time / 1024.0));
-        let joints = [Joint { mode: 0, control: 0, current: start, target, limits }];
+        let joints = [Joint { mode: 0, control: 0, current: start, target, limits, near: Near::NONE }];
         let (mut out, mut cycles) = ([group_check::NO_MOVE; 1], 0.0);
         assert_eq!(group_all::plan_paced(&joints, &pace::SOON, &mut out, &mut cycles, &mut tries), 0);
         assert!(tries < 2);
@@ -135,24 +136,20 @@ mod tests {
         assert_eq!(of(plan(&wide)).0, JERK + 1024);
     }
 
-    // Without a jerk limit, at the speed 0, whatever the start acceleration is: 7000 s and one rounding step to a target in motion.
+    // Without a jerk limit, at the speed 0, whatever the start acceleration is: 7000 s to a target in motion, and one rounding step more than
+    // a joint may miss there.
     fn unread(a: f64) -> Input {
         Input {
             control: Control::Position,
             current: State { p: 0.0, v: 0.0, a },
-            target: State { p: 6999.500000000001, v: 1.0, a: 0.0 },
+            target: State { p: 6999.500000000028, v: 1.0, a: 0.0 },
             limits: Limits { v_max: 1.0, a_max: 1.0, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
         }
     }
 
     #[test]
     fn an_acceleration_that_is_not_read() {
-        // A group may be a rounding error of the target faster, so there the target is a little further.
-        let group = |a: f64| {
-            let mut far = unread(a);
-            far.target.p = 6999.50000000001;
-            [Member { input: quick(), line: false }, Member { input: far, line: false }]
-        };
+        let group = |a: f64| [Member { input: quick(), line: false }, Member { input: unread(a), line: false }];
         for a in [0.0, -0.0, 1.0, -1e300, f64::INFINITY, f64::NAN] {
             assert!(matches!(plan(&unread(a)), Err(Error::TrajectoryDuration)));
             assert!(matches!(arrange(&group(a), Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration)));

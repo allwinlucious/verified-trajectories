@@ -1,0 +1,70 @@
+-- What a group is asked for each joint without a jerk limit, as numbers, and which motions count.
+from Rattle.attack_fast.specs use joint, rest, usual
+from Rattle.attack_fast.specs.Lemmas.Ramps use stopping
+from Rattle.attack_fast.specs.Lemmas.Tolerant use accepted, counts, Facts, landed, no-lower
+from Rattle.attack_fast.specs.Lemmas.Requests use one_is, two_is, zero_is
+from Rattle.attack_fast_group.specs use free, table
+from Rattle.fast.specs.Paced use Jerky, Kind, Mixed-Drives, Mixed-Reaches, Mixed-Wants, Tolerant, turned, Uneven
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Parabola use missing
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.specs.SpeedOnly.Motion use Changes
+from Rattle.fast.types use one_check-Limits, one_check-State, parabola_group-Arch, plain_joint-Turn
+from Rattle.pairs.specs use part, size
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use false
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The planner read the joint as one that passes the way D from the speed U to the speed W, with the limits V and A.
+abbrev pub Read-as : (D U W V A : ℚ) → Kind → Type 0
+Read-as D U W V A q = (y : parabola_group-Arch) × Facts y D U W V A × (q ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k))
+
+pub read-as : (s t : one_check-State) (l : one_check-Limits) (D U W V A : ℚ) → Equal-limits l → l.j_max ≡ inf false
+    → val t.p - val s.p ≡ D → val s.v ≡ U → val t.v ≡ W → val l.v_max ≡ V → val l.a_max ≡ A → size U ≤ V → nat 1 ≤ V → (q : Kind) → Mixed-Wants (joint s t l) q → Read-as D U W V A q
+read-as s t l D U W V A same none D-is U-is W-is V-is A-is start V1 (Jerky q) wants = absurd (wants.0 none)
+read-as s t l D U W V A same none D-is U-is W-is V-is A-is start V1 (Uneven q x) wants = absurd (wants.0 none)
+read-as s t l D U W V A same none D-is U-is W-is V-is A-is start V1 (Tolerant q up down k) (y, asks, is) =
+    (y, accepted s t l y D U W V A same D-is U-is W-is V-is A-is start V1 asks, is)
+
+-- A joint from rest at 0 to rest at p, with the speed 2 and the acceleration 1.
+abbrev pub Rest-as : Float → Kind → Type 0
+Rest-as p = Read-as (val p) 𝟘 𝟘 (nat 2) (nat 1)
+
+pub asked : (p : Float) (q : Kind) → Mixed-Wants (free p) q → Rest-as p q
+asked p = read-as rest (free p).target usual (val p) 𝟘 𝟘 (nat 2) (nat 1) (no-lower usual refl refl) refl (lin zero_is (reify atom) unfold follows in tt) zero_is zero_is two_is one_is
+    (unfold computes in tt) (lin tt (reify atom) unfold follows in tt)
+
+pub sized : (x c : ℚ) → x ≡ c → 𝟘 ≤ c → size x ≡ c
+sized x c is c0 = ap (λ x. size x) is ∙ O.abs_of_nonneg ℚ_algebra c c0
+
+-- The time of an answer is that of the joint.
+pub lasts : (q : Kind) (d : Float) (m : plain_joint-Turn) → Mixed-Drives table d q (turned m) → m.time ≡ d
+lasts (Jerky q) d m drives = absurd drives.lower
+lasts (Uneven q x) d m drives = absurd drives.lower
+lasts (Tolerant q up down k) d m drives = drives.lower.0
+
+-- From rest to rest at the speed w in the time T.
+pub covers : (p d : Float) (q : Kind) (m : plain_joint-Turn) (w T : ℚ) → Rest-as p q → Mixed-Drives table d q (turned m) → val m.w ≡ w → val m.time ≡ T → 𝟘 ≤ w → 𝟘 ≤ T
+    → size (w * T - w * w - val p) ≤ (nat 1 + part 40) * part 47 * T
+covers p d q m w T (y, is, kind) drives w-is time-is w0 T0 =
+    let (same, _, goes) = (subst (λ q. Mixed-Drives table d q (turned m)) kind drives).lower in
+    let far : size (w - 𝟘) ≡ w = sized _ w (lin tt (reify atom) unfold follows in tt) w0 in
+    let miss = (landed y (val p) 𝟘 𝟘 (nat 2) is _ _ T w w w (subst (λ y. val y ≡ T) same time-is) w-is far far goes).1 in
+    let way : (1 // 2) * ((𝟘 + w) * w + (w + 𝟘) * w) + w * (T - w - w) - val p ≡ w * T - w * w - val p = lin tt (reify atom) unfold follows in tt in
+    lin (subst (λ x. size x ≤ val y.k.rate * T) way miss & is.most ✕ T0) (reify atom) unfold follows in tt
+
+-- A motion of the time s that ends x beside the target counts, if x is no more than half of the least that a joint may miss.
+pub within-reach : (D U W V A : ℚ) (q : Kind) → Read-as D U W V A q → (x s : ℚ) → 𝟘 ≤ s → size x ≤ part 49 * V * s → Changes (real (D + x)) (real U) (real W) (real V) (real A) (real s)
+    → Mixed-Reaches table (real s) q
+within-reach D U W V A q (y, is, kind) x s s0 small motion = subst (Mixed-Reaches table (real s)) (sym kind) (counts y D U W V A is x s s0 small motion)
+
+-- From rest to rest over a way of 1 takes 2.
+pub in_two : (p : Float) → val p ≡ nat 1 → (q : Kind) → Rest-as p q → Mixed-Reaches table (real (nat 2)) q
+in_two p p-is q is = within-reach (val p) 𝟘 𝟘 (nat 2) (nat 1) q is 𝟘 (nat 2) (lin tt (reify atom) unfold follows in tt) (unfold computes in tt)
+    (stopping _ _ _ _ _ (ap real (lin p-is (reify atom) unfold follows in tt)) refl refl refl refl)

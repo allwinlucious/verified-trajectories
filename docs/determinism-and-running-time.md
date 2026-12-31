@@ -207,20 +207,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/parabola_group.rt` | `meet` | loop | 3 | the range | at most `2 n` sweeps, and `n` motions | one `sweep`, or one motion with its check, in floats |
 | fast | `src/parabola_group.rt` | `ramps` | loop | 1 | the range | `n` | one division and one test, in floats |
 | fast | `src/parabola_group.rt` | `sweep` | loop | 1 | the range | `n` | two compares, and where a joint is shut one test in pairs of floats |
-| fast | `src/parabola_plan.rt` | `ended` | loop | 1 | the range | `n` | one copy of a motion |
 | fast | `src/parabola_plan.rt` | `plan_all` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/parabola_plan.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
-| fast | `src/plain_group.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
-| fast | `src/plain_group.rt` | `quickly` | loop | 1 | the rounds left | at most `n + 1` | one `turns` |
-| fast | `src/plain_group.rt` | `read` | loop | 1 | the joints left | `n` | one joint checked, in floats |
-| fast | `src/plain_group.rt` | `slowest` | loop | 3 | the range | at most 17 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
-| fast | `src/plain_group.rt` | `turns` | loop | 1 | the joints left | `n`, or up to the first joint that needs longer | one answer of a joint in a given time, with its check, in floats |
-| fast | `src/plain_group_near.rt` | `arrives` | loop | 2 | the range | 2, each with up to 3 inside | one check, in floats |
-| fast | `src/plain_group_near.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one test, in pairs of floats |
-| fast | `src/plain_lanes.rt` | `guesses` | loop | 1 | `4 - k` | at most 4 | the least times of four joints, in floats |
-| fast | `src/plain_lanes.rt` | `paces` | loop | 1 | `4 - k` | at most 4 | the speeds of four joints for one time, in floats |
-| fast | `src/plain_near.rt` | `any` | loop | 2 | the range | 4, then 8 | one test, in floats |
-| fast | `src/plain_sided.rt` | `search` | loop | 3 | the range | 4, then 2, each with 8 inside | one motion with its check, in pairs of floats |
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
 | fast | `src/search.rt` | `before` | loop | 1 | the range | `n` | one `gap`: what a joint says of a time, in floats |
@@ -233,7 +221,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/search.rt` | `passed` | loop | 1 | the size of the step back, and the halvings | at most 23 | one `shut`, in floats |
 | fast | `src/waiting.rt` | `at_once` | loop | 1 | the joints left | `n` | two compares |
 | fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint read |
-| fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `quick` | loop | 1 | the joints left | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `timed` | loop | 1 | the range | `n` | a few compares |
 | motion | `src/checked.rt` | `searched` | loop | 1 | `left + (2 - finer)` | at most 5 | one plan of a joint, in floats |

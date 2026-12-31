@@ -235,8 +235,8 @@ its integral has to be `D`:
 | position control without a jerk limit | the speed | `v0`, `vf` | speed limits | `a_max` | the distance |
 | velocity control with a jerk limit | the acceleration | `a0`, `af` | acceleration limits | `j_max` | `vf − v0` |
 
-From rest to rest, and from one constant speed to another, `b = c = 0`. One program, `plain` of `fast`, answers both rows
-from any state, so one proof has to be right and not two copies. (With a different rate upwards and downwards the same
+From rest to rest, and from one constant speed to another, `b = c = 0`. One planner, [`parabola.rt`](../rattle/fast/src/parabola.rt) of
+`fast`, answers both rows from any state, so one proof has to be right and not two copies. (With a different rate upwards and downwards the same
 holds with a few more letters: that is how [`Ramp`](../lean/Trajectories/Ramp.lean) states and proves it.)
 
 **The furthest motion.** The rate and the two ends leave `x` only the room below three lines:
@@ -880,32 +880,31 @@ is trusted for nothing: each motion is checked by itself, and the check goes ove
 
 ### Next to a tie, without a jerk limit
 
-The planner in doubles may miss a target by a few roundings, so a common duration counts where each joint ends *near* its target. Whether
-one is shorter than an answer is decided for one joint and two durations at a time. In the duration `t` a joint gets at most `F(t)` far,
-and the slope of `F` is the peak speed, which grows with `t`: so `F` is convex. If the target lies beyond `F` by more than the errors
-that count at two durations, it does so at all between them, with the errors of the later one, since they grow with `t`. The other
-direction is the same, mirrored. The errors grow with the greatest speed on the way. So above the
-slower end speed a slower peak is allowed less or misses by more, and two speeds have to be compared: the highest peak, and the slower end
-speed. Below that one the errors can grow again, but no more than the way falls short, up to a rest that the test leaves room for.
+The planner in doubles may miss a target by a hair, so a common duration counts where each joint ends *near* its target. How near is a number that is
+known before the motion: in the duration `t` a joint may miss its place by `k·t + r`, with `k = 2⁻⁴⁸` of its speed limit and `r` a rounding of the
+two positions, 0 between two states at rest. The speed at the end is that of the target. A motion that is compared with an answer counts if it ends at
+that speed too and misses its place by no more than half of `k·t + r`.
 
-One joint alone starts with the duration of the one ramp from speed to speed, less what the errors allow. If the target is only a few roundings
-away and the speed hardly changes, the errors hide there on which side it is. But if both end speeds lead away from the target, the joint has
-to turn first. With `m` as the smaller size of the two speeds that takes `m/a` or longer, and a joint cannot be back by then. So the first
-of the two durations is `m/a` there ([`PlainShorter`](../rattle/fast/proofs/PlainShorter.antt)).
-With limits that differ by direction the joint has to reach a speed above 0, but for the errors, whenever the target is ahead: the ramps up to it and
-down from it are the first duration, if that is the later one ([`PlainSides`](../rattle/fast/proofs/PlainSides.antt)).
+Take the one ramp from speed to speed. It takes `S`, and let the target be `X` past its end. With the faster end speed `M`, a joint that has `x` longer
+than `S` gets at most `M·x + a·x²/4` past that end, or past the speed limit a straight line that touches this parabola. So the direction of `X` is blocked for `x` if
 
-**How large the errors have to be.** With `u = 2⁻⁵³`, the time `T` and the greatest speed `s` on the way, a joint may miss the position of its
-target by `8 u s T`. A motion counts against an answer if it ends within three quarters of that, `6 u s T`. The time of such a motion is a
-real number, and that of an answer a binary64 number, up to `2 u T` later. A joint that passes its target at the speed `s` is `2 u s T` farther
-by then. So it has used `6 + 2 = 8` parts of `u s T`, and with less room a request can have no right answer.
+    X  >  M·x + a·x²/4 + (k·(S + x) + r)/2 .
 
-The program starts at 0 and takes the latest duration up to which one of the joints is blocked in this way, then the next from there,
-until it is past every duration in question. Its guesses of these durations need no proof, because each step is tested: a wrong guess
-only makes it say no. The durations are sums of two floats, since next to a tie the first possible one can lie between two numbers.
+The right side is convex in `x`. If the target is out of reach at two durations, it is so at all between them, and a test at both ends proves the whole stretch
+([`parabola.rt`](../rattle/fast/src/parabola.rt)). The other direction is the same, mirrored, with limits that differ by direction too. There `M` can be
+below 0, and the joint has to turn before it comes back: it is blocked between the two roots of the parabola. So each direction blocks one stretch at most, and a joint two.
 
-**Proved:** in AnTT, one step in [`PlainShut`](../rattle/fast/proofs/PlainShut.antt) and the chain of steps in
-[`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
+The program starts at the longest `S` and takes the latest end of a stretch in which one of the joints is, then the next from there. Each step leaves one
+stretch for good, so `2 n` steps are enough for `n` joints ([`parabola_group.rt`](../rattle/fast/src/parabola_group.rt)). The roots need no proof, because each step is tested: a
+wrong root only makes it say no. They are computed for 0.735 of the tolerance. The proof that nothing counts needs half of it and that a motion lands the whole, so
+there is room on both sides for the roundings, and both tests are in plain floats, with the lower halves of the largest terms.
+
+**Why a share of the limit,** and not of the motion's own speed: with one number for the whole request the right side above is one parabola. With the greatest speed on
+the way in its place the tolerance changes with the motion that it is asked of, and two durations no longer say anything of those between.
+
+**Proved:** in AnTT, for real numbers in [`ParabolaWay`](../rattle/fast/proofs/ParabolaWay.antt), for one step of the program in
+[`ParabolaShut`](../rattle/fast/proofs/ParabolaShut.antt), that a motion lands and that none that counts is shorter in
+[`ParabolaLands`](../rattle/fast/proofs/ParabolaLands.antt), and for a group in [`ParabolaGroup`](../rattle/fast/proofs/ParabolaGroup.antt).
 
 **With a jerk limit** the search goes from opening to opening. Fix a joint, a time `T` and a direction. Among the motions of that time, take the one
 that gets furthest. Its way grows with the end speed, so only the fastest end that is allowed counts or, if the time does not reach that one, the
@@ -1170,27 +1169,15 @@ and bound each quotient and each rounding error with it.
 
 ### One joint by a formula, without a test of its own
 
-A test of an answer costs more than the answer. Three kinds of requests by position need none.
+A test of an answer costs more than the answer. From rest to rest with a jerk limit none is needed: the answer is in plain floats
+([`one.rt`](../rattle/fast/src/one.rt)). The words are those of chapter 3: a cube root or a square root, a quotient, and what is left of the way for the
+cruise. Every step adds terms of one sign or takes away less than it keeps, so the end is off by a few units of `2⁻⁵³` of the way, and the table allows a share
+of `2⁻⁴³`. Nothing jumps between two states at rest, and only motions to the very target count as shorter.
 
-- **From rest to rest,** in plain floats ([`one.rt`](../rattle/fast/src/one.rt), [`plain.rt`](../rattle/fast/src/plain.rt)). The words are those of
-  chapter 3: a cube root or a square root, a quotient, and what is left of the way for the cruise. Every step adds terms of one sign or takes away less
-  than it keeps, so the end is off by a few units of `2⁻⁵³` of the way. With a jerk limit the table allows a share of `2⁻⁴³`, and
-  without one 8 units, of which 1 to 2 are used. Nothing jumps between two states at rest, and only motions to the very target count as shorter.
-- **Without a jerk limit, far from the one ramp.** Pairs of floats give the speed `w` between the ramps, and each word is rounded once: the first
-  ramp, then the last one from the first, then the hold from both, and the duration as their sum. So no two roundings add up.
-- **Back to a target behind the start, at the same speed at both ends.** Until the time `T = 4v/a` of the turn, a motion of the time `s` ends at least
-  `s·v·(1 − s/T)` ahead, and the errors are some units of `2⁻⁵³` of `s·v`. So nothing shorter counts, however near the target is.
+**Proved** ([how](#from-rest-to-rest)).
 
-**When the second kind may be used.** Another motion may end beside the target, by `3m` in the speed and `12mT` in the place, in units of `2⁻⁵³` and with `m` the
-larger speed at the ends. That changes `w²` by at most `m(3m + 12aT)`, and so the time by twice that over `w·a`. If `w` is small, a hair at
-the end is worth a lot of time: a joint that overshoots its target a little turns there almost at rest. The time may be off by `2⁻³⁸` of it and `2⁻⁴⁰` s,
-which gives the condition `m(6m + 24aT + 3w) ≤ w(2¹⁵aT + 2¹³a)`. Where it fails, and next to the end of the one ramp, an answer is tested as before.
-So is one that reaches the speed limit and has a hold of 0: the rounding may have hidden that the target asks for a little less than that speed.
-
-**Proved** without a jerk limit, for all three: `right` in [`PlainRest.antt`](../rattle/fast/proofs/PlainRest.antt), and
-`plain-sure-returns-clause-good` in [`PlainSureRight.antt`](../rattle/fast/proofs/PlainSureRight.antt) from the time (`PlainSureTime.no_later`) and the end
-(`PlainSureLands.lands`). From rest to rest with a jerk limit it is proved too
-([how](#from-rest-to-rest)).
+**Without a jerk limit** an ordinary request of one joint is planned with one look and one test. After the one ramp only the direction of what is left of the way
+can be blocked, and by one stretch at most. So one time is left to try, and the test of the step before shows that nothing shorter counts.
 
 ### An error is a share of the motion
 
@@ -1201,6 +1188,9 @@ that moves the wrong way.
 
 So the bounds are shares of what the motion itself does. The errors are a share of the **pace**: the speeds at both ends, and every change of speed along the motion, added up without
 sign. The shorter motions that an answer is compared with are measured by speeds that are known before the motion: those at both ends, with what their accelerations can add.
+
+**Without a jerk limit** the bound is a share of the limit again, `2⁻⁴⁸·V·T`, because [one parabola](#next-to-a-tie-without-a-jerk-limit) then answers for all times at once. The
+program that stands still still meets such a contract, but only for a target that is no further away than that: 4 fm after a second at a limit of 1 m/s.
 
 ### Exactly the given duration
 

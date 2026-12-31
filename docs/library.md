@@ -477,8 +477,8 @@ for k in range(1, arm.cycles + 1):
     states = [joint.sample(t) for joint in arm]
 ```
 
-A joint without a jerk limit in a group may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is its greatest speed on the way and `T` the duration: the only
-short common time can lie between two binary64 numbers.
+A joint without a jerk limit may miss the position of its target by `2⁻⁴⁸·V·T`, where `V` is its speed limit and `T` the duration, and by a rounding of the two positions if it
+starts or ends in motion. That is 4 fm after a second at a limit of 1 m/s ([the table](../spec/motion.md#11-all-tolerances)).
 
 The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count
 decides when the motion is over, as in the loop above. `while k * cycle < duration` runs one cycle more for about half of all numbers.
