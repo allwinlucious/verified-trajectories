@@ -1739,8 +1739,10 @@ p0|` and `Δv = |vf − v0|`, exactly.
 - `k` is `2⁻⁴³·V`, the share of the speed limit that the end may miss in position control with a jerk limit.
 - `r` is the rounding of the positions there: `2⁻⁴⁹·(|p0| + |pf|)`, and 0 if the start and the target are at rest.
 - Where `v_max` or `a_max` is missing there is no `V` or `A`, and a bound with it says nothing: that of the row *next to its own size* is left. Only `k` has a number
-  in place of a missing `V`, which refuses no request: `10⁻⁶`, or at most a hair more than the greatest speed that a motion with the same speeds and accelerations at its ends can reach in 8 times the
-  duration. Example: from rest to rest over 1 m with 1 m/s² and 10 m/s³, 2.1 s, the end is off by at most 2.1 pm.
+  in place of a missing `V`, which refuses no request: `10⁻⁶`, or at most a hair more than the larger of two speeds. The one is the greatest that a motion with the same speeds and accelerations at its ends
+  can reach in 8 times the duration. The other, with a jerk limit, is 32 times `|v| + a²/(2J)`, with the larger speed and the larger acceleration of the two ends: next to a jump of the least time the short way takes
+  far less time than one that turns round, and with a number for the short way alone neither of them would count. Example: from rest to rest over 1 m with 1 m/s² and 10 m/s³, 2.1 s, the end is off by at most 2.1 pm. A motion that starts and ends at 1 m/s without
+  acceleration may miss that speed by 3.7 pm/s however short it is.
 - `s` is the largest speed of this motion where two of its phases meet and at the target; in velocity control the largest
   acceleration. For `first_time_at` and in a group it is the greatest speed of the motion, or
   by velocity the greatest acceleration.

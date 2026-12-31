@@ -727,8 +727,8 @@ def check(count, seed, program=None):
                 continue
             check_motion(rng, trajectory, given, tally)
             check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
-            wanted = trajectory.duration if given in (one.TURNS, one.ENDS) else None
-            require(trajectory.first_time_at(given[4], late) == wanted, "a fixed input next to a jump got the detour")
+            there = trajectory.first_time_at(given[4], late)
+            require(trajectory.duration - there < 1e-6 if given in (one.TURNS, one.ENDS) else there is None, "a fixed input next to a jump got the detour")
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"next to a jump: {type(error).__name__}: {error}: {given}")
     for given in UNPLANNED:

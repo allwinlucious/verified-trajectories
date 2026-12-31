@@ -691,7 +691,7 @@ JUMPS = (
 )
 
 
-# The direct motion turns back before its end, and the target is a little beyond its farthest point: only its end counts as there.
+# The direct motion turns back before its end, and the target is a little beyond its farthest point, by less than the end may miss.
 TURNS = ("position", -94042.911931114, -0.00012498323390618127, -0.02023111315498133, -94042.91191632465,
          0.0023731141074318316, 0.07735673695550029, 4632.756418910761, 0.11744608439042135, 1.0)
 # The direct motion ends at its farthest point, still moving toward the target, which is a little further: the same.
