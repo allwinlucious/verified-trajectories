@@ -70,7 +70,7 @@ Lean's hypotheses are in `Asks`, which says what the request `q` is: finite stat
 condition on its speed and acceleration. A start may be past its limits by up to `10⁻¹²` of them; then the limits that count are those that it
 just keeps.
 
-[rattle/fast/specs/Clause.antt:80-88](../rattle/fast/specs/Clause.antt#L80-L88)
+[rattle/fast/specs/Clause.antt:84-92](../rattle/fast/specs/Clause.antt#L84-L92)
 
 ```antt
 abbrev pub Asks : ℚ → one_check-State → one_check-State → one_check-Limits → Ask → Type 0
@@ -81,7 +81,7 @@ Asks d start target limits q =
     × (q.d ≡ d) × (q.u ≡ val start.v) × (q.b ≡ val start.a) × (q.w ≡ val target.v) × (q.f ≡ val target.a)
     × (q.j ≡ val limits.j_max) × Counts (size q.b) (val limits.a_max) q.a
     × ((c : ℚ) × Counts (size q.u) (val limits.v_max) c × Settles q.u q.b q.j (val limits.v_max) c q.v)
-    × (settled q.w (Q.neg q.f) q.j ≼ (2 // 1) ⊠ q.j ⊠ q.v) × (q.r ≡ rounding start target)
+    × (settled q.w (Q.neg q.f) q.j ≼ (2 // 1) ⊠ q.j ⊠ q.v) × (q.r ≡ missed start target limits) × (IsFinite limits.tolerance × (Q.𝟘 ≼ val limits.tolerance))
 ```
 
 The answer is a direction and five words, the row. Driven from the start, its phases keep the limits at every instant and end at the target
@@ -89,14 +89,14 @@ within the errors of the table (`Lands`). `NoLater` is the part of `IsLeast` tha
 that end within half of what an answer may miss (`Within`), those to the exact target among them. Between two states at rest it is said of
 these alone.
 
-[rattle/fast/specs/Clause.antt:192-193](../rattle/fast/specs/Clause.antt#L192-L193)
+[rattle/fast/specs/Clause.antt:196-197](../rattle/fast/specs/Clause.antt#L196-L197)
 
 ```antt
 abbrev pub later : ℝ → ℝ
 later s = s + real (part 38) * s + real (part 40)
 ```
 
-[rattle/fast/specs/Clause.antt:197-200](../rattle/fast/specs/Clause.antt#L197-L200)
+[rattle/fast/specs/Clause.antt:201-204](../rattle/fast/specs/Clause.antt#L201-L204)
 
 ```antt
 abbrev pub NoLater : Window → Ask → ℝ → Type 1
@@ -105,14 +105,14 @@ NoLater W q T =
     → Within q s x y → T ≤ later s
 ```
 
-[rattle/fast/specs/Clause.antt:203-204](../rattle/fast/specs/Clause.antt#L203-L204)
+[rattle/fast/specs/Clause.antt:207-208](../rattle/fast/specs/Clause.antt#L207-L208)
 
 ```antt
 abbrev pub Unbeaten : Window → Ask → Bool × Words → Type 1
 Unbeaten W q (t, row) = (T : ℝ) × (real q.j * T ≡ total t row (real q.b) (real q.f)) × (T ≤ longest) × NoLater W q T
 ```
 
-[rattle/fast/specs/Clause.antt:224-226](../rattle/fast/specs/Clause.antt#L224-L226)
+[rattle/fast/specs/Clause.antt:228-230](../rattle/fast/specs/Clause.antt#L228-L230)
 
 ```antt
 abbrev pub Answers : Window → one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
@@ -124,7 +124,7 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:232-235](../rattle/fast/src/one.rt#L232-L235)
+[rattle/fast/src/one.rt:242-245](../rattle/fast/src/one.rt#L242-L245)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
