@@ -10,10 +10,11 @@ from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, 𝟘 as Q0, ◌≤◌ as
 from std.Logic use inl, inr
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, sample-Trajectory
 from Rattle.motion.specs use
-    Accelerates, Speeds, Jerks, Moved-on, At-place, a-limit, v-limit, j-limit, a-target, v-target, p-target, exact, infinity, over, sign-bit, six-jj, value, zero?
+    Accelerates, Speeds, Jerks, Moved-on, At-place, settles, settles-as, a-limit, v-limit, j-limit, a-target, v-target, p-target, exact, infinity, over, sign-bit, six-jj, value, zero?
 from Rattle.motion.specs.Sides use
     Directed, Positive, Rates-in, Speeds-in, a-low, a-room, a-sides, v-sides, larger, low, matches, more, sided, sided-at, v-low, v-room
 from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Finish use settled
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from Rattle.motion.specs.Answer use Always, Jerk-on
@@ -169,7 +170,7 @@ abbrev pub FitAsk : input-Input → Type 0
 FitAsk i =
     T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
     × T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.a_max) × T (fits binary64 i.limits.j_max)
-    × T (fits binary64 i.limits.v_min) × T (fits binary64 i.limits.a_min)
+    × T (fits binary64 i.limits.v_min) × T (fits binary64 i.limits.a_min) × T (fits binary64 i.tolerance)
 
 -- What two inputs that ask for the same agree on.
 abbrev pub Agree : input-Input → input-Input → Type 0
@@ -181,10 +182,12 @@ Agree x y =
     × (eqb (to_bits x.limits.j_max) infinity ≡ eqb (to_bits y.limits.j_max) infinity)
     × (eqb (to_bits x.limits.a_max) infinity ≡ eqb (to_bits y.limits.a_max) infinity)
     × (x.control ≡ Position → eqb (to_bits x.limits.v_max) infinity ≡ eqb (to_bits y.limits.v_max) infinity)
+    × (settles x ≡ settles y)
 
 pub agree : (x y : input-Input) → FitAsk x → FitAsk y → same x y ≡ true → Agree x y
 agree x y fx fy h =
-    let h8 = both _ _ h in
+    let h9 = both _ _ h in
+    let h8 = both _ _ h9.0 in
     let h7 = both _ _ h8.0 in
     let h6 = both _ _ h7.0 in
     let h5 = both _ _ h6.0 in
@@ -210,8 +213,18 @@ agree x y fx fy h =
             (equal-value x.limits.v_min y.limits.v_min fx.6 fy.6 (unless x.control _ h7.1 is)) in
     (control, v, a, p, am, as'.1, jm, (λ is. (vm is, (vs is).1)), one-side x y control as'.0 (λ is. (vs is).0),
      limited x.limits.j_max y.limits.j_max fx.5 fy.5 h6.1, limited x.limits.a_max y.limits.a_max fx.4 fy.4 h5.1,
-     λ is. limited x.limits.v_max y.limits.v_max fx.3 fy.3 (unless x.control _ h4.1 is))
+     λ is. limited x.limits.v_max y.limits.v_max fx.3 fy.3 (unless x.control _ h4.1 is),
+     one-end x y control (λ is. elim (word-same _ _ (bit _ fx.8) (bit _ fy.8) (equal-value x.tolerance y.tolerance fx.8 fy.8 (unless x.control _ h9.1 is))) [
+       | inl is ↦ ap zero? is
+       | inr none ↦ none.0 ∙ sym none.1
+     ]))
   where
+    one-end : (x y : input-Input) → x.control ≡ y.control → (x.control ≡ Position → zero? (to_bits x.tolerance) ≡ zero? (to_bits y.tolerance)) → settles x ≡ settles y
+    one-end x y is none = (λ n. settles-as (is n) (to_bits x.tolerance)) ∙ go y.control refl
+      where
+        go : (c : input-Control) → y.control ≡ c → settles-as y.control (to_bits x.tolerance) ≡ settles y
+        go Position e = subst (λ c. settles-as c (to_bits x.tolerance) ≡ settles-as c (to_bits y.tolerance)) (sym e) (λ n. cond (none (is ∙ e) n) Position Velocity)
+        go Velocity e = subst (λ c. settles-as c (to_bits x.tolerance) ≡ settles-as c (to_bits y.tolerance)) (sym e) refl
     one-side : (x y : input-Input) → x.control ≡ y.control
         → matches (to_bits x.limits.a_max) (to_bits x.limits.a_min) ≡ matches (to_bits y.limits.a_max) (to_bits y.limits.a_min)
         → (x.control ≡ Position → matches (to_bits x.limits.v_max) (to_bits x.limits.v_min) ≡ matches (to_bits y.limits.v_max) (to_bits y.limits.v_min))
@@ -245,12 +258,12 @@ still-always x y tr fx fy h always =
         let e = always.4 t τ start done at in
         (e.0 ∙ a,
          e.1 ∙ ap (λ v'. value tr.j ⊠ (v' ⊞ a-target x ⊠ τ)) v ∙ ap (λ a'. value tr.j ⊠ (v-target y ⊞ a' ⊠ τ)) a,
-         moved x.control y.control control p v a τ (exact tr t).2 e.2)),
+         moved (settles x) (settles y) all.12 (λ is. p (settled x is)) v a τ (exact tr t).2 e.2)),
      (λ t out at start done.
         let e = always.5 t out at start done in
         (e.0 ∙ a, λ none.
             let f = e.1 (a ∙ none) in
-            (f.0 ∙ v, λ rest. placed x.control y.control control p (value (to_bits out.p)) (f.1 (v ∙ rest))))),
+            (f.0 ∙ v, λ rest. placed (settles x) (settles y) all.12 (λ is. p (settled x is)) (value (to_bits out.p)) (f.1 (v ∙ rest))))),
      always.6, always.7)
   where
     moved : (c d : input-Control) → c ≡ d → (c ≡ Position → p-target x ≡ p-target y)
