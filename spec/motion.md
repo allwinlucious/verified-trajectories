@@ -540,8 +540,9 @@ The exception is the speed with a speed limit alone (chapter 2).
 
 A joint whose target is in motion goes on, and with `af ≠ 0` sooner or later passes its speed limit. Give it a new target in time.
 
-- **Contract:** `motion plan: safe` (`Holds-exact`, `Holds-target`). That nothing jumps before the end follows from what a phase
-  is; it has no clause of its own.
+- **Contract:** For one joint, `motion plan: planned` implies `Continues` by `plan-continues`. With a positive tolerance
+  this selects the reached position in `Moved-on`, the position equation of `motion plan: safe` (`Holds-exact`).
+  `Holds-target` gives the sampled target components. Continuity within the motion follows from the phases.
 
 ### Jumps of the least time
 

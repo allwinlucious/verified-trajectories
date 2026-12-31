@@ -25,7 +25,7 @@ from Rattle.motion.specs.Lemmas.Raised use relaxed-bound, relaxed-nonneg
 from Rattle.motion.specs.Lemmas.Words use cleared, mag-low, mag-neg, mag-pos, mono, negated, nonneg, value-one, zero-of, zero-word
 from Rattle.motion.specs.Rules use HoldsFor, Jumping, Placed, unlimited
 from Rattle.motion.specs.Sides use a-room, sided, v-room, Within-sides
-from Rattle.motion.specs.Special use final-place, ends-at, resting-place, bent, carried, Going, Held, Keeps-rules, leaping, Leapt, Opened, Passing, Ramped, ramped, signed-limit, steady-on
+from Rattle.motion.specs.Special use coast-control, final-place, ends-at, resting-place, bent, carried, Going, Held, Keeps-rules, leaping, Leapt, Opened, Passing, Ramped, ramped, signed-limit, steady-on
 from Rattle.motion.types use
     AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, input-Control, input-Error, input-Input, JerkLimit, Position, reason-Rule, sample-Trajectory, SpeedLimit, TargetAcceleration, TargetNotHeld,
     TargetPastSpeed, TargetPosition, TargetVelocity, Velocity
@@ -191,7 +191,7 @@ calm : (i : input-Input) (v t : ℕ) → sided i ≡ false → Fit i → Keeps-r
     → Safe i (Ok (steady-on i v t))
 calm i v t even fit all fv t0 short same small speeds =
     let tr = steady-on i v t in
-    let (flat, long) = flat-words i.control (unlimited i) (to_bits i.current.p) v (to_bits i.current.a) (final-place i i.control) (to_bits i.target.v) (to_bits i.target.a) (ends-at i i.control) t t0 in
+    let (flat, long) = flat-words (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (to_bits i.current.p) v (to_bits i.current.a) (final-place i i.control) (to_bits i.target.v) (to_bits i.target.a) (ends-at i i.control) t t0 in
     let A = over 1 (10 ^ 12) (a-limit i) in
     let V = over 1 (10 ^ 12) (v-limit i) in
     let A0 : Q0 ≼ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
@@ -200,7 +200,7 @@ calm i v t even fit all fv t0 short same small speeds =
           (λ is. let s = speeds is in (s.0, s.1, s.2)) in
     let (scale, acc, speed, jerk, held, there, timely, _, _) = kept in
     let fine = finite-target i all in
-    let formed : Wellformed tr = (row i.control (unlimited i), omega, fine.1, fv, finite-bent i all, final i.control refl, fine.0, finite-acceleration i all, one-finite, stored (unlimited i), zero-finite,
+    let formed : Wellformed tr = (row (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i), omega, fine.1, fv, finite-bent i all, final i.control refl, fine.0, finite-acceleration i all, one-finite, stored (unlimited i), zero-finite,
           finite-time t _ t0 short (lin tt (reify atom) unfold follows in tt), zero-finite, zero-finite, zero-finite) in
     let whole : Within-all i tr A V (j-limit i) = (scale, acc, speed, (λ _. jerk _ J0), held, there, formed, timely) in
     even-safe i tr even
@@ -230,18 +230,18 @@ calm i v t even fit all fv t0 short same small speeds =
         pick : (u : Bool) → Finite (cond u (to_bits i.target.p) (resting-place i))
         pick true = goal
         pick false = rest _
-    placed : (c : input-Control) → i.control ≡ c → Rattle.motion.specs.settles i ≡ Position → (velocity_row (Rattle.motion.specs.Special.rows i.control (unlimited i)) ≡ false) × (value (final-place i i.control) ≡ p-target i)
+    placed : (c : input-Control) → i.control ≡ c → Rattle.motion.specs.settles i ≡ Position → (velocity_row (Rattle.motion.specs.Special.rows (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i)) ≡ false) × (value (final-place i i.control) ≡ p-target i)
     placed c _ held =
         let is = settled i held in
-        (ap (λ c. velocity_row (Rattle.motion.specs.Special.rows c (unlimited i))) is ∙ of (unlimited i),
+        (ap (λ c. velocity_row (Rattle.motion.specs.Special.rows (coast-control c (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i))) is ∙ of (unlimited i) (sym (ap (λ c. Rattle.motion.specs.settles-as c (to_bits i.tolerance)) is) ∙ held),
          ap (λ c. value (final-place i c)) is ∙ ap value (exactly (zero? (to_bits i.tolerance)) refl (sym (ap (λ c. Rattle.motion.specs.settles-as c (to_bits i.tolerance)) is) ∙ held)))
       where
         exactly : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → cond b Position Velocity ≡ Position → final-place i Position ≡ to_bits i.target.p
         exactly false _ e = absurd (false≢true (ap (λ c. elim c [ Position ↦ true | Velocity ↦ false ]) e))
         exactly true z _ = rw z grind_qf
-        of : (u : Bool) → velocity_row (Rattle.motion.specs.Special.rows Position u) ≡ false
-        of true = refl
-        of false = refl
+        of : (u : Bool) → cond (zero? (to_bits i.tolerance)) Position Velocity ≡ Position → velocity_row (Rattle.motion.specs.Special.rows (coast-control Position u (zero? (to_bits i.tolerance))) u) ≡ false
+        of true _ = refl
+        of false h = ap (λ c. velocity_row (Rattle.motion.specs.Special.rows c false)) h
 
 -- ---- The answers of `opened`
 

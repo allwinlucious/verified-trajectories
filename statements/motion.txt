@@ -2795,6 +2795,10 @@ settles-as Velocity w =
 abbrev pub settles : input-Input → input-Control
 settles i =
   settles-as i.control (to_bits i.tolerance)
+abbrev pub Continues : input-Input → sample-Trajectory → Type 0
+Continues i tr =
+  i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ false → zero? (to_bits i.tolerance) ≡ false →
+  velocity_row tr.row ≡ true
 abbrev pub At-place : input-Control → ℚ → ℚ → Type 0
 At-place Position p pf =
   p ≡ pf
@@ -2804,7 +2808,8 @@ abbrev pub Moved-on : input-Control → input-Input → sample-Trajectory → �
 Moved-on Position i tr τ q =
   q ≡ six-jj tr ⊠ (p-target i ⊞ v-target i ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (a-target i ⊠ (τ ⊠ τ)))
 Moved-on Velocity i tr τ q =
-  ⊤
+  velocity_row tr.row ≡ true → q ≡ (reached tr) .2 ⊞ six-jj tr ⊠ (v-target i ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (a-target i
+  ⊠ (τ ⊠ τ)))
 abbrev pub Holds-exact : input-Input → sample-Trajectory → Type 0
 Holds-exact i tr =
   (t τ : ℚ) → Q0 ≺ value tr.j ⊠ t → length-of tr ≼ value tr.j ⊠ t → value tr.j ⊠ τ ≡ value tr.j ⊠ t ⊟ length-of
@@ -3447,8 +3452,10 @@ abbrev pub aims-at : input-Control → input-Input → sample-Trajectory → Boo
 aims-at c i held =
   let position =
   is-position c in
-  std.Bool.beq position (not (turns held.row)) && (not position || eqb (cond (eqb held.row 4) held.lim held.pf
-  ) (to_bits i.target.p)) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)
+  cond (position && eqb held.row 1) (not (Rattle.motion.specs.zero? (to_bits i.tolerance)) && eqb held.lim (
+  to_bits i.target.p) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)) (std.Bool.beq
+  position (not (turns held.row)) && (not position || eqb (cond (eqb held.row 4) held.lim held.pf) (to_bits
+  i.target.p)) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a))
 abbrev pub aims : input-Input → sample-Trajectory → Bool
 aims i held =
   aims-at i.control i held
@@ -4866,10 +4873,15 @@ final-place i Position =
   cond (unlimited i) (to_bits i.target.p) (resting-place i)
 final-place i Velocity =
   0
+abbrev pub coast-control : input-Control → Bool → Bool → input-Control
+coast-control Position free zero =
+  cond free Position (cond zero Position Velocity)
+coast-control Velocity _ _ =
+  Velocity
 abbrev pub steady-on : input-Input → ℕ → ℕ → sample-Trajectory
 steady-on i v t =
   record { row =
-  rows i.control (unlimited i); flip =
+  rows (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i); flip =
   0; p0 =
   to_bits i.current.p; v0 =
   v; a0 =

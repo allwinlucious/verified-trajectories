@@ -422,6 +422,15 @@ class CInterface(unittest.TestCase):
                 self.assertEqual(motion.plan_joints([joint])[0].duration, 0.)
                 self.assertTrue(motion.Controller(.001).update(*args, tolerance=w).finished)
 
+    def test_zero_limit_continues_from_the_last_phase(self):
+        args = (0., 3., 0.), (10., 3., 0.), 10., 0., 10.
+        move = motion.plan(*args, tolerance=1.)
+        self.assertEqual(move.sample(move.duration).p, 3. * move.duration)
+        self.assertLess(move.sample(move.duration).p, 10.)
+        joint = motion.Joint((0., 0., 1.), (.5, 1., 1.), 10., 10., 0., tolerance=1.)
+        for m in motion.plan_joints([joint, joint]):
+            self.assertEqual(m.sample(2.), (2., 2., 1.))
+
     def test_tiny_way_outside_the_tolerance(self):
         args = (0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.
         for low in (None, -.5):
