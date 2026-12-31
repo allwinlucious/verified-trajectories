@@ -50,7 +50,6 @@ typedef struct {
     motion_joint joint;
     motion_move motion;
     uint64_t count, passed_low, passed_high;
-    double tolerance; /* 0 */
 } motion_joint_held;
 
 /* Only the functions below should write to a head and to places. The last commanded state of joint i is
@@ -91,7 +90,7 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
 /* motion_controller_update with a timing: the motion is the fastest one that ends when the timing allows. The timing is part of
  * the request: it counts from the cycle in which the request is new, and while the request stays the same the motion is kept.
  * Another timing plans again from the current state, and min_duration then counts from there, as it does for a new target and
- * after a release. The way back of a joint that starts outside its limits is part of the motion: min_duration and the whole cycles count it. With whole_cycles the state of the first cycle that reports `finished` is the target itself (in velocity
+ * after a release. The way back of a joint that starts outside its limits is part of the motion: min_duration and the whole cycles count it. With whole_cycles the first cycle that reports `finished` commands the target within the requested tolerance (in velocity
  * control its velocity and acceleration: target.p is not read there), unless the cycle time is changed on the way.
  *
  * A joint that is at rest at its target already has arrived: it reports `finished` in the first cycle, whatever the timing, also with a

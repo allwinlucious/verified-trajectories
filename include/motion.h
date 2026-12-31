@@ -110,7 +110,9 @@ typedef struct motion_limits {
 } motion_limits;
 
 /* Every value that is read must be finite, except the limits, which may be INFINITY as motion_limits says.
- * MOTION_VELOCITY does not read target.p.
+ * In position control tolerance is an extra distance allowed at the end of each move, in the unit of p.
+ * It must be finite and at least 0, and 0 without a jerk limit. Initialize the whole request to get 0 by default.
+ * MOTION_VELOCITY does not read target.p or tolerance.
  * |target.a| must be at most a_max and, in position control, |target.v| at most v_max; with v_min and a_min, target.a and target.v must be between
  * the two limits, and so must each speed below. In position control
  * with a jerk limit, the speed at which the acceleration could be 0 before the target must be within v_max too:
@@ -135,6 +137,11 @@ typedef struct {
     uint32_t control;
     motion_state current, target;
     motion_limits limits;
+#if defined(__cplusplus) && __cplusplus >= 201402L
+    double tolerance = (0);
+#else
+    double tolerance;
+#endif
 } motion_input;
 
 /* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes
@@ -196,8 +203,8 @@ typedef struct {
  * every call then plans afresh, and one joint can be sent the state of another.
  *
  * It keeps the rest of the motion held only when all of this holds:
- *   *input has the control, target and limits that the motion was planned for, as numbers and in every
- *     field that is read. So a changed target or limit always gives a new motion, or an error;
+ *   *input has the control, target, tolerance and limits that the motion was planned for, as numbers and in every
+ *     field that is read. So a changed target, tolerance or limit always gives a new motion, or an error;
  *   the current state is what motion_sample gives for the motion held at (double)count * cycle, the
  *     product rounded to nearest, and count is at most 2^53. A state that differs at all from the
  *     commanded one, such as a measured one, is a new state;
@@ -218,8 +225,8 @@ typedef struct {
  * motion_replan wrote *held (MOTION_VELOCITY does not read v_max). It is also proved that a loop which passes the
  * commanded state back and changes nothing else, and in which motion_sample answers in every cycle, has less time
  * left after every cycle, by at least `cycle`, and so its motion ends. motion_sample gives no state if one is too
- * large for a double. From the end on the motion is the target: at rest it stands there, and a target in motion
- * goes on, so a sample after the end can be past target.p. The theorem is `arrives`: in
+ * large for a double. With positive tolerance the joint continues from the position reached.
+ * A sample after the end can be past target.p. The theorem is `arrives`: in
  * rattle/motion/proofs/Arrives.antt for motions without a way back into the limits, and in
  * rattle/outside/proofs/Arrives.antt for all, the way back counted in the time left. The end is met by
  * count * cycle, exactly. Where the rounded product is less, the state commanded there can still be a rounding
@@ -370,6 +377,11 @@ typedef struct {
     uint32_t mode, control;
     motion_state current, target;
     motion_limits limits;
+#if defined(__cplusplus) && __cplusplus >= 201402L
+    double tolerance = (0);
+#else
+    double tolerance;
+#endif
 } motion_joint;
 
 /* The two settings are about the group, and are not read if there is none. 0 is no setting. With one, the group arrives at

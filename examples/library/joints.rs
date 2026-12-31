@@ -4,11 +4,11 @@
 #[repr(C)] #[derive(Clone, Copy, Default)] struct State { p: f64, v: f64, a: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Limits { v_max: f64, a_max: f64, j_max: f64, v_min: f64, a_min: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default)]
-struct Joint { mode: u32, control: u32, current: State, target: State, limits: Limits }
+struct Joint { mode: u32, control: u32, current: State, target: State, limits: Limits, tolerance: f64 }
 #[repr(C)] struct JointsSettings { min_duration: f64, cycle: f64 }
 #[repr(C)] #[derive(Clone, Copy)] struct Move { shared: u32, spare: u32, words: [u64; 41], lead: u32, down: u32, way: [u64; 6] }
 impl Default for Move { fn default() -> Self { Move { shared: 0, spare: 0, words: [0; 41], lead: 0, down: 0, way: [0; 6] } } }
-#[repr(C)] #[derive(Clone, Copy, Default)] struct JointHeld { joint: Joint, motion: Move, count: u64, passed_low: u64, passed_high: u64, tolerance: f64 }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct JointHeld { joint: Joint, motion: Move, count: u64, passed_low: u64, passed_high: u64 }
 #[repr(C)] #[derive(Default)] struct JointsHead { cycle: f64, mode: u64, size: u64, least: f64, whole: u64 }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Output { state: State, time: f64, finished: u32, new_calculation: u32, jerk: f64 }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct JointPlace { now: JointHeld, next: JointHeld, answer: Output }
@@ -32,7 +32,7 @@ fn main() {
     let (mut joints, mut stop) = (Vec::new(), Vec::new());
     for (i, target) in [0.8, -0.3, 0.0].into_iter().enumerate() {
         let mode = if i < 2 { 0 } else { 3 }; // together, and independent
-        joints.push(Joint { mode, control: 0, current: rest(0.0), target: rest(target), limits });
+        joints.push(Joint { mode, control: 0, current: rest(0.0), target: rest(target), limits, tolerance: 0.0 });
         stop.push(Limits { v_max: 1.0, a_max: 8.0, j_max: 100.0, v_min: 0.0, a_min: 0.0 });
     }
     let (mut head, mut places) = (JointsHead::default(), vec![JointPlace::default(); joints.len()]);

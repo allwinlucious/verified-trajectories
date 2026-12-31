@@ -296,7 +296,7 @@ class CInterface(unittest.TestCase):
                                     motion._Limits(v, a, j))
             for at in range(0, 168, 8):
                 memory = (ctypes.c_double * 48)()
-                ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), 80)
+                ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), ctypes.sizeof(request))
                 out = motion._Trajectory.from_buffer(memory, at)
                 self.assertEqual(lib.motion_plan(motion._Input.from_buffer(memory, 48), out), 0)
                 self.assertEqual(bytes(out), bytes(raw))
@@ -397,6 +397,50 @@ class CInterface(unittest.TestCase):
         calls(50000)
         threads(500)
         self.assertLess(resident() - before, 2**20)
+
+    def test_distance_in_position_units(self):
+        rest = (0., 0., 0.)
+        for p, speed, low, w in ((8e-9, 1e-4, None, 1.), (1e-20, 1., -2., 1.), (2.**191, 1., None, 2.**192),
+                                 (.5, 0., None, 1.), (.5, 1., None, 1.)):
+            with self.subTest(p=p, speed=speed):
+                args = rest, (p, 0., 0.), speed, 1., 1.
+                move = motion.plan(*args, v_min=low, tolerance=w)
+                self.assertEqual(move.duration, 0.)
+                self.assertEqual(move.sample(1.), rest)
+                joint = motion.Joint(*args, v_min=low, tolerance=w)
+                group = motion.plan_joints([joint, joint], cycle=1.)
+                self.assertEqual(group.cycles, 0)
+                for other in group:
+                    self.assertEqual(other.sample(1.), rest)
+
+    def test_position_tolerance_errors(self):
+        rest = (0., 0., 0.)
+        for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (1., INF, 22)):
+            with self.subTest(w=w):
+                args = (0., 1e10, 0.), rest, 1., 1., jerk
+                self.assertEqual(motion.check(*args, tolerance=w).rule, rule)
+                with self.assertRaisesRegex(motion.InvalidInput, "tolerance") as problem:
+                    motion.plan(*args, tolerance=w)
+                self.assertEqual(problem.exception.reason.rule, rule)
+                held = motion.Joint(rest, rest, 0., 1., jerk, tolerance=w)
+                with self.assertRaisesRegex(motion.InvalidInput, "tolerance") as problem:
+                    motion.plan_joints([held, held])
+                self.assertEqual(problem.exception.reason.rule, rule)
+
+    def test_sample_and_change_tolerance(self):
+        args = (0., 0., 0.), (1., 0., 0.), 1., 1., 1.
+        exact = motion.plan(*args)
+        move = motion.plan(*args, tolerance=.1)
+        self.assertLess(move.duration, exact.duration)
+        end = move.sample(move.duration)
+        self.assertGreaterEqual(end.p, .9)
+        self.assertLessEqual(end.p, .95)
+        self.assertEqual(move.sample(move.duration + 1), end)
+        self.assertIsNone(move.first_time_at(1.))
+        self.assertEqual(motion.replan(move, 0, .001, *args).duration, exact.duration)
+        loop = motion.Controller(.001)
+        self.assertTrue(loop.update(*args, tolerance=1.).finished)
+        self.assertTrue(loop.update(*args).new_calculation)
 
     def test_the_least_time_jumps(self):
         """A little less to go, and the fastest motion turns back first: 6 s, not 2 s. Within the end tolerance of the

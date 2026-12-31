@@ -44,7 +44,7 @@ class _Output(ctypes.Structure):
 
 class _Held(ctypes.Structure):
     _fields_ = [("joint", _Joint), ("motion", _Move), ("count", ctypes.c_uint64),
-                ("passed_low", ctypes.c_uint64), ("passed_high", ctypes.c_uint64), ("tolerance", ctypes.c_double)]
+                ("passed_low", ctypes.c_uint64), ("passed_high", ctypes.c_uint64)]
 
 
 class _Head(ctypes.Structure):
@@ -98,7 +98,7 @@ class Controller(_Locked):
         _call("motion_controller_init", ctypes.byref(self._raw), _number("cycle", cycle))
 
     def update(self, current, target, v_max, a_max, j_max=math.inf, control="position", min_duration=None,
-               whole_cycles=False, v_min=None, a_min=None):
+               whole_cycles=False, v_min=None, a_min=None, tolerance=0.0):
         """The state to command now. On an error the controller is left as it was.
 
         The motion lasts at least `min_duration` seconds, and with `whole_cycles` a whole number of control cycles. Both are part of
@@ -106,7 +106,7 @@ class Controller(_Locked):
         `min_duration` counts from there again. A joint at rest at its target has arrived in the first cycle, whatever the two are. Any other
         joint has the limits of a group of one in `plan_joints`: a limit of 0 can leave one duration only, and if the two do not allow that
         one, the error is TrajectoryDuration. A joint that starts outside its limits, unless one that is read differs by direction, gets back within them first, and that way counts too. With
-        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.) `v_min` and `a_min` are those of `motion.plan`.
+        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.) `tolerance`, `v_min` and `a_min` are those of `motion.plan`.
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
@@ -115,7 +115,7 @@ class Controller(_Locked):
             request = timing = None  # a null pointer, with which only a stop goes on
             if self._raw.head.mode != _STOPPING:
                 try:
-                    request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min)
+                    request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min, tolerance)
                     timing = _timing(min_duration, whole_cycles)
                 except Exception:
                     if self._raw.head.mode != _STOPPING:

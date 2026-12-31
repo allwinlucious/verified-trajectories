@@ -37,8 +37,8 @@ typedef struct {
 
 /* The first time from `after` on at which the motion is at `position`, rounded down: at that time the motion may not be there
  * yet, but it is before the next double. That there is no such time is an answer, not an error: MOTION_OK with
- * found = 0. If `position` is the target of position control and the motion ends as near to it as spec/motion.md promises,
- * the end counts as being there. That is proved for the motions that take time: for every one of motion_plan_axes, for every one with a jerk
+ * found = 0. With tolerance 0, if `position` is the target of position control and the motion ends within rounding,
+ * the end counts as being there. With a positive tolerance that position may never be reached. The rule for 0 is proved for the motions that take time: for every one of motion_plan_axes, for every one with a jerk
  * limit where neither that nor the acceleration limit is 0, and for every one without a jerk limit. For the
  * other planned motions it is tested only. MOTION_INVALID_INPUT is for words that are not a motion, a position that is not finite, a time `after` that is negative or not finite, and a first time too large for a double. */
 uint32_t motion_first_time_at(const motion_trajectory *MOTION_RESTRICT trajectory, double position, double after,
