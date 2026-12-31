@@ -13,9 +13,9 @@ use joint_modes::clock::Clock;
 use joint_modes::joints::{Fault, Joint, Mode as Kind};
 use joint_modes::settle::{arrives_moving, choice};
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::input::{Control, Input, Limits, State};
+use motion::input::{Control, Limits, State};
 
-use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, joint_of, motion_of, none, packed, place_of};
+use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, joint_of, joint_with, motion_of, none, packed, place_of};
 use crate::online::{Cycle, answer_of, high, low, passed_of, whole_of};
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK};
@@ -26,7 +26,7 @@ ghost { from Rattle.joint_modes.specs.Settle use arriving };
 ghost { from Rattle.joint_loop.specs.Places use mapped, nows, replies };
 ghost {
     from Rattle.motion_ffi.specs.JointsOnline use
-        CycleCall, Halts, InitCall, ReleaseCall, Serves, StopCall, UpdateCall, allowing as allowing_as, cell, decoded, entry, fresh-place as fresh_place, last-state as last_state, picked, stored, timed
+        CycleCall, Halts, InitCall, ReleaseCall, Serves, StopCall, UpdateCall, cell, decoded, entry, fresh-place as fresh_place, last-state as last_state, picked, stored, timed
 };
 
 /// `motion_joint_held`: a `Held` with the numbers of a `motion_joint`.
@@ -78,15 +78,6 @@ fn entry_of(joint: &Joint) -> Entry
     Entry { mode, control, current: joint.input.current, target: joint.input.target, limits: joint.input.limits }
 }
 
-// The joint with another tolerance.
-#[total]
-fn allowing(joint: &Joint, tolerance: f64) -> Joint
-    ensures { result ≡ allowing_as tolerance joint.now }
-{
-    let i = &joint.input;
-    Joint { mode: joint.mode, input: Input { control: i.control, current: i.current, target: i.target, limits: i.limits, tolerance } }
-}
-
 #[total]
 pub(crate) fn cell_of(held: &Held) -> Cell
     ensures { result ≡ cell held.now }
@@ -103,8 +94,8 @@ pub(crate) fn held_of(it: &Cell) -> Option<Held>
     if it.joint.mode == ALL_IF_MOVING {
         return None;
     }
-    match (joint_of(&it.joint), motion_of(&it.motion)) {
-        (Some(joint), Some(motion)) => Some(Held { joint: allowing(&joint, it.tolerance), motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } }),
+    match (joint_with(&it.joint, it.tolerance), motion_of(&it.motion)) {
+        (Some(joint), Some(motion)) => Some(Held { joint, motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } }),
         _ => None,
     }
 }
@@ -123,10 +114,7 @@ impl Keep for Cell {
         if self.joint.mode == ALL_IF_MOVING {
             return None;
         }
-        match joint_of(&self.joint) {
-            Some(joint) => Some(allowing(&joint, self.tolerance)),
-            None => None,
-        }
+        joint_with(&self.joint, self.tolerance)
     }
 
     #[total]

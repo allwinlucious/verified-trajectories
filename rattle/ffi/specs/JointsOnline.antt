@@ -11,7 +11,7 @@ from Rattle.joint_loop.specs.Places use Broken, Left, Starts, mapped, no-answer,
 from Rattle.joint_modes.specs.Settle use chosen
 from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off
 from Rattle.motion.types use input-Limits, input-State
-from Rattle.motion_ffi.specs.Joints use Asked-for, Places, Unasked, asked-joint, joint-code, motion-in, none, pack, place, settings-meant
+from Rattle.motion_ffi.specs.Joints use Asked-for, Places, Unasked, asked-as, asked-joint, joint-code, motion-in, none, pack, place, settings-meant
 from Rattle.motion_ffi.specs.Online use Read, Same, high-word, low-word, control-code, flag-code, given, mode-code
 from Rattle.motion_ffi.types use joints-Entry, joints-Settings, joints_online-Cell, joints_online-Flags, joints_online-Head, online-Cycle
 from Rattle.outside_joints.types use motion-Motion
@@ -35,23 +35,16 @@ abbrev pub cell : several-Held → joints_online-Cell
 cell h = record { joint = entry h.joint; motion = pack h.motion; count = h.clock.count;
     passed_low = low-word h.clock.passed; passed_high = high-word h.clock.passed; tolerance = h.joint.input.tolerance; }
 
--- The joint with another tolerance.
-abbrev pub allowing : Float → joints-Joint → joints-Joint
-allowing w j = record {
-    mode = j.mode;
-    input = record { control = j.input.control; current = j.input.current; target = j.input.target; limits = j.input.limits; tolerance = w; };
-  }
-
 -- The motion that a cell holds, and none for words that no call writes: `cell` is the way back, see `held_of` in src/joints_online.rt.
-abbrev pub decoded-as : Float → Option joints-Joint → Option motion-Motion → ℕ → ℕ → Option several-Held
-decoded-as w (Some j) (Some m) count passed = Some (record { joint = allowing w j; motion = m; clock = record { count = count; passed = passed; }; })
-decoded-as w (Some j) None count passed = None
-decoded-as w None m count passed = None
+abbrev pub decoded-as : Option joints-Joint → Option motion-Motion → ℕ → ℕ → Option several-Held
+decoded-as (Some j) (Some m) count passed = Some (record { joint = j; motion = m; clock = record { count = count; passed = passed; }; })
+decoded-as (Some j) None count passed = None
+decoded-as None m count passed = None
 
 abbrev pub decoded : joints_online-Cell → Option several-Held
 decoded x =
     cond (eqb x.joint.mode 5) None
-        (decoded-as x.tolerance (asked-joint x.joint) (motion-in x.motion) x.count (x.passed_high * 18446744073709551616 + x.passed_low))
+        (decoded-as (asked-as x.tolerance x.joint) (motion-in x.motion) x.count (x.passed_high * 18446744073709551616 + x.passed_low))
 
 -- The state commanded last and the clock in a cell, also in one that holds no motion.
 abbrev pub last-state : joints_online-Cell → input-State × clock-Clock
