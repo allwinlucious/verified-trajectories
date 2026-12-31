@@ -74,7 +74,7 @@ def judged(planner, joints, tolerances, time, sides=None):
     if len(joints) == 1:
         (x,), ((up, rise, down, fall),) = joints, sides
         limits = fast.one.Limits(up, rise, x[8], down, fall, tolerances[0])
-        q, r = fast.one.Request(0, fast.one.State(*x[:3]), fast.one.State(*x[3:6]), limits), fast.Motion()
+        q, r = fast.Request(0, fast.one.State(*x[:3]), fast.one.State(*x[3:6]), limits), fast.Motion()
         plan = planner.library.fast_sided if differ else planner.library.fast_plan
         code, answers = plan(ctypes.byref(q), ctypes.byref(r)), [(q, r)]
     else:

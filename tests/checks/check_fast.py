@@ -24,7 +24,7 @@ from decimal import Decimal, localcontext
 from fractions import Fraction as F
 
 import check_fast_plain as one
-from check_fast_group import INF, KINDS as ORDINARY, RESCUED, Joint, Move, Planner, Ramps, fresh, joint, lifted, most_refused, phases_of, ride
+from check_fast_group import INF, KINDS as ORDINARY, RESCUED, Joint, Move, Planner, Ramps, Request, fresh, joint, lifted, most_refused, phases_of, ride
 from common import MISSED
 from parallel import each
 
