@@ -1530,8 +1530,8 @@ of a group holds, with these differences:
   runs the other way, so its limit downwards is one for the reference upwards. If the limit downwards is left with 0, by
   rounding, the one upwards is 0 too; a 0 upwards alone is out of range, and the group is refused.
 
-To have **one joint in a given duration** `T`, give `min_duration = T`. If the joint has a motion of that duration that ends within three
-quarters of its errors, the answer takes `T`, or at most `2⁻³⁸·T + 2⁻⁴⁰ s` longer. Otherwise it takes a later duration.
+To have **one joint in a given duration** `T`, give `min_duration = T`. If the joint has a motion of that duration that ends close enough
+to count (chapter 3), the answer takes `T`, or at most `2⁻³⁸·T + 2⁻⁴⁰ s` longer. Otherwise it takes a later duration.
 
 - **Contract:** `joint_modes plan_joints: planned, kept, bounded`; `group_motion line::arrange` (`Arranged`,
   `Shared-limits`); `fast mixed::plan_many` (`Mixed-on`: `Sided-Reaches`, `Leaning-Reaches`, `Sided-Keeps-mix`), at every instant and not
