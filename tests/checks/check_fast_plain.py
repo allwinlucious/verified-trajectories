@@ -127,12 +127,12 @@ def clauses(q, r):
 
 
 def later(joints):
-    """The latest time that an answer may take: for one joint a few roundings and the time in which the speed changes by half of what it may miss more than the least one."""
+    """The latest time that an answer may take: for one joint a 2^-39th and the time in which the speed changes by half of what it may miss more than the least one."""
     time = first(joints)
     if len(joints) > 1:
         return time * (1 + decimal(F(1, 2**38))) + decimal(F(1, 2**40))
     *_, a, k, _ = asked(joints[0])
-    return (time + decimal(k / (2 * a))) / (1 - decimal(F(1, 2**50)))
+    return (time + decimal(k / (2 * a))) / (1 - decimal(F(1, 2**39)))
 
 
 def judged(joints, answers):

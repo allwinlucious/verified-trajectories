@@ -28,7 +28,7 @@ What the planner promises of an answer ([its contract](../rattle/fast/specs/Clau
 
 - The motion keeps the limits at every instant, up to a `2⁻⁴³`th of the speed limit.
 - It ends at the target within [the table of tolerances](../spec/motion.md#11-all-tolerances).
-- No motion that ends within three quarters of [the errors that count](../spec/motion.md#promise-the-least-time-on-the-target) is shorter by more than a `2⁻³⁸`th and `2⁻⁴⁰ s`.
+- No motion that ends within three quarters of [the errors that count](../spec/motion.md#promise-the-least-time-on-the-target), or half of them by position without and by velocity with a jerk limit, is shorter by more than a `2⁻³⁸`th and `2⁻⁴⁰ s`.
 - It takes at most 7000 s.
 
 It may also find no answer, and what it says then is no more than that. How rarely that happens is tested

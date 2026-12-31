@@ -41,6 +41,9 @@ pub trait Checks<level l> where l >= 1, logic l {
     /// Whether it gets to its very target in this time.
     fn easy(&self, time: f64) -> bool
         requires { (q : _) × holds q self.now };
+    /// A time close to this one, if it is not that, in which it gets there: a guess.
+    fn soon(&self, time: f64) -> f64
+        requires { (q : _) × holds q self.now };
     /// Whether no motion of a time from `from` to `to` counts against an answer, for this reason.
     fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
         requires { ((q : _) × holds q self.now) × specs.Plain-Time from × specs.Plain-Time to }
@@ -74,7 +77,7 @@ pub trait Checks<level l> where l >= 1, logic l {
 const STEPS: u32 = 2048;
 
 /// How much later than the first time all joints may arrive to get to their very targets, 1 + 2^-39: half of what an answer may be later.
-const BESIDE: f64 = 1.000000000001819;
+pub const BESIDE: f64 = 1.000000000001819;
 
 /// From `from` to `to` the joint is shut, in what its wait leaves.
 #[derive(Copy, Clone, Drop)]
@@ -259,8 +262,8 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
         (time, cycles) = (next, k);
         round += 1;
     }
-    let late = time * BESIDE;
-    if (pace.cycle == 0.0) & (late > time) & (late <= until) & (late <= 7000.0) && !easy(all, waits, time) && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, whole, pace, time, late) {
+    let late = if pace.cycle == 0.0 { soon(all, waits, time) } else { time };
+    if (pace.cycle == 0.0) & (late > time) & (late <= until) & (late <= 7000.0) && late <= time * BESIDE && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, whole, pace, time, late) {
         return Ok((late, 0.0));
     }
     if moves(all, waits, time, out) && last(all, waits, &step, whole, pace, time, time) { Ok((time, cycles)) } else { Err(why::CHECK) }
@@ -353,6 +356,25 @@ fn last<level l, A: Checks>(all: &[A], waits: &[Pair], step: &Option<Step>, whol
         None => x.to,
     };
     ((x.sure > x.from) & (to <= x.sure)) || all[x.joint].shut(&x.reason, max(x.from, x.sure), to)
+}
+
+/// The time close to this one in which all get to their very targets, by the guesses of each.
+#[total]
+fn soon<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64) -> f64
+    where l >= 1, logic l
+    requires { length waits.now ≡ length all.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+{
+    let mut late = time;
+    for i in 0..all.len() {
+        if let Some(own) = lasts(time, waits[i]) {
+            let end = all[i].soon(own);
+            if end > own {
+                late = max(late, ends(end, waits[i]));
+            }
+        }
+    }
+    late
 }
 
 /// Whether each joint gets to its very target.

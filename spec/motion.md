@@ -803,6 +803,7 @@ line (next promise). The errors are these:
   alone. The reason: when it is asked again just before it arrives, the rest of its own motion ends a hair beside the target, because the
   start is rounded. If less counted in a group than alone, this rest would not count there, and the group would make a detour.
 - **By position without a jerk limit** they are `k·T + r` as for one joint, and half of them counts, not three quarters (chapter 3).
+- **By velocity with a jerk limit** they are `k·T + r` too, in accelerations and speeds, and half of them counts.
 - **Every other joint** has those of its row *a group* in [the table](#11-all-tolerances).
 - Of a joint with a jerk limit whose limits differ by direction only small errors count (chapter 9).
 
@@ -1719,7 +1720,7 @@ has the bound.
 | **`plan_axes`** | `5u` | `5u` | the slowest joint as *by position, jerk limit*; the others `2⁻⁴⁰` of it | 0 | 0 | `24u·D + 2⁻¹⁰³⁴` |
 | **A group**, by position, jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | 0 | `2⁻⁴³·min(P·T + o, V)` | `2⁻⁴²·min(P·T + o, V)·T` |
 | a group, by velocity, jerk limit | `2·10⁻¹²` | – | `ε` | 0 | `k·T + r + 8u·s·T` | – |
-| a group, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | – | 0 | `k·T + r` |
+| a group, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | – | 0 | `k·T + r + 8u·s·T` |
 | a group, by velocity, no jerk limit | `2·10⁻¹²` | – | one binary64 number | – | `g·T` | – |
 | a group, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | `ε` | 0 | `2⁻⁴³·min(P·T + o, V)` | `2⁻⁴²·min(P·T + o, V)·T` |
 | a group, by velocity, limits per direction | `2·10⁻¹²·W`, not a share | – | `ε` | 0 | `k·T + r + 8u·s·T` | – |
@@ -1747,7 +1748,7 @@ p0|` and `Δv = |vf − v0|`, exactly.
   than that. Example: at positions of about 1 m and speeds of 7 mm/s the largest miss seen was `8·10⁻¹⁵ m`. Under a very soft jerk limit `q`
   is large, since `a0²/j_max` is: from 0 m/s to 2 m/s over 2 m, with 1 m/s² at both ends and `j_max = 10⁻⁶ m/s³`, the motion ends `4·10⁻⁷ m/s`
   and `8·10⁻⁷ m` off, as it does under a speed limit of `10⁸ m/s`.
-- `k` is `2⁻⁴⁸·V`, and `r` is `2⁻⁴⁹·(|p0| + |pf|)`, up to its rounding, or 0 if `v0` and `vf` are 0. By velocity `k` is `2⁻⁴⁸` of `A`, or of `W`, and `r` is
+- `k` is `2⁻⁴⁸·V`, larger by at most a part of `2⁻⁴⁰` of itself, and `r` is `2⁻⁴⁹·(|p0| + |pf|)`, up to its rounding, or 0 if `v0` and `vf` are 0. By velocity `k` is `2⁻⁴⁸` of `A`, or of `W`, and `r` is
   `2⁻⁴⁹·(|v0| + |vf|)`, or 0 if `a0` and `af` are 0. Under limits raised by a hair the raised ones count.
 - By position without a jerk limit and without a speed limit `V` is a number that the library takes for it, above all speeds that this motion could reach in its time. That it is at most
   `16·(|v0| + |vf| + a_max·T) + 10⁻⁶` is tested and not proved.
