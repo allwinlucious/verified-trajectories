@@ -502,7 +502,7 @@ pub fn reach<level l>(s: &Sums, time: f64) -> f64
     if rest <= 8.077935669463161e-28 { 0.0 } else { by(rest, 0.9999999999963762) }
 }
 
-/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of the row.
+/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of what an answer may.
 #[inline(always)]
 #[total]
 pub fn room<level l>(s: &Sums, part: f64) -> f64
@@ -510,8 +510,20 @@ pub fn room<level l>(s: &Sums, part: f64) -> f64
     requires { specs.Held s.now × specs.Share-of part }
     ensures room { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Roomy q result }
 {
-    let size = plus(plus(size(s.u.high), size(s.w.high)), plus(s.q0.high, s.q1.high));
-    by(by(1.1368683772161603e-13, part), smaller(size, s.speed.high))
+    by(by(2.842170943040401e-14, part), s.speed.high) // 2^-45
+}
+
+/// Twice what it may miss of the way at any time, and more than 0. None if that is out of all proportion.
+#[inline(always)]
+#[total]
+pub fn still(s: &Sums) -> Option<f64>
+    requires { specs.Held s.now }
+    ensures still { (r : _) → result ≡ Some r → specs.Some-still r × ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Stays-by q r) }
+{
+    if !(s.once <= 1e25) {
+        return None;
+    }
+    Some(plus(by(COUNTS, s.once), 1e-250))
 }
 
 /// The request with other speeds at its ends, another way and another limit of the speed. None if a number is too small for the check.
@@ -536,11 +548,11 @@ pub fn made<level l>(s: &Sums, u: Pair, w: Pair, d2: Pair, top: Pair) -> Option<
 }
 
 /// The share of what an answer may miss that counts against it, and more than that for an answer that something may be nearly as near as.
-pub const COUNTS: f64 = 0.7505;
+pub const COUNTS: f64 = 0.5005;
 const SURELY: f64 = 0.97;
 
-/// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than the tolerance, both times the jerk
-/// limit. With `close` only those three quarters count, else nearly all.
+/// Whether no motion that counts is shorter than `time` by more than the tolerance, both times the jerk limit. With `close` half of the errors
+/// counts, else nearly all.
 #[total]
 pub fn unbeaten<level l>(s: &Sums, time: f64, close: bool) -> bool
     where l >= 1, logic l
@@ -567,5 +579,8 @@ fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>,
     }
     let time = reach(s, time);
     let may = room(s, COUNTS);
-    (time > 0.0) && clear(s, v, at, cruise, time, may, may)
+    let Some(still) = still(s) else {
+        return false;
+    };
+    (time > 0.0) && clear(s, v, at, cruise, time, may, may, still)
 }

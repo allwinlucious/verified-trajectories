@@ -1,5 +1,5 @@
 -- What the fast planner promises of one joint with a jerk limit: the answer lands within the errors of the table, or the windows of the
--- caller, and no motion that ends within three quarters of them is shorter.
+-- caller, and no motion that counts against it is shorter.
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleFloats.Value use IsFinite, val
@@ -15,7 +15,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, leb, nat, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from RattleTriples.Tests use T
 from std.Logic use ◌⊎◌
 
@@ -118,6 +118,28 @@ First o q (t, row) =
     Ends-near o q (t, row)
     × ((T : ℝ) × Soonest q T × Takes q (t, row) T × (T ≤ longest * real q.j) × (T ≤ 𝟘 → total t row (real q.b) (real q.f) ≡ 𝟘))
 
+-- ---- What an end may miss
+
+-- A distance, and a rate for each second of the motion. The two are kept apart since a distance moves the target, and a rate changes with the time
+-- that is asked for.
+pub record Near-by : Type 0 where
+  pub apart : ℚ
+  pub rate : ℚ
+
+abbrev pub Sane-near : Near-by → Type 0
+Sane-near n = (Q.𝟘 ≼ n.apart) × (Q.𝟘 ≼ n.rate)
+
+-- What an answer may miss: the rounding of the positions, and for each second 256 units of 2⁻⁵³ of the limit of the speed.
+abbrev pub near-of : Ask → Near-by
+near-of q = record { apart = q.r; rate = part 45 ⊠ q.v }
+
+abbrev pub Ends-by : Near-by → (s x y : ℝ) → Type 0
+Ends-by n s x y = (abs x ≤ real n.apart + real n.rate * s) × (abs y ≤ real n.rate)
+
+abbrev pub Counts-by : Near-by → (s x y : ℝ) → Type 0
+Counts-by n s x y =
+    (real (nat 2) * (abs x + abs y * s) ≤ real n.apart + real n.rate * s) × (real (nat 2) * abs y ≤ real n.rate)
+
 -- ---- The windows of the caller
 
 -- By how much the end may miss the target in the place and in the speed, where that is more than the errors of the table.
@@ -178,28 +200,27 @@ speeds q = smaller q.v (size q.u ⊞ size q.w ⊞ ((q.b ⊠ q.b ⊞ q.f ⊠ q.f)
 abbrev pub Keeps-at : Ask → ℝ → Type 0
 Keeps-at q y = abs (real ((2 // 1) ⊠ q.j) * (real q.w + y) - real (q.f ⊠ size q.f)) ≤ real ((2 // 1) ⊠ q.j ⊠ q.v)
 
--- A motion of the time s that misses the place by x and the speed by y ends within the share θ of what an answer may miss by
--- its own speeds. An end at which the target could not keep the limits (`Keeps-at`) may be an answer, since `Lands` asks for no more than
--- small errors, but it does not count against one: the tests only know the furthest motion to ends that keep them. What an answer may
--- miss by the rounding of the positions does not count either: far from 0 that is so much that the fastest motion to exactly the target would
--- be too long.
-abbrev pub Within : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 0
-Within W q θ s x y =
-    Keeps-at q y
-    × ((abs y ≤ real (θ ⊠ (part 43 ⊠ speeds q))) ⊎ In-speed W θ y)
-    × (((abs x ≤ real (θ ⊠ (part 43 ⊠ speeds q)) * s) × (abs x ≤ real (θ ⊠ (part 43 ⊠ q.v)) * s)) ⊎ In-place W (size q.d) θ x)
+-- Between two states at rest only a motion to the target itself counts.
+abbrev pub Or-exact : Ask → (x y : ℝ) → Type 0
+Or-exact q x y = Moving q ⊎ ((abs x ≤ 𝟘) × (abs y ≤ 𝟘))
+
+-- A motion of the time s that misses the place by x and the speed by y counts against an answer if that is no more than half of what an answer
+-- may miss. An end at which the target could not keep the limits (`Keeps-at`) may be an answer, but it does not count against one: the tests
+-- only know the furthest motion to ends that keep them.
+abbrev pub Within : Ask → (s x y : ℝ) → Type 0
+Within q s x y = Keeps-at q y × Counts-by (near-of q) s x y × Or-exact q x y
 
 -- By how much an answer may be longer than another motion of the time s: a 2⁻³⁸th of it and 2⁻⁴⁰ s. The searches step over numbers of
 -- binary64, and below a thousandth of a second the words of a row are too coarse for less.
 abbrev pub later : ℝ → ℝ
 later s = s + real (part 38) * s + real (part 40)
 
--- An answer of the time T is not beaten: a motion that ends within three quarters of the errors takes as long. With x and y of 0 these are the
+-- An answer of the time T is not beaten: a motion that counts takes as long. With x and y of 0 these are the
 -- motions to the target itself.
 abbrev pub NoLater : Window → Ask → ℝ → Type 1
 NoLater W q T =
     (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s
-    → Within W q (3 // 4) s x y → T ≤ later s
+    → Within q s x y → T ≤ later s
 
 -- T is the time of the row.
 abbrev pub Unbeaten : Window → Ask → Bool × Words → Type 1
