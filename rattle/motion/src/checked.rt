@@ -670,6 +670,12 @@ fn own_time(input: &Input) -> f64 {
     most((most(s.v.abs(), e.v.abs()) / j).sqrt(), most(s.a.abs(), e.a.abs()) / j)
 }
 
+/// Whether a joint starts or ends in motion. Between two states at rest only a motion to the target itself counts against an answer.
+#[total]
+pub fn moves(s: &crate::input::State, e: &crate::input::State) -> bool {
+    s.v != 0.0 || s.a != 0.0 || e.v != 0.0 || e.a != 0.0
+}
+
 // A motion of about the time t between numbers that are too small for the planner in units of the second. In units of that time the speeds can be too
 // large for it, beside a way that is far smaller or under a very large jerk limit. Then it is asked in units of their own.
 #[total]
@@ -680,6 +686,14 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     requires even { sided_as input.now ≡ false }
     ensures { Searched input.now result }
 {
+    // First in seconds: in units of so short a time a given speed limit is past the range of the planner, and the end may miss a share of it.
+    if moves(&input.current, &input.target) {
+        if let Ok(q) = sizing(input, t, 1.0) {
+            if q.fits {
+                return Ok(q.motion);
+            }
+        }
+    }
     let own = own_time(input);
     let mut t = t;
     let mut left: u32 = 8;
@@ -1097,7 +1111,7 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let turn = turning(&start, &target, j);
     let need = climb(start.a, target.a, j, v, t / unit);
     let far = most(turn, reach(start.v, target.v, least(need, a), t / unit));
-    let (up, down, rise, drop) = (instead(l.v_max, far), instead(low, far), instead(l.a_max, need), instead(fall, need));
+    let (up, down, rise, drop) = (stands(l.v_max, far), stands(low, far), instead(l.a_max, need), instead(fall, need));
     let q = turned(&start, &target, &Limits { v_max: up, a_max: rise, j_max: j, v_min: -down, a_min: -drop, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
@@ -1136,7 +1150,7 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     let even = Given { v_max: least(l.v_max, low), a_max: least(l.a_max, fall), j_max: l.j_max, v_min: 0.0, a_min: 0.0 };
     let (start, target) = seen(input, 1.0);
     let quick = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &even);
-    if quick.is_none() {
+    if quick.is_none() || moves(s, e) {
         if let Ok(q) = turned(&start, &target, &Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: -low, a_min: -fall, tolerance: 0.0 }) {
             return Ok(smooth(input, &q, 1.0));
         }
