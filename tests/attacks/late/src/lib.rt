@@ -31,21 +31,14 @@ mod tests {
     // 1.0
     const JERK: u64 = 0x3ff0000000000000;
 
-    // From 1 m/s to 2 m/s under a jerk limit of 1 m/s³: 3 m take 2 s, and 1.8e-12 m less take 5.6 s under the limits as given.
+    // From 1 m/s to 2 m/s under a jerk limit of 1 m/s³: 3 m take 2 s, and 7.4e-13 m less take 5.6 s under the limits as given.
     fn late() -> Input {
         Input {
             control: Control::Position,
             current: State { p: 0.0, v: 1.0, a: 0.0 },
-            target: State { p: f64::from_bits(0x4007fffffffff000), v: 2.0, a: 0.0 },
+            target: State { p: f64::from_bits(0x4007fffffffff980), v: 2.0, a: 0.0 },
             limits: Limits { v_max: 5.0, a_max: 5.0, j_max: f64::from_bits(JERK), v_min: 0.0, a_min: 0.0 },
         }
-    }
-
-    // The same for a joint of a group, which has more room for errors: there it takes 3.5e-12 m less.
-    fn late_together() -> Input {
-        let mut joint = late();
-        joint.target.p = f64::from_bits(0x4007ffffffffe100);
-        joint
     }
 
     fn of(answer: Result<Trajectory, Error>) -> (u64, f64) {
@@ -117,6 +110,8 @@ mod tests {
     #[test]
     fn a_limit_near_the_largest() {
         let mut wide = late();
+        // An answer may miss the target by a share of the speed limit, so here it takes 3e-5 m less than 3 m.
+        wide.target.p = f64::from_bits(0x4007ffc30dfd2a2a);
         for v in [999999998.0, 999999999.0] {
             wide.limits.v_max = v;
             let (j, t) = of(plan(&wide));
@@ -181,7 +176,7 @@ mod tests {
 
     #[test]
     fn one_raise_for_a_group() {
-        let members = [Member { input: late_together(), line: false }, Member { input: quick(), line: false }];
+        let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
         let answer = arrange(&members, Pace::Fastest);
         let (j, t) = first(&answer);
         assert_eq!(j, JERK + 1024);
@@ -194,7 +189,7 @@ mod tests {
 
     #[test]
     fn wrong_raises_for_a_group() {
-        let members = [Member { input: late_together(), line: false }, Member { input: quick(), line: false }];
+        let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
         assert_eq!(first(&group_above(&members, &WAITS[..members.len()], Pace::Fastest)).0, JERK + 2048);
         let mut rest = late();
         rest.current.v = 0.0;
@@ -208,7 +203,7 @@ mod tests {
     fn a_group_with_a_limit_near_the_largest() {
         let mut wide = quick();
         wide.limits.v_max = 999999999.9998;
-        let members = [Member { input: late_together(), line: false }, Member { input: wide, line: false }];
+        let members = [Member { input: late(), line: false }, Member { input: wide, line: false }];
         let answer = arrange(&members, Pace::Fastest);
         assert_eq!(first(&answer).0, JERK + 1024);
         assert_eq!(second(&answer), JERK);
@@ -229,7 +224,7 @@ mod tests {
         past.target = State { p: 0.25, v: 0.95, a: 0.0 };
         past.limits = Limits { v_max: 1.0 / (1.0 + 5e-13), a_max: 5.0, j_max: 50.0, v_min: 0.0, a_min: 0.0 };
         assert!(plan(&past).is_ok());
-        let members = [Member { input: late_together(), line: false }, Member { input: past, line: false }];
+        let members = [Member { input: late(), line: false }, Member { input: past, line: false }];
         let answer = arrange(&members, Pace::Fastest);
         assert_eq!(first(&answer).0, JERK + 1024);
         assert_eq!(second(&answer), 50.0f64.to_bits());
@@ -243,7 +238,7 @@ mod tests {
         let (j, t) = of(plan(&free));
         assert_eq!(j, JERK + 1024);
         assert!(1.999 < t && t < 2.001);
-        free.target = late_together().target;
+        free.target = late().target;
         let members = [Member { input: free, line: false }, Member { input: quick(), line: false }];
         let (j, t) = first(&arrange(&members, Pace::Fastest));
         assert_eq!(j, JERK + 1024);
