@@ -1,0 +1,241 @@
+-- The phases of a row from the last one to the first, and the speeds that a row holds and ends with. Nothing here cites a goal.
+from Rattle.motion.specs.Lemmas.Curving use positive_part
+from RattleGenerated.Prelude use [], Bool, List, cond, eqb, false, true, ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
+use Prim.Native.Nat as N
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, within, beyond, which
+from Rattle.shared_motion.specs use Fills, Onward, Phase, State3, advance, at, back, coded, cruise, first, last, lengths, rest, row, sign, up
+from Rattle.shared_motion.specs.Quick use Legs, capped, crossing, filled, finishing, joined, least, mirrored, opposed
+from Rattle.shared_motion.types use quick-Leg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from reals.Rational.Rat use ℚ, leb, nat, neg, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use ≤_antisymm
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub picked : {A : Type 0} (P : A → Type 0) {x y : A} → P x → RattleGenerated.Prelude.Some x ≡ RattleGenerated.Prelude.Some y → P y
+picked P {x} {y} h e = subst P (let q : x ≡ y = cc in q) h
+
+pub stops_at : (l s : ℚ) (c : ℕ) (ps : List Phase) (x : State3) → leb s l ≡ true → at ((l, c) ∷ ps) s x ≡ (advance (sign c) s x, c)
+stops_at l s c ps x e = ap (λ b. cond b (advance (sign c) s x, c) (at ps (s - l) (advance (sign c) l x))) e
+
+pub goes_past : (l s : ℚ) (c : ℕ) (ps : List Phase) (x : State3) → leb s l ≡ false → at ((l, c) ∷ ps) s x ≡ at ps (s - l) (advance (sign c) l x)
+goes_past l s c ps x e = ap (λ b. cond b (advance (sign c) s x, c) (at ps (s - l) (advance (sign c) l x))) e
+
+-- ---- Phase after phase
+
+abbrev pub final : List Phase → State3 → State3
+final [] x = x
+final (p ∷ ps) x = final ps (advance (sign p.1) p.0 x)
+
+still : (k : ℚ) (x : State3) → advance k 𝟘 x ≡ x
+still k (a, w, q) =
+    let one : a + k * 𝟘 ≡ a = ring (reify atom) unfold alike in tt in
+    let two : (advance k 𝟘 (a, w, q)).1 ≡ w = ring (reify atom) unfold alike in tt in
+    let three : (advance k 𝟘 (a, w, q)).2 ≡ q = ring (reify atom) unfold alike in tt in
+    λ n. (one n, two n, three n)
+
+none_yet : (ps : List Phase) (x : State3) → Onward ps → (at ps 𝟘 x).0 ≡ x
+none_yet [] x up = refl
+none_yet ((l, c) ∷ ps) x (l0, _) = ap (λ z. z.0) (stops_at l 𝟘 c ps x (leb_yes 𝟘 l l0)) ∙ still (sign c) x
+
+-- What comes after a whole phase.
+enter : (l : ℚ) (c : ℕ) (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → l ≤ s → (at ((l, c) ∷ ps) s x).0 ≡ (at ps (s - l) (advance (sign c) l x)).0
+enter l c ps s x up over = elim (which (leb s l)) [
+    | inl on ↦
+      let same : s ≡ l = ≤_antisymm s l (within s l on) over in
+      let none : s - l ≡ 𝟘 = lin (same) (reify atom) unfold follows in tt in
+      ap (λ z. z.0) (stops_at l s c ps x on) ∙ ap (λ s. advance (sign c) s x) same ∙ sym (ap (λ r. (at ps r (advance (sign c) l x)).0) none ∙ none_yet ps _ up)
+    | inr off ↦ ap (λ z. z.0) (goes_past l s c ps x off)
+  ]
+
+pub lasting : (ps : List Phase) → Onward ps → 𝟘 ≤ lengths ps
+lasting [] up = lin (tt) (reify atom) unfold follows in tt
+lasting (p ∷ ps) (p0, up) = lin (p0 & lasting ps up) (reify atom) unfold follows in tt
+
+-- ---- The phases from the last one to the first
+
+against : (c : ℕ) → sign (opposed c) ≡ neg (sign c)
+against c = elim (which (eqb c 1)) [
+    | inl one ↦ turn (λ b d. sign (cond b 2 (cond d 1 0)) ≡ neg (cond b (nat 1) (cond d (neg (nat 1)) 𝟘))) one refl (ring (reify atom) unfold alike in tt)
+    | inr one ↦ elim (which (eqb c 2)) [
+        | inl two ↦ turn (λ b d. sign (cond b 2 (cond d 1 0)) ≡ neg (cond b (nat 1) (cond d (neg (nat 1)) 𝟘))) one two (ring (reify atom) unfold alike in tt)
+        | inr two ↦ turn (λ b d. sign (cond b 2 (cond d 1 0)) ≡ neg (cond b (nat 1) (cond d (neg (nat 1)) 𝟘))) one two (ring (reify atom) unfold alike in tt)
+      ]
+  ]
+  where
+  turn : (P : Bool → Bool → Type 0) {b d : Bool} → eqb c 1 ≡ b → eqb c 2 ≡ d → P b d → P (eqb c 1) (eqb c 2)
+  turn P {b} {d} one two it = subst (λ z. P z (eqb c 2)) (sym one) (subst (λ z. P b z) (sym two) it)
+
+onward_joined : (ps : List Phase) (q : Phase) → Onward ps → 𝟘 ≤ q.0 → Onward (joined ps (q ∷ []))
+onward_joined [] q up q0 = (q0, tt)
+onward_joined (p ∷ ps) q (p0, up) q0 = (p0, onward_joined ps q up q0)
+
+lengths_joined : (ps : List Phase) (q : Phase) → lengths (joined ps (q ∷ [])) ≡ lengths ps + q.0
+lengths_joined [] q = ring (reify atom) unfold alike in tt
+lengths_joined (p ∷ ps) q = lin (lengths_joined ps q) (reify atom) unfold follows in tt
+
+final_joined : (ps : List Phase) (q : Phase) (x : State3) → final (joined ps (q ∷ [])) x ≡ advance (sign q.1) q.0 (final ps x)
+final_joined [] q x = refl
+final_joined (p ∷ ps) q x = final_joined ps q (advance (sign p.1) p.0 x)
+
+before_end : (ps : List Phase) (q : Phase) (s : ℚ) (x : State3) → Onward ps → 𝟘 ≤ q.0 → 𝟘 ≤ s → s ≤ lengths ps → (at (joined ps (q ∷ [])) s x).0 ≡ (at ps s x).0
+before_end [] q s x up q0 s0 s1 = ap (λ s. (at (q ∷ []) s x).0) (≤_antisymm s 𝟘 s1 s0) ∙ none_yet (q ∷ []) x (q0, tt)
+before_end ((l, c) ∷ ps) q s x (l0, up) q0 s0 s1 = elim (which (leb s l)) [
+    | inl on ↦ ap (λ z. z.0) (stops_at l s c (joined ps (q ∷ [])) x on ∙ sym (stops_at l s c ps x on))
+    | inr off ↦
+      ap (λ z. z.0) (goes_past l s c (joined ps (q ∷ [])) x off)
+      ∙ before_end ps q (s - l) (advance (sign c) l x) up q0 (let less = beyond s l off in lin (less) (reify atom) unfold follows in tt) (lin (s1) (reify atom) unfold follows in tt)
+      ∙ sym (ap (λ z. z.0) (goes_past l s c ps x off))
+  ]
+
+after_end : (ps : List Phase) (q : Phase) (s : ℚ) (x : State3) → Onward ps → lengths ps < s → s ≤ lengths ps + q.0
+    → (at (joined ps (q ∷ [])) s x).0 ≡ advance (sign q.1) (s - lengths ps) (final ps x)
+after_end [] q s x up s0 s1 =
+    ap (λ z. z.0) (stops_at q.0 s q.1 [] x (leb_yes s q.0 (lin (s1) (reify atom) unfold follows in tt))) ∙ ap (λ s. advance (sign q.1) s x) (let is : s ≡ s - 𝟘 = ring (reify atom) unfold alike in tt in is)
+after_end ((l, c) ∷ ps) q s x (l0, up) s0 s1 =
+    ap (λ z. z.0) (goes_past l s c (joined ps (q ∷ [])) x (leb_no s l (lin (s0 & lasting ps up) (reify atom) unfold follows in tt)))
+    ∙ after_end ps q (s - l) (advance (sign c) l x) up (lin (s0) (reify atom) unfold follows in tt) (lin (s1) (reify atom) unfold follows in tt)
+    ∙ ap (λ s. advance (sign q.1) s (final ps (advance (sign c) l x))) (let is : s - l - lengths ps ≡ s - (l + lengths ps) = ring (reify atom) unfold alike in tt in is)
+
+pub onward_back : (ps : List Phase) → Onward ps → Onward (mirrored ps)
+onward_back [] up = tt
+onward_back (p ∷ ps) (p0, up) = onward_joined (mirrored ps) (p.0, opposed p.1) (onward_back ps up) p0
+
+lengths_back : (ps : List Phase) → lengths (mirrored ps) ≡ lengths ps
+lengths_back [] = refl
+lengths_back (p ∷ ps) = lengths_joined (mirrored ps) (p.0, opposed p.1) ∙ lin (lengths_back ps) (reify atom) unfold follows in tt
+
+-- The acceleration of the state x, and the speed that is missing from it to that of z.
+abbrev Back : (y z x : State3) (w : ℚ) → Type 0
+Back y z x w = (y.0 ≡ x.0) × (y.1 ≡ w + z.1 - x.1)
+
+turned_back : (k k' a w l r u v : ℚ) (y z : State3) → k' ≡ neg k → Back y z (advance k l (a, w, u)) v
+    → Back (advance k' r y) z (advance k (l - r) (a, w, u)) v
+turned_back k k' a w l r u v y z is (one, two) =
+    (lin (one & multiple r is) (reify atom) unfold follows in tt, lin (two & multiple r one & multiple (1 // (2 ^ 1) * (r * r)) is) (reify atom) unfold follows in tt)
+
+final_back : (ps : List Phase) (x : State3) (w q : ℚ) → Back (final (mirrored ps) ((final ps x).0, w, q)) (final ps x) x w
+final_back [] x w q = (refl, ring (reify atom) unfold alike in tt)
+final_back ((l, c) ∷ ps) (a, v, u) w q =
+    let z = final ps (advance (sign c) l (a, v, u)) in
+    let last : Back (advance (sign (opposed c)) l (final (mirrored ps) (z.0, w, q))) z (advance (sign c) (l - l) (a, v, u)) w =
+      turned_back (sign c) _ a v l l u w (final (mirrored ps) (z.0, w, q)) z (against c) (final_back ps (advance (sign c) l (a, v, u)) w q) in
+    let none : l - l ≡ 𝟘 = ring (reify atom) unfold alike in tt in
+    let there : advance (sign c) (l - l) (a, v, u) ≡ (a, v, u) = ap (λ s. advance (sign c) s (a, v, u)) none ∙ still (sign c) (a, v, u) in
+    subst (λ y. Back y z (a, v, u) w) (sym (final_joined (mirrored ps) (l, opposed c) (z.0, w, q))) (subst (λ x. Back (advance (sign (opposed c)) l (final (mirrored ps) (z.0, w, q))) z x w) there last)
+
+-- The length s from the end back is the state there.
+pub from_end : (ps : List Phase) (s : ℚ) (x : State3) (w q : ℚ) → Onward ps → 𝟘 ≤ s → s ≤ lengths ps
+    → Back (at (mirrored ps) s ((final ps x).0, w, q)).0 (final ps x) (at ps (lengths ps - s) x).0 w
+from_end [] s x w q up s0 s1 = (refl, ring (reify atom) unfold alike in tt)
+from_end ((l, c) ∷ ps) s (a, v, u) w q (l0, up) s0 s1 =
+    let x' = advance (sign c) l (a, v, u) in
+    let z = final ps x' in
+    let L = lengths ps in
+    let same = lengths_back ps in
+    let up' = onward_back ps up in
+    elim (which (leb s L)) [
+      | inl on ↦
+        let less = within s L on in
+        let there : (at ((l, c) ∷ ps) (l + L - s) (a, v, u)).0 ≡ (at ps (L - s) x').0 =
+          enter l c ps (l + L - s) (a, v, u) up (lin (less) (reify atom) unfold follows in tt) ∙ ap (λ r. (at ps r x').0) (let is : l + L - s - l ≡ L - s = ring (reify atom) unfold alike in tt in is) in
+        subst (λ y. Back y z (at ((l, c) ∷ ps) (l + L - s) (a, v, u)).0 w) (sym (before_end (mirrored ps) (l, opposed c) s (z.0, w, q) up' l0 s0 (lin (less & same) (reify atom) unfold follows in tt)))
+          (subst (λ x. Back (at (mirrored ps) s (z.0, w, q)).0 z x w) (sym there) (from_end ps s x' w q up s0 less))
+      | inr off ↦
+        let more = beyond s L off in
+        let there : (at ((l, c) ∷ ps) (l + L - s) (a, v, u)).0 ≡ advance (sign c) (l - (s - lengths (mirrored ps))) (a, v, u) =
+          ap (λ z. z.0) (stops_at l (l + L - s) c ps (a, v, u) (leb_yes _ _ (lin (more) (reify atom) unfold follows in tt))) ∙ ap (λ s. advance (sign c) s (a, v, u)) (lin (same) (reify atom) unfold follows in tt) in
+        subst (λ y. Back y z (at ((l, c) ∷ ps) (l + L - s) (a, v, u)).0 w)
+          (sym (after_end (mirrored ps) (l, opposed c) s (z.0, w, q) up' (subst (λ z. z < s) (sym same) more) (lin (s1 & same) (reify atom) unfold follows in tt)))
+          (subst (λ x. Back (advance (sign (opposed c)) (s - lengths (mirrored ps)) (final (mirrored ps) (z.0, w, q))) z x w) (sym there)
+            (turned_back (sign c) _ a v l (s - lengths (mirrored ps)) u w (final (mirrored ps) (z.0, w, q)) z (against c) (final_back ps x' w q)))
+    ]
+
+-- ---- No more than a length u of each phase
+
+pub least_in : (u l : ℚ) → 𝟘 ≤ u → 𝟘 ≤ l → (𝟘 ≤ least u l) × (least u l ≤ u)
+least_in u l u0 l0 = elim (which (leb l u)) [
+    | inl on ↦ subst (λ b. (𝟘 ≤ cond b l u) × (cond b l u ≤ u)) (sym on) (l0, within l u on)
+    | inr off ↦ subst (λ b. (𝟘 ≤ cond b l u) × (cond b l u ≤ u)) (sym off) (u0, lin (tt) (reify atom) unfold follows in tt)
+  ]
+
+pub least_short : (u l : ℚ) → l ≤ u → l ≡ least u l
+least_short u l less = ap (λ b. cond b l u) (sym (leb_yes l u less))
+
+pub least_long : (u l : ℚ) → u < l → u ≡ least u l
+least_long u l more = ap (λ b. cond b l u) (sym (leb_no l u more))
+
+pub at_capped : (u : ℚ) (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → s ≤ u → at (capped u ps) s x ≡ at ps s x
+at_capped u [] s x up less = refl
+at_capped u ((l, c) ∷ ps) s x (l0, up) less = elim (which (leb l u)) [
+    | inl on ↦
+      let is = least_short u l (within l u on) in
+      ap (λ l. at ((l, c) ∷ capped u ps) s x) (sym is) ∙ (elim (which (leb s l)) [
+        | inl here ↦ stops_at l s c (capped u ps) x here ∙ sym (stops_at l s c ps x here)
+        | inr past ↦ goes_past l s c (capped u ps) x past ∙ at_capped u ps (s - l) (advance (sign c) l x) up (lin (less & l0) (reify atom) unfold follows in tt) ∙ sym (goes_past l s c ps x past)
+      ])
+    | inr off ↦
+      let more = beyond l u off in
+      ap (λ l. at ((l, c) ∷ capped u ps) s x) (sym (least_long u l more)) ∙ stops_at u s c (capped u ps) x (leb_yes s u less)
+        ∙ sym (stops_at l s c ps x (leb_yes s l (lin (less & more) (reify atom) unfold follows in tt)))
+  ]
+
+pub legs_onward : (u : ℚ) (ls : List quick-Leg) (ps : List Phase) → Legs u ls ps → Onward ps
+legs_onward u [] [] _ = tt
+legs_onward u [] (p ∷ ps) none = absurd none
+legs_onward u (l ∷ ls) [] none = absurd none
+legs_onward u (l ∷ ls) (p ∷ ps) ((_, p0, _), _, _, more) = (p0, legs_onward u ls ps more)
+
+-- ---- What a row ends with, and the speed that it holds
+
+pub row_lasts : (down : Bool) (n : ℕ) (p z h k b f s : ℚ) → n N.≤ 2 → lengths (row down n p z h k b f s) ≡ s → lengths (filled down n p z h k b f s) ≡ s
+row_lasts down n p z h k b f s small fills = cases n small down fills
+  where
+  cases : (n : ℕ) → n N.≤ 2 → (down : Bool) → lengths (row down n p z h k b f s) ≡ s → lengths (filled down n p z h k b f s) ≡ s
+  cases zero _ down fills = lin (fills) (reify atom) unfold follows in tt
+  cases (suc zero) _ down fills = ring (reify atom) unfold alike in tt
+  cases (suc (suc zero)) _ down fills = ring (reify atom) unfold alike in tt
+  cases (suc (suc (suc n))) small down fills = absurd (omega only (small))
+
+pub row_ends : (down : Bool) (n : ℕ) (p z h k b f s w q : ℚ) → n N.≤ 2
+    → let x = final (filled down n p z h k b f s) (b, w, q) in (x.0 ≡ f) × (nat 2 * x.1 ≡ finishing down n p z h k b f s w)
+row_ends down n p z h k b f s w q small = cases n small down
+  where
+  cases : (n : ℕ) → n N.≤ 2 → (down : Bool)
+      → let x = final (filled down n p z h k b f s) (b, w, q) in (x.0 ≡ f) × (nat 2 * x.1 ≡ finishing down n p z h k b f s w)
+  cases zero _ false = (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+  cases zero _ true = (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+  cases (suc zero) _ false = (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+  cases (suc zero) _ true = (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+  cases (suc (suc zero)) _ false = (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+  cases (suc (suc zero)) _ true = (ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
+  cases (suc (suc (suc n))) small down = absurd (omega only (small))
+
+-- In a phase, or after it.
+abbrev Within : (l : ℚ) (c : ℕ) (ps : List Phase) (s : ℚ) (x : State3) → Type 0
+Within l c ps s x =
+    ((s < l) × (coded ((l, c) ∷ ps) s ≡ c) × ((at ((l, c) ∷ ps) s x).0 ≡ advance (sign c) s x))
+    ⊎ ((l ≤ s) × (coded ((l, c) ∷ ps) s ≡ coded ps (s - l)) × ((at ((l, c) ∷ ps) s x).0 ≡ (at ps (s - l) (advance (sign c) l x)).0))
+
+either : (l : ℚ) (c : ℕ) (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → Within l c ps s x
+either l c ps s x up = elim (which (leb l s)) [
+    | inl on ↦ inr (within l s on, ap (λ b. cond b (coded ps (s - l)) c) on, enter l c ps s x up (within l s on))
+    | inr off ↦
+      let less = beyond l s off in
+      inl (less, ap (λ b. cond b (coded ps (s - l)) c) off, ap (λ z. z.0) (stops_at l s c ps x (leb_yes s l (lin (less) (reify atom) unfold follows in tt))))
+  ]
+
+moves : (d : Bool) → ¬ (sign (up d) ≡ 𝟘) × ¬ (sign (back d) ≡ 𝟘)
+moves d = turns d
+  where
+  none' : ¬ (nat 1 ≡ 𝟘)
+  none' is = absurd (positive_part (nat 1) (lin tt (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt))
+  less : ¬ (neg (nat 1) ≡ 𝟘)
+  less is = absurd (positive_part (nat 1) (lin tt (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt))
+  turns : (d : Bool) → ¬ (sign (up d) ≡ 𝟘) × ¬ (sign (back d) ≡ 𝟘)
+  turns true = (less, none')
+  turns false = (none', less)
+
+abbrev opened : Bool → (p b w q : ℚ) → State3
+opened down p b w q = advance (sign (up down)) (first down p b) (b, w, q)

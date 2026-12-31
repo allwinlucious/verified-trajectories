@@ -1617,16 +1617,14 @@ This is proved where the contract of a function admits one answer only:
 ### Promise: the work is bounded
 
 The work of these calls has a bound for every input. It is counted in **steps**. A step is one pass of a loop over 64-bit words,
-one call of a recursion on 32-bit words, one operation on an exact number, one check of a number against its limits, or one word
-of an exact number turned into an enclosure (if the conversion is given up, even the words left unread count, so the count
-for that conversion can be too high but never too low). Two parts of it are counted apart: the **numbers
+one call of a recursion on 32-bit words, one operation on an exact number, or one check of a number against its limits. Two parts of it are counted apart: the **numbers
 tried** in searches, and the length of the longest exact number, in **words** of 64 bits.
 
 | Call | Steps, at most | Numbers tried | Words |
 |---|---|---|---|
-| a cycle of a controller for one joint that follows a motion | 1,103,137 | 600 | 259 |
-| the same, planned with a timing | 2,674,811 | 600 | 336 |
-| the same two for a motion with a way back | 60,000 more | 600 | as above |
+| a cycle of a controller for one joint that follows a motion | 1,102,727 | 300 | 259 |
+| the same, planned with a timing | 2,674,401 | 300 | 336 |
+| the same two for a motion with a way back | 60,000 more | 300 | as above |
 | a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back | 1,100,000 | in the steps | |
 | a `stop` under limits per direction, from an acceleration that is past them by no more than a rounding | 1,100,000 | in the steps | |
 | a `stop` with a jerk limit and `a_max = ∞` | 1,100,000 | in the steps | |
@@ -1634,11 +1632,10 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | any other `stop` without a way back | none | none | |
 | a `stop` with a way back, and every call that plans | none | none | |
 
-A sample tries at most 300 words on enclosures of fixed size, and 300 more on exact numbers only where the enclosures do not decide
-the result. For a joint in a group too: it is several times as fast in the usual case, and the bound has to hold where both run.
+A sample tries words only where floats do not decide the result: at most 100 for each of its three numbers. For a joint in a group too.
 
 In a cycle of a controller the column counts the searches for the state. It leaves out the one for the end of a motion with a way
-back in whole cycles, and up to two that round the jerk of a motion with a timing: at most 100 numbers each, proved, and their steps are
+back in whole cycles, and the one that rounds the jerk of a motion with a timing: at most 100 numbers each, proved, and their steps are
 in the first column.
 
 The rows of a `stop` count the work of `motion stop_counted`, also where that refuses the limits or the state. If it answers `InvalidInput`,
@@ -1649,7 +1646,7 @@ The planner itself computes in floating point, without exact numbers and without
 numbers that its lengths come from, with all the numbers that are tried for them.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion of one joint took at most
-3,114 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+3,150 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from

@@ -114,11 +114,11 @@ Asked for the same state, both gave the same duration for all 12,000 new targets
 `differing`). There the speed of one joint would pass its limit by less than `1e-16` while its acceleration runs out, and Ruckig's motion
 takes about twice as long. After that the two loops are in different states.
 
-A motion that joints share is sampled on [enclosures](../rattle/shared_motion/src/near.rt) too, and on exact numbers only where those cannot tell. These times are from before that.
+A motion that joints share is sampled on [pairs of floats](math.md#decide-exactly-round-once), and on exact numbers only where those cannot tell. These times are from before that.
 A cycle of 7 joints that arrive together thus takes 4% of a period of 1 ms, and one that plans again 16%.
 The slowest such cycle observed took 40% (401 µs). The 222 µs in the table, 22%, are the slowest cycle when each counts at its fastest round.
 
-**On the way back into the limits, and after a change of the cycle time,** a cycle that follows took the enclosures until 2026-12-29.
+**On the way back into the limits, and after a change of the cycle time,** a cycle that follows took enclosures by 128-bit integers until 2026-12-29.
 Random loops of the library before and after in turns, all bits equal, 26,000 to 60,000 cycles in each row, median / 99% in µs (AMD Ryzen 7 9850X3D):
 
 | Joints | Jerk limit | The motion | Before | After |

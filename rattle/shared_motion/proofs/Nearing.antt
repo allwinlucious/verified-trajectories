@@ -1,0 +1,1159 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Nearing ⦃this_target : ThisTarget⦄ where
+
+-- The state from walks that ask for little of a row, from its start or from its end: `along`, `early` and `late` of src/quick.rt.
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌
+use native.Rat
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Proofs.Compare use le_iff
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from RattleGenerated.Prelude use [], Bool, List, Some, false, inl, inr, length, true, ◌∷◌, ◌↔◌, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.motion.specs.Lemmas.Curving use positive_part, undone
+from Rattle.motion.specs.Lemmas.Settling use none_is, nonneg_abs, nonneg_product, not_less, reached_from, wider_float
+from Rattle.motion.specs.Lemmas.Words use mag-of, value-of_bits
+from Rattle.motion.specs.Quick use Curve
+from Rattle.motion.types use curve-Walk
+from Rattle.pairs.specs use Holding, IsFinite, Normal, Once, OverNear, Pair, Upto, exact, part, power, val
+from Rattle.pairs.specs.Lemmas.Adding use parted
+from Rattle.pairs.specs.Lemmas.Holding use both, divided, exactly, looser, sizes, times
+from Rattle.pairs.specs.Lemmas.Sizes use eta, off, u
+from Rattle.shared_motion.crate.needs use
+    quick-enough-by-requires-goal, quick-enough-returns-goal, quick-within-returns-then-not-above-goal, quick-within-plus-requires-goal,
+    quick-within-returns-then-above-goal, quick-along-within-p0-requires-goal, quick-along-within-p1-requires-goal,
+    quick-along-within-p2-requires-goal, quick-along-within-p3-requires-goal, quick-along-within-p4-requires-goal,
+    quick-along-within-p5-requires-goal, quick-along-within-p6-requires-goal, quick-along-allowance-requires-goal,
+    quick-along-walk-requires-clause-unnamed-1-goal, quick-along-walk-requires-clause-legs-goal, quick-along-returns-goal,
+    quick-early-doubled-long-requires-goal, quick-early-times-s-requires-goal, quick-early-enough-u-requires-goal,
+    quick-early-along-x-requires-clause-unnamed-1-goal, quick-early-along-x-requires-clause-at-goal,
+    quick-early-along-y-requires-clause-unnamed-1-goal, quick-early-along-y-requires-clause-at-goal, quick-early-merged-requires-goal,
+    quick-early-doubled-requires-goal, quick-early-curved-requires-clause-unnamed-1-goal, quick-early-curved-requires-clause-until-goal,
+    quick-early-curved-requires-clause-walk-goal, quick-early-own-requires-clause-found-goal, quick-early-returns-goal,
+    quick-late-plus-left-requires-goal, quick-late-doubled-requires-goal, quick-late-times-s-requires-goal, quick-late-enough-u-requires-goal,
+    quick-late-along-x-requires-clause-unnamed-1-goal, quick-late-along-x-requires-clause-at-goal,
+    quick-late-along-y-requires-clause-unnamed-1-goal, quick-late-along-y-requires-clause-at-goal, quick-late-two_prod-until-requires-goal,
+    quick-late-doubled-long-requires-goal, quick-late-plus-push-requires-goal, quick-late-closing_speed-requires-clause-until-goal,
+    quick-late-closing_speed-2-requires-clause-until-goal, quick-late-before-one-requires-goal, quick-late-before-two-requires-goal,
+    quick-late-plus-requires-goal, quick-late-divided-fast-requires-goal, quick-late-difference_of-o-requires-goal,
+    quick-late-mixed-requires-goal, quick-late-mixed-2-requires-goal, quick-late-doubled-2-requires-goal, quick-late-over-requires-goal,
+    quick-late-own-requires-clause-found-goal, quick-late-returns-goal
+from Rattle.shared_motion.crate.proofs.Closing use turned_float, twofold
+from Rattle.shared_motion.crate.proofs.Ends use at_capped, from_end, least_in, least_long, least_short, legs_onward, onward_back, final, picked, row_ends, row_lasts
+from Rattle.shared_motion.crate.proofs.Filled use Part, seven_legs
+from Rattle.shared_motion.crate.proofs.Levels use limit_of, time_of, time_up
+from Rattle.shared_motion.crate.proofs.Paired use grown
+from Rattle.shared_motion.crate.proofs.Quick use in_reach, weights
+from Rattle.shared_motion.crate.proofs.Reached use goes_as, goes_from, goes_roomy, one_is
+from Rattle.shared_motion.crate.proofs.Sizes use chosen, referred_at, twice_float, upto_size, zero_upto
+from Rattle.shared_motion.crate.proofs.Spans use positive_abs
+from Rattle.shared_motion.specs use Onward, Phase, State3, at, begins, high, lengths, low, mix, mixed, own, reference, row, square, value, whole
+from Rattle.shared_motion.specs.Quick use
+    Alike, Follows, Goes, Lasting, Legs, Owns, Plain, capped, filled, finishing, least, long, loss, lower, mirrored, nth, opposed, sides, upper, wide
+from Rattle.shared_motion.types use quick-Codes, quick-Found, quick-Leg, sample-Shared
+from reals.Rational.Rat use ℚ, abs, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
+use reals.Solver.Order as O
+from native.List use get_elem?
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌, fun_ext
+
+-- ---- Numbers
+
+not_below : {b : Bool} {x y : ℚ} → ((b ≡ true) ↔ (x < y)) → b ≡ false → y ≤ x
+not_below told off' = reached_from _ _ (λ less. false≢true (sym off' ∙ told.1 less))
+
+apart_abs : (x y : ℚ) → abs x ≤ abs y + abs (x - y)
+apart_abs x y = both _ _ (lin (sizes y & sizes (x - y)) (reify atom) unfold follows in tt) (lin (sizes y & sizes (x - y)) (reify atom) unfold follows in tt)
+
+not_none : (x : ℚ) → part 301 ≤ x → 𝟘 < x
+not_none x least back = absurd (positive_part (nat 1) (lin tt (reify atom) unfold follows in tt) (lin (least & back) (reify atom) unfold follows in tt))
+
+tiny_is : val (of_bits binary64 3256102530588868608) ≡ part 300
+tiny_is =
+    let small : 3256102530588868608 <ℕ 2 ^ 63 = omega in
+    value-of_bits 3256102530588868608 omega tt ∙ mag-of 3256102530588868608 small ∙ //_same _ _ _ _ (pow_pos 352) (pow_pos 300) omega
+
+share_is : val (of_bits binary64 4610560118520545280) ≡ nat 7 * part 2
+share_is =
+    let small : 4610560118520545280 <ℕ 2 ^ 63 = omega in
+    let is : value 4610560118520545280 ≡ 7 // (2 ^ 2) = mag-of 4610560118520545280 small ∙ //_same _ _ _ _ (pow_pos 52) (pow_pos 2) omega in
+    value-of_bits 4610560118520545280 omega tt ∙ lin is (reify atom) unfold follows in tt
+
+-- The first float of a pair is next to the pair.
+head_near : (p : Pair) → Normal p → abs (val p.0 - exact p) ≤ u * abs (exact p) + eta
+head_near p (_, _, high') = subst (λ y. abs (y - exact p) ≤ u * abs (exact p) + eta) (sym high') (off (exact p))
+
+head_in : (n : ℕ) (p : Pair) → Normal p → abs (exact p) ≤ power n → abs (val p.0) ≤ nat 2 * power n + part 1000
+head_in n p normal most = lin (apart_abs (val p.0) (exact p) & head_near p normal & most & nonneg_abs (exact p)) (reify atom) unfold follows in tt
+
+head_most : (p : Pair) → Normal p → abs (exact p) ≤ power 200 → abs (val p.0) ≤ power 202
+head_most p normal most = lin (head_in 200 p normal most) (reify atom) unfold follows in tt
+
+head_upto : (p : Pair) → Normal p → abs (exact p) ≤ power 50 → abs (val p.0) ≤ power 900
+head_upto p normal most = lin (head_in 50 p normal most) (reify atom) unfold follows in tt
+
+head_upto2 : (p : Pair) → Normal p → abs (exact p) ≤ power 50 → abs (val p.0 + val p.0) ≤ power 60
+head_upto2 p normal most = both _ _ (lin (head_in 50 p normal most & sizes (val p.0)) (reify atom) unfold follows in tt) (lin (head_in 50 p normal most & sizes (val p.0)) (reify atom) unfold follows in tt)
+
+shared_out : (s h r h' c : ℚ) → part 300 ≤ s → abs (h - s) ≤ u * abs s + eta → h' ≡ h → c ≡ nat 7 * part 2 → abs (r - h' * c) ≤ part 53 * abs (h' * c) + part 1075
+    → abs (r - nat 7 * part 2 * s) ≤ part 50 * s
+shared_out s h r h' c least near h_is c_is close =
+    let is : h' * c ≡ nat 7 * part 2 * h = lin (multiple h' c_is & h_is) (reify atom) unfold follows in tt in
+    let size : abs s ≡ s = O.abs_of_nonneg ℚ_algebra s (lin least (reify atom) unfold follows in tt) in
+    let less : abs (h' * c) ≤ nat 2 * s = both _ _ (lin (is & near & size & sizes (h - s) & least) (reify atom) unfold follows in tt) (lin (is & near & size & sizes (h - s) & least) (reify atom) unfold follows in tt) in
+    both _ _ (lin (is & near & size & sizes (h - s) & least & close & sizes (r - h' * c) & less) (reify atom) unfold follows in tt)
+      (lin (is & near & size & sizes (h - s) & least & close & sizes (r - h' * c) & less) (reify atom) unfold follows in tt)
+
+past_all : (u x l e n r all : ℚ) → abs (x - l) ≤ loss all → n ≡ neg e → abs (r - (x + n)) ≤ part 100 * (abs x + abs n) → 𝟘 ≤ l → l ≤ all → 𝟘 ≤ all → all ≤ power 111
+    → part 90 * all + part 172 ≤ e → e ≤ part 86 * all + part 168 → u < r → u < l
+past_all u x l e n r all near n_is sum l0 l1 a0 a1 e0 e1 more back =
+    let n_size : abs n ≡ e = ap abs n_is ∙ O.abs-neg ℚ_algebra e ∙ O.abs_of_nonneg ℚ_algebra e (lin (e0 & a0) (reify atom) unfold follows in tt) in
+    more (lin (near & n_is & sum & l0 & l1 & a0 & e0 & e1 & back & n_size & sizes (x - l) & sizes (r - (x + n)) & apart_abs x l & positive_abs l l0) (reify atom) unfold follows in tt)
+
+-- ---- The phases that a walk gets
+
+rate : ℕ → List Phase → ℕ
+rate _ [] = 0
+rate zero (p ∷ ps) = p.1
+rate (suc n) (p ∷ ps) = rate n ps
+
+nth_leg : (u : ℚ) (ls : List quick-Leg) (ps : List Phase) (i : ℕ) (l : quick-Leg) → Legs u ls ps → get_elem? ls i ≡ Some l
+    → Lasting u l.len.at l.len.sure (nth i ps) × (l.code ≡ rate i ps) × (l.empty ≡ true → nth i ps ≡ 𝟘)
+unfolding rate
+nth_leg u [] [] i l _ is = absurd (let it : ⊥ = cc only (is) in it)
+nth_leg u [] (p ∷ ps) i l none' is = absurd none'
+nth_leg u (x ∷ ls) [] i l none' is = absurd none'
+nth_leg u (x ∷ ls) (p ∷ ps) zero l (lasts, code, empty, _) is =
+    picked (λ (l : quick-Leg). Lasting u l.len.at l.len.sure p.0 × (l.code ≡ p.1) × (l.empty ≡ true → p.0 ≡ 𝟘)) (lasts, code, empty) is
+nth_leg u (x ∷ ls) (p ∷ ps) (suc i) l (_, _, _, more) is = nth_leg u ls ps i l more is
+
+as_many : (u : ℚ) (ls : List quick-Leg) (ps : List Phase) → Legs u ls ps → length ls ≡ length ps
+as_many u [] [] _ = refl
+as_many u [] (p ∷ ps) none' = absurd none'
+as_many u (l ∷ ls) [] none' = absurd none'
+as_many u (l ∷ ls) (p ∷ ps) (_, _, _, more) = ap suc (as_many u ls ps more)
+
+abbrev listed : List Phase → List Phase
+listed ps = (nth 0 ps, rate 0 ps) ∷ (nth 1 ps, rate 1 ps) ∷ (nth 2 ps, rate 2 ps) ∷ (nth 3 ps, rate 3 ps) ∷ (nth 4 ps, rate 4 ps) ∷ (nth 5 ps, rate 5 ps) ∷ (nth 6 ps, rate 6 ps) ∷ []
+
+seven_listed : (ps : List Phase) → length ps ≡ 7 → ps ≡ listed ps
+unfolding rate
+seven_listed [] n = absurd (omega only (n))
+seven_listed (a ∷ []) n = absurd (omega only (n))
+seven_listed (a ∷ b ∷ []) n = absurd (omega only (n))
+seven_listed (a ∷ b ∷ c ∷ []) n = absurd (omega only (n))
+seven_listed (a ∷ b ∷ c ∷ d ∷ []) n = absurd (omega only (n))
+seven_listed (a ∷ b ∷ c ∷ d ∷ e ∷ []) n = absurd (omega only (n))
+seven_listed (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ []) n = absurd (omega only (n))
+seven_listed (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ []) n = refl
+seven_listed (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ ps) n = absurd (omega only (n))
+
+spelled : (u : ℚ) (ls : List quick-Leg) (ps : List Phase) → Legs u ls ps → length ls ≡ 7 → ps ≡ listed ps
+spelled u ls ps legs seven = seven_listed ps (sym (as_many u ls ps legs) ∙ seven)
+
+cap_leg : (u l : ℚ) (c : ℕ) (p r : quick-Leg) → 𝟘 ≤ u → 𝟘 ≤ l → p.code ≡ c
+    → (Normal r.len.at × (exact r.len.at ≡ least u l)) × (r.code ≡ p.code) × (r.empty ≡ true → least u l ≡ 𝟘) → Part u r (least u l, c)
+cap_leg u l c p r u0 l0 code_is ((normal, is), code, empty) =
+    (let (least0, least1) = least_in u l u0 l0 in (exactly _ _ _ _ (lin u0 (reify atom) unfold follows in tt) normal is, least0, least1), code ∙ code_is, empty)
+
+turn_leg : (u l : ℚ) (c : ℕ) (r t : quick-Leg) → Part u r (l, c) → (t.len ≡ r.len) × (t.code ≡ opposed r.code) × (t.empty ≡ r.empty) → Part u t (l, opposed c)
+turn_leg u l c r t (lasts, code, empty) (len_is, code_is, empty_is) =
+    (subst (λ x. Lasting u x.at x.sure l) (sym len_is) lasts, code_is ∙ ap opposed code, λ on. empty (sym empty_is ∙ on))
+
+legs_as : (u : ℚ) (ls ls' : List quick-Leg) (b b' : Bool) (ps qs : List Phase) → ls ≡ ls' → b ≡ b' → ps ≡ qs → Legs u ls' (capped u (sides b' qs)) → Legs u ls (capped u (sides b ps))
+legs_as u ls ls' b b' ps qs one two three it =
+    subst (λ ls. Legs u ls (capped u (sides b ps))) (sym one) (subst (λ b. Legs u ls' (capped u (sides b ps))) (sym two) (subst (λ ps. Legs u ls' (capped u (sides b' ps))) (sym three) it))
+
+side_onward : (ends : Bool) (ps : List Phase) → Onward ps → Onward (sides ends ps)
+side_onward false ps up = up
+side_onward true ps up = onward_back ps up
+
+goes_same : (E a u s : ℚ) (x : curve-Walk) (f g : State3 → State3) → ((y : State3) → f y ≡ g y) → Goes E a u s x f → Goes E a u s x g
+goes_same E a u s x f g same it = subst (λ (h : State3 → State3). Goes E a u s x h) (fun_ext same) it
+
+goes_wider : (a u v s : ℚ) (x : curve-Walk) (f : State3 → State3) → 𝟘 ≤ u → u ≤ v → Goes (part 87) a u s x f → Goes (part 87) a v s x f
+goes_wider a u v s x f u0 more (X, W, Q, curve, to) =
+    let a0 = nonneg_abs a in
+    (X, W, Q, grown _ _ _ _ _ _ _ _ _ _ (lin tt (reify atom) unfold follows in tt) (O.≤_refl ℚ_algebra _) (lin (a0 & u0) (reify atom) unfold follows in tt) (lin more (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt) (lin more (reify atom) unfold follows in tt) curve, to)
+
+-- ---- The length, and a longer one that the walks ask for
+
+short_of : (w l : Float) (T' H : ℚ) → Upto 60 w × (val w ≡ T') → IsFinite l → F.lt w l ≡ false → val l ≡ H → H ≤ T'
+short_of w l T' H ((W, _), w_is) L off' l_is = lin (not_less w l W L off' & w_is & l_is) (reify atom) unfold follows in tt
+
+timed_most : (m : sample-Shared) (t : ℚ) → Plain m → 𝟘 < t → t < value m.t → abs t ≤ power 50
+timed_most m t plain t0 t1 = lin (positive_abs t (native.Rat.total _ _ t0) & native.Rat.total _ _ t1 & (time_of m plain).1) (reify atom) unfold follows in tt
+
+left_over : (l o e T' t : ℚ) → l ≡ o + e → o ≡ neg t → e ≡ T' → l ≡ T' - t
+left_over l o e T' t is o_is e_is = lin (is & o_is & e_is) (reify atom) unfold follows in tt
+
+gap_up : (x y : ℚ) → x < y → 𝟘 < y - x
+gap_up x y less back = less (lin back (reify atom) unfold follows in tt)
+
+left_most : (m : sample-Shared) (t l : ℚ) → Plain m → 𝟘 < t → t < value m.t → l ≡ value m.t - t → abs l ≤ power 50
+left_most m t l plain t0 t1 is =
+    let l0 : 𝟘 ≤ l = lin (is & native.Rat.total _ _ t1) (reify atom) unfold follows in tt in
+    lin (positive_abs l l0 & is & native.Rat.total _ _ t0 & (time_of m plain).1) (reify atom) unfold follows in tt
+
+product_most : (t j p : ℚ) → abs t ≤ power 50 → abs j ≤ power 60 → abs (p - t * j) ≤ part 100 * abs (t * j) + part 1000 → abs p ≤ power 200
+product_most t j p t1 j1 near = lin (apart_abs p (t * j) & times _ _ _ _ t1 j1 & near) (reify atom) unfold follows in tt
+
+of_least : (m : sample-Shared) (t : ℚ) → Plain m → 𝟘 < t → part 301 ≤ value m.j * t → part 362 ≤ t
+of_least m t plain t0 least = lin (nonneg_product (power 60 - value m.j) t (lin (limit_of m plain).1 (reify atom) unfold follows in tt) (native.Rat.total _ _ t0) & least) (reify atom) unfold follows in tt
+
+before_twice : (t h : ℚ) → abs (h - t) ≤ u * abs t + eta → 𝟘 ≤ t → part 362 ≤ t → t ≤ h + h
+before_twice t h near t0 least = lin (near & positive_abs t t0 & sizes (h - t) & least) (reify atom) unfold follows in tt
+
+near_length : (m : sample-Shared) (t h : ℚ) → Plain m → 𝟘 < t → abs (h - t) ≤ u * abs t + eta → h + h ≤ value m.t → (p jv r : ℚ) → jv ≡ value m.j
+    → abs (p - t * jv) ≤ part 100 * abs (t * jv) + part 1000 → part 300 ≤ p → abs (r - nat 7 * part 2 * p) ≤ part 50 * p
+    → let of = value m.j * t in (abs (p - of) ≤ part 99 * of + part 900) × (part 301 ≤ of) × (of ≤ r) × (r ≤ nat 2 * of) × (r ≤ value m.j * (h + h)) × (value m.j * (h + h) ≤ whole m)
+near_length m t h plain up near short p jv r j_is close least about =
+    let (j0, j1) = limit_of m plain in
+    let J0 : 𝟘 ≤ value m.j = lin j0 (reify atom) unfold follows in tt in
+    let t0 = native.Rat.total _ _ up in
+    let of = value m.j * t in
+    let is : t * jv ≡ of = lin (multiple t j_is) (reify atom) unfold follows in tt in
+    let of0 = nonneg_product _ _ J0 t0 in
+    let size : abs (t * jv) ≡ of = ap abs is ∙ O.abs_of_nonneg ℚ_algebra of of0 in
+    let same : p - t * jv ≡ p - of = ap (λ z. p - z) is in
+    let gap : abs (p - of) ≤ part 100 * of + part 1000 = lin (ap abs same & size & close) (reify atom) unfold follows in tt in
+    let more : 𝟘 ≤ (nat 1 + part 50) * h + part 1000 - t = lin (near & positive_abs t t0 & sizes (h - t) & t0) (reify atom) unfold follows in tt in
+    let longer = nonneg_product _ _ J0 more in
+    let shorter = nonneg_product _ _ J0 (let it : 𝟘 ≤ value m.t - (h + h) = lin short (reify atom) unfold follows in tt in it) in
+    let enough' : part 301 ≤ of = lin (gap & sizes (p - of) & least) (reify atom) unfold follows in tt in
+    (lin (gap & of0) (reify atom) unfold follows in tt, enough', lin (gap & sizes (p - of) & enough' & about & sizes (r - nat 7 * part 2 * p) & least) (reify atom) unfold follows in tt,
+      lin (gap & sizes (p - of) & enough' & about & sizes (r - nat 7 * part 2 * p) & least) (reify atom) unfold follows in tt,
+      lin (gap & sizes (p - of) & enough' & about & sizes (r - nat 7 * part 2 * p) & least & longer & j1) (reify atom) unfold follows in tt, lin shorter (reify atom) unfold follows in tt)
+
+-- ---- From the end
+
+ends_most : (m : sample-Shared) (j e : ℚ) → Plain m → j ≡ value m.j → e ≡ value m.t → abs (j * e) ≤ power 110
+ends_most m j e plain j_is e_is =
+    let (j0, j1) = limit_of m plain in
+    let (t0, t1) = time_of m plain in
+    let less : abs (j * e) ≤ power 60 * power 50 = times j e (power 60) (power 50) (lin (ap abs j_is & positive_abs (value m.j) (lin j0 (reify atom) unfold follows in tt) & j1) (reify atom) unfold follows in tt) (lin (ap abs e_is & positive_abs (value m.t) t0 & t1) (reify atom) unfold follows in tt) in
+    lin less (reify atom) unfold follows in tt
+
+pushed : (size l p : Float) (f u : ℚ) → val size ≡ f → val l ≡ u + u → 𝟘 ≤ f → f ≤ power 60 → 𝟘 ≤ u → u ≤ power 111 → Once (val size + val l) p
+    → Upto 113 p × (𝟘 ≤ val p) × (abs (val p - (f + (u + u))) ≤ part 53 * (f + (u + u)))
+pushed size l p f u size_is l_is f0 f1 u0 u1 (P, near) =
+    let is : val size + val l ≡ f + (u + u) = lin (size_is & l_is) (reify atom) unfold follows in tt in
+    let all : abs (f + (u + u)) ≡ f + (u + u) = O.abs_of_nonneg ℚ_algebra _ (lin (f0 & u0) (reify atom) unfold follows in tt) in
+    let close : abs (val p - (f + (u + u))) ≤ part 53 * (f + (u + u)) = lin (subst (λ z. abs (val p - z) ≤ part 53 * abs z) is near & all) (reify atom) unfold follows in tt in
+    let p0 : 𝟘 ≤ val p = lin (close & sizes (val p - (f + (u + u))) & f0 & u0) (reify atom) unfold follows in tt in
+    (upto_size 113 p P p0 (lin (close & sizes (val p - (f + (u + u))) & f1 & u1) (reify atom) unfold follows in tt), p0, close)
+
+summed_in : (a b r : Float) → Upto 480 a → Upto 480 b → Once (val a + val b) r → Upto 490 r
+summed_in a b r (_, A) (_, B) (R, near) =
+    let most : abs (val a + val b) ≤ power 481 = both _ _ (lin (A & B & sizes (val a) & sizes (val b)) (reify atom) unfold follows in tt) (lin (A & B & sizes (val a) & sizes (val b)) (reify atom) unfold follows in tt) in
+    (R, lin (apart_abs (val r) (val a + val b) & near & most) (reify atom) unfold follows in tt)
+
+row_sized : (e o p l z : ℚ) → part 201 ≤ o → 𝟘 ≤ p → 𝟘 ≤ l → abs e + nat (2 ^ 89) * o + p * l ≤ (nat 1 + part 40) * z
+    → (𝟘 ≤ z) × (abs e ≤ (nat 1 + part 40) * z) × (p * l ≤ (nat 1 + part 40) * z) × (part 113 ≤ z)
+row_sized e o p l z o0 p0 l0 most =
+    let pl = nonneg_product _ _ p0 l0 in
+    let e0 = nonneg_abs e in
+    (lin (most & pl & e0 & o0) (reify atom) unfold follows in tt, lin (most & pl & e0 & o0) (reify atom) unfold follows in tt, lin (most & pl & e0 & o0) (reify atom) unfold follows in tt, lin (most & pl & e0 & o0) (reify atom) unfold follows in tt)
+
+far_is : val (of_bits binary64 5327758359179296768) ≡ power 160
+far_is = value-of_bits 5327758359179296768 omega tt ∙ refl
+
+at_most_far : (f : Float) → IsFinite f → F.le f (of_bits binary64 5327758359179296768) ≡ true → val f ≤ power 160
+at_most_far f A on = subst (λ z. val f ≤ z) far_is ((le_iff f (of_bits binary64 5327758359179296768) A tt).0 (subst T (sym on) tt))
+
+fast_is : (a b s f v : ℚ) (j : ℚ) → v ≡ j → part 60 ≤ j → j ≤ power 60 → part 113 ≤ a → 𝟘 ≤ b → abs (s - (a + b)) ≤ part 53 * abs (a + b) → abs (f - s / v) ≤ part 53 * abs (s / v) + part 1075 → f ≤ power 160
+    → (nat 2 * (a + b) ≤ ((nat 1 + part 40) * f + part 1000) * (j + j)) × (𝟘 ≤ f) × (a + b ≤ power 224) × (f ≤ power 160)
+fast_is a b s f v j v_is j0 j1 a0 b0 near close cap =
+    let up = positive_part j j0 in
+    let q = s / v in
+    let q_is : q * j ≡ s = ap (λ z. s / z * j) v_is ∙ undone s j up in
+    let size : abs (a + b) ≡ a + b = O.abs_of_nonneg ℚ_algebra _ (lin (a0 & b0) (reify atom) unfold follows in tt) in
+    let s0 : part 114 ≤ s = lin (near & sizes (s - (a + b)) & size & a0 & b0) (reify atom) unfold follows in tt in
+    let q0 : part 180 ≤ q = O.mul_cancel ℚ_algebra (part 180) q j up (lin (q_is & s0 & j1) (reify atom) unfold follows in tt) in
+    let q_size : abs q ≡ q = O.abs_of_nonneg ℚ_algebra _ (lin q0 (reify atom) unfold follows in tt) in
+    let less : 𝟘 ≤ (nat 1 + part 50) * f - q = lin (close & sizes (f - q) & q_size & q0) (reify atom) unfold follows in tt in
+    let f0 : 𝟘 ≤ f = lin (less & q0) (reify atom) unfold follows in tt in
+    let scaled = nonneg_product _ _ less (let it : 𝟘 ≤ j = lin j0 (reify atom) unfold follows in tt in it) in
+    let fj = nonneg_product f j f0 (lin j0 (reify atom) unfold follows in tt) in
+    let capped' = nonneg_product (power 160 - f) j (lin cap (reify atom) unfold follows in tt) (lin j0 (reify atom) unfold follows in tt) in
+    (lin (scaled & fj & q_is & near & sizes (s - (a + b)) & size & j0) (reify atom) unfold follows in tt, f0, lin (scaled & fj & q_is & near & sizes (s - (a + b)) & size & j0 & j1 & capped') (reify atom) unfold follows in tt, cap)
+
+before_small : (e w r a b : ℚ) → abs e ≤ (nat 1 + part 40) * a → 𝟘 ≤ a → 𝟘 ≤ b → a + b ≤ power 224 → abs w ≤ power 250 → abs (r - (e + neg w)) ≤ part 100 * (abs e + abs (neg w)) → abs r ≤ power 364
+before_small e w r a b e1 a0 b0 most w1 near =
+    let turned = O.abs-neg ℚ_algebra w in
+    let whole' : abs (e + neg w) ≤ abs e + abs w = both _ _ (lin (sizes e & sizes w) (reify atom) unfold follows in tt) (lin (sizes e & sizes w) (reify atom) unfold follows in tt) in
+    lin (apart_abs r (e + neg w) & near & whole' & turned & e1 & a0 & b0 & most & w1) (reify atom) unfold follows in tt
+
+close_to : (e A B o : ℚ) → abs (e - A) ≤ o → A ≡ B → abs (e - B) ≤ o
+close_to e A B o near is = subst (λ z. abs (e - z) ≤ o) is near
+
+ends_as : (down : Bool) (n : ℕ) (s : ℚ) {p p' z z' h h' k k' b b' f f' j j' v v' : ℚ} → p ≡ p' → z ≡ z' → h ≡ h' → k ≡ k' → b ≡ b' → f ≡ f' → j ≡ j' → v ≡ v'
+    → finishing down n p z h k b f s (j * v) ≡ finishing down n p' z' h' k' b' f' s (j' * v')
+ends_as down n s ps zs hs ks bs fs js vs = λ i. finishing down n (ps i) (zs i) (hs i) (ks i) (bs i) (fs i) s (js i * vs i)
+
+-- What the walk from the end has to do with the state at the length s before it.
+row_late : (down : Bool) (n : ℕ) (p z h k b f all w q u s g : ℚ) (x : curve-Walk) → n ≤ℕ 2 → Onward (filled down n p z h k b f all) → lengths (row down n p z h k b f all) ≡ all
+    → g ≡ f → 𝟘 ≤ s → s ≤ all → Goes (part 88) g u s x (λ y. (at (mirrored (filled down n p z h k b f all)) s y).0)
+    → let y = (at (filled down n p z h k b f all) (all - s) (b, w, q)).0 in
+      (X : ℚ) × (W : ℚ) × (Q : ℚ) × Curve (part 88) (wide g u) (long u) x X W Q × (X ≡ y.0) × (finishing down n p z h k b f all w - W ≡ nat 2 * y.1)
+row_late down n p z h k b f all w q u s g x small up fills g_is s0 s1 (X, W, Q, curve, to) =
+    let ps = filled down n p z h k b f all in
+    let last = row_lasts down n p z h k b f all small fills in
+    let (f_is, end_is) = row_ends down n p z h k b f all w q small in
+    let back = from_end ps s (b, w, q) 𝟘 𝟘 up s0 (subst (λ l. s ≤ l) (sym last) s1) in
+    let there = to 𝟘 𝟘 in
+    let start : (at (mirrored ps) s (g, 𝟘, 𝟘)).0 ≡ (at (mirrored ps) s ((final ps (b, w, q)).0, 𝟘, 𝟘)).0 = ap (λ a. (at (mirrored ps) s (a, 𝟘, 𝟘)).0) (g_is ∙ sym f_is) in
+    let rest : (at ps (lengths ps - s) (b, w, q)).0 ≡ (at ps (all - s) (b, w, q)).0 = ap (λ l. (at ps (l - s) (b, w, q)).0) last in
+    (X, W, Q, curve, there.0 ∙ ap (λ (y : State3). y.0) start ∙ back.0 ∙ ap (λ (y : State3). y.0) rest,
+      lin (there.1 & ap (λ (y : State3). y.1) start & back.1 & ap (λ (y : State3). y.1) rest & end_is) (reify atom) unfold follows in tt)
+
+nonneg_square : (x : ℚ) → 𝟘 ≤ x * x
+nonneg_square x = O.square_nonneg ℚ_algebra x
+
+grows : (f u p l : ℚ) → 𝟘 ≤ f → part 301 ≤ u → l ≡ u + u → abs (p - (f + (u + u))) ≤ part 53 * (f + (u + u))
+    → (f + part 210 + long u) * long u ≤ (nat 1 + part 20) * (p * l) + part 380
+grows f u p l f0 u1 l_is near =
+    let u0 : 𝟘 ≤ u = lin u1 (reify atom) unfold follows in tt in
+    let u1' : 𝟘 ≤ u - part 301 = lin u1 (reify atom) unfold follows in tt in
+    let less = nonneg_product (p - (nat 1 - part 53) * (f + (u + u))) (u + u) (lin (near & sizes (p - (f + (u + u)))) (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt) in
+    let square' = nonneg_square (part 11 * (u + u) - power 10 * part 210) in
+    lin (less & square' & multiple p l_is & nonneg_product f _ f0 u1' & nonneg_product u _ u0 u1' & nonneg_product f u f0 u0 & nonneg_product u u u0 u0 & f0 & u1) (reify atom) unfold follows in tt
+
+before_near : (e E w W r o P G z y : ℚ) → abs (e - E) ≤ o → abs (w - W) ≤ part 88 * (nat 2 * G) → abs W ≤ nat 2 * G → abs (r - (e + neg w)) ≤ part 100 * (abs e + abs (neg w))
+    → part 201 ≤ o → abs e + nat (2 ^ 89) * o + P ≤ (nat 1 + part 40) * z → P ≤ (nat 1 + part 40) * y → G ≤ (nat 1 + part 20) * P + part 380 → 𝟘 ≤ z → 𝟘 ≤ y
+    → (abs (r - (E - W)) ≤ part 88 * (nat 2 * (z + y))) × (abs (E - W) ≤ nat 2 * (z + y))
+before_near e E w W r o P G z y e_near w_near W1 near o0 most more grown' z0 y0 =
+    let turned = O.abs-neg ℚ_algebra w in
+    let w1 = apart_abs w W in
+    let G0 : 𝟘 ≤ G = lin (W1 & nonneg_abs W) (reify atom) unfold follows in tt in
+    let e0 = nonneg_abs e in
+    let split : abs (r - (E - W)) ≤ abs (r - (e + neg w)) + abs (e - E) + abs (w - W) =
+      both _ _ (lin (sizes (r - (e + neg w)) & sizes (e - E) & sizes (w - W)) (reify atom) unfold follows in tt) (lin (sizes (r - (e + neg w)) & sizes (e - E) & sizes (w - W)) (reify atom) unfold follows in tt) in
+    (lin (split & near & turned & w1 & e_near & w_near & W1 & most & more & grown' & o0 & e0 & G0) (reify atom) unfold follows in tt,
+      both _ _ (lin (sizes e & sizes (e - E) & sizes W & e_near & W1 & most & more & grown' & o0 & e0 & G0 & z0 & y0) (reify atom) unfold follows in tt)
+        (lin (sizes e & sizes (e - E) & sizes W & e_near & W1 & most & more & grown' & o0 & e0 & G0 & z0 & y0) (reify atom) unfold follows in tt))
+
+turned_about : (x a b : ℚ) → abs x ≤ part 88 * (nat 2 * (a + b)) → abs x ≤ part 88 * (nat 2 * (b + a))
+turned_about x a b it = lin it (reify atom) unfold follows in tt
+
+held_small : (r X a b : ℚ) → abs (r - X) ≤ part 87 * (nat 2 * (a + b)) → abs X ≤ nat 2 * (a + b) → a + b ≤ power 224 → abs r ≤ power 425
+held_small r X a b near most small = lin (apart_abs r X & near & most & small) (reify atom) unfold follows in tt
+
+twice_up : (j : ℚ) → 𝟘 < j → 𝟘 < j + j
+twice_up j up back = up (lin back (reify atom) unfold follows in tt)
+
+over_speed : (p r : Pair) (b d : Bool) (y : Float) (j X s f : ℚ) → val y ≡ j + j → 𝟘 < j → Holding (part 87 * s) p b X × (abs X ≤ s) → s ≤ ((nat 1 + part 40) * f + part 1000) * (j + j) → 𝟘 ≤ f
+    → OverNear (exact p) (val y) r → (d ≡ true → (b ≡ true) × (exact r * val y ≡ exact p))
+    → let V = X / (j + j) in Holding (part 86 * f + part 290) r d V × (abs V ≤ nat 2 * f + part 209) × (j * V ≡ part 1 * X)
+over_speed p r b d y j X s f y_is up (held, most) scaled f0 near on =
+    let up2 = twice_up j up in
+    let V = X / (j + j) in
+    let V_is = undone X (j + j) up2 in
+    let reach = (nat 1 + part 40) * f + part 1000 in
+    let size : abs (j + j) ≡ j + j = O.abs_of_nonneg ℚ_algebra (j + j) (native.Rat.total _ _ up2) in
+    let V1 : abs V ≤ reach = O.mul_cancel ℚ_algebra _ _ (j + j) up2 (lin (multiple (abs V) size & O.abs-mul ℚ_algebra V (j + j) & ap abs V_is & most & scaled) (reify atom) unfold follows in tt) in
+    (divided (part 87 * reach) reach _ (j + j) p r b d X V up2 (looser _ _ _ _ _ held (lin scaled (reify atom) unfold follows in tt)) V_is V1 (subst (λ z. OverNear (exact p) z r) y_is near)
+        (subst (λ z. d ≡ true → (b ≡ true) × (exact r * z ≡ exact p)) y_is on) (lin f0 (reify atom) unfold follows in tt),
+      lin (V1 & f0) (reify atom) unfold follows in tt, lin V_is (reify atom) unfold follows in tt)
+
+pushed_sized : (size l p : Float) (f u : ℚ) (x : Pair) (b : Bool) (X : ℚ) → 𝟘 ≤ f → f ≤ power 60 → 𝟘 ≤ u → u ≤ power 111 → val size ≡ f → val l ≡ u + u → Once (val size + val l) p
+    → Holding (part 87 * (f + part 210 + long u)) x b X × (abs X ≤ f + part 210 + long u)
+    → Upto 113 p × (𝟘 ≤ val p) × Holding (part 86 * val p + part 290) x b X × (abs X ≤ nat 2 * val p + part 209)
+pushed_sized size l p f u x b X f0 f1 u0 u1 size_is l_is once (held, most) =
+    let (P, p0, close) = pushed size l p f u size_is l_is f0 f1 u0 u1 once in
+    let near = sizes (val p - (f + (u + u))) in
+    (P, p0, looser _ _ _ _ _ held (lin (close & near & f0 & u0) (reify atom) unfold follows in tt), lin (most & close & near & f0 & u0) (reify atom) unfold follows in tt)
+
+-- The blend of the two rows is the reference joint.
+blended_at : (m : sample-Shared) (s c X Y V W z : ℚ) → m.kind ≡ 0 → c ≡ value m.weight → 𝟘 < s → z ≡ s → Alike (lower m) (low m) → Alike (upper m) (high m)
+    → X ≡ (at (lower m) z (begins m)).0.0 → Y ≡ (at (upper m) z (begins m)).0.0 → V ≡ nat 2 * (at (lower m) z (begins m)).0.1 → W ≡ nat 2 * (at (upper m) z (begins m)).0.1
+    → (mixed c X Y ≡ (reference m s).0) × (part 1 * mixed c V W ≡ (reference m s).1)
+blended_at m s c X Y V W z kind c_is up z_is one two x_is y_is v_is w_is =
+    let ref : reference m s ≡ mix (value m.weight) (at (low m) s (begins m)).0 (at (high m) s (begins m)).0 = ap (λ k. chosen m k s) kind in
+    let lows = ap (λ s. (at (lower m) s (begins m)).0) z_is ∙ one.0 s (begins m) up in
+    let highs = ap (λ s. (at (upper m) s (begins m)).0) z_is ∙ two.0 s (begins m) up in
+    ((λ i. mixed (c_is i) ((x_is ∙ ap (λ (y : State3). y.0) lows) i) ((y_is ∙ ap (λ (y : State3). y.0) highs) i)) ∙ sym (ap (λ (y : State3). y.0) ref),
+      halved c V W _ _ (v_is ∙ ap (λ (y : State3). nat 2 * y.1) lows) (w_is ∙ ap (λ (y : State3). nat 2 * y.1) highs) ∙ ap (λ c. mixed c _ _) c_is ∙ sym (ap (λ (y : State3). y.1) ref))
+  where
+    halved : (c V W v w : ℚ) → V ≡ nat 2 * v → W ≡ nat 2 * w → part 1 * mixed c V W ≡ mixed c v w
+    halved c V W v w v_is w_is = lin (v_is & w_is & multiple c v_is & multiple c w_is) (reify atom) unfold follows in tt
+
+-- ---- The speed that a row holds
+
+same_factor : (j x y : ℚ) → 𝟘 < j → j * x ≡ j * y → x ≡ y
+same_factor j x y up is = ≤_antisymm _ _ (O.mul_cancel ℚ_algebra _ _ j up (lin is (reify atom) unfold follows in tt)) (O.mul_cancel ℚ_algebra _ _ j up (lin is (reify atom) unfold follows in tt))
+
+abbrev Alone : sample-Shared → quick-Codes → Bool → (n p h code : ℕ) → Type 0
+Alone m c down n p h code =
+    ((down ≡ true) × (m.weight ≡ 0) × (n ≡ m.l0) × (p ≡ m.l1) × (h ≡ m.l3) × (code ≡ c.up))
+      ⊎ ((down ≡ false) × (m.weight ≡ 4607182418800017408) × (n ≡ m.h0) × (p ≡ m.h1) × (h ≡ m.h3) × (code ≡ c.down))
+
+one_row : (w x y : ℚ) → w ≡ 𝟘 → mixed w x y ≡ x
+one_row w x y is = lin (multiple x is & multiple y is) (reify atom) unfold follows in tt
+
+quoted : (X y v q o : ℚ) → 𝟘 < y → X ≡ y * v → abs (q - X / y) ≤ o → abs (q - v) ≤ o
+quoted X y v q o up is near = subst (λ z. abs (q - z) ≤ o) (same_factor y _ _ up (lin (undone X y up & is) (reify atom) unfold follows in tt)) near
+
+still_most : (f : ℚ) → f ≡ 𝟘 → abs 𝟘 ≤ nat 2 * f + part 209
+still_most f is = both _ _ (lin is (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt)
+
+-- ---- The goals
+
+pub quick-enough-by-requires {𝓁} : quick-enough-by-requires-goal {𝓁}
+quick-enough-by-requires k =
+    let (n, most) = k.requires in
+    let H : abs (val k.fields_of-s.high) ≤ power 202 = subst (λ (p : Pair). abs (val p.0) ≤ power 202) k.fields_of-s.is (head_most _ n most) in
+    (subst (λ (p : Pair). IsFinite p.0) k.fields_of-s.is n.0, tt, lin (times _ _ _ _ H (subst (λ z. abs z ≤ nat 2) (sym share_is) (both _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)))) (reify atom) unfold follows in tt)
+
+pub quick-enough-returns {𝓁} : quick-enough-returns-goal {𝓁}
+quick-enough-returns k u is =
+    let (n, most) = k.requires in
+    elim k.if-below.branch [
+      | inl way ↦ absurd (let it : ⊥ = cc only (is, way.value-is) in it)
+      | inr way ↦ picked (λ (u : Float). (part 300 ≤ exact k.args.s) × IsFinite u × (abs (val u - nat 7 * part 2 * exact k.args.s) ≤ part 50 * exact k.args.s))
+          (let least : part 300 ≤ exact k.args.s = subst (λ z. z ≤ exact k.args.s) tiny_is (not_below k.below.ensures.exact way.if-below.is) in
+            (least, way.by.ensures.close.0,
+              shared_out _ _ _ _ _ least (head_near _ n) (sym (ap (λ (p : Pair). val p.0) way.fields_of-s.is)) share_is way.by.ensures.close.1))
+          (sym way.value-is ∙ is)
+    ]
+
+pub quick-within-returns-then-not-above {𝓁} : quick-within-returns-then-not-above-goal {𝓁}
+quick-within-returns-then-not-above g k r is =
+    let (extent, blurry, (near, l0, l1), none', U, U0) = k.requires in
+    let same = near.2 k.if-sure.is in
+    let short : g.l ≤ val k.args.u = subst (λ z. z ≤ val k.args.u) same (not_below k.above.ensures.exact k.if-not-above.is) in
+    let l_is = least_short (val k.args.u) g.l short in
+    picked (λ (r : quick-Leg). (Normal r.len.at × (exact r.len.at ≡ least (val k.args.u) g.l)) × (r.code ≡ k.args.p.code) × (r.empty ≡ true → least (val k.args.u) g.l ≡ 𝟘)) ((near.0, same ∙ l_is), refl, λ on. sym l_is ∙ none' on) is
+
+pub quick-within-plus-requires {𝓁} : quick-within-plus-requires-goal {𝓁}
+quick-within-plus-requires g k =
+    let (extent, blurry, (near, l0, l1), none', U, U0) = k.requires in
+    let (u0, u1) = extent in
+    ((near.0, lin (near.1 & sizes (exact k.args.p.len.at - g.l) & positive_abs _ l0 & l1 & u1 & apart_abs (exact k.args.p.len.at) g.l) (reify atom) unfold follows in tt),
+      turned_float 998 k.args.unsure _ (blurry.0, both _ _ (lin (blurry.2 & u1) (reify atom) unfold follows in tt) (lin (blurry.1 & u0) (reify atom) unfold follows in tt)) k.negated.ensures.number.0 k.negated.ensures.number.1)
+
+pub quick-within-returns-then-above {𝓁} : quick-within-returns-then-above-goal {𝓁}
+quick-within-returns-then-above g k r is =
+    let (extent, blurry, (near, l0, l1), none', U, U0) = k.requires in
+    let (u0, u1) = extent in
+    let over : val k.args.u < g.l = elim k.after-if-sure-3.branch [
+        | inl way ↦ subst (λ z. val k.args.u < z) (near.2 way.if-sure-2.is) (elim k.not-then-sure.branch [ inl n ↦ absurd (false≢true (sym n.if-sure.is ∙ way.if-sure-2.is)) | inr n ↦ n.above.ensures.exact.0 n.if-not-above.is ])
+        | inr way ↦
+          let more = way.above-else-sure.ensures.exact.0 way.if-above.is in
+          past_all (val k.args.u) (exact k.args.p.len.at) g.l (val k.args.unsure) (val way.negated.result) (exact way.plus.result.at) g.all near.1 way.negated.ensures.number.1 (way.plus.ensures.near.1) l0 l1 u0 u1 blurry.1 blurry.2 more
+      ] in
+    let l_is = least_long (val k.args.u) g.l over in
+    picked (λ (r : quick-Leg). (Normal r.len.at × (exact r.len.at ≡ least (val k.args.u) g.l)) × (r.code ≡ k.args.p.code) × (r.empty ≡ true → least (val k.args.u) g.l ≡ 𝟘)) ((k.float.ensures.number.0, k.float.ensures.number.1 ∙ l_is), refl, λ on. absurd (false≢true on)) is
+
+pub quick-along-within-p0-requires {𝓁} : quick-along-within-p0-requires-goal {𝓁}
+quick-along-within-p0-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 0 k.element-r.value legs k.element-r.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-within-p1-requires {𝓁} : quick-along-within-p1-requires-goal {𝓁}
+quick-along-within-p1-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 1 k.element-r-2.value legs k.element-r-2.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-within-p2-requires {𝓁} : quick-along-within-p2-requires-goal {𝓁}
+quick-along-within-p2-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 2 k.element-r-3.value legs k.element-r-3.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-within-p3-requires {𝓁} : quick-along-within-p3-requires-goal {𝓁}
+quick-along-within-p3-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 3 k.element-r-4.value legs k.element-r-4.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-within-p4-requires {𝓁} : quick-along-within-p4-requires-goal {𝓁}
+quick-along-within-p4-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 4 k.element-r-5.value legs k.element-r-5.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-within-p5-requires {𝓁} : quick-along-within-p5-requires-goal {𝓁}
+quick-along-within-p5-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 5 k.element-r-6.value legs k.element-r-6.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-within-p6-requires {𝓁} : quick-along-within-p6-requires-goal {𝓁}
+quick-along-within-p6-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (lasts, code, empty) = nth_leg g.all k.args.r.now g.ps 6 k.element-r-7.value legs k.element-r-7.is in
+    ((all0, all1), blurry, lasts, empty, U, u0)
+
+pub quick-along-allowance-requires {𝓁} : quick-along-allowance-requires-goal {𝓁}
+quick-along-allowance-requires g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    (upto_size 600 _ U u0 (lin (u1 & all1) (reify atom) unfold follows in tt), u0)
+
+pub quick-along-walk-requires-clause-unnamed-1 {𝓁} : quick-along-walk-requires-clause-unnamed-1-goal {𝓁}
+quick-along-walk-requires-clause-unnamed-1 g k =
+    let (A, (all0, all1), blurry, U, u1) = k.requires.unnamed-1 in
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (E, most) = k.allowance.ensures.most in
+    let (e0, e1) = most refl in
+    (A, (u0, lin (u1 & all1) (reify atom) unfold follows in tt), (E, lin (e0 & u0) (reify atom) unfold follows in tt, lin (e1 & u0) (reify atom) unfold follows in tt), looser _ _ _ _ _ s_near (lin (of0 & of1) (reify atom) unfold follows in tt), not_none _ of0, of1)
+
+pub quick-along-walk-requires-clause-legs {𝓁} : quick-along-walk-requires-clause-legs-goal {𝓁}
+quick-along-walk-requires-clause-legs g k =
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let u0 : 𝟘 ≤ val k.args.u = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let N0 = nth_leg g.all k.args.r.now g.ps 0 k.element-r.value legs k.element-r.is in
+    let L0 = cap_leg (val k.args.u) (nth 0 g.ps) (rate 0 g.ps) k.element-r.value k.in_ok-p0.field-0 u0 N0.0.1 N0.1 (k.within-p0.ensures.value _ k.in_ok-p0.is) in
+    let N1 = nth_leg g.all k.args.r.now g.ps 1 k.element-r-2.value legs k.element-r-2.is in
+    let L1 = cap_leg (val k.args.u) (nth 1 g.ps) (rate 1 g.ps) k.element-r-2.value k.in_ok-p1.field-0 u0 N1.0.1 N1.1 (k.within-p1.ensures.value _ k.in_ok-p1.is) in
+    let N2 = nth_leg g.all k.args.r.now g.ps 2 k.element-r-3.value legs k.element-r-3.is in
+    let L2 = cap_leg (val k.args.u) (nth 2 g.ps) (rate 2 g.ps) k.element-r-3.value k.in_ok-p2.field-0 u0 N2.0.1 N2.1 (k.within-p2.ensures.value _ k.in_ok-p2.is) in
+    let N3 = nth_leg g.all k.args.r.now g.ps 3 k.element-r-4.value legs k.element-r-4.is in
+    let L3 = cap_leg (val k.args.u) (nth 3 g.ps) (rate 3 g.ps) k.element-r-4.value k.in_ok-p3.field-0 u0 N3.0.1 N3.1 (k.within-p3.ensures.value _ k.in_ok-p3.is) in
+    let N4 = nth_leg g.all k.args.r.now g.ps 4 k.element-r-5.value legs k.element-r-5.is in
+    let L4 = cap_leg (val k.args.u) (nth 4 g.ps) (rate 4 g.ps) k.element-r-5.value k.in_ok-p4.field-0 u0 N4.0.1 N4.1 (k.within-p4.ensures.value _ k.in_ok-p4.is) in
+    let N5 = nth_leg g.all k.args.r.now g.ps 5 k.element-r-6.value legs k.element-r-6.is in
+    let L5 = cap_leg (val k.args.u) (nth 5 g.ps) (rate 5 g.ps) k.element-r-6.value k.in_ok-p5.field-0 u0 N5.0.1 N5.1 (k.within-p5.ensures.value _ k.in_ok-p5.is) in
+    let N6 = nth_leg g.all k.args.r.now g.ps 6 k.element-r-7.value legs k.element-r-7.is in
+    let L6 = cap_leg (val k.args.u) (nth 6 g.ps) (rate 6 g.ps) k.element-r-7.value k.in_ok-p6.field-0 u0 N6.0.1 N6.1 (k.within-p6.ensures.value _ k.in_ok-p6.is) in
+    let same = spelled g.all k.args.r.now g.ps legs seven in
+    let count : length k.if-ends.legs ≤ℕ 7 = omega only (k.ranges-if-ends.legs-length) in
+    (count, elim k.if-ends.branch [
+      | inl way ↦ legs_as (val k.args.u) _ _ k.args.ends true g.ps _ way.legs-is way.if-ends.is same
+              (seven_legs (val k.args.u) _ _ _ _ _ _ _ _ _ _ _ _ _ _ (turn_leg _ _ _ _ _ L6 way.turned.ensures.value) (turn_leg _ _ _ _ _ L5 way.turned-then-ends.ensures.value) (turn_leg _ _ _ _ _ L4 way.turned-then-ends-2.ensures.value) (turn_leg _ _ _ _ _ L3 way.turned-then-ends-3.ensures.value) (turn_leg _ _ _ _ _ L2 way.turned-then-ends-4.ensures.value) (turn_leg _ _ _ _ _ L1 way.turned-then-ends-5.ensures.value) (turn_leg _ _ _ _ _ L0 way.turned-then-ends-6.ensures.value))
+      | inr way ↦ legs_as (val k.args.u) _ _ k.args.ends false g.ps _ way.legs-is way.if-ends.is same
+              (seven_legs (val k.args.u) _ _ _ _ _ _ _ _ _ _ _ _ _ _ L0 L1 L2 L3 L4 L5 L6)
+    ])
+
+pub quick-along-returns {𝓁} : quick-along-returns-goal {𝓁}
+quick-along-returns g k x is =
+    let (s_near, of0, of1, of2) = k.requires.at in
+    let (legs, seven) = k.requires.legs in
+    let up = side_onward k.args.ends g.ps (legs_onward g.all k.args.r.now g.ps legs) in
+    picked (λ (x : curve-Walk). Goes (part 88) (val k.args.a) (val k.args.u) g.of x (λ y. (at (sides k.args.ends g.ps) g.of y).0))
+      (goes_same _ _ _ _ _ _ _ (λ y. ap (λ z. z.0) (at_capped (val k.args.u) (sides k.args.ends g.ps) g.of y up of1)) (k.walk.ensures.value _ k.in_ok-walk.is).0) is
+
+pub quick-early-doubled-long-requires {𝓁} : quick-early-doubled-long-requires-goal {𝓁}
+quick-early-doubled-long-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    subst (λ (p : Pair). Upto 900 p.0) k.fields_of-t.is (tn.0, head_upto _ tn (timed_most _ _ plain t0 t1))
+
+pub quick-early-times-s-requires {𝓁} : quick-early-times-s-requires-goal {𝓁}
+quick-early-times-s-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    ((tn, lin (timed_most _ _ plain t0 t1) (reify atom) unfold follows in tt), wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) k.word-2.ensures.number.0)
+
+pub quick-early-enough-u-requires {𝓁} : quick-early-enough-u-requires-goal {𝓁}
+quick-early-enough-u-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    (k.times-s.ensures.near.0, product_most _ _ _ (timed_most _ _ plain t0 t1) k.word-2.ensures.number.0.1 k.times-s.ensures.near.1)
+
+pub quick-early-along-x-requires-clause-unnamed-1 {𝓁} : quick-early-along-x-requires-clause-unnamed-1-goal {𝓁}
+quick-early-along-x-requires-clause-unnamed-1 k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    (k.word-b.ensures.number.0, all, blurry, U, lin (u_most & u_all) (reify atom) unfold follows in tt)
+
+pub quick-early-along-x-requires-clause-at {𝓁} : quick-early-along-x-requires-clause-at-goal {𝓁}
+quick-early-along-x-requires-clause-at k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    ((k.times-s.ensures.near.0, s_near, λ on. (k.times-s.ensures.sure on).1 ∙ ap (λ z. exact k.args.t * z) k.word-2.ensures.number.1 ∙ (let is : exact k.args.t * value k.args.m.now.j ≡ value k.args.m.now.j * exact k.args.t = ring (reify atom) unfold alike in tt in is)),
+      of0, of1, of2)
+
+pub quick-early-along-y-requires-clause-unnamed-1 {𝓁} : quick-early-along-y-requires-clause-unnamed-1-goal {𝓁}
+quick-early-along-y-requires-clause-unnamed-1 k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    (k.word-b.ensures.number.0, all, blurry, U, lin (u_most & u_all) (reify atom) unfold follows in tt)
+
+pub quick-early-along-y-requires-clause-at {𝓁} : quick-early-along-y-requires-clause-at-goal {𝓁}
+quick-early-along-y-requires-clause-at k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    ((k.times-s.ensures.near.0, s_near, λ on. (k.times-s.ensures.sure on).1 ∙ ap (λ z. exact k.args.t * z) k.word-2.ensures.number.1 ∙ (let is : exact k.args.t * value k.args.m.now.j ≡ value k.args.m.now.j * exact k.args.t = ring (reify atom) unfold alike in tt in is)),
+      of0, of1, of2)
+
+pub quick-early-merged-requires {𝓁} : quick-early-merged-requires-goal {𝓁}
+quick-early-merged-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    (plain, goes_roomy (part 88) (val k.word-b.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (lower k.args.m.now) (value k.args.m.now.j * exact k.args.t) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-b.ensures.number.0.1 to_x, goes_roomy (part 88) (val k.word-b.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (upper k.args.m.now) (value k.args.m.now.j * exact k.args.t) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-b.ensures.number.0.1 to_y)
+
+pub quick-early-doubled-requires {𝓁} : quick-early-doubled-requires-goal {𝓁}
+quick-early-doubled-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let H = head_upto2 _ tn (timed_most _ _ plain t0 t1) in
+    (k.doubled-long.ensures.number.0, lin (H & ap abs (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) (reify atom) unfold follows in tt)
+
+pub quick-early-curved-requires-clause-unnamed-1 {𝓁} : quick-early-curved-requires-clause-unnamed-1-goal {𝓁}
+quick-early-curved-requires-clause-unnamed-1 k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    (plain, tn, native.Rat.total _ _ t0, before_twice _ _ (head_near _ tn) (native.Rat.total _ _ t0) (of_least _ _ plain t0 of0))
+
+pub quick-early-curved-requires-clause-until {𝓁} : quick-early-curved-requires-clause-until-goal {𝓁}
+quick-early-curved-requires-clause-until k =
+    let long_is : val k.doubled-long.result ≡ val k.args.t.0 + val k.args.t.0 = k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is) in
+    (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is long_is, k.doubled.ensures.number.0, k.doubled.ensures.number.1 ∙ ap (λ z. z + z) long_is)
+
+pub quick-early-curved-requires-clause-walk {𝓁} : quick-early-curved-requires-clause-walk-goal {𝓁}
+quick-early-curved-requires-clause-walk k =
+    let (plain, tn, t0, t1) = k.requires in
+    let len = near_length k.args.m.now (exact k.args.t) (val k.args.t.0) plain t0 (head_near _ tn)
+        (short_of _ _ _ _ k.word.ensures.number k.doubled-long.ensures.number.0 k.if-long-word.is
+          (k.doubled-long.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-t.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-2.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let (_, low_fills, low_same) = k.low.ensures.value _ k.in_ok-low.is in
+    let (_, high_fills, high_same) = k.high.ensures.value _ k.in_ok-high.is in
+    let of_up = not_none _ of0 in
+    let mixed_state : State3 → State3 = λ y. mix (value k.args.m.now.weight) (at (low k.args.m.now) (value k.args.m.now.j * exact k.args.t) y).0 (at (high k.args.m.now) (value k.args.m.now.j * exact k.args.t) y).0 in
+    goes_wider _ _ _ _ _ mixed_state u0 u_most
+      (goes_from (part 87) _ _ _ _ mixed_state k.word-b.ensures.number.1
+        (k.merged.ensures.value _ _ _ (λ y. (at (low k.args.m.now) (value k.args.m.now.j * exact k.args.t) y).0) (λ y. (at (high k.args.m.now) (value k.args.m.now.j * exact k.args.t) y).0) u0 (goes_as _ _ _ _ _ (lower k.args.m.now) (low k.args.m.now) of_up low_same to_x) (goes_as _ _ _ _ _ (upper k.args.m.now) (high k.args.m.now) of_up high_same to_y)))
+
+pub quick-early-own-requires-clause-found {𝓁} : quick-early-own-requires-clause-found-goal {𝓁}
+quick-early-own-requires-clause-found k =
+    (_, k.curved.ensures.value)
+
+pub quick-early-returns {𝓁} : quick-early-returns-goal {𝓁}
+quick-early-returns k r is =
+    let (_, low_fills, _) = k.low.ensures.value _ k.in_ok-low.is in
+    let (_, high_fills, _) = k.high.ensures.value _ k.in_ok-high.is in
+    picked (λ (x : quick-Found). Owns k.args.m.now x (own k.args.m.now (reference k.args.m.now (value k.args.m.now.j * exact k.args.t))))
+      (k.own.ensures.value _ (referred_at k.args.m.now 0 k.curved.result _ k.if-kind-ne0.is (low_fills, high_fills) k.curved.ensures.value).1) is
+
+pub quick-late-plus-left-requires {𝓁} : quick-late-plus-left-requires-goal {𝓁}
+quick-late-plus-left-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    ((k.opposite.ensures.number.0, lin (ap abs k.opposite.ensures.number.1 & O.abs-neg ℚ_algebra (exact k.args.t) & timed_most _ _ plain t0 t1) (reify atom) unfold follows in tt), wider_float 60 998 _ (lin tt (reify atom) unfold follows in tt) k.word-end.ensures.number.0)
+
+pub quick-late-doubled-requires {𝓁} : quick-late-doubled-requires-goal {𝓁}
+quick-late-doubled-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left_is : exact k.plus-left.result.at ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let lm = left_most k.args.m.now _ _ plain t0 t1 left_is in
+    subst (λ (p : Pair). Upto 900 p.0) k.fields_of-left-at.is (k.plus-left.ensures.near.0.0, head_upto _ k.plus-left.ensures.near.0 lm)
+
+pub quick-late-times-s-requires {𝓁} : quick-late-times-s-requires-goal {𝓁}
+quick-late-times-s-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left_is : exact k.plus-left.result.at ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let lm = left_most k.args.m.now _ _ plain t0 t1 left_is in
+    ((k.plus-left.ensures.near.0, lin lm (reify atom) unfold follows in tt), wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) k.word-j.ensures.number.0)
+
+pub quick-late-enough-u-requires {𝓁} : quick-late-enough-u-requires-goal {𝓁}
+quick-late-enough-u-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left_is : exact k.plus-left.result.at ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let lm = left_most k.args.m.now _ _ plain t0 t1 left_is in
+    (k.times-s.ensures.near.0, product_most _ _ _ lm k.word-j.ensures.number.0.1 k.times-s.ensures.near.1)
+
+pub quick-late-along-x-requires-clause-unnamed-1 {𝓁} : quick-late-along-x-requires-clause-unnamed-1-goal {𝓁}
+quick-late-along-x-requires-clause-unnamed-1 k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    (k.word-f.ensures.number.0, all, blurry, U, lin (u_most & u_all) (reify atom) unfold follows in tt)
+
+pub quick-late-along-x-requires-clause-at {𝓁} : quick-late-along-x-requires-clause-at-goal {𝓁}
+quick-late-along-x-requires-clause-at k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let of_is : value k.args.m.now.j * exact left ≡ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = ap (λ z. value k.args.m.now.j * z) left_is in
+    subst (λ of. Holding (part 99 * of + part 900) k.times-s.result.at k.times-s.result.sure of × (part 301 ≤ of) × (of ≤ val k.in_ok-u.field-0) × (val k.in_ok-u.field-0 ≤ nat 2 * of)) of_is
+      ((k.times-s.ensures.near.0, s_near, λ on. (k.times-s.ensures.sure on).1 ∙ ap (λ z. exact left * z) k.word-j.ensures.number.1 ∙ (let is : exact left * value k.args.m.now.j ≡ value k.args.m.now.j * exact left = ring (reify atom) unfold alike in tt in is)),
+        of0, of1, of2)
+
+pub quick-late-along-y-requires-clause-unnamed-1 {𝓁} : quick-late-along-y-requires-clause-unnamed-1-goal {𝓁}
+quick-late-along-y-requires-clause-unnamed-1 k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    (k.word-f.ensures.number.0, all, blurry, U, lin (u_most & u_all) (reify atom) unfold follows in tt)
+
+pub quick-late-along-y-requires-clause-at {𝓁} : quick-late-along-y-requires-clause-at-goal {𝓁}
+quick-late-along-y-requires-clause-at k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let of_is : value k.args.m.now.j * exact left ≡ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = ap (λ z. value k.args.m.now.j * z) left_is in
+    subst (λ of. Holding (part 99 * of + part 900) k.times-s.result.at k.times-s.result.sure of × (part 301 ≤ of) × (of ≤ val k.in_ok-u.field-0) × (val k.in_ok-u.field-0 ≤ nat 2 * of)) of_is
+      ((k.times-s.ensures.near.0, s_near, λ on. (k.times-s.ensures.sure on).1 ∙ ap (λ z. exact left * z) k.word-j.ensures.number.1 ∙ (let is : exact left * value k.args.m.now.j ≡ value k.args.m.now.j * exact left = ring (reify atom) unfold alike in tt in is)),
+        of0, of1, of2)
+
+pub quick-late-two_prod-until-requires {𝓁} : quick-late-two_prod-until-requires-goal {𝓁}
+quick-late-two_prod-until-requires k =
+    (k.word-j.ensures.number.0.0, k.word-end.ensures.number.0.0, lin (times _ _ _ _ k.word-j.ensures.number.0.1 k.word-end.ensures.number.0.1) (reify atom) unfold follows in tt)
+
+pub quick-late-doubled-long-requires {𝓁} : quick-late-doubled-long-requires-goal {𝓁}
+quick-late-doubled-long-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    upto_size 900 _ U u0 (lin um (reify atom) unfold follows in tt)
+
+pub quick-late-plus-push-requires {𝓁} : quick-late-plus-push-requires-goal {𝓁}
+quick-late-plus-push-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    (upto_size 1000 _ k.size.ensures.number.0 (lin (size0 & F0) (reify atom) unfold follows in tt) (lin (size0 & F1) (reify atom) unfold follows in tt), wider_float 112 1000 _ (lin tt (reify atom) unfold follows in tt) long.1)
+
+pub quick-late-closing_speed-requires-clause-until {𝓁} : quick-late-closing_speed-requires-clause-until-goal {𝓁}
+quick-late-closing_speed-requires-clause-until k =
+    let (plain, tn, t0, t1) = k.requires in
+    let until = parted k.word-j.result k.word-end.result k.two_prod-until.result.0 k.two_prod-until.result.1 k.two_prod-until.result (power 110) refl k.two_prod-until.ensures.product
+        (ends_most k.args.m.now _ _ plain k.word-j.ensures.number.1 k.word-end.ensures.number.1) in
+    ((until.0.0, lin until.0.1 (reify atom) unfold follows in tt), (until.1.0, lin until.1.1 (reify atom) unfold follows in tt))
+
+pub quick-late-closing_speed-2-requires-clause-until {𝓁} : quick-late-closing_speed-2-requires-clause-until-goal {𝓁}
+quick-late-closing_speed-2-requires-clause-until k =
+    let (plain, tn, t0, t1) = k.requires in
+    let until = parted k.word-j.result k.word-end.result k.two_prod-until.result.0 k.two_prod-until.result.1 k.two_prod-until.result (power 110) refl k.two_prod-until.ensures.product
+        (ends_most k.args.m.now _ _ plain k.word-j.ensures.number.1 k.word-end.ensures.number.1) in
+    ((until.0.0, lin until.0.1 (reify atom) unfold follows in tt), (until.1.0, lin until.1.1 (reify atom) unfold follows in tt))
+
+pub quick-late-before-one-requires {𝓁} : quick-late-before-one-requires-goal {𝓁}
+quick-late-before-one-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    let push = pushed _ _ _ _ _ size0 long.0 F0 F1 u0 um k.plus-push.ensures.near in
+    let roomy_x = goes_roomy (part 88) (val k.word-f.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (mirrored (lower k.args.m.now)) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-f.ensures.number.0.1 to_x in
+    let e = k.closing_speed.ensures.small in
+    (e.0, e.1, e.2, roomy_x.1, wider_float 113 114 _ (lin tt (reify atom) unfold follows in tt) push.0, push.1, wider_float 112 113 _ (lin tt (reify atom) unfold follows in tt) long.1, lin (long.0 & u0) (reify atom) unfold follows in tt)
+
+pub quick-late-before-two-requires {𝓁} : quick-late-before-two-requires-goal {𝓁}
+quick-late-before-two-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    let push = pushed _ _ _ _ _ size0 long.0 F0 F1 u0 um k.plus-push.ensures.near in
+    let roomy_y = goes_roomy (part 88) (val k.word-f.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (mirrored (upper k.args.m.now)) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-f.ensures.number.0.1 to_y in
+    let e = k.closing_speed-2.ensures.small in
+    (e.0, e.1, e.2, roomy_y.1, wider_float 113 114 _ (lin tt (reify atom) unfold follows in tt) push.0, push.1, wider_float 112 113 _ (lin tt (reify atom) unfold follows in tt) long.1, lin (long.0 & u0) (reify atom) unfold follows in tt)
+
+pub quick-late-plus-requires {𝓁} : quick-late-plus-requires-goal {𝓁}
+quick-late-plus-requires k =
+    (wider_float 480 1000 _ (lin tt (reify atom) unfold follows in tt) k.before-one.ensures.size.0, wider_float 480 1000 _ (lin tt (reify atom) unfold follows in tt) k.before-two.ensures.size.0)
+
+pub quick-late-divided-fast-requires {𝓁} : quick-late-divided-fast-requires-goal {𝓁}
+quick-late-divided-fast-requires k =
+    let (j0, j1) = limit_of k.args.m.now k.requires.0 in
+    (summed_in _ _ _ k.before-one.ensures.size.0 k.before-two.ensures.size.0 k.plus.ensures.near, wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) k.word-j.ensures.number.0,
+      lin (sizes (val k.word-j.result) & k.word-j.ensures.number.1 & j0) (reify atom) unfold follows in tt)
+
+pub quick-late-difference_of-o-requires {𝓁} : quick-late-difference_of-o-requires-goal {𝓁}
+quick-late-difference_of-o-requires k =
+    ((tt, subst (λ z. abs z ≤ power 1000) (sym one_is) (both _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt))), wider_float 60 1000 _ (lin tt (reify atom) unfold follows in tt) k.word-c.ensures.number.0)
+
+pub quick-late-mixed-requires {𝓁} : quick-late-mixed-requires-goal {𝓁}
+quick-late-mixed-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let roomy_x = goes_roomy (part 88) (val k.word-f.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (mirrored (lower k.args.m.now)) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-f.ensures.number.0.1 to_x in
+    let roomy_y = goes_roomy (part 88) (val k.word-f.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (mirrored (upper k.args.m.now)) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-f.ensures.number.0.1 to_y in
+    let (c, c0, on, o_is) = weights _ _ _ plain.4 k.word-c.ensures.number k.difference_of-o.ensures.number in
+    let (xn, yn, x1, y1) = in_reach 125 _ _ (lin tt (reify atom) unfold follows in tt) roomy_x.0 roomy_y.0 in
+    (c, c0, on, o_is, xn, yn, x1, y1)
+
+pub quick-late-mixed-2-requires {𝓁} : quick-late-mixed-2-requires-goal {𝓁}
+quick-late-mixed-2-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    let push = pushed _ _ _ _ _ size0 long.0 F0 F1 u0 um k.plus-push.ensures.near in
+    let roomy_x = goes_roomy (part 88) (val k.word-f.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (mirrored (lower k.args.m.now)) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-f.ensures.number.0.1 to_x in
+    let roomy_y = goes_roomy (part 88) (val k.word-f.result) (val k.in_ok-u.field-0) _ _ (λ y. (at (mirrored (upper k.args.m.now)) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) y).0) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) u0 um k.word-f.ensures.number.0.1 to_y in
+    let (c, c0, on, o_is) = weights _ _ _ plain.4 k.word-c.ensures.number k.difference_of-o.ensures.number in
+    let (j0, j1) = limit_of k.args.m.now plain in
+    let least : (part 201 ≤ val k.closing_speed.result.1) × (part 201 ≤ val k.closing_speed-2.result.1) = (k.closing_speed.ensures.small.2, k.closing_speed-2.ensures.small.2) in
+    let one = row_sized _ _ _ _ _ least.0 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-one.ensures.size.1 in
+    let two = row_sized _ _ _ _ _ least.1 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-two.ensures.size.1 in
+    let fast = fast_is _ _ _ _ _ (value k.args.m.now.j) k.word-j.ensures.number.1 j0 j1 one.3 two.0 k.plus.ensures.near.1 k.divided-fast.ensures.close.1
+        (at_most_far _ k.divided-fast.ensures.close.0 k.if-not-fast-le.is) in
+    (c, c0, on, o_is, k.before-one.ensures.near.0.0, k.before-two.ensures.near.0.0,
+      before_small _ _ _ _ _ one.1 one.0 two.0 fast.2 roomy_x.1.1 k.before-one.ensures.near.0.1, before_small _ _ _ _ _ two.1 two.0 one.0 (lin fast.2 (reify atom) unfold follows in tt) roomy_y.1.1 k.before-two.ensures.near.0.1)
+
+pub quick-late-doubled-2-requires {𝓁} : quick-late-doubled-2-requires-goal {𝓁}
+quick-late-doubled-2-requires k =
+    wider_float 60 900 _ (lin tt (reify atom) unfold follows in tt) k.word-j.ensures.number.0
+
+pub quick-late-over-requires {𝓁} : quick-late-over-requires-goal {𝓁}
+quick-late-over-requires k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    let push = pushed _ _ _ _ _ size0 long.0 F0 F1 u0 um k.plus-push.ensures.near in
+    let (j0, j1) = limit_of k.args.m.now plain in
+    let least : (part 201 ≤ val k.closing_speed.result.1) × (part 201 ≤ val k.closing_speed-2.result.1) = (k.closing_speed.ensures.small.2, k.closing_speed-2.ensures.small.2) in
+    let one = row_sized _ _ _ _ _ least.0 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-one.ensures.size.1 in
+    let two = row_sized _ _ _ _ _ least.1 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-two.ensures.size.1 in
+    let fast = fast_is _ _ _ _ _ (value k.args.m.now.j) k.word-j.ensures.number.1 j0 j1 one.3 two.0 k.plus.ensures.near.1 k.divided-fast.ensures.close.1
+        (at_most_far _ k.divided-fast.ensures.close.0 k.if-not-fast-le.is) in
+    let of_is : value k.args.m.now.j * exact left ≡ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = ap (λ z. value k.args.m.now.j * z) left_is in
+    let sof0 : 𝟘 ≤ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = lin (of_is & of0) (reify atom) unfold follows in tt in
+    let sof1 : value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) ≤ whole k.args.m.now = lin (of_is & of1 & u_most & u_all) (reify atom) unfold follows in tt in
+    let until = parted k.word-j.result k.word-end.result k.two_prod-until.result.0 k.two_prod-until.result.1 k.two_prod-until.result (power 110) refl k.two_prod-until.ensures.product
+        (ends_most k.args.m.now _ _ plain k.word-j.ensures.number.1 k.word-end.ensures.number.1) in
+    let until_near : abs (exact k.two_prod-until.result - whole k.args.m.now) ≤ part 1000 =
+      lin (until.2 & ap abs (ap (λ z. exact k.two_prod-until.result - z) (ap (λ z. z * val k.word-end.result) k.word-j.ensures.number.1 ∙ ap (λ z. value k.args.m.now.j * z) k.word-end.ensures.number.1))) (reify atom) unfold follows in tt in
+    let (legs_x, fills_x, same_x) = k.low.ensures.value _ k.in_ok-low.is in
+    let small_x : k.args.m.now.l0 ≤ℕ 2 = plain.0.3 k.if-kind-ne0.is in
+    let row_x = row_late true k.args.m.now.l0 (value k.args.m.now.l1) (value k.args.m.now.l2) (value k.args.m.now.l3) (value k.args.m.now.l4) (value k.args.m.now.ra) (value k.args.m.now.raf) (whole k.args.m.now) (value k.args.m.now.j * value k.args.m.now.rv)
+        (begins k.args.m.now).2 (val k.in_ok-u.field-0) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) (val k.word-f.result) k.in_ok-x.field-0 small_x
+        (legs_onward _ _ _ legs_x) fills_x.1 k.word-f.ensures.number.1 sof0 sof1 to_x in
+    let (Xx, Wx, Qx, curvex, xx, wx) = row_x in
+    let near_x = close_to _ _ _ _ (k.closing_speed.ensures.near (whole k.args.m.now) until_near) (ends_as true k.args.m.now.l0 (whole k.args.m.now)
+        k.word.ensures.number.1 k.word-2.ensures.number.1 k.word-3.ensures.number.1 k.word-4.ensures.number.1 k.word-b.ensures.number.1 k.word-f.ensures.number.1 k.word-j.ensures.number.1 k.word-v0.ensures.number.1) in
+    let (legs_y, fills_y, same_y) = k.high.ensures.value _ k.in_ok-high.is in
+    let small_y : k.args.m.now.h0 ≤ℕ 2 = plain.0.2 in
+    let row_y = row_late false k.args.m.now.h0 (value k.args.m.now.h1) (value k.args.m.now.h2) (value k.args.m.now.h3) (value k.args.m.now.h4) (value k.args.m.now.ra) (value k.args.m.now.raf) (whole k.args.m.now) (value k.args.m.now.j * value k.args.m.now.rv)
+        (begins k.args.m.now).2 (val k.in_ok-u.field-0) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) (val k.word-f.result) k.in_ok-y.field-0 small_y
+        (legs_onward _ _ _ legs_y) fills_y.1 k.word-f.ensures.number.1 sof0 sof1 to_y in
+    let (Xy, Wy, Qy, curvey, xy, wy) = row_y in
+    let near_y = close_to _ _ _ _ (k.closing_speed-2.ensures.near (whole k.args.m.now) until_near) (ends_as false k.args.m.now.h0 (whole k.args.m.now)
+        k.word-5.ensures.number.1 k.word-6.ensures.number.1 k.word-7.ensures.number.1 k.word-8.ensures.number.1 k.word-b.ensures.number.1 k.word-f.ensures.number.1 k.word-j.ensures.number.1 k.word-v0.ensures.number.1) in
+    let gs = grows (abs (val k.word-f.result)) (val k.in_ok-u.field-0) _ _ F0 (lin (of0 & of1) (reify atom) unfold follows in tt) long.0 push.2 in
+    let s = nat 2 * (val k.before-one.result.1 + val k.before-two.result.1) in
+    let into_x = before_near _ _ _ _ _ _ _ _ _ _ near_x curvex.1.0.1 curvex.1.1 k.before-one.ensures.near.0.1 least.0 k.before-one.ensures.size.1 (lin two.2 (reify atom) unfold follows in tt) gs one.0 two.0 in
+    let into_y = before_near _ _ _ _ _ _ _ _ _ _ near_y curvey.1.0.1 curvey.1.1 k.before-two.ensures.near.0.1 least.1 k.before-two.ensures.size.1 (lin one.2 (reify atom) unfold follows in tt) gs two.0 one.0 in
+    let s0 : part 890 ≤ s = lin (one.3 & two.0) (reify atom) unfold follows in tt in
+    let from_x : Holding (part 88 * s) k.before-one.result.0.at k.before-one.result.0.sure _ = (k.before-one.ensures.near.0.0, into_x.0, λ on. absurd (false≢true (sym k.before-one.ensures.near.1 ∙ on))) in
+    let from_y : Holding (part 88 * s) k.before-two.result.0.at k.before-two.result.0.sure _ = (k.before-two.ensures.near.0.0, turned_about _ _ _ into_y.0, λ on. absurd (false≢true (sym k.before-two.ensures.near.1 ∙ on))) in
+    let v_mixed = k.mixed-2.ensures.value _ _ s from_x from_y into_x.1 (lin into_y.1 (reify atom) unfold follows in tt) s0 in
+    ((v_mixed.0.0, held_small _ _ _ _ v_mixed.0.1 v_mixed.1 fast.2), twofold _ _ k.word-j.ensures.number.0 k.doubled-2.ensures.number.0 k.doubled-2.ensures.number.1,
+      lin (k.doubled-2.ensures.number.1 & k.word-j.ensures.number.1 & j0) (reify atom) unfold follows in tt)
+
+pub quick-late-own-requires-clause-found {𝓁} : quick-late-own-requires-clause-found-goal {𝓁}
+quick-late-own-requires-clause-found k =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    let push = pushed _ _ _ _ _ size0 long.0 F0 F1 u0 um k.plus-push.ensures.near in
+    let (j0, j1) = limit_of k.args.m.now plain in
+    let least : (part 201 ≤ val k.closing_speed.result.1) × (part 201 ≤ val k.closing_speed-2.result.1) = (k.closing_speed.ensures.small.2, k.closing_speed-2.ensures.small.2) in
+    let one = row_sized _ _ _ _ _ least.0 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-one.ensures.size.1 in
+    let two = row_sized _ _ _ _ _ least.1 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-two.ensures.size.1 in
+    let fast = fast_is _ _ _ _ _ (value k.args.m.now.j) k.word-j.ensures.number.1 j0 j1 one.3 two.0 k.plus.ensures.near.1 k.divided-fast.ensures.close.1
+        (at_most_far _ k.divided-fast.ensures.close.0 k.if-not-fast-le.is) in
+    let of_is : value k.args.m.now.j * exact left ≡ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = ap (λ z. value k.args.m.now.j * z) left_is in
+    let sof0 : 𝟘 ≤ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = lin (of_is & of0) (reify atom) unfold follows in tt in
+    let sof1 : value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) ≤ whole k.args.m.now = lin (of_is & of1 & u_most & u_all) (reify atom) unfold follows in tt in
+    let until = parted k.word-j.result k.word-end.result k.two_prod-until.result.0 k.two_prod-until.result.1 k.two_prod-until.result (power 110) refl k.two_prod-until.ensures.product
+        (ends_most k.args.m.now _ _ plain k.word-j.ensures.number.1 k.word-end.ensures.number.1) in
+    let until_near : abs (exact k.two_prod-until.result - whole k.args.m.now) ≤ part 1000 =
+      lin (until.2 & ap abs (ap (λ z. exact k.two_prod-until.result - z) (ap (λ z. z * val k.word-end.result) k.word-j.ensures.number.1 ∙ ap (λ z. value k.args.m.now.j * z) k.word-end.ensures.number.1))) (reify atom) unfold follows in tt in
+    let (legs_x, fills_x, same_x) = k.low.ensures.value _ k.in_ok-low.is in
+    let small_x : k.args.m.now.l0 ≤ℕ 2 = plain.0.3 k.if-kind-ne0.is in
+    let row_x = row_late true k.args.m.now.l0 (value k.args.m.now.l1) (value k.args.m.now.l2) (value k.args.m.now.l3) (value k.args.m.now.l4) (value k.args.m.now.ra) (value k.args.m.now.raf) (whole k.args.m.now) (value k.args.m.now.j * value k.args.m.now.rv)
+        (begins k.args.m.now).2 (val k.in_ok-u.field-0) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) (val k.word-f.result) k.in_ok-x.field-0 small_x
+        (legs_onward _ _ _ legs_x) fills_x.1 k.word-f.ensures.number.1 sof0 sof1 to_x in
+    let (Xx, Wx, Qx, curvex, xx, wx) = row_x in
+    let near_x = close_to _ _ _ _ (k.closing_speed.ensures.near (whole k.args.m.now) until_near) (ends_as true k.args.m.now.l0 (whole k.args.m.now)
+        k.word.ensures.number.1 k.word-2.ensures.number.1 k.word-3.ensures.number.1 k.word-4.ensures.number.1 k.word-b.ensures.number.1 k.word-f.ensures.number.1 k.word-j.ensures.number.1 k.word-v0.ensures.number.1) in
+    let (legs_y, fills_y, same_y) = k.high.ensures.value _ k.in_ok-high.is in
+    let small_y : k.args.m.now.h0 ≤ℕ 2 = plain.0.2 in
+    let row_y = row_late false k.args.m.now.h0 (value k.args.m.now.h1) (value k.args.m.now.h2) (value k.args.m.now.h3) (value k.args.m.now.h4) (value k.args.m.now.ra) (value k.args.m.now.raf) (whole k.args.m.now) (value k.args.m.now.j * value k.args.m.now.rv)
+        (begins k.args.m.now).2 (val k.in_ok-u.field-0) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) (val k.word-f.result) k.in_ok-y.field-0 small_y
+        (legs_onward _ _ _ legs_y) fills_y.1 k.word-f.ensures.number.1 sof0 sof1 to_y in
+    let (Xy, Wy, Qy, curvey, xy, wy) = row_y in
+    let near_y = close_to _ _ _ _ (k.closing_speed-2.ensures.near (whole k.args.m.now) until_near) (ends_as false k.args.m.now.h0 (whole k.args.m.now)
+        k.word-5.ensures.number.1 k.word-6.ensures.number.1 k.word-7.ensures.number.1 k.word-8.ensures.number.1 k.word-b.ensures.number.1 k.word-f.ensures.number.1 k.word-j.ensures.number.1 k.word-v0.ensures.number.1) in
+    let gs = grows (abs (val k.word-f.result)) (val k.in_ok-u.field-0) _ _ F0 (lin (of0 & of1) (reify atom) unfold follows in tt) long.0 push.2 in
+    let s = nat 2 * (val k.before-one.result.1 + val k.before-two.result.1) in
+    let into_x = before_near _ _ _ _ _ _ _ _ _ _ near_x curvex.1.0.1 curvex.1.1 k.before-one.ensures.near.0.1 least.0 k.before-one.ensures.size.1 (lin two.2 (reify atom) unfold follows in tt) gs one.0 two.0 in
+    let into_y = before_near _ _ _ _ _ _ _ _ _ _ near_y curvey.1.0.1 curvey.1.1 k.before-two.ensures.near.0.1 least.1 k.before-two.ensures.size.1 (lin one.2 (reify atom) unfold follows in tt) gs two.0 one.0 in
+    let s0 : part 890 ≤ s = lin (one.3 & two.0) (reify atom) unfold follows in tt in
+    let from_x : Holding (part 88 * s) k.before-one.result.0.at k.before-one.result.0.sure _ = (k.before-one.ensures.near.0.0, into_x.0, λ on. absurd (false≢true (sym k.before-one.ensures.near.1 ∙ on))) in
+    let from_y : Holding (part 88 * s) k.before-two.result.0.at k.before-two.result.0.sure _ = (k.before-two.ensures.near.0.0, turned_about _ _ _ into_y.0, λ on. absurd (false≢true (sym k.before-two.ensures.near.1 ∙ on))) in
+    let v_mixed = k.mixed-2.ensures.value _ _ s from_x from_y into_x.1 (lin into_y.1 (reify atom) unfold follows in tt) s0 in
+    let wide0 : part 890 ≤ wide (val k.word-f.result) (val k.in_ok-u.field-0) = lin (F0 & u0) (reify atom) unfold follows in tt in
+    let a_mixed = k.mixed.ensures.value _ _ _ curvex.0.0 curvey.0.0 curvex.0.1 curvey.0.1 wide0 in
+    let time_is : whole k.args.m.now - value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) ≡ value k.args.m.now.j * exact k.args.t = ring (reify atom) unfold alike in tt in
+    let time0 = time_up k.args.m.now _ plain t0 in
+    let speeds = blended_at k.args.m.now (value k.args.m.now.j * exact k.args.t) _ _ _ _ _ _ k.if-kind-ne0.is k.word-c.ensures.number.1 time0 time_is same_x same_y xx xy wx wy in
+    let (v_near, v_most, v_is) = over_speed _ _ _ _ _ _ _ _ _ (k.doubled-2.ensures.number.1 ∙ ap (λ z. z + z) k.word-j.ensures.number.1) (positive_part _ j0) v_mixed fast.0 fast.1 k.over.ensures.near k.over.ensures.sure in
+    let follows : Follows k.args.m.now (record { a = k.mixed.result; v = k.over.result; way = k.float.result; push = k.plus-push.result; fast = k.divided-fast.result; far = of_bits binary64 0; turn = record { up = 0; down = 0 } })
+        ((reference k.args.m.now (value k.args.m.now.j * exact k.args.t)).0, (reference k.args.m.now (value k.args.m.now.j * exact k.args.t)).1, square k.args.m.now * (value k.args.m.now.rp + 𝟘)) =
+      (_, _, 𝟘,
+        (pushed_sized _ _ _ _ _ _ _ _ F0 F1 u0 um size0 long.0 k.plus-push.ensures.near a_mixed,
+          (upto_size 166 _ k.divided-fast.ensures.close.0 fast.1 (lin fast.3 (reify atom) unfold follows in tt), fast.1, v_near, v_most),
+          (zero_upto 218, lin none_is (reify atom) unfold follows in tt, exactly _ _ _ _ (lin none_is (reify atom) unfold follows in tt) k.float.ensures.number.0 (k.float.ensures.number.1 ∙ none_is), still_most _ none_is)),
+        (speeds.0, v_is ∙ speeds.1, refl)) in
+    (_, follows)
+
+pub quick-late-returns {𝓁} : quick-late-returns-goal {𝓁}
+quick-late-returns k r is =
+    let (plain, tn, t0, t1) = k.requires in
+    let left = k.plus-left.result.at in
+    let left_is : exact left ≡ value k.args.m.now.t - exact k.args.t = left_over _ _ _ _ _ (k.plus-left.ensures.sure k.if-not-sure.is).1 k.opposite.ensures.number.1 k.word-end.ensures.number.1 in
+    let left0 : 𝟘 < exact left = subst (λ z. 𝟘 < z) (sym left_is) (gap_up _ _ t1) in
+    let len = near_length k.args.m.now (exact left) (val left.0) plain left0 (head_near _ k.plus-left.ensures.near.0)
+        (short_of _ _ _ _ k.word-end.ensures.number k.doubled.ensures.number.0 k.if-doubled-end.is
+          (k.doubled.ensures.number.1 ∙ ap (λ (p : Pair). val p.0 + val p.0) (sym k.fields_of-left-at.is))) in
+    let (p0, U, u_near) = k.enough-u.ensures.value _ k.in_ok-u.is in
+    let (s_near, of0, of1, of2, u_most, u_all) = len _ _ _ k.word-j.ensures.number.1 k.times-s.ensures.near.1 p0 u_near in
+    let (all, blurry, whole_near) = k.whole-all.ensures.value in
+    let to_x = k.along-x.ensures.value _ k.in_ok-x.is in
+    let to_y = k.along-y.ensures.value _ k.in_ok-y.is in
+    let u0 : 𝟘 ≤ val k.in_ok-u.field-0 = lin (of0 & of1) (reify atom) unfold follows in tt in
+    let um : val k.in_ok-u.field-0 ≤ power 111 = lin (u_most & u_all & all.1) (reify atom) unfold follows in tt in
+    let long = twice_float 112 k.in_ok-u.field-0 k.doubled-long.result (val k.in_ok-u.field-0) refl u0 (lin um (reify atom) unfold follows in tt) k.doubled-long.ensures.number in
+    let size0 : val k.size.result ≡ abs (val k.word-f.result) = k.size.ensures.number.1 in
+    let F1 = k.word-f.ensures.number.0.1 in
+    let F0 = nonneg_abs (val k.word-f.result) in
+    let push = pushed _ _ _ _ _ size0 long.0 F0 F1 u0 um k.plus-push.ensures.near in
+    let (j0, j1) = limit_of k.args.m.now plain in
+    let least : (part 201 ≤ val k.closing_speed.result.1) × (part 201 ≤ val k.closing_speed-2.result.1) = (k.closing_speed.ensures.small.2, k.closing_speed-2.ensures.small.2) in
+    let one = row_sized _ _ _ _ _ least.0 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-one.ensures.size.1 in
+    let two = row_sized _ _ _ _ _ least.1 push.1 (lin (long.0 & u0) (reify atom) unfold follows in tt) k.before-two.ensures.size.1 in
+    let fast = fast_is _ _ _ _ _ (value k.args.m.now.j) k.word-j.ensures.number.1 j0 j1 one.3 two.0 k.plus.ensures.near.1 k.divided-fast.ensures.close.1
+        (at_most_far _ k.divided-fast.ensures.close.0 k.if-not-fast-le.is) in
+    let of_is : value k.args.m.now.j * exact left ≡ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = ap (λ z. value k.args.m.now.j * z) left_is in
+    let sof0 : 𝟘 ≤ value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) = lin (of_is & of0) (reify atom) unfold follows in tt in
+    let sof1 : value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) ≤ whole k.args.m.now = lin (of_is & of1 & u_most & u_all) (reify atom) unfold follows in tt in
+    let until = parted k.word-j.result k.word-end.result k.two_prod-until.result.0 k.two_prod-until.result.1 k.two_prod-until.result (power 110) refl k.two_prod-until.ensures.product
+        (ends_most k.args.m.now _ _ plain k.word-j.ensures.number.1 k.word-end.ensures.number.1) in
+    let until_near : abs (exact k.two_prod-until.result - whole k.args.m.now) ≤ part 1000 =
+      lin (until.2 & ap abs (ap (λ z. exact k.two_prod-until.result - z) (ap (λ z. z * val k.word-end.result) k.word-j.ensures.number.1 ∙ ap (λ z. value k.args.m.now.j * z) k.word-end.ensures.number.1))) (reify atom) unfold follows in tt in
+    let (legs_x, fills_x, same_x) = k.low.ensures.value _ k.in_ok-low.is in
+    let small_x : k.args.m.now.l0 ≤ℕ 2 = plain.0.3 k.if-kind-ne0.is in
+    let row_x = row_late true k.args.m.now.l0 (value k.args.m.now.l1) (value k.args.m.now.l2) (value k.args.m.now.l3) (value k.args.m.now.l4) (value k.args.m.now.ra) (value k.args.m.now.raf) (whole k.args.m.now) (value k.args.m.now.j * value k.args.m.now.rv)
+        (begins k.args.m.now).2 (val k.in_ok-u.field-0) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) (val k.word-f.result) k.in_ok-x.field-0 small_x
+        (legs_onward _ _ _ legs_x) fills_x.1 k.word-f.ensures.number.1 sof0 sof1 to_x in
+    let (Xx, Wx, Qx, curvex, xx, wx) = row_x in
+    let near_x = close_to _ _ _ _ (k.closing_speed.ensures.near (whole k.args.m.now) until_near) (ends_as true k.args.m.now.l0 (whole k.args.m.now)
+        k.word.ensures.number.1 k.word-2.ensures.number.1 k.word-3.ensures.number.1 k.word-4.ensures.number.1 k.word-b.ensures.number.1 k.word-f.ensures.number.1 k.word-j.ensures.number.1 k.word-v0.ensures.number.1) in
+    let (legs_y, fills_y, same_y) = k.high.ensures.value _ k.in_ok-high.is in
+    let small_y : k.args.m.now.h0 ≤ℕ 2 = plain.0.2 in
+    let row_y = row_late false k.args.m.now.h0 (value k.args.m.now.h1) (value k.args.m.now.h2) (value k.args.m.now.h3) (value k.args.m.now.h4) (value k.args.m.now.ra) (value k.args.m.now.raf) (whole k.args.m.now) (value k.args.m.now.j * value k.args.m.now.rv)
+        (begins k.args.m.now).2 (val k.in_ok-u.field-0) (value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t)) (val k.word-f.result) k.in_ok-y.field-0 small_y
+        (legs_onward _ _ _ legs_y) fills_y.1 k.word-f.ensures.number.1 sof0 sof1 to_y in
+    let (Xy, Wy, Qy, curvey, xy, wy) = row_y in
+    let near_y = close_to _ _ _ _ (k.closing_speed-2.ensures.near (whole k.args.m.now) until_near) (ends_as false k.args.m.now.h0 (whole k.args.m.now)
+        k.word-5.ensures.number.1 k.word-6.ensures.number.1 k.word-7.ensures.number.1 k.word-8.ensures.number.1 k.word-b.ensures.number.1 k.word-f.ensures.number.1 k.word-j.ensures.number.1 k.word-v0.ensures.number.1) in
+    let gs = grows (abs (val k.word-f.result)) (val k.in_ok-u.field-0) _ _ F0 (lin (of0 & of1) (reify atom) unfold follows in tt) long.0 push.2 in
+    let s = nat 2 * (val k.before-one.result.1 + val k.before-two.result.1) in
+    let into_x = before_near _ _ _ _ _ _ _ _ _ _ near_x curvex.1.0.1 curvex.1.1 k.before-one.ensures.near.0.1 least.0 k.before-one.ensures.size.1 (lin two.2 (reify atom) unfold follows in tt) gs one.0 two.0 in
+    let into_y = before_near _ _ _ _ _ _ _ _ _ _ near_y curvey.1.0.1 curvey.1.1 k.before-two.ensures.near.0.1 least.1 k.before-two.ensures.size.1 (lin one.2 (reify atom) unfold follows in tt) gs two.0 one.0 in
+    let s0 : part 890 ≤ s = lin (one.3 & two.0) (reify atom) unfold follows in tt in
+    let from_x : Holding (part 88 * s) k.before-one.result.0.at k.before-one.result.0.sure _ = (k.before-one.ensures.near.0.0, into_x.0, λ on. absurd (false≢true (sym k.before-one.ensures.near.1 ∙ on))) in
+    let from_y : Holding (part 88 * s) k.before-two.result.0.at k.before-two.result.0.sure _ = (k.before-two.ensures.near.0.0, turned_about _ _ _ into_y.0, λ on. absurd (false≢true (sym k.before-two.ensures.near.1 ∙ on))) in
+    let v_mixed = k.mixed-2.ensures.value _ _ s from_x from_y into_x.1 (lin into_y.1 (reify atom) unfold follows in tt) s0 in
+    let wide0 : part 890 ≤ wide (val k.word-f.result) (val k.in_ok-u.field-0) = lin (F0 & u0) (reify atom) unfold follows in tt in
+    let a_mixed = k.mixed.ensures.value _ _ _ curvex.0.0 curvey.0.0 curvex.0.1 curvey.0.1 wide0 in
+    let time_is : whole k.args.m.now - value k.args.m.now.j * (value k.args.m.now.t - exact k.args.t) ≡ value k.args.m.now.j * exact k.args.t = ring (reify atom) unfold alike in tt in
+    let time0 = time_up k.args.m.now _ plain t0 in
+    let speeds = blended_at k.args.m.now (value k.args.m.now.j * exact k.args.t) _ _ _ _ _ _ k.if-kind-ne0.is k.word-c.ensures.number.1 time0 time_is same_x same_y xx xy wx wy in
+    let (v_near, v_most, v_is) = over_speed _ _ _ _ _ _ _ _ _ (k.doubled-2.ensures.number.1 ∙ ap (λ z. z + z) k.word-j.ensures.number.1) (positive_part _ j0) v_mixed fast.0 fast.1 k.over.ensures.near k.over.ensures.sure in
+    let follows : Follows k.args.m.now (record { a = k.mixed.result; v = k.over.result; way = k.float.result; push = k.plus-push.result; fast = k.divided-fast.result; far = of_bits binary64 0; turn = record { up = 0; down = 0 } })
+        ((reference k.args.m.now (value k.args.m.now.j * exact k.args.t)).0, (reference k.args.m.now (value k.args.m.now.j * exact k.args.t)).1, square k.args.m.now * (value k.args.m.now.rp + 𝟘)) =
+      (_, _, 𝟘,
+        (pushed_sized _ _ _ _ _ _ _ _ F0 F1 u0 um size0 long.0 k.plus-push.ensures.near a_mixed,
+          (upto_size 166 _ k.divided-fast.ensures.close.0 fast.1 (lin fast.3 (reify atom) unfold follows in tt), fast.1, v_near, v_most),
+          (zero_upto 218, lin none_is (reify atom) unfold follows in tt, exactly _ _ _ _ (lin none_is (reify atom) unfold follows in tt) k.float.ensures.number.0 (k.float.ensures.number.1 ∙ none_is), still_most _ none_is)),
+        (speeds.0, v_is ∙ speeds.1, refl)) in
+    picked (λ (x : quick-Found). (q : ℚ) × Owns k.args.m.now x (own k.args.m.now ((reference k.args.m.now (value k.args.m.now.j * exact k.args.t)).0, (reference k.args.m.now (value k.args.m.now.j * exact k.args.t)).1, q)))
+      (_, k.own.ensures.value _ follows) is
+

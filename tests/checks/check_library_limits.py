@@ -1152,14 +1152,14 @@ def own_end(one, got, T):
 
 def beside_its_own_end():
     """A joint that goes on as it is and jumps to a target beside its end is refused from just past the row of the table on, though a motion within the eased limits
-    gets there: beside another joint, with one limit that differs by direction or two, and also if its last sample is the target already."""
-    ask = motion.plan_joints
-    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, (-2.0, -1.0), ((0, True), (1, True), (1.125, False), (-1.125, False))),
-            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, (-1.0,), ((0, True), (1, True), (1.125, False), (-1.125, False)))]
-    for start, end, fast, lows, misses in rows:
+    gets there: beside another joint, with one limit that differs by direction, two or none, and also if its last sample is the target already."""
+    ask, misses = motion.plan_joints, ((0, True), (1, True), (1.125, False), (-1.125, False))
+    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, ((-0.5, -2.0), (-0.5, -1.0))), ((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 2.0, ((-2.0, -2.0),)),
+            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, ((-0.5, -1.0),))]
+    for start, end, fast, lows in rows:
         for low in lows:
-            limits, unit = (fast, 2.0, 1.0, "position", "time", -0.5, low), fast*2.0**-45
-            other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), *limits)
+            limits, unit = (fast, 2.0, 1.0, "position", "time", *low), fast*2.0**-45
+            other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), fast, 2.0, 1.0, "position", "time", -0.5, -1.0)
             for miss, may in misses:
                 one = Joint(start, (end[0] + miss*unit, *end[1:]), *limits)
                 straight, still = ask([Joint(start, end, *limits), other], 1.0)

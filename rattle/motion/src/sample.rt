@@ -1080,14 +1080,14 @@ pub fn read(tr: &Trajectory, t: &F, work: &mut u64) -> (Result<Moment, Error>, u
     (Ok(stopped(tr, state, stop)), tried, longest)
 }
 
-/// `sample`, and the number of words that its searches try: none where pairs of floats tell the state, else three searches on
-/// enclosures and, where those cannot tell, three on exact numbers.
+/// `sample`, and the number of words that its searches try: none where pairs of floats tell the state, else three
+/// searches on exact numbers.
 #[total]
 pub fn sample_counted(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     ensures { specs.Sampled tr.now t result.0 }
     ensures rests { Plain tr.now (word_of t) → Rests tr.now (specs.value (word_of t)) (specs.value (word_of t)) → result.1 ≡ 0 }
     ensures settled { Curved tr.now (word_of t) → Settled tr.now (specs.value (word_of t)) (specs.value (word_of t)) → result.1 ≡ 0 }
-    ensures most { result.1 ≤ 600 }
+    ensures most { result.1 ≤ 300 }
 {
     let mut work = 0;
     if !wellformed(tr) {
@@ -1100,23 +1100,18 @@ pub fn sample_counted(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     if let Some(state) = crate::quick::state(tr, t) {
         return (Ok(state), 0);
     }
-    let quick = crate::near::state(tr, t);
-    let before = quick.1;
-    if let Some(state) = quick.0 {
-        return (Ok(state), before);
-    }
-    // The exact numbers, where an enclosure could not tell.
+    // The exact numbers, where the floats could not tell.
     let mut time = blank();
     let mut zero = blank();
     set_decode(&mut time, bits, &mut work);
     set_constant(&mut zero, 0, 0, &mut work);
     if !at_most(&zero, &time, &mut work) {
-        return (Err(Error::InvalidInput), before);
+        return (Err(Error::InvalidInput), 0);
     }
     let found = read(tr, &time, &mut work);
     match found.0 {
-        Ok(moment) => (Ok(moment.state), before + found.1),
-        Err(error) => (Err(error), before + found.1),
+        Ok(moment) => (Ok(moment.state), found.1),
+        Err(error) => (Err(error), found.1),
     }
 }
 
@@ -1131,32 +1126,27 @@ pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
     sample_counted(tr, t).0
 }
 
-// The work of `duration`, and the number of words that its searches try: one search on enclosures and, where
-// those cannot tell, one on exact numbers.
+// The work of `duration`, and the number of words that its search tries: none where pairs of floats tell the duration, else one
+// search on exact numbers.
 #[total]
 fn lasting(tr: &Trajectory) -> (Result<f64, Error>, u64)
     ensures { specs.Lasts tr.now result.0 }
-    ensures most { result.1 ≤ 200 }
+    ensures most { result.1 ≤ 100 }
 {
     let mut work = 0;
     if !wellformed(tr) {
         return (Err(Error::InvalidInput), 0);
     }
-    // Pairs of floats first, then the enclosures, as in `sample`; the exact numbers where they cannot tell.
+    // Pairs of floats first, as in `sample`; the exact numbers where they cannot tell.
     if let Some(seconds) = crate::quick::lasts(tr) {
         return (Ok(seconds), 0);
-    }
-    let quick = crate::near::lasts(tr);
-    let before = quick.1;
-    if let Some(seconds) = quick.0 {
-        return (Ok(seconds), before);
     }
     let mut j = blank();
     let mut s0 = blank();
     set_decode(&mut j, tr.j, &mut work);
     set_constant(&mut s0, 0, 0, &mut work);
     if at_most(&j, &s0, &mut work) {
-        return (Err(Error::InvalidInput), before);
+        return (Err(Error::InvalidInput), 0);
     }
     let mut total = blank();
     summed(&mut total, tr, &mut work);
@@ -1165,8 +1155,8 @@ fn lasting(tr: &Trajectory) -> (Result<f64, Error>, u64)
     let mut s2 = blank();
     let found = toward(&total, &j, &mut m, &mut s0, &mut s1, &mut s2, &mut work);
     match found.0 {
-        Some(x) => (Ok(f64::from_bits(x)), before + found.1),
-        None => (Err(Error::InvalidInput), before + found.1),
+        Some(x) => (Ok(f64::from_bits(x)), found.1),
+        None => (Err(Error::InvalidInput), found.1),
     }
 }
 

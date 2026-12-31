@@ -1,0 +1,89 @@
+#![dialect(Rust)]
+
+//! Sums of products as three binary64 numbers, for a sum that nearly cancels, with a bound on what is lost.
+
+use crate::exact::{Pair, two_prod, two_sum};
+use crate::once::{divided, fused, plus as sum, size};
+use crate::watched::negated;
+
+ghost { from Prim.Native.Nat use suc, ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌ };
+ghost { from reals.Rational.Rat use ℚ, abs, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌⊘◌ };
+
+/// It stands for `high + middle + low`. `off` is the sum of the sizes that a step rounded: what is lost is about 2^-53 of it.
+#[derive(Copy, Clone, Drop)]
+pub struct Triple {
+    pub high: f64,
+    pub middle: f64,
+    pub low: f64,
+    pub off: f64,
+}
+
+#[inline(always)]
+#[total]
+pub fn alone(a: f64) -> Triple
+    requires { specs.Upto 300 a }
+    ensures adds { specs.Adds 0 result (specs.val a) }
+{
+    Triple { high: a, middle: 0.0, low: 0.0, off: 0.0 }
+}
+
+#[inline(always)]
+#[total]
+pub fn plus(x: Triple, y: f64) -> Triple
+    requires { specs.Room 59 x × specs.Upto 300 y }
+    ensures adds {
+        (n : ℕ) (X Z : ℚ) → (n ≤ₙ 59) → specs.Adds n x X → abs (X ⊞ specs.val y ⊟ Z) ≼ specs.part 1000 → specs.Adds (suc n) result Z
+    }
+{
+    let s = two_sum(x.high, y);
+    let t = two_sum(x.middle, s.low);
+    let low = sum(x.low, t.low);
+    Triple { high: s.high, middle: t.high, low, off: sum(x.off, size(low)) }
+}
+
+/// `x + a * b`.
+#[inline(always)]
+#[total]
+pub fn with(x: Triple, a: f64, b: f64) -> Triple
+    requires { specs.Room 58 x × specs.IsFinite a × specs.IsFinite b × (abs (specs.product a b) ≼ specs.power 300) }
+    ensures adds {
+        (n : ℕ) (X : ℚ) → (n ≤ₙ 58) → specs.Adds n x X → specs.Adds (suc (suc n)) result (X ⊞ specs.product a b)
+    }
+{
+    let p = two_prod(a, b);
+    plus(plus(x, p.high), p.low)
+}
+
+/// The sum as a pair, and more than twice what that is off by.
+#[inline(always)]
+#[total]
+pub fn told(x: Triple) -> (Pair, f64)
+    requires { specs.Room 60 x }
+    ensures small { specs.Within 400 result.0 × specs.Upto 400 result.1 × (specs.part 201 ≼ specs.val result.1) }
+    ensures near {
+        (n : ℕ) (X : ℚ) → (n ≤ₙ 60) → specs.Adds n x X
+          → specs.Near (specs.half (specs.val result.1)) X result.0 × (specs.val result.1 ≼ specs.power (265 +ₙ n))
+    }
+{
+    let s = two_sum(x.high, x.middle);
+    let low = sum(s.low, x.low);
+    (two_sum(s.high, low), fused(sum(x.off, size(low)), 4.440892098500626e-16, 6.223015277861142e-61))
+}
+
+/// The sum over `y`, as a pair, and more than what that is off by: a float near it, and what is left there of the sum over `y`.
+#[inline(always)]
+#[total]
+pub fn quotient(x: Triple, y: f64) -> (Pair, f64)
+    requires { specs.Upto 200 y × specs.Least 200 y }
+    requires small { (n : ℕ) × (X : ℚ) × (n ≤ₙ 20) × specs.Adds n x X × (abs X ≼ specs.power 290) }
+    ensures near {
+        (n : ℕ) (X : ℚ) → (n ≤ₙ 20) → specs.Adds n x X → (abs X ≼ specs.power 290)
+          → specs.Near (specs.val result.1) (X ⊘ specs.val y) result.0
+    }
+    ensures finite { specs.IsFinite result.1 }
+{
+    let near = divided(told(x).0.high, y);
+    let (left, off) = told(with(x, negated(near), y));
+    let more = divided(left.high, y);
+    (two_sum(near, more), sum(divided(fused(size(left.high), 4.440892098500626e-16, off), y), 6.223015277861142e-61))
+}
