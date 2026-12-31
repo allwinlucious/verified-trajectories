@@ -1,0 +1,129 @@
+-- Joints without a jerk limit as numbers: what a request is read as, where an answer ends, and what makes it too long.
+from Rattle.attack_fast.specs use joint, zero
+from Rattle.attack_fast.specs.Lemmas.Requests use zero_is
+from Rattle.fast.specs.Clause use Counts
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Parabola use Bow-Drives, Bow-Least, Counted-by, missing
+from Rattle.fast.specs.ParabolaGroup use Arch-Accepted
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.PlainClause use Plain-Ask
+from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.specs.SpeedOnly.Motion use Changes, ChangesIn
+from Rattle.fast.types use one_check-Limits, one_check-State, parabola_group-Arch
+from Rattle.pairs.specs use part, size
+from RattleFloats.Ieee use Float
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.Compare use eq_iff, le_iff
+from RattleFloats.Proofs.Real use abs_le, rat_mono, rat_nonneg, rat_reflects, rat-add, rat-mul
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, false, true
+from native.Rat.Dec use T
+use reals.Field.CompleteField as C
+from reals.Dedekind.Real use ℝ_field
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub sizes : (x : ℚ) → (x ≤ size x) × (neg x ≤ size x) × (𝟘 ≤ size x)
+sizes x = (O.≤-abs ℚ_algebra x, O.neg-≤-abs ℚ_algebra x, O.abs_nonneg ℚ_algebra x)
+
+-- The two ways to say that a joint has one number for both directions.
+pub no-lower : (l : one_check-Limits) → l.v_min ≡ zero → l.a_min ≡ zero → Equal-limits l
+no-lower l v a = (inl (ap (λ x. F.eq x zero) v ∙ none), inl (ap (λ x. F.eq x zero) a ∙ none))
+  where
+    pick : (b : Bool) → T b → b ≡ true
+    pick true is = refl
+    pick false is = absurd is
+
+    none : F.eq zero zero ≡ true
+    none = pick (F.eq zero zero) ((eq_iff zero zero tt tt).1 refl)
+
+-- A joint that starts at the speed U and passes the way D to the speed W, with the limits V and A, and misses no more than the least.
+pub record Facts (y : parabola_group-Arch) (D U W V A : ℚ) : Type 0 where
+  pub d : (request y.p).d ≡ D
+  pub u : (request y.p).u ≡ U
+  pub w : (request y.p).w ≡ W
+  pub a : (request y.p).a ≡ A
+  pub up : val y.up ≡ V
+  pub down : val y.down ≡ V
+  pub low : part 48 * V ≤ val y.k.rate
+  pub most : val y.k.rate ≤ (nat 1 + part 40) * (part 48 * V)
+  pub apart : val y.k.apart ≡ 𝟘
+
+pub accepted : (s t : one_check-State) (l : one_check-Limits) (y : parabola_group-Arch) (D U W V A : ℚ)
+    → Equal-limits l → val t.p - val s.p ≡ D → val s.v ≡ U → val t.v ≡ W → val l.v_max ≡ V → val l.a_max ≡ A → size U ≤ V → nat 1 ≤ V
+    → Arch-Accepted (joint s t l) y → Facts y D U W V A
+accepted s t l y D U W V A same D-is U-is W-is V-is A-is start V1 (_, _, _, inr (differ, _)) = absurd (differ same)
+accepted s t l y D U W V A same D-is U-is W-is V-is A-is start V1
+    (_, _, ((finite, least, _, _), apart, rate), inl (_, ((_, _, _, _, (d, u, w, a), counts), sane), up, down)) =
+    let top : val y.p.top ≡ V = elim counts [
+          | inl (_, is) ↦ is ∙ V-is
+          | inr ((beyond, _), _) ↦ absurd (lin (beyond & ap size (u ∙ U-is) & start & V-is) (reify atom) unfold follows in tt) ] in
+    let low : part 48 * V ≤ val y.k.rate = lin (least & top) (reify atom) unfold follows in tt in
+    record {
+      d = d ∙ D-is; u = u ∙ U-is; w = w ∙ W-is; a = a ∙ A-is; up = ap val up ∙ top; down = ap val down ∙ top; low = low;
+      most = elim rate [
+        | inl is ↦ absurd (lin (ap val is & zero_is & low & V1) (reify atom) unfold follows in tt)
+        | inr (inl (_, under)) ↦
+            absurd (lin ((le_iff y.p.top zero sane.0.2 tt).0 (subst T (sym under) tt) & top & zero_is & V1) (reify atom) unfold follows in tt)
+        | inr (inr (most, _)) ↦ lin (most & top) (reify atom) unfold follows in tt ];
+      apart = ap val apart ∙ zero_is;
+    }
+
+-- Where the answer of the time T with the speed w between its ramps ends, if these take c1 and c3.
+pub landed : (y : parabola_group-Arch) (D U W V : ℚ) → Facts y D U W V (nat 1) → (t v T w c1 c3 : ℚ) → t ≡ T → v ≡ w → size (w - U) ≡ c1 → size (w - W) ≡ c3
+    → Bow-Drives (val y.up) (val y.down) (missing y.k) (request y.p) t v
+    → (𝟘 ≤ T - c1 - c3) × (size ((1 // 2) * ((U + w) * c1 + (w + W) * c3) + w * (T - c1 - c3) - D) ≤ val y.k.rate * T)
+landed y D U W V is t v T w c1 c3 t-is v-is first last (_, _, (t1, t2, t3, one, three, hold, sum, miss)) =
+    let q = request y.p in
+    let one' : t1 ≡ c1 = lin (one & multiple t1 is.a & ap size (ap2 v w q.u U v-is is.u) & first) (reify atom) unfold follows in tt in
+    let three' : t3 ≡ c3 = lin (three & multiple t3 is.a & ap size (ap2 v w q.w W v-is is.w) & last) (reify atom) unfold follows in tt in
+    let two' : t2 ≡ T - c1 - c3 = lin (sum & t-is & one' & three') (reify atom) unfold follows in tt in
+    let way : (1 // 2) * ((q.u + v) * t1 + (v + q.w) * t3) + v * t2 - q.d ≡ (1 // 2) * ((U + w) * c1 + (w + W) * c3) + w * (T - c1 - c3) - D =
+          rw (v-is, is.u, is.w, one', three', two', is.d) refl in
+    (subst (λ x. 𝟘 ≤ x) two' hold,
+     subst (λ x. size x ≤ val y.k.rate * T) way (lin (miss & is.apart & multiple (val y.k.rate) t-is) (reify atom) unfold follows in tt))
+  where
+    ap2 : (a a' b b' : ℚ) → a ≡ a' → b ≡ b' → a - b ≡ a' - b'
+    ap2 a a' b b' one two = ap (λ x. x - b) one ∙ ap (λ x. a' - x) two
+
+-- A motion of the time s that ends x beside the target counts, if that is no more than half of the least that a joint may miss.
+pub counts : (y : parabola_group-Arch) (D U W V A : ℚ) → Facts y D U W V A → (x s : ℚ) → 𝟘 ≤ s → size x ≤ part 49 * V * s → Changes (real (D + x)) (real U) (real W) (real V) (real A) (real s)
+    → Counted-by (val y.up) (val y.down) (missing y.k) (request y.p) (real s)
+counts y D U W V A is x s s0 small motion =
+    let q = request y.p in
+    let R : (a b : ℚ) → a ≡ b → real a ≡ real b = λ a b e. ap real e in
+    let end : real (D + x) ≡ C.◌+◌ (real q.d) (real x) = rat-add D x ∙ ap (λ z. C.◌+◌ z (real x)) (R _ _ (sym is.d)) in
+    let B = (1 // 2) * val y.k.rate * s in
+    let half : size x ≤ B = lin (small & (is.low ✕ s0)) (reify atom) unfold follows in tt in
+    let K = (1 // 2) * val y.k.rate in
+    let E = (1 // 2) * val y.k.apart in
+    let split : real B ≡ C.◌*◌ (real K) (real s) = rat-mul K s in
+    let more : C.◌≤◌ C.𝟘 (real E) = rat_nonneg E (lin is.apart (reify atom) unfold follows in tt) in
+    let up : C.◌≤◌ (real x) (real B) = rat_mono x B (lin (half & sizes x) (reify atom) unfold follows in tt) in
+    let down : C.◌≤◌ C.𝟘 (real (B + x)) = rat_nonneg (B + x) (lin (half & sizes x) (reify atom) unfold follows in tt) in
+    let M = C.◌+◌ (C.◌*◌ (real K) (real s)) (real E) in
+    let above : C.◌≤◌ (real x) M = RR.lin (RR.◌&◌ up (RR.◌&◌ (RR.of_≡ split) more)) (reify RR.atom) unfold RR.follows in tt in
+    let below : C.◌≤◌ (C.neg M) (real x) = RR.lin (RR.◌&◌ down (RR.◌&◌ (RR.of_≡ (rat-add B x)) (RR.◌&◌ (RR.of_≡ split) more))) (reify RR.atom) unfold RR.follows in tt in
+    (real x,
+     subst (λ z. ChangesIn z (real q.u) (real q.w) (real (val y.down)) (real (val y.up)) (real q.a) (real s)) end
+       (subst (λ z. ChangesIn (real (D + x)) z (real q.w) (real (val y.down)) (real (val y.up)) (real q.a) (real s)) (R _ _ (sym is.u))
+         (subst (λ z. ChangesIn (real (D + x)) (real U) z (real (val y.down)) (real (val y.up)) (real q.a) (real s)) (R _ _ (sym is.w))
+           (subst (λ z. ChangesIn (real (D + x)) (real U) (real W) z (real (val y.up)) (real q.a) (real s)) (R _ _ (sym is.down))
+             (subst (λ z. ChangesIn (real (D + x)) (real U) (real W) (real V) z (real q.a) (real s)) (R _ _ (sym is.up))
+               (subst (λ z. ChangesIn (real (D + x)) (real U) (real W) (real V) (real V) z (real s)) (R _ _ (sym is.a)) motion))))),
+     abs_le (real x) _ below above)
+
+-- So an answer takes no longer than a motion that counts, but for a hair.
+pub soonest : (y : parabola_group-Arch) (D U W V : ℚ) → Facts y D U W V (nat 1) → V ≤ nat 3 → (t : Float) (T s : ℚ) → val t ≡ T
+    → Counted-by (val y.up) (val y.down) (missing y.k) (request y.p) (real s) → Bow-Least y.up y.down y.k (request y.p) t → (nat 1 - part 50) * T ≤ s + part 40
+soonest y D U W V is V3 t T s t-is counted least =
+    let a = (request y.p).a in
+    let k = (1 // 2) * val y.k.rate in
+    let it : (nat 1 - part 50) * (a * val t) ≤ a * s + k =
+          rat_reflects _ _ (RR.lin (RR.◌&◌ (least (real s) counted) (RR.◌&◌ (RR.of_≡ (rat-add (a * s) k)) (RR.of_≡ (rat-mul a s)))) (reify RR.atom) unfold RR.follows in tt) in
+    lin (it & multiple (val t) is.a & multiple s is.a & t-is & is.most & V3) (reify atom) unfold follows in tt

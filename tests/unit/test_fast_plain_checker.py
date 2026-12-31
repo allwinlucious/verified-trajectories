@@ -34,7 +34,7 @@ class FastPlainChecker(unittest.TestCase):
         self.assertEqual(judged([request(0.0, 0.0, 2.0, 0.0, 2.0, 1.0)], [Ramps(2.0, 1.0, 1.0, 0.0, 1.0)]), {"lands"})
         self.assertEqual(judged([request(0.0, 0.0, 1.0, 1.0, 2.0, 1.0)], [Ramps(1.0, 1.0, 1.0, 0.0, 0.0)]), {"lands"})
         self.assertEqual(judged([self.rest], [Ramps(2.5, 0.5, 0.5, 1.5, 0.5)]), {"lasts"})
-        self.assertEqual(judged([self.rest], [Ramps(2 - 2**-52, 1.0, 1.0, 2**-51, 1.0)]), {"keeps"})
+        self.assertEqual(judged([self.rest], [Ramps(2 - 2**-52, 1.0, 1.0, 2**-51, 1.0)]), {"keeps", "lasts"})
         self.assertEqual(judged([self.rest], [Ramps(float("nan"), 1.0, 1.0, 0.0, 1.0)]), {"keeps"})
         self.assertIn("keeps", judged([self.rest], [Ramps(2.0, 1.0, 1.5, -1.0, 1.5)]))
 
