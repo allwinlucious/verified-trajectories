@@ -4,17 +4,18 @@
 // sample.rt over the length σ = j·t. It keeps the acceleration, and of the speed and the position only what the motion adds to v0
 // and to p0 + v0·t: 2·j times the one and 6·j² times the other. So a joint that stands loses nothing, and the divisions come last.
 
-use pairs::exact::Pair;
-use pairs::pair::{above, below};
+use pairs::exact::{Pair, two_prod};
+use pairs::pair::{above, below, exactly};
+use pairs::triple::{alone, quotient, told as summed, with};
 use pairs::watched::{
     Watched, add, allowance, difference_of, doubled, float, multiply, negated, negative, over, plus, reach, sixth, size, sum_of, thrice, times,
 };
 
 ghost { from Prim.Native.Nat use ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌ };
-ghost { from Rattle.motion.specs use Proper, Scale, sign, velocity_row };
+ghost { from Rattle.motion.specs use Lasts, Proper, Scale, sign, Toward, velocity_row };
 ghost {
     from Rattle.motion.specs.Quick use
-        Carries, Curve, Curved, Ended, Lasting, Left, Paced, Phased, Placed, Roomy, Rounds, Settled, Slight, Smooth, Sped, Timed, Does, bend, pace, passed_by, span, swing
+        Carries, coasting, Coasts, Curve, Curved, Ended, Lasting, Left, Paced, Phased, Placed, Roomy, Rounds, Settled, Slight, Smooth, Sped, Timed, Does, bend, pace, passed_by, span, swing
 };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Holding, IsFinite, Normal, Upto, Within, exact, part, val };
@@ -245,13 +246,55 @@ pub fn advance(x: Walk, jerk: u32, l: Watched, sure: bool) -> Walk
     Walk { a, twice: add(x.twice, multiply(l, both)), q: add(x.q, multiply(l, slope)) }
 }
 
+// Whether the row holds a speed between two ramps, in its phase 3.
+#[inline(always)]
+#[total]
+fn coasts(tr: &Trajectory) -> bool
+    requires { Smooth tr.now }
+    ensures { result ≡ true → Coasts tr.now }
+{
+    if tr.row == 4 { tr.a0 % SIGN == 0 } else { tr.row == 3 && f64::from_bits(tr.w4) > 0.0 }
+}
+
+// The speed of rows 3 and 4 between their ramps: a sum of a few products, and none of them is of the time.
+#[inline(never)]
+#[total]
+fn cruising(tr: &Trajectory) -> Option<u64>
+    requires { Proper tr.now × Smooth tr.now × Coasts tr.now }
+    ensures { Each result λ w. (v : ℚ) → Sped tr.now (coasting tr.now) v → Toward w (nat 1) v }
+{
+    let j = f64::from_bits(tr.j);
+    let v0 = f64::from_bits(tr.v0);
+    let w0 = f64::from_bits(tr.w0);
+    let down = tr.flip == 1;
+    let (at, off) = if tr.row == 4 {
+        let w1 = f64::from_bits(tr.w1);
+        let k = two_prod(if down { negated(j) } else { j }, w0);
+        summed(with(with(with(with(alone(v0), k.high, w0), k.low, w0), k.high, w1), k.low, w1))
+    } else {
+        let a = f64::from_bits(tr.a0);
+        if w0 == 0.0 && a == 0.0 {
+            return toward_zero(exactly(v0), 0.0);
+        }
+        let w2 = f64::from_bits(tr.w2);
+        let unit = doubled(j);
+        let twice = if down { negated(doubled(w0)) } else { doubled(w0) };
+        let back = if down { a } else { negated(a) };
+        quotient(with(with(with(with(alone(0.0), unit, v0), twice, w0), twice, w2), back, a), unit)
+    };
+    toward_zero(at, off)
+}
+
 // The state from the walk to the time t.
 #[inline(always)]
 #[total]
-fn reached(tr: &Trajectory, t: Pair, all: f64, x: Walk, sure: bool) -> Option<State>
-    requires { Proper tr.now × Scale tr.now × Smooth tr.now × Timed 60 t all × Roomy x.a.at x.twice.at x.q.at }
+fn reached(tr: &Trajectory, t: Pair, all: f64, x: Walk, cruise: bool, sure: bool) -> Option<State>
+    requires {
+        Proper tr.now × Scale tr.now × Smooth tr.now × Timed 60 t all × Roomy x.a.at x.twice.at x.q.at
+            × (cruise ≡ true → Coasts tr.now)
+    }
     ensures {
-        Each result λ out. (E X W Q v p : ℚ) → (𝟘 ≼ E) × (E ≼ part 91)
+        Each result λ out. (E X W Q v p : ℚ) → (𝟘 ≼ E) × (E ≼ part 91) → (cruise ≡ true → W ≡ coasting tr.now)
           → Curve E (pace tr.now (value tr.now.j ⊠ exact t)) (span (value tr.now.j ⊠ exact t)) x X W Q
           → Sped tr.now W v → Placed tr.now (exact t) Q p → Rounds out X v p
     }
@@ -265,7 +308,13 @@ fn reached(tr: &Trajectory, t: Pair, all: f64, x: Walk, sure: bool) -> Option<St
     let speed = plus(over(x.twice, doubled(j)), v0);
     let line = plus(times(Watched { at: t, sure }, v0), p0);
     let place = add(line, over(over(sixth(x.q), j), j));
-    match (toward_zero(place.at, allowance(place, far)), toward_zero(speed.at, allowance(speed, fast)), toward_zero(x.a.at, allowance(x.a, push))) {
+    let p = toward_zero(place.at, allowance(place, far));
+    let mut v = toward_zero(speed.at, allowance(speed, fast));
+    let a = toward_zero(x.a.at, allowance(x.a, push));
+    if !sure && v.is_none() && cruise && p.is_some() {
+        v = cruising(tr);
+    }
+    match (p, v, a) {
         (Some(p), Some(v), Some(a)) => Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }),
         _ => None,
     }
@@ -359,7 +408,7 @@ fn steps(tr: &Trajectory, t: Pair, span: f64, sure: bool) -> Option<Moment>
             let rest = add(left, negative(p.len));
             let blur = if rest.sure { 0.0 } else { unsure };
             if below(rest.at, negated(blur)) {
-                return told(reached(tr, t, span, advance(x, p.jerk, left, sure), sure), p.jerk, false);
+                return told(reached(tr, t, span, advance(x, p.jerk, left, sure), i == 3 && coasts(tr), sure), p.jerk, false);
             }
             if below(rest.at, blur) {
                 return None;
@@ -403,7 +452,7 @@ fn plain(tr: &Trajectory, t: u64) -> bool
         && slight(tr.w3) && slight(tr.w4)
 }
 
-/// What the motion does at the time `t` of at most `span`, or `None` where enclosures or exact numbers have to find it.
+/// What the motion does at the time `t` of at most `span`, or `None` where exact numbers have to find it.
 #[inline(never)]
 #[total]
 pub fn moment(tr: &Trajectory, t: Pair, span: f64) -> Option<Moment>
@@ -419,4 +468,30 @@ pub fn moment(tr: &Trajectory, t: Pair, span: f64) -> Option<Moment>
         return found;
     }
     exactly_steps(tr, t, span)
+}
+
+/// The duration, where the pairs tell.
+#[inline(never)]
+#[total]
+pub fn length(tr: &Trajectory) -> Option<f64>
+    requires { Proper tr.now }
+    ensures { Each result λ out. Lasts tr.now (Ok out) }
+{
+    if !plain(tr, 0) {
+        return None;
+    }
+    let mut sum = float(0.0, true);
+    let mut i: u32 = 0;
+    while i < 7 {
+        let p = leg(tr, i);
+        if !p.empty {
+            sum = add(sum, p.len);
+        }
+        i += 1;
+    }
+    let all = over(sum, f64::from_bits(tr.j));
+    match toward_zero(all.at, allowance(all, size(all))) {
+        Some(x) => Some(f64::from_bits(x)),
+        None => None,
+    }
 }
