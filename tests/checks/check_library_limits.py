@@ -739,8 +739,8 @@ def sided_inputs(count, seed):
         v0 = side*(hi if side > 0 else lo)*past - rng.choice((0, 1))*a0*abs(a0)/(2*j)
         yield dict(current=(0.0, v0, a0), target=(rng.uniform(-9, 9), rng.uniform(-lo, hi)/4, 0.0), v_max=hi, a_max=p, j_max=j,
                    control=rng.choice(("position", "position", "velocity")), v_min=-lo, a_min=rng.choice((-n, None, -p)))
-    # From 6999.5 s to just below 7000 s, and just above.
-    for way in (6997.5, 6997.999, 6997.9999999, 6998.0000001, 6998.5):
+    # From 6999.5 s to 7000 s, and just above.
+    for way in (6997.5, 6997.999, 6997.9999999, 6998.0 - 2.0**-37, 6998.0, 6998.0000001, 6998.5):
         for side in (1, -1):
             yield dict(current=(0.0, 0.0, 0.0), target=(side*way, 0.0, 0.0), v_max=1.0 if side > 0 else 0.5, a_max=1.0, j_max=1.0, control="position",
                        v_min=-0.5 if side > 0 else -1.0, a_min=-1.0)
@@ -805,6 +805,7 @@ def replayed(c, got, lo, hi, n, p, speed=None):
     words, placed = numbers(got), c["control"] == "position"
     require(raw.row == (3 if placed else 1) and raw.flip <= 1 and raw.lead == 0, "not the row of its kind", c, raw.row)
     require(words[1:3] == (v0, a0) and (not placed or words[0] == p0), "another start", c, words)
+    require(words[6] == j, "another jerk than the limit", c, words)
     q = judge.Request(0 if placed else 1, judge.State(p0, v0, a0), judge.State(pf if placed else p0, vf, af), judge.Limits(hi if placed else 1.0, p, j, lo if placed else -1.0, n))
     if placed:
         r = judge.Motion()
@@ -828,19 +829,19 @@ def replayed(c, got, lo, hi, n, p, speed=None):
 def quickest(asks, got, share=Q(0)):
     """Raises ValueError if a motion is possible that is shorter by more than the tolerance and the share, or one where there is no answer."""
     if isinstance(got, motion.TrajectoryDuration):
-        require(durations.possible_from([asks], Q(0), sooner(7000)) is None, "refused, but a motion takes less than 7000 s", asks)
+        require(durations.possible_from([asks], Q(0), Q(7000)) is None, "refused, but a motion takes at most 7000 s", asks)
     else:
         require(durations.possible_from([asks], Q(0), sooner(got.duration)/(1 + share)) is None, "a shorter motion is possible", asks, got.duration)
 
 
 def misled():
-    """The replay sees a phase that is a 2^-30th longer, a motion the other way round and a peak past its limit."""
+    """The replay sees a phase that is a 2^-30th longer, half of the jerk, a motion the other way round and a peak past its limit."""
     limits = dict(v_max=2.0, a_max=3.0, j_max=30.0, v_min=-1.0, a_min=-5.0)
     for control, places in (("position", (8, 9, 10, 11)), ("velocity", (8, 9, 10))):
         c = dict(current=(0.0, 0.0, 0.0), target=(1.0 if control == "position" else NAN, 0.0 if control == "position" else 1.5, 0.0), control=control, **limits)
         got = motion.plan(**c)
         replayed(c, got, -1.0, 2.0, -5.0, 3.0)
-        for place, factor in [*((place, 1 + 2.0**-30) for place in places), (None, 1), (8, 1.5)]:
+        for place, factor in [*((place, 1 + 2.0**-30) for place in places), (6, 0.5), (None, 1), (8, 1.5)]:
             raw = type(got._raw).from_buffer_copy(got._raw)
             if place is None:
                 raw.flip ^= 1
@@ -853,6 +854,13 @@ def misled():
             except ValueError:
                 continue
             raise ValueError(f"the replay misses a wrong word: {control}, {place}")
+
+
+def beside_its_own_size():
+    """A joint that goes on at 1 m/s may miss its target by the row for that speed, and not by one for a limit of 4096 m/s."""
+    for miss, may in ((2.0**-42, True), (2.0**-30, False)):
+        ask = asked(Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -4096.0, -1.0))
+        require(possible_beside(ask, Q(1)) is may, "the room of a joint beside others", miss)
 
 
 def samples(c, trajectory):
@@ -1094,16 +1102,51 @@ def sooner(duration):
     return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
 
 
+def own_size(q, T):
+    """The speed that the table takes a share of, for a joint of a group: what the acceleration that its move needs gains in the time, beside its own speeds, and at most its limit."""
+    d, u, b, w, f, lo, hi, n, p, j = map(Q, q)
+    needs = min(max(p, -n), max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
+    return min(max(hi, -lo), needs*T + Q(129, 128)*(abs(u) + abs(w) + (b*b + f*f)/j))
+
+
 def possible_beside(ask, T):
     """Whether a joint of a group has a motion of just this time to the target, or to one that is off by the errors of the table."""
     kind, q = ask
     if kind == "sided":
-        size = max(map(abs, map(Q, q[5:7])))
+        size = own_size(q, T)
         near = [(Q(q[0]) + x*size*T/2**42, *q[1:3], Q(q[3]) + y*size/2**43, *q[4:]) for x in (0, 1, -1) for y in (0, 1, -1)]
     else:
         size = max(map(abs, map(Q, q[4:6])))
         near = [(q[0], Q(q[1]) + y*size*T/2**50, *q[2:]) for y in (0, 1, -1)]
     return any(durations.possible_from([(kind, one)], T, T) is not None for one in near)
+
+
+def lands(one, before, T):
+    """The motion itself, just before its end at T, is off by no more than the table allows a joint of a group whose limits differ by direction. The state before
+    the end is a sample, so the last binary64 step of the time and the rounding of the numbers come on top."""
+    kind, q = asked(one)
+    (p, v, a), (pf, vf, af), step = map(Q, before), map(Q, one.target), Q(T) - Q(math.nextafter(T, 0))
+    if kind == "sided":
+        size = own_size(q, Q(T))
+        room = size*Q(T)/2**42 + 2*(abs(v) + abs(vf))*step + (abs(Q(one.current[0])) + abs(pf) + size*Q(T))/2**49
+        require(abs(p - pf) <= room, "its own motion ends beside the target", one, before, T, float(abs(p - pf)/room))
+        room = size/2**43
+    else:
+        room = max(map(abs, map(Q, q[4:6])))*Q(T)/2**50
+    room += 2*(abs(a) + abs(af) + Q(one.j_max)*step)*step + (abs(Q(one.current[1])) + abs(vf) + max(map(abs, map(Q, (one.a_max, one.a_min))))*Q(T))/2**49
+    require(abs(v - vf) <= room, "its own motion ends at another speed", one, before, T, float(abs(v - vf)/room))
+
+
+def beside_its_own_end():
+    """A joint that goes on at 1 m/s, its speed limit, is refused where it ends 7 * 2^-43 m beside its target, though a speed within the eased limit gets there."""
+    for miss, may in ((2.0**-43, True), (7*2.0**-43, False), (-7*2.0**-43, False)):
+        one, before = Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -0.5, -1.0), math.nextafter(1.0, 0)
+        try:
+            lands(one, (before, 1.0, 0.0), 1.0)
+        except ValueError:
+            require(not may, "a joint within the table is refused", miss)
+        else:
+            require(may, "a joint past the table is taken", miss)
 
 
 def beside_missing(rng, count):
@@ -1246,6 +1289,8 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         # The duration of a motion that `plan` gives is rounded toward zero, that of a group is exact.
         require(close(end, target) if alone else end == target, "not at the target", one, end)
         require(close(before, end), "jumps to the target", one, before, end)
+        if one.v_min != -one.v_max and one.a_min != -one.a_max and not alone and not ratios:
+            lands(one, before, T)
         require(got.sample(0.0) == one.current, "another start", one)
     if ratios:
         for k in range(1, 16):
@@ -1431,6 +1476,8 @@ def directions(pool):
     lone_joints()
     refused_together()
     misled()
+    beside_its_own_size()
+    beside_its_own_end()
     print(f"limits per direction on lines: {dict(sorted(named_on_lines(random.Random(8), 6000).items()))}")
     met = pool.map(one_group, range(600), chunksize=8)
     groups, wrong = Counter(good for good, _ in met if good), wrong + [why for _, why in met if why]

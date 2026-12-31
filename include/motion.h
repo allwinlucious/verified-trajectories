@@ -327,7 +327,8 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  *
  * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
  * one group. A joint that is at rest at its target already stays there and is not part of it. The group arrives together in the
- * least time in which it can. A group of one joint takes its own fastest motion. Several joints with MOTION_LINE that
+ * least time in which it can, up to a relative 2^-38 and 2^-40 s: for 4 s that is 15.5 ps. A longer time is found instead where a shorter one is missed, which is rare
+ * (chapter 12 of spec/motion.md). A group of one joint takes its own fastest motion. Several joints with MOTION_LINE that
  * start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to
  * rounding. Otherwise the call is refused with MOTION_NO_LINE. Limits may be INFINITY or 0 in a
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint

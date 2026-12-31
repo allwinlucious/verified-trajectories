@@ -108,9 +108,9 @@ private lemma held_row (ha : 0 < A) (h : y ≤ A) (g : A^2 ≤ r - l + y^2) :
 
 /-- From level zero on the row consists of two ramps to the speed `r + fall A y`. -/
 private lemma up_row (ha : 0 < A) (h : 0 ≤ y) :
-    time A (r-l) y = Blocked.ramps A l r (r + fall A y) ∧
-      way A l r y = 2*Blocked.dist A l r (r + fall A y) ∧
-      wait A l r y = Blocked.rate A l r (r + fall A y) := by
+    time A (r-l) y = Blocked.ramps A A l r (r + fall A y) ∧
+      way A l r y = 2*Blocked.dist A A l r (r + fall A y) ∧
+      wait A l r y = Blocked.rate A A l r (r + fall A y) := by
   have k := Blocked.ramp_gain (p := min A y) (h := max 0 (y-A)) ha (le_min ha.le h) (min_le_left _ _)
     (le_max_left _ _) (by
       rcases le_total y A with q | q
@@ -200,7 +200,7 @@ theorem time_mono (ha : 0 < A) (he : 0 ≤ e) (hy : -A ≤ y) (yu : y ≤ u) : t
     have t2 := (up_row (l := 0) (r := e) ha (y0.trans yu)).1
     rw [sub_zero] at t1 t2
     rw [t1, t2]
-    exact Blocked.ramps_mono ha (by linarith [fall_mono y0 yu ha])
+    exact Blocked.ramps_mono ha ha (by linarith [fall_mono y0 yu ha])
 
 /-- Above level zero it takes longer. -/
 theorem time_strict (ha : 0 < A) (he : 0 ≤ e) (hy : -A ≤ y) (yu : y < u) (u0 : 0 < u) :
@@ -475,11 +475,11 @@ private lemma late_all (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (yu : y ≤ u
     have f0' := fall_nonneg u0 ha
     have ff := fall_mono y0 yu ha
     refine ⟨LL, time_mono ha he (by linarith) yu, ?_, ?_, ?_⟩
-    · rw [s, s']; exact Blocked.rate_mono ha (by linarith)
-    · have := Blocked.tangent (l := l) (r := r) (m := r + fall A y) (n := r + fall A u) ha (by linarith)
+    · rw [s, s']; exact Blocked.rate_mono ha ha (by linarith)
+    · have := Blocked.tangent (l := l) (r := r) (m := r + fall A y) (n := r + fall A u) ha ha (by linarith)
         (by linarith) (by linarith) (by linarith)
       unfold Above; rw [t, t', w, w', s]; linarith
-    · have := Blocked.tangent (l := l) (r := r) (m := r + fall A u) (n := r + fall A y) ha (by linarith)
+    · have := Blocked.tangent (l := l) (r := r) (m := r + fall A u) (n := r + fall A y) ha ha (by linarith)
         (by linarith) (by linarith) (by linarith)
       unfold Above; rw [t, t', w, w', s']; linarith
   · intro y b u _ _ _ h1 h2 L
