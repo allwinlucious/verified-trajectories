@@ -15,7 +15,7 @@ from Rattle.fast.specs use Is-time, Planned, Planned-found
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.crate.proofs.Seen use no-more, served as planned-for
 from Rattle.ramps.specs use size as size'
-from Rattle.motion.crate.needs use checked-sizing-returns-goal
+from Rattle.motion.crate.needs use checked-roomy-returns-goal, checked-sizing-returns-goal
 from Rattle.motion.specs use Finite, extended, frozen, infinity, served, zero?, Limit as Word-limit
 from Rattle.motion.specs.Lemmas.Served use none-of, word-is
 from Rattle.motion.crate.proofs.Units use endless-is
@@ -32,13 +32,13 @@ from RattleTriples.Tests use T
 from Rattle.fast.specs.Lemmas.Floats use multiplied, plain, sizes
 from Rattle.motion.crate.proofs.Reaching use greater, near-up, square-nonneg
 from Rattle.motion.specs.Seen use
-    Allowed, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Rate-close, Rate-free, Reaches, share, Shrinks, Speed-close,
+    Allowed, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Any-rate, Roomy, Rate-close, Speed-near, Rate-free, Reaches, share, Shrinks, Speed-close,
     Speed-free, Stands, Stands-even, Tight, Top-squared, Turning-up, Under
 from Rattle.pairs.specs use part, size
 from native.Rat use mul_nonneg, stable, total
 from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from reals.Rational.RatLaws use ≤_dec
-from std.Bool use cond, false≢true, true≢false
+from std.Bool use not, cond, false≢true, true≢false
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -234,6 +234,22 @@ mod _ (b f j v given-v : Float) (c : ℚ) (B : Ordinary b) (F' : Ordinary f) (J 
             (z, inr close, lin (less & some & e & down & multiple (val t8) (ap val g-is) & over ✕ T'.2 & T'.3 ✕ z0 & T'.0 ✕ z0 & close-most z close & T'.3 & T'.1 & T'.0 & ends) (reify atom) unfold follows in tt)
         ]))
 
+    -- `roomy` lets more pass.
+    pub speed-roomy : (cap turn far most : Float) → Limit cap → Turning-up u w b f j turn → Roomy turn far most
+        → Tight cap most → (Tight cap far → (val cap ≤ 1 // 1000000) ⊎ Speed-close (val u) (val w) (val b) (val f) (val j) (val t) Rate' (val cap))
+        → (val cap ≤ 1 // 1000000) ⊎ Speed-near (val u) (val w) (val b) (val f) (val j) (val t) Rate' (val cap)
+    speed-roomy cap turn far most C (_, _, (s, h, s-is, h-is, top)) (inl is) tight closely = elim (closely (subst (Tight cap) is tight)) [
+        | inl small ↦ inl small
+        | inr (inl reached) ↦ inr (inl reached)
+        | inr (inr (s', g', s-of, g-of, less)) ↦
+          let s0 : 𝟘 ≤ s' = elim s-of [ | inl e ↦ lin (e & (sizes (val u)).2) (reify atom) unfold follows in tt | inr e ↦ lin (e & (sizes (val w)).2) (reify atom) unfold follows in tt ] in
+          inr (inr (s', g', s-of, g-of, lin (less & s0 ✕ j0 & square-nonneg g') (reify atom) unfold follows in tt))
+      ]
+    speed-roomy cap turn far most C (_, _, (s, h, s-is, h-is, top)) (inr less') (inl small) closely = inl small
+    speed-roomy cap turn far most C (_, _, (s, h, s-is, h-is, top)) (inr less') (inr tight) closely =
+        let (some, less) = near-to _ _ (low-of cap C) tight in
+        inr (inr (s, h, s-is, h-is, lin (less ✕ j0 & some ✕ j0 & some ✕ J.1 & J.1 & some & less' ✕ j0 & top) (reify atom) unfold follows in tt))
+
     -- x is a limit of the speed for the program: v, or that of one direction.
     pub speed : {Near : Type 0} (given-x x : Float) → Shrinks c given-x x → (cap need g r1 : Float) → Limit cap → Under x cap → Does x cap r1 → Climbs b f j v t need
         → Taken need g → Reaches u w g t r1 → (x ≡ inf false → Near) → Stands-by given-x c cap (Speed-free (val u) (val w) (val t) Rate) Near
@@ -350,6 +366,17 @@ taken x y r is X Y = of (lt x y) refl Y
         over (F.inf _) none' = elim none' [ ]
         over (F.nan _ _ _) none' = elim none' [ ]
 
+pub not-true : (x : Bool) → not x ≡ true → x ≡ false
+not-true false _ = refl
+not-true true is = absurd (false≢true is)
+
+abbrev MANY : Float
+MANY = of_bits binary64 4629700416936869888
+
+many-good : Good MANY
+unfolding F.fits
+many-good = (tt, tt)
+
 abbrev EIGHT : Float
 EIGHT = of_bits binary64 4620693217682128896
 
@@ -392,19 +419,37 @@ pub modest-reach : (x y g t n : Float) → Ordinary x → Ordinary y → Modest 
 modest-reach x y g t n X Y ((_, g0, _), g-most) (t0, t-most) (N, n0, _, down) =
     (N, n0, lin (down & X.1 & Y.1 & t-most ✕ g0 & g-most) (reify atom) unfold follows in tt)
 
-pub modest-turn : (u w b f j n : Float) → Ordinary u → Ordinary b → Ordinary w → Ordinary f → Limit j → Turning-up u w b f j n → Modest n
-modest-turn u w b f j n U B W F' J (N, n0, (s, g, s-is, g-is, most)) =
+pub turn-most : (u w b f j n : Float) → Ordinary u → Ordinary b → Ordinary w → Ordinary f → Limit j → Turning-up u w b f j n → Modest n × (val n ≤ nat (2 ^ 90))
+turn-most u w b f j n U B W F' J (N, n0, (s, g, s-is, g-is, most)) =
     let sm : s ≤ nat (2 ^ 31) = elim s-is [ | inl e ↦ lin (e & U.1) (reify atom) unfold follows in tt | inr e ↦ lin (e & W.1) (reify atom) unfold follows in tt ] in
     let s0 : 𝟘 ≤ s = elim s-is [ | inl e ↦ lin (e & (sizes (val u)).2) (reify atom) unfold follows in tt | inr e ↦ lin (e & (sizes (val w)).2) (reify atom) unfold follows in tt ] in
     let gm : g ≤ nat (2 ^ 31) = elim g-is [ | inl e ↦ lin (e & B.1) (reify atom) unfold follows in tt | inr e ↦ lin (e & F'.1) (reify atom) unfold follows in tt ] in
     let g0 : 𝟘 ≤ g = elim g-is [ | inl e ↦ lin (e & (sizes (val b)).2) (reify atom) unfold follows in tt | inr e ↦ lin (e & (sizes (val f)).2) (reify atom) unfold follows in tt ] in
     let j0 : 𝟘 ≤ val j = lin J.1 (reify atom) unfold follows in tt in
-    (N, n0, stable _ _ (λ far.
-      let up : nat (2 ^ 100) ≤ val n = total _ _ far in
-      never (lin (up ✕ j0 & sm ✕ j0 & gm ✕ g0 & gm & s0 ✕ j0 & J.1 & most) (reify atom) unfold follows in tt)))
+    let less : val n ≤ nat (2 ^ 90) = stable _ _ (λ far.
+      let up : nat (2 ^ 90) ≤ val n = total _ _ far in
+      never (lin (up ✕ j0 & sm ✕ j0 & gm ✕ g0 & gm & s0 ✕ j0 & J.1 & most) (reify atom) unfold follows in tt)) in
+    ((N, n0, lin less (reify atom) unfold follows in tt), less)
   where
     never : nat 1 ≤ 𝟘 → ⊥
     never h = lin h (reify atom) unfold follows in tt
+
+pub modest-turn : (u w b f j n : Float) → Ordinary u → Ordinary b → Ordinary w → Ordinary f → Limit j → Turning-up u w b f j n → Modest n
+modest-turn u w b f j n U B W F' J N = (turn-most u w b f j n U B W F' J N).0
+
+pub checked-roomy-returns {𝓁} : checked-roomy-returns-goal {𝓁}
+checked-roomy-returns k T1 most F1 =
+    let turn = k.args.turn in
+    let much : val MANY ≡ nat 32 = unfold val computes in refl in
+    let same : val MANY * val turn ≡ nat 32 * val turn = ap (λ y. y * val turn) much in
+    let q0 : 𝟘 ≤ val MANY * val turn = lin (same & T1.1) (reify atom) unfold follows in tt in
+    let near = multiplied _ _ many-good (T1.0, k.ranges.turn.0) k.mul.result k.mul.ensures.value (lin (plain _ q0 & same & most) (reify atom) unfold follows in tt) in
+    let (r0, hi, _) = near-up _ _ q0 near in
+    elim (greater _ _ _ k.most.ensures.value) [
+      | inl e ↦ (subst Modest (sym e) (near.0.0, r0, lin (hi & same & most) (reify atom) unfold follows in tt),
+                 inr (lin (ap val e & hi & same & T1.1) (reify atom) unfold follows in tt))
+      | inr e ↦ (subst Modest (sym e) F1, inl e)
+    ]
 
 pub zero-is : val (of_bits binary64 0) ≡ 𝟘
 zero-is = unfold val computes in refl
@@ -416,9 +461,9 @@ Limits-by i r s e t top cap own j =
     let free = Rate-free (val s.a) (val e.a) (val j) t given.v_max (r * r) in
     let close = Rate-close (val s.a) (val e.a) (val j) t given.v_max (r * r) in
     (own ≡ given.j_max) × (val (of_bits binary64 0) ≡ 𝟘) × ((val (of_bits binary64 0) ≡ 𝟘) × (val (of_bits binary64 0) ≡ 𝟘))
-    × Stands given.a_max r cap free close
+    × Stands given.a_max r cap free Any-rate
     × Stands given.v_max (r * r) top (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
-        (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) (val j) t (λ g. Limited given.a_max r g ⊎ close g))
+        (Speed-near (val s.v) (val e.v) (val s.a) (val e.a) (val j) t (λ g. Limited given.a_max r g ⊎ close g))
 
 pub checked-sizing-returns {𝓁} : checked-sizing-returns-goal {𝓁}
 checked-sizing-returns known q is fits =
@@ -453,7 +498,7 @@ checked-sizing-returns known q is fits =
     let turned = known.turning-turn.ensures.value U B W F' J' in
     let inj : _ ≡ q = ok-injective _ _ _ refl is in
     let fits' = ap (λ q. q.fits) inj ∙ fits in
-    let (still, near) : (known.after-if-does.fits ≡ true) × (known.after-if-missing.near ≡ true) = elim known.after-if-fits.branch [
+    let (still, near) : (known.after-if-does.fits ≡ true) × (known.if-missing-2.near ≡ true) = elim known.after-if-fits.branch [
         | inl w ↦ (w.if-fits.is, w.if-near.is)
         | inr w ↦ absurd (false≢true (sym w.value-is ∙ fits'))
       ] in
@@ -473,10 +518,10 @@ checked-sizing-returns known q is fits =
     let f = e.a in
     let v = given.v_max in
     let close = Rate-close (val b) (val f) (val l.j_max) (val t) v (r * r) in
-    let (t8, T', near-rate, near-speed) : (t8 : Float) × Eightfold (val t) (val t8) × (l.a_max ≡ inf false → (val known.instead-cap.result ≤ 1 // 1000000) ⊎ close (val known.instead-cap.result))
+    let (t8, T', near-speed) : (t8 : Float) × Eightfold (val t) (val t8)
               × (l.v_max ≡ inf false → (val known.instead-top.result ≤ 1 // 1000000)
-                   ⊎ Speed-close (val s.v) (val e.v) (val b) (val f) (val l.j_max) (val t) (λ g. Limited given.a_max r g ⊎ close g) (val known.instead-top.result)) =
-          elim known.after-if-missing.branch [
+                   ⊎ Speed-near (val s.v) (val e.v) (val b) (val f) (val l.j_max) (val t) (λ g. Limited given.a_max r g ⊎ close g) (val known.instead-top.result)) =
+          elim known.if-missing-2.branch [
             | inl w ↦
               let (T8, T') = eightfold t w.mul-later.result known.ranges-value-field-0.q-time.0 (within-time t time) w.mul-later.ensures.value in
               let T2 : (𝟘 ≤ val w.mul-later.result) × (val w.mul-later.result ≤ nat 60000) = (T8.1, lin (T'.3 & T'.1) (reify atom) unfold follows in tt) in
@@ -491,21 +536,20 @@ checked-sizing-returns known q is fits =
                   | inl e' ↦ subst Modest (sym e') (modest-turn _ _ _ _ _ _ U B W F' J' turned)
                   | inr e' ↦ subst Modest (sym e') (modest-reach _ _ _ _ _ U W G8 T2 R8)
                 ] in
-              let (tight-a, tight-v) : (l.a_max ≡ inf false → Tight known.instead-cap.result w.climb-hard.result) × (l.v_max ≡ inf false → Tight known.instead-top.result w.most-far.result) =
-                    elim w.after-if-not-loose.branch [
-                      | inl y ↦ (λ none. w.loose.ensures.value y.if-not-loose.is none cap-limit.0 H-modest.0, λ none. y.loose-then-not-loose.ensures.value y.if-not-loose-then-not-loose.is none top-limit.0 far-modest)
-                      | inr y ↦ absurd (false≢true (sym y.near-is ∙ sym w.near-is ∙ near))
-                    ] in
+              let roomy = w.roomy.ensures.value (turn-most _ _ _ _ _ _ U B W F' J' turned).0 (turn-most _ _ _ _ _ _ U B W F' J' turned).1 far-modest in
+              let tight-v : l.v_max ≡ inf false → Tight known.instead-top.result w.roomy.result = λ none.
+                    w.loose.ensures.value (not-true _ (sym w.near.is ∙ sym w.near-is ∙ near)) none top-limit.0 roomy.0 in
               (w.mul-later.result, T',
-               λ none. close-rate b f l.j_max l.v_max v (r * r) B F' J' SV given.a_max l.a_max r SA t w.mul-later.result T' known.instead-cap.result w.climb-hard.result cap-limit H (tight-a none),
-               λ none. speed-close b f l.j_max l.v_max v (r * r) B F' J' SV given.a_max l.a_max r SA t w.mul-later.result T' s.v e.v U W known.instead-top.result w.climb-hard.result g8 w.reach-then-missing.result
-                 known.turning-turn.result w.most-far.result top-limit H taken8 R8 turned far (tight-v none))
-            | inr w ↦ (t, once (val t) time.1 (within-time t time).2, λ none. absurd (known.missing.ensures.back w.if-missing.is (ap to_bits none)),
-                       λ none. absurd (w.missing-else-missing.ensures.back w.if-missing-else-missing.is (ap to_bits none)))
+               λ none. speed-roomy b f l.j_max l.v_max v (r * r) B F' J' SV given.a_max l.a_max r SA t w.mul-later.result T' s.v e.v U W known.instead-top.result
+                 known.turning-turn.result w.most-far.result w.roomy.result top-limit turned roomy.1 (tight-v none)
+                 (λ tight. speed-close b f l.j_max l.v_max v (r * r) B F' J' SV given.a_max l.a_max r SA t w.mul-later.result T' s.v e.v U W known.instead-top.result w.climb-hard.result g8 w.reach-then-missing.result
+                 known.turning-turn.result w.most-far.result top-limit H taken8 R8 turned far tight))
+            | inr w ↦ (t, once (val t) time.1 (within-time t time).2,
+                       λ none. absurd (known.missing-2.ensures.back w.if-missing-2.is (ap to_bits none)))
           ] in
     let rates =
           (rate b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t8 T' known.instead-cap.result known.climb-need-2.result cap-limit cap-under
-            (known.does.ensures.value cap-does cap-limit.0 N-modest.0) N near-rate) in
+            (known.does.ensures.value cap-does cap-limit.0 N-modest.0) N (λ _. inr tt)) in
     let speeds =
           (speed b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t8 T' s.v e.v U W given.v_max l.v_max SV
             known.instead-top.result known.climb-need-2.result g1 r1 top-limit top-under top-does N taken1 R1 near-speed) in

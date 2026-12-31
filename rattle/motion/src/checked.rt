@@ -20,7 +20,7 @@ ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
+ghost { from Rattle.motion.specs.Seen use Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
 ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -245,6 +245,17 @@ fn loose(x: f64, y: f64, far: f64) -> bool
     missing(x) && y > least(if far * ROOM < 0.000001 { 0.000001 } else { far * ROOM }, TOP)
 }
 
+// The speed that a number in place of a missing limit may come to under a jerk limit: `far`, or 32 times what turning round needs.
+#[total]
+fn roomy(turn: f64, far: f64) -> f64
+    ensures {
+        Modest turn → val turn ≼ whole (2 ^ 90) → Modest far
+            → Modest result × Roomy turn far result
+    }
+{
+    most(32.0 * turn, far)
+}
+
 // More than most motions take, under limits of which some may be missing.
 #[total]
 fn guessed(start: &State, target: &State, l: &Given) -> f64 {
@@ -333,8 +344,8 @@ pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -
     if missing(l.j_max) {
         return (fits, true);
     }
-    let (a, v) = reached(start, target, l, 8.0 * t);
-    (fits, !loose(l.a_max, used.a_max, a) && !loose(l.v_max, used.v_max, v))
+    let (_, v) = reached(start, target, l, 8.0 * t);
+    (fits, !loose(l.v_max, used.v_max, roomy(turning(start, target, l.j_max), v)))
 }
 
 /// Whether the largest number below 1e9 stands in for a missing limit.
@@ -635,16 +646,17 @@ fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let turn = turning(&start, &target, j);
     let need = climb(start.a, target.a, j, v, t / unit);
     let cap = instead(a, need);
-    let top = instead(v, most(turn, reach(start.v, target.v, least(need, a), t / unit)));
+    // A limit that is given stays, since the end may miss a share of it.
+    let top = instead(v, if missing(v) { most(turn, reach(start.v, target.v, least(need, a), t / unit)) } else { TOP });
     let q = smoothly(input, &start, &target, &Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
     let fits = does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time));
-    let near = if missing(a) || missing(v) {
+    let near = if missing(v) {
         let later = 8.0 * time;
         let hard = climb(start.a, target.a, j, v, later);
         let far = most(turn, reach(start.v, target.v, least(hard, a), later));
-        !loose(a, cap, hard) && !loose(v, top, far)
+        !loose(v, top, roomy(turn, far))
     } else {
         true
     };
@@ -991,8 +1003,9 @@ pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: 
     let (low, fall) = (below(l.v_min, l.v_max), below(l.a_min, l.a_max));
     let (a, v) = reached_sides(start, target, l, t);
     let fits = does(l.a_max, used.a_max, a) && does(fall, -used.a_min, a) && does(l.v_max, used.v_max, v) && does(low, -used.v_min, v);
-    let (a, v) = reached_sides(start, target, l, 8.0 * t);
-    let near = !loose(l.a_max, used.a_max, a) && !loose(fall, -used.a_min, a) && !loose(l.v_max, used.v_max, v) && !loose(low, -used.v_min, v);
+    let (_, v) = reached_sides(start, target, l, 8.0 * t);
+    let v = if missing(l.j_max) { v } else { roomy(turning(start, target, l.j_max), v) };
+    let near = !loose(l.v_max, used.v_max, v) && !loose(low, -used.v_min, v);
     (fits, near)
 }
 
@@ -1093,7 +1106,8 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let later = 8.0 * time;
     let hard = climb(start.a, target.a, j, v, later);
     let far = most(turn, reach(start.v, target.v, least(hard, a), later));
-    let near = !loose(l.a_max, rise, hard) && !loose(fall, drop, hard) && !loose(l.v_max, up, far) && !loose(low, down, far);
+    let far = roomy(turn, far);
+    let near = !loose(l.v_max, up, far) && !loose(low, down, far);
     Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits: fits && near })
 }
 

@@ -22,6 +22,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 import check_queries as one
+import common
 from check_fixed_duration_general import phases as row_phases
 from check_joint_modes import FIXED, Unseen, calls, grouped, line_back
 from check_outside import ROOM
@@ -413,7 +414,9 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
             name = "one acceleration"
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
-        check_request(given, x, legs, lambda: abs(one.ending(legs)[1] - x["pf"]) <= Q(1, 2**40) * one.peak(legs) * x["t"], x["num"] != x["den"])
+        speed, place = common.may_miss(*given[1:], x["t"]) if given[0] == "position" and given[9] < math.inf else (0, 0)
+        check_request(given, x, legs, lambda: abs(one.ending(legs)[1] - x["pf"]) <= max(place, Q(1, 2**40) * one.peak(legs) * x["t"]),
+                      x["num"] != x["den"], spare=speed)
         check_samples(rng, trajectory, legs)
         if x["t"] == 0:
             check_at_once(trajectory, given)
@@ -724,7 +727,8 @@ def check(count, seed, program=None):
                 continue
             check_motion(rng, trajectory, given, tally)
             check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
-            require(trajectory.first_time_at(given[4], late) is None, "a fixed input next to a jump got the detour")
+            wanted = trajectory.duration if given in (one.TURNS, one.ENDS) else None
+            require(trajectory.first_time_at(given[4], late) == wanted, "a fixed input next to a jump got the detour")
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"next to a jump: {type(error).__name__}: {error}: {given}")
     for given in UNPLANNED:
