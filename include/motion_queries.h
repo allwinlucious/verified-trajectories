@@ -54,7 +54,7 @@ uint32_t motion_first_time_at_speed(const motion_trajectory *MOTION_RESTRICT tra
                                     motion_instant *MOTION_RESTRICT out);
 
 /* The same for a joint among several, from motion_plan_joints: for one with a trajectory of its own the answers are those of
- * the functions above. A joint that moves in a group is at its target at the end, as motion_move_sample says, so in position
+ * the functions above. With tolerance 0 a joint that moves in a group is at its target at the end, as motion_move_sample says, so in position
  * control `position` equal to that target is always found at the end if not before. The end is that of this joint, not of
  * the last one. MOTION_INVALID_INPUT is also for a `shared` that is neither 0 nor 1. No motion without a way back that motion_plan_joints gave
  * is refused, but the zeros after the last joint are. */

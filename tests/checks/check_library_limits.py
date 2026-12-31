@@ -1096,7 +1096,9 @@ def tightest(joints, ratios):
 
 def asked(one):
     """What a joint asks of the solvers, as a joint of tests/checks/check_durations.py. Its state is within its limits, so none of them is raised."""
-    (p0, v0, a0), (pf, vf, af), hi, p, j, control, _, lo, n = one
+    (p0, v0, a0), (pf, vf, af), hi, p, j, control, _, lo, n, tolerance = one
+    if control == "position" and tolerance != 0:
+        raise ValueError("this duration check requires the default position tolerance")
     if control == "velocity":
         return "band", (v0, vf, a0, af, n, p, j)
     return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
