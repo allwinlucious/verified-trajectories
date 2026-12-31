@@ -4,24 +4,26 @@ mod AtOnce ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌^◌
 use RattleFloats.Ieee as F
-from RattleFloats.Ieee use Float, binary64, lt, of_bits
+from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits
 from RattleFloats.Proofs.Compare use eq_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from Rattle.pairs.specs.Lemmas.Holding use sizes
 from RattleGenerated.Prelude use None, Option, Some, false, true, ⊤, ◌≡◌, ◌⊎◌
 from Rattle.fast.specs.PlainClause use lasted
 from Rattle.fast.types use one_check-Limits, one_check-State, parabola-Near, plain-Joint, plain-Plan
 from Rattle.motion.crate.needs use checked-plain-readily-requires-clause-even-goal
 from Rattle.motion.crate.needs use
     checked-placed-returns-clause-ends-goal, checked-told-returns-then-length-eq-goal, checked-readily-returns-clause-found-goal, checked-readily-returns-then-not-add-ge-clause-found-goal,
-    checked-plain-returns-in-Some-goal
+    checked-plain-returns-in-Some-goal, checked-plain-returns-in-Some-2-goal
 from Rattle.motion.crate.proofs.Places use parts, reads, small-finite'
 from Rattle.motion.crate.proofs.Ramping use asked-plain, sound
 from Rattle.motion.crate.proofs.Sizing use zero-is
 from Rattle.motion.crate.proofs.SlidGoals use Ends, ends-of, found
 from Rattle.motion.crate.proofs.Units use one-unit
 from Rattle.motion.crate.proofs.Wider use is-true
-from Rattle.fast.specs use Bow-Answered
+from Rattle.fast.specs use Bow-Answered, Bow-Told
 from Rattle.motion.specs.Seen use Even, Missed, Missed-by, Moves-as, moving, Exactly-or-tiny, Halved, In-units, place, Plainly, rate, speed, Stands, top, Worded, Reads, Way, Words-plain
 from Rattle.motion.types use input-Control, input-Input, Position, sample-Trajectory
 from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌//◌, ◌≤◌
@@ -122,17 +124,49 @@ checked-readily-returns-clause-found k tr is = elim k.match-plan.branch [
     | inr w ↦ absurd (none-is (sym w.value-is ∙ is))
   ]
 
-pub checked-plain-returns-in-Some {𝓁} : checked-plain-returns-in-Some-goal {𝓁}
+abbrev start-of : input-Input → one_check-State
+start-of i = record { p = i.current.p; v = i.current.v; a = of_bits binary64 0 }
+
+abbrev goal-of : input-Input → one_check-State
+goal-of i = record { p = i.target.p; v = i.target.v; a = i.target.a }
+
+-- The answer of a joint whose words are found, under its own limits.
+plainly-at-once : (i : input-Input) → (i.control ≡ Position) → T (F.fits binary64 i.limits.v_max) → T (F.fits binary64 i.limits.a_max) → (k : parabola-Near) (q : plain-Plan) (tr : sample-Trajectory)
+    → (let l : one_check-Limits = record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = inf false; v_min = of_bits binary64 0; a_min = of_bits binary64 0 } in
+       Missed (nat 1) (nat 1) (start-of i) (goal-of i) k → Moves-as (start-of i) (goal-of i) l k q → Words-plain i (nat 1) (nat 1) q tr → Plainly i tr)
 unfolding F.fits
-checked-plain-returns-in-Some k =
-    let i = k.args.input.now in
-    let tr = k.in-Some.field-0 in
-    let (control, none, _) = k.requires.asked in
-    let (miss, q, small, planned, words) = k.readily.ensures.found tr k.in-Some.is in
-    (k.requires.rules, found i tr (λ _. none) (at-once i _ _ _ miss q tr
+plainly-at-once i control v-fits a-fits k q tr small planned words =
+    at-once i _ _ _ k q tr
       (subst (λ c. (i.current.p ≡ place c i.current) × (i.target.p ≡ place c i.target) × (i.current.v ≡ speed c i.current) × (i.target.v ≡ speed c i.target) × (val (of_bits binary64 0) ≡ 𝟘)) (sym control) (refl, refl, refl, refl, zero-is))
       (subst (λ c. (i.limits.v_max ≡ top c i.limits) × (i.limits.a_max ≡ rate c i.limits) × (val (of_bits binary64 0) ≡ 𝟘) × (val (of_bits binary64 0) ≡ 𝟘)) (sym control) (refl, refl, zero-is, zero-is))
-      (k.ranges.input-limits-v_max.0, k.ranges.input-limits-a_max.0, tt) small planned words))
+      (v-fits, a-fits, tt) small planned words
+
+-- What is told of a joint is an answer at the first try.
+first-try : (s e : one_check-State) (l : one_check-Limits) (k : parabola-Near) (q : plain-Plan) (x : plain-Joint) → x ≡ moving s e l k → Bow-Told x q → Moves-as s e l k q
+first-try s e l k q x is told = (0, subst (λ x. Bow-Told x q) is told)
+
+-- To miss nothing is allowed.
+missing-none : (s e : one_check-State) → Missed (nat 1) (nat 1) s e (record { apart = of_bits binary64 0; rate = of_bits binary64 0 })
+missing-none s e =
+    (tt, lin (zero-is & (sizes (val s.p)).2 & (sizes (val e.p)).2) (reify atom) unfold follows in tt, (tt, zero-is), λ _ _ _ _. zero-is)
+
+pub checked-plain-returns-in-Some {𝓁} : checked-plain-returns-in-Some-goal {𝓁}
+checked-plain-returns-in-Some k =
+    let i = k.args.input.now in
+    let q = k.in-Some.field-0 in
+    let (control, none, _) = k.requires.asked in
+    let planned = first-try _ _ _ _ q _ k.moving.ensures.value (k.resting.ensures.told q k.in-Some.is) in
+    let words = subst (λ u. Words-plain i u (nat 1) q k.ramped.result) one-is
+          (k.ramped.ensures.value (nat (2 ^ 0)) 0 seconds one-unit (sound _ _ _ _ q (zero-is, zero-is) planned)) in
+    (k.requires.rules, found i k.ramped.result (λ _. none) (plainly-at-once i control k.ranges.input-limits-v_max.0 k.ranges.input-limits-a_max.0 _ q k.ramped.result (missing-none (start-of i) (goal-of i)) planned words))
+
+pub checked-plain-returns-in-Some-2 {𝓁} : checked-plain-returns-in-Some-2-goal {𝓁}
+checked-plain-returns-in-Some-2 k =
+    let i = k.args.input.now in
+    let tr = k.in-Some-readily.field-0 in
+    let (control, none, _) = k.requires.asked in
+    let (miss, q, small, planned, words) = k.readily.ensures.found tr k.in-Some-readily.is in
+    (k.requires.rules, found i tr (λ _. none) (plainly-at-once i control k.ranges.input-limits-v_max.0 k.ranges.input-limits-a_max.0 miss q tr small planned words))
 
 pub checked-plain-readily-requires-clause-even {𝓁} : checked-plain-readily-requires-clause-even-goal {𝓁}
 checked-plain-readily-requires-clause-even _ = (zero-is, zero-is)

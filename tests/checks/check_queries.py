@@ -296,9 +296,15 @@ def direct_end(given, row, tr=None, motion=None):
     return next((e for e in ends if tr is None or arrived(given, tr, motion, e)), None)
 
 
-def of_the_ends(given, row):
-    """How far the end of a motion in position control may be off the target's speed by the speeds at both ends: spec/motion.md, chapter 11."""
-    return (abs(Q(given[2])) + abs(Q(given[5]))) * {2: Q(1, 2**50), 3: Q(1, 2**43)}.get(row, 0) if given[0] == "position" else 0
+def of_the_ends(given, row, time):
+    """How far the end of a motion that takes `time` may be off the target's speed by the speeds at both ends: the table of spec/motion.md, chapter 11."""
+    control, _, v0, _, _, vf, af, _, a, j = given
+    speeds = abs(Q(v0)) + abs(Q(vf))
+    if control == "position":
+        return speeds * {2: Q(1, 2**50), 3: Q(1, 2**43)}.get(row, 0)
+    if not af or j == math.inf:
+        return 0
+    return speeds / 2**49 + (Q(a) * time / 2**48 * (1 + Q(1, 2**40)) if a < math.inf else 0)  # r, and k times the duration
 
 
 def lands(given, row, motion):
@@ -413,7 +419,7 @@ def check_planned(given, tr, motion):
         require(abs(Q(pf) - Q(p0)) > abs(e) or meets(motion, Q(pf), Q(0), end), "the direct motion does not pass the target")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
-    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + of_the_ends(given, row), "the phases do not end at the target velocity")
+    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + of_the_ends(given, row, end), "the phases do not end at the target velocity")
     if j != math.inf:
         bent = sum(abs(6 * c[3]) * (stop - start) for start, stop, c in motion)
         require(abs(acceleration - Q(af)) <= bent * Q(1, 2**40), "the phases do not end at the target acceleration")

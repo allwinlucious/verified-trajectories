@@ -942,6 +942,7 @@ use pairs::exact::{ Pair, two_prod, two_sum };
 use pairs::once::{ by, double, fused, larger, minus, plus as sum, size, smaller, twofold };
 use pairs::pair::before;
 use crate::plain_joint::Turn;
+use crate::rest::{ root, share };
 use crate::plain_check::{ Plain, lasting, sized };
 use crate::near::joined;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Near { pub apart: f64, pub rate: f64, }
@@ -986,6 +987,27 @@ impl Near { pub const NONE: Near =
   requires fits { specs.Leaning-Fits p.now up down }
   ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) m.time m }
   ensures least { (m : _) → result ≡ Some m → specs.Bow-Least up down k (specs.request p.now) m.time }
+#[inline(always)] #[total] pub fn still<level l>(p: &Plain, k: Near) -> Option<(f64, f64, f64)>
+  where l >= 1, logic l
+  requires { specs.Sane p.now
+  × specs.Tolerance p.now k
+  × specs.Bow-Rests p.now }
+  ensures { (r : _) → result ≡ Some r → specs.Bow-Still p.now k r.0 r.1 r.2 }
+#[inline(always)] #[total] pub fn over_peak(p: &Plain) ->(f64, f64)
+#[inline(always)] #[total] pub fn leads<level l>(p: &Plain, k: Near, time: f64, w: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Sane p.now
+  × specs.Tolerance p.now k
+  × specs.Bow-Comes p.now k time w }
+  ensures first { result ≡ true → specs.Bow-First p.now.top p.now.top k (specs.request p.now) time }
+#[inline(always)] #[total] pub fn direct<level l>(p: &Plain, k: Near) -> Option<Turn>
+  where l >= 1, logic l
+  requires { specs.Sane p.now
+  × specs.Tolerance p.now k }
+  ensures lands
+    { (m : _) → result ≡ Some m → specs.Bow-Lands p.now.top p.now.top k (specs.request p.now) m.time m }
+  ensures least
+    { (m : _) → result ≡ Some m → specs.Bow-Least p.now.top p.now.top k (specs.request p.now) m.time }
 #[inline(always)] #[total] pub fn straight<level l>(p: &Plain, k: Near) -> Option<(Turn, bool)>
   where l >= 1, logic l
   requires { specs.Sane p.now
@@ -1004,12 +1026,10 @@ use crate::plain_joint::Turn;
 use crate::plain;
 use crate::plain_check::Plain;
 use crate::search::{ Checks, Reason };
-#[derive(Copy, Clone, Drop)] pub struct Arch { p: Plain, up: f64, down: f64, k: Near, sums: Sums, gaps: [(f64,
-  f64); 2], }
+#[derive(Copy, Clone, Drop)] pub struct Arch { p: Plain, up: f64, down: f64, k: Near, }
 impl Arch {
   pub const NONE: Arch =
-    Arch { p: plain::EMPTY, up: 0.0, down: 0.0, k: Near::NONE, sums: Sums { low: 0.0, high: 0.0, ramp: 0.0, tail
-    : 0.0, past: 0.0, four:(0.0, 0.0), each: 0.0 }, gaps: [(0.0, 0.0); 2] };
+    Arch { p: plain::EMPTY, up: 0.0, down: 0.0, k: Near::NONE };
   #[inline(always)] #[total] pub fn new(p: &Plain, up: f64, down: f64, k: Near) -> Arch
     ensures same { (result.p ≡ p.now)
     × (result.up ≡ up)
@@ -1084,14 +1104,14 @@ impl<level l> Checks<l> for Arch
 == rattle/fast/src/parabola_plan.rt
 #![dialect(Rust)]
 use pairs::exact::Pair;
-use pairs::once::by;
+use pairs::once::{ by, larger, minus, plus as sum };
 use crate::group_check::fair;
 use crate::pace::Pace;
 use crate::parabola::{ self, Near };
 use crate::parabola_group::{ Arch, meet as walked };
 use crate::parabola_ramps::told;
 use crate::plain::{ Joint, MOST, Plan };
-use crate::plain_check::{ self, Plain };
+use crate::plain_check::{ self, Plain, Ramps };
 use crate::plain_group_sided;
 use crate::plain_joint::Turn;
 use crate::plain_sided::equal;
@@ -1103,6 +1123,9 @@ use crate::why;
 #[inline(always)] #[total] pub fn read(q: &Joint) -> Result<Arch, u32>
   ensures read { (x : _) → result ≡ Ok x → specs.Arch-Accepted q.now x }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+#[inline(always)] #[total] pub fn resting<level l>(q: &Joint) -> Option<Plan>
+  where l >= 1, logic l
+  ensures told { (r : _) → result ≡ Some r → specs.Bow-Told q.now r }
 #[total] pub fn once<level l>(q: &Joint) -> Result<Plan, u32>
   where l >= 1, logic l
   ensures answers { (r : _) → result ≡ Ok r → specs.Bow-Told q.now r }
@@ -1263,6 +1286,13 @@ use crate::raise::{ moves, raised };
 #![dialect(Rust)]
 use pairs::once::{ by, double, larger, minus, plus, size, smaller };
 use crate::level::Row;
+#[inline(always)] #[total] pub fn share(x: f64, y: f64) -> f64
+  requires { specs.Spread 510 200 x
+  × specs.Spread 45 100 y }
+  ensures share { specs.Shared x y result }
+#[inline(always)] #[total] pub fn root(x: f64) -> f64
+  requires { specs.Spread 100 150 x }
+  ensures root { specs.Root-by x result }
 #[total] pub fn rest(d: f64, v: f64, a: f64, j: f64) -> Row
   requires { specs.Rest-way d
   × specs.Rest-limits v a j }
@@ -26046,7 +26076,8 @@ pub from Rattle.fast.specs.GroupGaps use Unbeaten-seen, Barred-past, Behind-past
 pub mod Parabola
 pub from Rattle.fast.specs.Parabola use Apart, Hardly, Bow-Arrives, Bow-Closer, Bow-Nearer, Bow-Takes,
   Bow-Brief, Bow-Close, Bow-Drives, Bow-Holds, Bow-Lands, Bow-Lasting, Bow-Least, Bow-Past, Bow-Seen, Bow-Short
-  , Bow-Shut, Bow-Sizes, Bow-Soon, Bow-Sum, Bow-Tells, Counted-by, Tolerance, lost-by, missing, nearer-by
+  , Bow-Shut, Bow-Sizes, Bow-Rests, Bow-Comes, Bow-First, Bow-Soon, Bow-Still, Bow-Sum, Bow-Tells, Counted-by,
+  Tolerance, lost-by, missing, nearer-by
 pub mod ParabolaGroup
 pub from Rattle.fast.specs.ParabolaGroup use leaning, Leaning-Accepted, Room-for, Arch-Accepted, Arch-Counts,
   Arch-Fits, Arch-Lands, Arch-Later, Arch-Least, Arch-Shut, Each-counts, Each-fits, Each-lands,
@@ -27327,6 +27358,9 @@ abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Flo
 Bow-Least up down k q t =
   (s : ℝ) → Counted-by (val up) (val down) (missing k) q s → C.◌≤◌ (real ((nat 1 - part 39) * (q.a * val t))) (
   C.◌+◌ (C.◌*◌ (real q.a) s) (real ((1 // 2) * val k.rate)))
+abbrev pub Bow-First : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1
+Bow-First up down k q t =
+  (s : ℝ) → Counted-by (val up) (val down) (missing k) q s → C.◌≤◌ (real ((nat 1 - part 39) * val t)) s
 abbrev pub Bow-Sum : plain_check-Plain → Float → Type 0
 Bow-Sum p e =
   Once (val p.v0 + val p.vf) e
@@ -27431,6 +27465,30 @@ Bow-Arrives p up down k t w =
   Lasts t
   × Sizes w
   × Bow-Drives (val up) (val down) (missing k) (request p) (val t) (val w)
+abbrev pub Bow-Comes : plain_check-Plain → parabola-Near → (t w : Float) → Type 0
+Bow-Comes p k t w =
+  Lasts t
+  × IsFinite w
+  × Bow-Drives (val p.top) (val p.top) (missing k) (request p) (val t) (val w)
+abbrev pub Bow-Rests : plain_check-Plain → Type 0
+Bow-Rests p =
+  (val p.v0 ≡ 𝟘)
+  × (val p.vf ≡ 𝟘)
+abbrev pub Bow-Still : plain_check-Plain → parabola-Near → (t w r : Float) → Type 1
+Bow-Still p k t w r =
+  Lasts t
+  × (val t ≤ nat 6999 + 99 // 100)
+  × (IsFinite w
+  × (part 40 ≤ val w)
+  × (val w ≤ val p.top))
+  × ((x : ℚ) → (size x ≡ val w) → ((𝟘 ≤ x)
+  × (𝟘 ≤ exact p.d))
+  ⊎ ((x ≤ 𝟘)
+  × (exact p.d ≤ 𝟘)) → Bow-Drives (val p.top) (val p.top) (missing k) (request p) (val t) x)
+  × Bow-Least p.top p.top k (request p) t
+  × (IsFinite r
+  × (𝟘 ≤ val r)
+  × (size (val p.a * val r - val w) ≤ (nat 1 + part 40) * part 53 * val w + part 1000))
 abbrev pub Bow-Soon : plain_check-Plain → parabola-Near → (t : Float) → Type 0
 Bow-Soon p k t =
   (nat 1 - part 50) * (val p.a * val t) ≤ size (val p.vf - val p.v0) + (1 // 2) * val k.rate
@@ -28128,7 +28186,7 @@ abbrev pub Shared : (x y r : Float) → Type 0
 Shared x y r =
   Upto 400 r
   × (𝟘 ≤ val r)
-  × Like ((101 // 100) * part 53) (val x) (val r * val y)
+  × Like ((nat 1 + part 40) * part 53) (val x) (val r * val y)
 abbrev pub Root-by : (x r : Float) → Type 0
 Root-by x r =
   Upto 80 r

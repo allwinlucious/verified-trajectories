@@ -13,6 +13,7 @@ use pairs::once::{by, double, fused, larger, minus, plus as sum, size, smaller, 
 use pairs::pair::before;
 
 use crate::plain_joint::Turn;
+use crate::rest::{root, share};
 use crate::plain_check::{Plain, lasting, sized};
 use crate::near::joined;
 
@@ -245,9 +246,11 @@ pub fn level(p: &Plain, s: &Sums, up: f64, down: f64, time: f64) -> f64 {
     let (over, under) = ((-s.high).mul_add(z, s.past), s.low.mul_add(z, -s.past));
     let w = if (over > 0.0) | (under > 0.0) {
         let g = if over > 0.0 { over } else { under };
-        let h = z * z - 4.0 * g;
-        let x = if h > 0.0 { 2.0 * g / (z + h.sqrt()) } else { 0.5 * z };
-        // No longer than the time, whatever the rounding of the speed.
+        let h = z.mul_add(z, -4.0 * g);
+        // At a peak only the rounding is left of h, of either sign. Its root is held then, so that a sample can tell the two ramps apart.
+        let held = if h > -1e-13 * z * z { h.abs() } else { 0.0 };
+        // A hair more, so that a joint at its limit is there to the last digit, but no longer than the time.
+        let x = 2.000000000000002 * g / (z + held.sqrt());
         let x = x.min(0.5 * (z - hair - hair) - 2.3e-16 * (s.high.abs() + s.low.abs() + x)).max(0.0);
         if over > 0.0 { (s.high + x).min(up) } else { (s.low - x).max(-down) }
     } else if z > hair + hair {
@@ -445,6 +448,96 @@ pub fn least<level l>(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down
         return None;
     }
     landing(p, s, up, down, k, two, arrives(p, s, up, down, two))
+}
+
+/// The motion of a joint that starts and ends at rest: its time by the formula, the size of its speed, and how long it takes to
+/// that.
+#[inline(always)]
+#[total]
+pub fn still<level l>(p: &Plain, k: Near) -> Option<(f64, f64, f64)>
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Tolerance p.now k × specs.Bow-Rests p.now }
+    ensures { (r : _) → result ≡ Some r → specs.Bow-Still p.now k r.0 r.1 r.2 }
+{
+    let (v, a, way) = (p.top, p.a, size(p.d.high));
+    let square = by(way, a);
+    if !(k.apart == 0.0) || !(square >= 1e-28) || !(square <= 1e45) {
+        return None;
+    }
+    let free = root(square);
+    let w = if free <= v { free } else { v };
+    // Where the speed stays far below its limit, what may be missed counts for the time.
+    if !(by(1e12, k.rate) <= w) {
+        return None;
+    }
+    let ramp = share(w, a);
+    let first = if free <= v { ramp } else { share(way, v) };
+    let time = sum(first, ramp);
+    if !(time <= 6999.99) {
+        return None;
+    }
+    // Where the two ramps do not fit into the rounded time, the speed gives way and not the time.
+    if fused(a, time, -double(w)) >= 0.0 {
+        return Some((time, w, ramp));
+    }
+    let less = by(w, 0.9999999999999982);
+    Some((time, less, share(less, a)))
+}
+
+/// The time and the speed of the motion over one peak, or held at the limit of the speed, on the side on which the target is. The speed is a hair
+/// below the peak, so that the two ramps fit into the rounded time.
+#[inline(always)]
+#[total]
+pub fn over_peak(p: &Plain) -> (f64, f64) {
+    let (u, w, v) = (p.v0, p.vf, p.top);
+    let past = p.ad.high - 0.5 * ((w - u).abs() * (w + u));
+    let turn = if past > 0.0 { 1.0 } else { -1.0 };
+    let square = 0.5 * u.mul_add(u, w * w) + turn * p.ad.high;
+    let free = square.sqrt();
+    let ends = turn * (u + w);
+    if free > v { ((square / v + v - ends) / p.a, turn * v) } else { ((free + free - ends) / p.a, turn * (free * 0.999999999999997)) }
+}
+
+/// Whether no motion that counts is shorter than one that lands with the speed w after the time `time`, but for a 2^-39th: at its peak or at the
+/// limit it is so fast that such a part of the time takes more of the way than a motion may miss.
+#[inline(always)]
+#[total]
+pub fn leads<level l>(p: &Plain, k: Near, time: f64, w: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Tolerance p.now k × specs.Bow-Comes p.now k time w }
+    ensures first { result ≡ true → specs.Bow-First p.now.top p.now.top k (specs.request p.now) time }
+{
+    let (whole, top, ends) = (by(p.a, time), size(w), larger(size(p.v0), size(p.vf)));
+    let hold = minus(whole, sum(size(minus(w, p.v0)), size(minus(w, p.vf))));
+    if !(time > 0.0) {
+        return false;
+    }
+    if !(ends <= top) {
+        return false;
+    }
+    if !(by(1e-6, whole) <= sum(minus(top, ends), hold)) {
+        return false;
+    }
+    if !(fused(k.rate, whole, by(p.a, k.apart)) <= by(by(2e-13, top), whole)) {
+        return false;
+    }
+    hold <= by(1e-7, whole) || top == p.top
+}
+
+/// The motion of `over_peak`, if it surely is the answer: there is a hair of time on both sides of it, so raised limits change little.
+#[inline(always)]
+#[total]
+pub fn direct<level l>(p: &Plain, k: Near) -> Option<Turn>
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Tolerance p.now k }
+    ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands p.now.top p.now.top k (specs.request p.now) m.time m }
+    ensures least { (m : _) → result ≡ Some m → specs.Bow-Least p.now.top p.now.top k (specs.request p.now) m.time }
+{
+    let (time, w) = over_peak(p);
+    if !within(p, p.top, p.top, k, time, w) || !leads(p, k, time, w) {
+        return None;
+    }
+    Some(Turn { time, w })
 }
 
 /// `least` for an ordinary request, with the same limit of the speed in both directions: after the one ramp, or after the one time that is blocked

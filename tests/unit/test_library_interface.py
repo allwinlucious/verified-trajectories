@@ -629,7 +629,8 @@ class CInterface(unittest.TestCase):
         """The proofs take round to nearest. Under another mode every input is refused for that, also one that is wrong itself, and
         nothing is written. Afterwards it gets its usual answer."""
         c = ctypes.CDLL(None)
-        rng = random.Random(505)
+        # The checks have numbers of their own, so that the requests do not depend on the answers.
+        rng, checks = random.Random(505), random.Random(506)
         before = model.SEEN["rescued"]
         written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))
         for mode in (0x400, 0x800, 0xc00):
@@ -641,7 +642,7 @@ class CInterface(unittest.TestCase):
                     finally:
                         c.fesetround(0)
                     self.assertEqual((code, bytes(raw)), (9, written))
-                    model.check_case(self.library, case, rng)
+                    model.check_case(self.library, case, checks)
         model.few_rescued(model.SEEN["rescued"] - before, 600)
 
     @unittest.expectedFailure

@@ -4,7 +4,7 @@
 //! raised by a hair.
 
 use pairs::exact::Pair;
-use pairs::once::by;
+use pairs::once::{by, larger, minus, plus as sum};
 
 use crate::group_check::fair;
 use crate::pace::Pace;
@@ -12,7 +12,7 @@ use crate::parabola::{self, Near};
 use crate::parabola_group::{Arch, meet as walked};
 use crate::parabola_ramps::told;
 use crate::plain::{Joint, MOST, Plan};
-use crate::plain_check::{self, Plain};
+use crate::plain_check::{self, Plain, Ramps};
 use crate::plain_group_sided;
 use crate::plain_joint::Turn;
 use crate::plain_sided::equal;
@@ -96,6 +96,23 @@ fn widened<level l>(q: &Joint) -> Option<Joint>
 
 // ---- One joint
 
+/// From rest to rest by the formula, which needs no test.
+#[inline(always)]
+#[total]
+pub fn resting<level l>(q: &Joint) -> Option<Plan>
+    where l >= 1, logic l
+    ensures told { (r : _) → result ≡ Some r → specs.Bow-Told q.now r }
+{
+    if !((q.mode == 0) & (q.control == 0) & (q.current.v == 0.0) & (q.target.v == 0.0)) || !allowed(q.near.apart) || !equal(&q.limits) {
+        return None;
+    }
+    let Ok(p) = plain_check::accept(&q.current, &q.target, &even(q).limits) else { return None };
+    let (time, w, ramp) = parabola::still(&p, tolerance(&p, q.near))?;
+    let down = p.d.high < 0.0;
+    let hold = larger(minus(time, sum(ramp, ramp)), 0.0);
+    Some(Plan { ramps: Ramps { time, w: if down { -w } else { w }, t1: ramp, t2: hold, t3: ramp }, down, rate: q.limits.a_max })
+}
+
 /// The motion of one joint. `near`: whether limits raised by a hair might make it much shorter, or find one.
 #[inline(always)]
 #[total]
@@ -107,7 +124,14 @@ fn alone<level l>(q: &Joint, near: &mut bool) -> Result<Turn, u32>
     // The ordinary request first, with nothing that only others need.
     if q.mode == 0 && q.control == 0 && allowed(q.near.apart) && equal(&q.limits) {
         let p = plain_check::accept(&q.current, &q.target, &even(q).limits)?;
-        if let Some((m, hair)) = parabola::straight(&p, tolerance(&p, q.near)) {
+        let k = tolerance(&p, q.near);
+        if let Some(m) = parabola::direct(&p, k) {
+            if fair(m.time) {
+                *near = false;
+                return Ok(m);
+            }
+        }
+        if let Some((m, hair)) = parabola::straight(&p, k) {
             if fair(m.time) {
                 *near = hair && moves(q, &q.current) && moves(q, &q.target);
                 return Ok(m);

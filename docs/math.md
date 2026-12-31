@@ -902,6 +902,12 @@ there is room on both sides for the roundings, and both tests are in plain float
 The end of a blocked stretch is a time at which the tolerance is just used up. One step of Newton's method from there gives the time at which the target itself is reached. If that is
 later by no more than a `2⁻³⁹`th, the joints go there, and the tolerance is kept for the next time that they are asked. Else the target is next to a jump.
 
+**The usual request needs no search.** Take the motion that rises to one peak and falls again, or holds the speed limit, straight to the target. If it lasts `T` and its speed is `z`
+at the peak, a joint that has only `(1 − 2⁻³⁹)·T` gets short of the target by about `2⁻³⁹·T·z`. Where that is more than the joint may miss and the peak is clear of
+both ends, the right side above says at two durations, that of the ramp and `(1 − 2⁻³⁹)·T`, that nothing shorter counts. Four compares of floats decide that
+(`leads` in [`parabola.rt`](../rattle/fast/src/parabola.rt), proved in [`ParabolaLeads`](../rattle/fast/proofs/ParabolaLeads.antt)). In a group the joint that takes
+longest this way is compared so, and of the others only that they land. From rest to rest the same proof covers the formula by itself. All other requests go through the search.
+
 **Why a share of the limit,** and not of the motion's own speed: with one number for the whole request the right side above is one parabola. With the greatest speed on
 the way in its place the tolerance changes with the motion that it is asked of, and two durations no longer say anything of those between.
 

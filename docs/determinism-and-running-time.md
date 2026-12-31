@@ -205,6 +205,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/pace.rt` | `from` | loop | 1 | the steps left | at most 5, 1 or 2 as a rule: the quotient is off by a rounding | two products and compares, exact |
 | fast | `src/pace.rt` | `lasts` | loop | 1 | the steps left | 2 | one compare, in pairs of floats |
 | fast | `src/parabola_group.rt` | `lands` | loop | 1 | the range | `n` | one motion with its check, in floats |
+| fast | `src/parabola_group.rt` | `longest` | loop | 1 | the range | `n` | one square root and one compare, in floats |
 | fast | `src/parabola_group.rt` | `meet` | loop | 3 | the range | at most `2 n` sweeps, and `n` ends | one `sweep`, or two steps of Newton's method |
 | fast | `src/parabola_group.rt` | `ramps` | loop | 1 | the range | `n` | one division and one test, in floats |
 | fast | `src/parabola_group.rt` | `sweep` | loop | 1 | the range | `n` | two compares, and where a joint is shut one test in pairs of floats |
