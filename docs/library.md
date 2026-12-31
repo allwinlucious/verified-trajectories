@@ -577,7 +577,7 @@ So `plan`, `plan_joints` and the loops do this:
 |---|---:|---:|
 | one joint, with a jerk limit | 50,000 | 39 |
 | one joint, without | 50,000 | 52 |
-| seven joints together, with a jerk limit | 3,000 | 4 |
+| seven joints together, with a jerk limit | 3,000 | 5 |
 | seven joints together, without | 3,000 | 21 |
 
 A detour is a new motion that takes longer than the rest of the old one by more than 0.1 %. The rule may leave one, and
