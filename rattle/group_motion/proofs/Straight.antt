@@ -9,13 +9,14 @@ from Rattle.group_motion.crate.needs use
     line-leader-check_bound-allowed-goal, line-faint-returns-goal, line-blurred-returns-goal, line-leader-check_bound-2-allowed-goal, line-leader-loop-c-preserved-goal, line-leader-returns-clause-some-goal, line-leader-returns-clause-none-goal, line-leader-returns-in-None-clause-some-goal, line-size-returns-goal, line-size-returns-clause-back-goal, line-stray-returns-clause-none-goal,
     line-alike_seen-returns-goal, line-alike_seen-returns-clause-back-goal, line-alike-returns-then-bare-eq0-goal, line-along_seen-returns-goal, line-along_seen-returns-clause-back-goal, line-share-returns-in-Some-goal,
     line-share-rounded-requires-clause-positive-goal, line-least-loop-i-preserved-goal, line-woven-check_bound-else-line-allowed-goal, 
-    line-woven-loop-i-preserved-goal, line-woven-returns-goal, line-uneven-returns-goal, line-uneven-loop-i-preserved-goal, line-downwards-returns-goal, line-limited-scaled-requires-goal, line-limited-returns-goal, line-reference-check_bound-allowed-goal
+    line-woven-loop-i-preserved-goal, line-woven-returns-goal, line-uneven-returns-goal, line-uneven-loop-i-preserved-goal, line-tolerant-returns-goal, line-tolerant-loop-i-preserved-goal, line-downwards-returns-goal, line-limited-scaled-requires-goal, line-limited-returns-goal, line-reference-check_bound-allowed-goal
 from Rattle.group_motion.crate.proofs.Lists use drop-at, drop-end
 from Rattle.group_motion.specs use Within, AllOn, All-even, Astray, bare, Blamed, cap, copied, den, Dim, faint, facing, inputs, jerky, Largest, Leads, leads, Least, num, OnLine, opened, opened-pull, others, part, Passed, scaled, Share, Shared-limits, some-jerky, woven
 from Rattle.group_motion.crate.proofs.Shares use least-even, least-small, opened-small, pull-small
 from Rattle.group_motion.types use group-Pace, line-Member, LimitRange as Outranged
-from Rattle.motion.specs use Toward, Under, infinity, value
+from Rattle.motion.specs use Toward, Under, infinity, value, zero?
 from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Lemmas.Facts use differ
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs.Lemmas.Toward use towards
 from Rattle.motion.specs.Lemmas.Words use mag-of, mag-pos, nonneg, nothing, strict, zero-word
@@ -587,6 +588,30 @@ line-uneven-returns k = λ _ n m at on.
     let inside = within k.args.members.now n m at in
     k.loop-i.invariant.1 n m (omega (inside, k.loop-i-test.is, k.len.ensures.value)) at on
 
+pub line-tolerant-loop-i-preserved {𝓁} : line-tolerant-loop-i-preserved-goal {𝓁}
+line-tolerant-loop-i-preserved k =
+    let ms = k.args.members.now in
+    let n = k.loop-i.i in
+    let m = k.element-members.value in
+    let next : k.i.result ≡ suc n = omega (k.i.is) in
+    (omega (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+     λ j x before at on.
+       let cases : (j < n) ⊎ (j ≡ n) = omega (before, next) in
+       elim cases [
+         | inl early ↦ k.loop-i.invariant.1 j x early at on
+         | inr now ↦
+           let same : x ≡ m = some-injective _ _ (sym (subst (λ j. get_elem? ms j ≡ Some x) now at) ∙ k.element-members.is) in
+           elim k.not-then-line.branch [
+             | inl off ↦ absurd (false≢true (sym off.if-line.is ∙ ap (λ x. x.line) (sym same) ∙ on))
+             | inr w ↦ ap (λ x. zero? (to_bits x.input.tolerance)) same ∙ ap zero? (sym w.to_bits.ensures.value) ∙ differ _ _ (w.zero.ensures.back w.if-zero.is)
+           ]
+       ])
+
+pub line-tolerant-returns {𝓁} : line-tolerant-returns-goal {𝓁}
+line-tolerant-returns k = λ _ n m at on.
+    let inside = within k.args.members.now n m at in
+    k.loop-i.invariant.1 n m (omega (inside, k.loop-i-test.is, k.len.ensures.value)) at on
+
 pub line-downwards-returns {𝓁} : line-downwards-returns-goal {𝓁}
 line-downwards-returns k =
     let K = k.args.k in
@@ -609,9 +634,10 @@ pub line-limited-returns {𝓁} : line-limited-returns-goal {𝓁}
 line-limited-returns k =
     let r = k.args.r.now in
     let j = k.least-j.result in
-    let is = k.scaled.ensures.value ∙ ap (λ x. scaled r x k.opened-2.result k.opened_pull.result k.opened_pull-2.result j) k.opened.ensures.value
-          ∙ ap (λ x. scaled r (opened k.least-v.result) x k.opened_pull.result k.opened_pull-2.result j) k.opened-2.ensures.value
-          ∙ ap (λ x. scaled r (opened k.least-v.result) (opened k.downwards-l.result) x k.opened_pull-2.result j) k.opened_pull.ensures.value
-          ∙ ap (λ x. scaled r (opened k.least-v.result) (opened k.downwards-l.result) (opened-pull k.least-a.result j) x j) k.opened_pull-2.ensures.value in
-    (k.least-v.result, k.downwards-l.result, k.least-a.result, k.downwards-b.result, j, k.least-v.ensures.value, k.downwards-l.ensures.value, k.least-a.ensures.value,
-     k.downwards-b.ensures.value, k.least-j.ensures.value, is)
+    let W = k.leeway.result in
+    let is = k.scaled.ensures.value ∙ ap (λ x. scaled r x k.opened-2.result k.opened_pull.result k.opened_pull-2.result j W) k.opened.ensures.value
+          ∙ ap (λ x. scaled r (opened k.least-v.result) x k.opened_pull.result k.opened_pull-2.result j W) k.opened-2.ensures.value
+          ∙ ap (λ x. scaled r (opened k.least-v.result) (opened k.downwards-l.result) x k.opened_pull-2.result j W) k.opened_pull.ensures.value
+          ∙ ap (λ x. scaled r (opened k.least-v.result) (opened k.downwards-l.result) (opened-pull k.least-a.result j) x j W) k.opened_pull-2.ensures.value in
+    (k.least-v.result, k.downwards-l.result, k.least-a.result, k.downwards-b.result, j, W, k.least-v.ensures.value, k.downwards-l.ensures.value, k.least-a.ensures.value,
+     k.downwards-b.ensures.value, k.least-j.ensures.value, k.leeway.ensures.value, is)

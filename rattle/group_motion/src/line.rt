@@ -6,6 +6,7 @@ use crate::group::{Fault as Refusal, Pace, Plan, refused, together, unfit};
 use crate::steady::{inert, placed};
 use motion::axes::near;
 use motion::input::{Error as Why, Input, Limits, State};
+use motion::plan::zero;
 use motion::reason::check;
 use motion::sample::rounded;
 use motion::sides::{rate_low, sided, speed_low};
@@ -440,7 +441,8 @@ fn cap(down: bool, k: u64, input: &Input) -> u64
         if !placed(input) { return INFINITY; }
         return far(if down { speed_low(&input.limits) } else { input.limits.v_max.to_bits() });
     }
-    if k == 1 { far(if down { rate_low(&input.limits) } else { input.limits.a_max.to_bits() }) } else { input.limits.j_max.to_bits() }
+    if k == 1 { return far(if down { rate_low(&input.limits) } else { input.limits.a_max.to_bits() }); }
+    if k == 2 { input.limits.j_max.to_bits() } else { input.tolerance.to_bits() }
 }
 
 #[total]
@@ -508,9 +510,9 @@ fn downward(h: u64, l: u64) -> u64
 }
 
 #[total]
-fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64) -> Input
+fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64, w: u64) -> Input
     requires { (l ≤ infinity) × (b ≤ infinity) }
-    ensures { result ≡ specs.scaled r.now v l a b j }
+    ensures { result ≡ specs.scaled r.now v l a b j w }
 {
     Input {
         control: r.control,
@@ -520,7 +522,7 @@ fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64) -> Input
             v_max: f64::from_bits(upward(v, l)), a_max: f64::from_bits(upward(a, b)), j_max: f64::from_bits(j),
             v_min: f64::from_bits(downward(v, l)), a_min: f64::from_bits(downward(a, b)),
         },
-        tolerance: 0.0,
+        tolerance: f64::from_bits(w),
     }
 }
 
@@ -547,6 +549,28 @@ fn downwards(members: &[Member], differ: bool, k: u64, c: u64, r: &Input, up: u6
     if differ { least(members, true, k, c, r) } else { up }
 }
 
+// Whether every joint on the line has a tolerance.
+#[total]
+fn tolerant(members: &[Member]) -> bool
+    ensures { result ≡ true → specs.All-tolerant members.now }
+    ensures none { result ≡ false → specs.Some-exact members.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && zero(members[i].input.tolerance.to_bits()) { return false; }
+        i += 1;
+    }
+    true
+}
+
+// How far the reference may end from its target.
+#[total]
+fn leeway(members: &[Member], c: u64, r: &Input, j: u64) -> u64
+    ensures { specs.Leeway members.now c r.now j result }
+{
+    if j == INFINITY || !tolerant(members) { 0 } else { least(members, false, 3, c, r) }
+}
+
 /// The reference under the limits that hold for all joints on the line, in each direction.
 #[total]
 pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
@@ -558,7 +582,7 @@ pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
     let differ = uneven(members);
     let b = downwards(members, differ, 1, c, r, a);
     let l = downwards(members, differ, 0, c, r, v);
-    scaled(r, opened(v), opened(l), opened_pull(a, j), opened_pull(b, j), j)
+    scaled(r, opened(v), opened(l), opened_pull(a, j), opened_pull(b, j), j, leeway(members, c, r, j))
 }
 
 #[total]
