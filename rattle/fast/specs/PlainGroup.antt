@@ -1,15 +1,14 @@
 -- What the fast planner promises of a group whose joints have no jerk limit. Group.antt says what is common to both kinds.
-from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
-from native.List use get_elem?
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, true, ◌≡◌
-from Rattle.fast.specs.Clause use In-place, table, Window
-from Rattle.fast.specs.Group use Binary64, After, Is-late, NoLater
-from Rattle.fast.specs.Plain use free-way, held-way, Plain-Limit, request, Sane
+from RattleGenerated.Prelude use None, Option, Some, ◌≡◌
+from Rattle.fast.specs.Clause use In-place, Window
+from Rattle.fast.specs.Group use After, Is-late
+from Rattle.fast.specs.Plain use free-way, held-way, request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks
-from Rattle.fast.types use plain-Joint, plain_check-Plain, plain_group_near-Course, plain_joint-Left, plain_joint-Turn
-from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
+from Rattle.fast.types use plain-Joint, plain_check-Plain, plain_joint-Turn
+from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from reals.Dedekind use ℝ
@@ -80,9 +79,6 @@ Plain-Reaches = Plain-Reaches-row group-row
 abbrev pub Between : (up down : ℚ) → ℝ → Type 0
 Between up down w = C.◌≤◌ (C.neg (real down)) w × C.◌≤◌ w (real up)
 
-abbrev pub Leaning-Reaches : (up down : ℚ) → Window → ℝ → Plain-Ask → Type 1
-Leaning-Reaches up down = Plain-Reaches-by (Between up down) up down group-row
-
 -- The speed w is reached at the full acceleration in t1, held for t2, and left at the full acceleration in t3. The three times are not
 -- negative and add up to T exactly, so the motion ends at the target's speed exactly. What it misses of the target is, beside the table's row,
 -- as Place says.
@@ -95,15 +91,7 @@ Plain-Drives-with Place t q m =
        × ((t1 t2 t3 : ℚ) × (q.a * t1 ≡ size (w - q.u)) × (q.a * t3 ≡ size (w - q.w)) × (𝟘 ≤ t2) × (t1 + t2 + t3 ≡ T)
           × Place q ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d) (part 53 * group-row.over q w * T)))
 
--- For the steps of the check, which know no windows.
-abbrev pub Plain-Drives : Float → Plain-Ask → plain_joint-Turn → Type 1
-Plain-Drives = Plain-Drives-with (λ q miss row. size miss ≤ row)
-
 -- ---- What the steps promise each other. p is a request as the program holds it.
-
--- A joint at the speed w between its ramps, in the time t.
-abbrev pub Plain-Arrives : plain_check-Plain → Float → Float → Type 1
-Plain-Arrives p t w = Plain-Drives t (request p) (record { time = t; w = w })
 
 abbrev pub Plain-Held : plain-Joint → plain_check-Plain → Type 0
 Plain-Held x p = Plain-Wants x (request p) × Sane p
@@ -118,66 +106,13 @@ Not-less x y = exact y ≤ exact x
 abbrev pub Below : Pair → Pair → Type 0
 Below x y = exact x < exact y
 
--- x², or that below 0.
-abbrev pub Bent : Pair → Bool → Pair → Type 0
-Bent x down r =
-    let y = exact x * exact x in
-    Normal r × (size (exact r - cond down (𝟘 - y) y) ≤ part 100 * y + part 1000)
-
--- What is left between the ramps, and twice what the way lacks, both times the acceleration.
-abbrev pub Plain-Left : plain_check-Plain → Float → Float → plain_joint-Left → Type 0
-Plain-Left p t w r =
-    let q = request p in
-    let up = size (val w - q.u) in
-    let down = size (val w - q.w) in
-    let whole = q.a * val t in
-    let bent = (val w - q.u) * up + (val w - q.w) * down in
-    (Normal r.whole × (exact r.whole ≡ whole)) × (Normal r.up × (exact r.up ≡ up)) × (Normal r.down × (exact r.down ≡ down))
-    × (Normal r.rest × (size (exact r.rest - (whole - up - down)) ≤ part 98 * (whole + up + down)))
-    × (Normal r.miss × (size (exact r.miss - (nat 2 * (q.a * q.d - whole * val w) + bent))
-        ≤ part 96 * (size (q.a * q.d) + whole * size (val w) + up * up + down * down) + part 990))
-
-abbrev pub Plain-Roomy : plain_joint-Left → Type 0
-Plain-Roomy r = Within 490 r.whole × Within 490 r.up × Within 490 r.down
-
-abbrev pub Plain-Fits : plain_check-Plain → Float → Float → Type 0
-Plain-Fits p t w =
-    let q = request p in
-    size (val w - q.u) + size (val w - q.w) ≤ q.a * val t
-
--- A joint, or the empty place of one, whose acceleration is 0.
-abbrev pub Plain-Real : plain_check-Plain → Type 0
-Plain-Real p = Sane p ⊎ (IsFinite p.a × (val p.a ≡ 𝟘))
-
 -- ---- The joints of a group: ps holds the requests, of which the first n count.
 
 abbrev pub ask-in : Option plain_check-Plain → Plain-Ask
 ask-in None = record { d = 𝟘; u = 𝟘; w = 𝟘; v = 𝟘; a = 𝟘 }
 ask-in (Some p) = request p
 
-abbrev pub plain-ask : List plain_check-Plain → ℕ → Plain-Ask
-plain-ask ps i = ask-in (get_elem? ps i)
-
--- The first n joints are held.
-abbrev pub Plain-Reads : List plain-Joint → List plain_check-Plain → ℕ → Type 0
-Plain-Reads joints ps n = 
-    (i : ℕ) (x : plain-Joint) (p : plain_check-Plain) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? ps i ≡ Some p → Plain-Held x p
-
-abbrev pub Plain-Sane : List plain_check-Plain → ℕ → Type 0
-Plain-Sane ps n = (i : ℕ) (p : plain_check-Plain) → i <ℕ n → get_elem? ps i ≡ Some p → Sane p
-
--- The first n joints have turns for the time t.
-abbrev pub Plain-Driven : List plain_check-Plain → ℕ → Float → List plain_joint-Turn → Type 1
-Plain-Driven ps n t out = (i : ℕ) (m : plain_joint-Turn) → i <ℕ n → get_elem? out i ≡ Some m → Plain-Drives t (plain-ask ps i) m
-
 -- ---- Whether a shorter common time is possible
-
--- The joint has no motion that ends near its target at any time from t to t'.
-abbrev pub Plain-Shut : Plain-Ask → (t t' : Pair) → Type 1
-Plain-Shut q t t' = (s : ℝ) → C.◌≤◌ (real (exact t)) s → C.◌≤◌ s (real (exact t')) → ¬ (Plain-Reaches table s q)
-
-abbrev pub Leaning-Shut : (up down : Float) → Plain-Ask → (t t' : Pair) → Type 1
-Leaning-Shut up down q t t' = (s : ℝ) → C.◌≤◌ (real (exact t)) s → C.◌≤◌ s (real (exact t')) → ¬ (Leaning-Reaches (val up) (val down) table s q)
 
 -- Limits that count for the start and the target, neither above the one of the request as the program holds it.
 abbrev pub Leaning-Fits : plain_check-Plain → (up down : Float) → Type 0
@@ -186,35 +121,9 @@ Leaning-Fits p up down =
     (IsFinite up × (q.u ≤ val up) × (q.w ≤ val up) × (𝟘 ≤ val up) × (val up ≤ q.v))
     × (IsFinite down × (𝟘 - q.u ≤ val down) × (𝟘 - q.w ≤ val down) × (𝟘 ≤ val down) × (val down ≤ q.v))
 
--- The first n joints are not beaten in the time T.
-abbrev pub Plain-Group-NoLater : List plain_check-Plain → ℕ → ℝ → Type 1
-Plain-Group-NoLater ps n T = NoLater (Plain-Reaches table) n (plain-ask ps) T
-
--- At each time before t some joint has no motion.
-abbrev pub Plain-Barred : List plain_check-Plain → ℕ → Pair → Type 1
-Plain-Barred ps n t = (s : ℝ) → (C.◌≤◌ (real (exact t)) s → ⊥) → ((i : ℕ) → i <ℕ n → Plain-Reaches table s (plain-ask ps i)) → ⊥
-
 -- A time that the test may ask about.
 abbrev pub Plain-Span : Pair → Type 0
 Plain-Span t = Normal t × (𝟘 ≤ exact t) × (exact t ≤ power 14)
-
--- No float of time in which the speed can change as it has to is before r.
-abbrev pub Ramp-first : plain_check-Plain → Float → Type 0
-Ramp-first p r = IsFinite r × ((s : Float) → Binary64 s → 𝟘 ≤ val s → size (val p.vf - val p.v0) ≤ val s * val p.a → val r ≤ val s)
-
--- No time before r is enough for the way at the limit v of the speed. What a motion may miss is a small share of the larger limit.
-abbrev pub Way-first : plain_check-Plain → Float → Float → Type 0
-Way-first p v r = IsFinite r × ((s : ℚ) → 𝟘 ≤ s → size (exact p.d) ≤ (val v + part 48 * val p.top) * s → val r ≤ s)
-
--- No float of time before r is enough for the change of the speed and for the way, with a limit for each direction.
-abbrev pub Least-first : plain_check-Plain → (up down r : Float) → Type 0
-Least-first p up down r =
-    (s : Float) → Binary64 s → 𝟘 ≤ val s → size (val p.vf - val p.v0) ≤ val s * val p.a
-    → exact p.d ≤ (val up + part 48 * val p.top) * val s → 𝟘 - exact p.d ≤ (val down + part 48 * val p.top) * val s → val r ≤ val s
-
--- The motion m drives the request in the time t, and its speed is within the limit of each direction.
-abbrev pub Leaning-Lands : plain_check-Plain → (up down t : Float) → plain_joint-Turn → Type 1
-Leaning-Lands p up down t m = Plain-Drives t (request p) m × ((𝟘 ≤ val m.w + val down) × (val m.w ≤ val up))
 
 -- The times from which on `later` gives t or more are no less than r.
 abbrev pub Plain-Asked : Float → Float → Type 0
@@ -230,47 +139,9 @@ mirrored q = record { d = 𝟘 - q.d; u = 𝟘 - q.u; w = 𝟘 - q.w; v = q.v; a
 abbrev pub beyond : Plain-Ask → ℚ → ℚ
 beyond q r = nat 4 * (q.a * q.d) - nat 2 * (r * (q.u + q.w))
 
--- The course stands for the request q, whose first ramp goes up.
-abbrev pub Plain-Faces : plain_group_near-Course → Plain-Ask → Type 0
-Plain-Faces c q =
-    let r = val c.top - val c.low in
-    (IsFinite c.top × IsFinite c.low × (val c.low ≤ val c.top))
-    × (((val c.top ≡ q.w) × (val c.low ≡ q.u)) ⊎ ((val c.top ≡ q.u) × (val c.low ≡ q.w)))
-    × (Normal c.past × (size (exact c.past - beyond q r) ≤ part 97 * (nat 4 * size (q.a * q.d) + nat 2 * size (r * (q.u + q.w))) + part 990))
-
--- The limit of its direction is not above that of the request, nor below the higher speed.
-abbrev pub Plain-Fronts : plain_check-Plain → plain_group_near-Course → Type 0
-Plain-Fronts p c = Plain-Limit p c.limit c.top × (Plain-Faces c (request p) ⊎ Plain-Faces c (mirrored (request p)))
-
--- A speed that is no more than twice the limit.
-abbrev pub Plain-Speed : plain_check-Plain → Float → Type 0
-Plain-Speed p w = IsFinite w × (size (val w) ≤ nat 2 * val p.top)
-
--- The row at the speed w, up to rounding.
-abbrev pub Plain-Counts : plain_check-Plain → Float → Float → Type 0
-Plain-Counts p w r =
-    let row = nat 8 * max (size (val w)) (max (size (val p.v0)) (size (val p.vf))) in
-    IsFinite r × ((nat 1 - part 50) * row ≤ val r) × (𝟘 ≤ val r) × (val r ≤ power 36)
-
 -- Three units of the speeds and the time, with a part of 2⁻²¹ on top.
 abbrev pub three : ℚ
 three = nat 3 * part 53
-
-abbrev pub Plain-Margin : Float → Type 0
-Plain-Margin h = IsFinite h × (𝟘 ≤ val h) × (val h ≤ power 300)
-
-abbrev pub Plain-Lacks : (speeds far hair result : Float) → Type 0
-Plain-Lacks s f h r = IsFinite r × (three * (nat 1 + part 21) * (val s * val f) + (nat 1 - part 50) * val h - part 900 ≤ val r)
-
-abbrev pub Plain-Later : Pair → Type 0
-Plain-Later x = 𝟘 ≤ exact x
-
-abbrev pub Plain-Kept : Pair → Pair → Type 0
-Plain-Kept x r = Normal r × (((𝟘 ≤ exact x) × (exact r ≡ exact x)) ⊎ ((exact x ≤ 𝟘) × (exact r ≡ 𝟘)))
-
-abbrev pub Plain-Lasted : plain_check-Plain → Pair → Pair → Float → Type 0
-Plain-Lasted p t ramp r =
-    IsFinite r × (part 100 ≤ val r) × (val r ≤ power 45) × ((nat 1 - part 50) * (val p.a * exact t) - part 1000 ≤ val r) × ((nat 1 - part 50) * exact ramp ≤ val r)
 
 -- The two inequalities of PlainBarred.antt at the time g beside the ramp: the target is farther than a motion comes, over a peak and without
 -- one, by the row R.
@@ -281,10 +152,3 @@ Plain-Out R q v m l g =
     (nat 4 * (l * g) + (nat 1 + part 22) * three * (R.over q l * (r + g)) + part 450 ≤ X)
     × ((free-way g m + three * (R.over q (m + (1 // 2) * g) * (r + g)) + part 450 ≤ X)
        ⊎ ((nat 2 * (v - m) ≤ g) × (held-way g m v + three * (R.over q v * (r + g)) + part 450 ≤ X)))
-
--- The same for every time that the floats may stand for.
-abbrev pub Plain-Short : plain_check-Plain → plain_group_near-Course → Pair → Float → Type 0
-Plain-Short p c x far =
-    (q : Plain-Ask) → (q ≡ request p) ⊎ (q ≡ mirrored (request p)) → Plain-Faces c q
-    → (g : ℚ) → 𝟘 ≤ g → size (exact x - g) ≤ part 96 * val far → (nat 1 - part 49) * (val c.top - val c.low + g) ≤ val far
-    → Plain-Out group-row q (val c.limit) (val c.top) (val c.low) g
