@@ -9,6 +9,7 @@ use crate::axes::{Axis, near};
 use crate::extended::{extended, frozen, served, speeding};
 use crate::input::{Control, Input, State};
 use crate::plan::{INFINITY, near as close, product, relaxed, relaxed_counted, settled, zero};
+use crate::sample::at_most_word;
 use crate::sides::{self, sided};
 
 ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, HoldsSided, Checked, Checks, First, Holds, HoldsEven, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
@@ -20,6 +21,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
 ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { use Rattle.motion.specs.Rules as Rules };
 ghost { from Rattle.pairs.specs use size };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -239,7 +241,7 @@ fn holds_usual(input: &Input, speed: u64, rule: Rule) -> bool
         Rule::CurrentPastAcceleration => unlimited || acceleration_within(a0, a),
         Rule::NoStop => !placed || unlimited || turning_back(input, speed, v0, a0, false),
         Rule::TargetUnreachable => !placed || unlimited || turning_back(input, speed, vf, af, true),
-        Rule::Tolerance => !placed || zero(input.tolerance.to_bits()),
+        Rule::Tolerance => !placed || tolerable(input),
     }
 }
 
@@ -295,7 +297,7 @@ fn holds_open(input: &Input, speed: u64, rule: Rule) -> bool
         Rule::CurrentPastAcceleration => frozen(input) || unlimited || a == INFINITY || close(a0, a),
         Rule::NoStop => frozen(input) || !placed || unlimited || escapes(input, speed, v0, a0, false),
         Rule::TargetUnreachable => frozen(input) || !placed || unlimited || escapes(input, speed, vf, af, true),
-        Rule::Tolerance => !placed || zero(input.tolerance.to_bits()),
+        Rule::Tolerance => !placed || tolerable(input),
         _ => true,
     }
 }
@@ -411,6 +413,16 @@ fn broken(input: &Input) -> Option<Rule>
     None
 }
 
+// Whether the tolerance is one that is served: a number that is not below 0, and without a jerk limit 0.
+#[total]
+fn tolerable(input: &Input) -> bool
+    ensures { result ≡ true → Rules.Tolerable (unlimited input.now) (to_bits input.now.tolerance) }
+    ensures back { result ≡ false → ¬ (Rules.Tolerable (unlimited input.now) (to_bits input.now.tolerance)) }
+{
+    let w = input.tolerance.to_bits();
+    if input.limits.j_max.to_bits() == INFINITY { zero(w) } else { finite(w) && at_most_word(0, w) }
+}
+
 // Whether no tolerance is asked for.
 #[total]
 fn exact(input: &Input) -> bool
@@ -457,7 +469,7 @@ fn surely(input: &Input) -> bool
     requires { sided_as input.now ≡ false }
     ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
 {
-    if !exact(input) {
+    if !tolerable(input) {
         return false;
     }
     let (s, e, l) = (&input.current, &input.target, &input.limits);
@@ -481,7 +493,7 @@ fn surely(input: &Input) -> bool
 fn surely_open(input: &Input) -> bool
     ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
 {
-    if !exact(input) {
+    if !tolerable(input) {
         return false;
     }
     let (s, e, l) = (&input.current, &input.target, &input.limits);

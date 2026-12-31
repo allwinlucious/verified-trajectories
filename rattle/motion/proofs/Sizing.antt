@@ -15,15 +15,15 @@ from Rattle.fast.specs use Is-time, Planned, Planned-found
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.crate.proofs.Seen use no-more, served as planned-for
 from Rattle.ramps.specs use size as size'
-from Rattle.motion.crate.needs use checked-roomy-returns-goal, checked-sizing-returns-goal
+from Rattle.motion.crate.needs use checked-roomy-returns-goal, checked-sizing-returns-goal, checked-sizing-passed-requires-goal, checked-searched-passed-requires-goal
 from Rattle.motion.specs use Finite, extended, frozen, infinity, served, zero?, Limit as Word-limit
 from Rattle.motion.specs.Lemmas.Served use none-of, word-is
 from Rattle.motion.crate.proofs.Units use endless-is
 from Rattle.motion.specs.Lemmas.Allowing use halved-most, as-limit, taken-limit
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.specs.Special use Keeps-rules
-from Rattle.motion.types use AccelerationLimit, CurrentPosition, input-Input, JerkLimit, Position, SpeedLimit, TargetPosition, Velocity
-from Rattle.motion.specs.Rules use HoldsFor, Placed
+from Rattle.motion.types use AccelerationLimit, CurrentPosition, input-Input, JerkLimit, Position, SpeedLimit, TargetPosition, Tolerance, Velocity
+from Rattle.motion.specs.Rules use HoldsFor, Placed, Tolerable, unlimited
 from Rattle.motion.specs.Lemmas.Calm use finite-rates
 from Rattle.motion.specs.Lemmas.Ruled use frozen-is, usual-limits
 from Rattle.motion.specs.Lemmas.Facts use differ, which
@@ -321,6 +321,23 @@ mod _ (b f j v given-v : Float) (c : ℚ) (B : Ordinary b) (F' : Ordinary f) (J 
 -- The numbers of a request under position control.
 abbrev pub Fits-request : input-Input → Type 0
 Fits-request i = T (F.fits binary64 i.current.p) × T (F.fits binary64 i.target.p) × T (F.fits binary64 i.limits.v_max) × T (F.fits binary64 i.limits.a_max)
+
+-- With a jerk limit the tolerance is a number.
+pub tolerated : (i : input-Input) → Keeps-rules i → i.control ≡ Position → to_bits i.limits.j_max ≢ infinity → T (F.fits binary64 i.tolerance) → IsFinite i.tolerance
+tolerated i rules control some fits =
+    let asked : Tolerable (unlimited i) (to_bits i.tolerance) =
+          subst (λ c. Placed c (Tolerable (unlimited i) (to_bits i.tolerance))) control (either (extended i) (rules Tolerance)) in
+    finite-is _ fits (subst (λ u. Tolerable u (to_bits i.tolerance)) (differ _ _ some) asked).0
+  where
+    either : (e : Bool) → HoldsFor e i Tolerance → Placed i.control (Tolerable (unlimited i) (to_bits i.tolerance))
+    either true h = h
+    either false h = h
+
+pub checked-sizing-passed-requires {𝓁} : checked-sizing-passed-requires-goal {𝓁}
+checked-sizing-passed-requires k = tolerated k.args.input.now k.requires.rules k.requires.asked.0 k.requires.asked.1 k.ranges.input-tolerance.0
+
+pub checked-searched-passed-requires {𝓁} : checked-searched-passed-requires-goal {𝓁}
+checked-searched-passed-requires k = tolerated k.args.input.now k.requires.rules k.requires.asked.0 k.requires.asked.1 k.ranges.input-tolerance.0
 
 pub reads-request : (i : input-Input) → Keeps-rules i → i.control ≡ Position → (extended i ≡ true → frozen i ≡ false) → Fits-request i
     → Allowed i.limits.v_max × Allowed i.limits.a_max × IsFinite i.current.p × IsFinite i.target.p
