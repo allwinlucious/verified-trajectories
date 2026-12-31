@@ -1137,9 +1137,8 @@ fn ahead<level l>(s: &Sums, q: &Seen, reason: &Reason, from: f64, opens: f64, to
 }
 
 /// Whether no motion that ends near enough to count, as `q` says, is shorter than `time` by more than the tolerance, times the jerk limit.
-/// `late` as in `reasons`.
 #[total]
-pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool) -> bool
+pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64) -> bool
     where l >= 1, logic l
     requires { specs.Standing s.now q.now }
     ensures unbeaten { result ≡ true → (a : _) (b : _) → specs.Stands s.now q.now a b → specs.Unbeaten-seen a b time }
@@ -1154,9 +1153,9 @@ pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool) -> bool
         return false;
     }
     // As much of the errors as counts, 0.85 of 0.9, and next to a tie as much as an answer may take.
-    (until <= 0.0) || match barred(s, q, last, 0.85, late) {
+    (until <= 0.0) || match barred(s, q, last, 0.85) {
         Some(known) => known,
-        None => match barred(s, q, last, 1.0, late) {
+        None => match barred(s, q, last, 1.0) {
             Some(known) => known,
             None => false,
         },
@@ -1164,19 +1163,16 @@ pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool) -> bool
 }
 
 /// The reasons for which the joint is shut from `first` to `to`, one after the other, each with the next opening. None if it seems to be open for a
-/// while in between: then there is nothing to show. The guess of an opening just before `to` may come too early, as in `barred`: with `late` the list
-/// then ends there. Without it this is None too, since a motion that is a little nearer to the target may be shorter.
+/// while in between, also just before `to`: then there is nothing to show, and the motion that is nearer may be the shorter one.
 #[inline(always)]
 #[total]
-fn reasons(s: &Sums, q: &Seen, first: f64, to: f64, late: bool) -> Option<[(Reason, f64); 8]>
+fn reasons(s: &Sums, q: &Seen, first: f64, to: f64) -> Option<[(Reason, f64); 8]>
     requires { specs.Ready q.now }
 {
     let mut found = [(Reason { sign: 0.0, speed: false }, f64::INFINITY); 8];
     let mut time = first;
     for i in 0..8 {
-        let Some((reason, opens)) = gap(s, q, time) else {
-            return if late & (i > 0) & (time >= 0.999999999 * to) { Some(found) } else { None };
-        };
+        let (reason, opens) = gap(s, q, time)?;
         found[i] = (reason, opens);
         if !(opens < to) {
             return Some(found);
@@ -1190,7 +1186,7 @@ fn reasons(s: &Sums, q: &Seen, first: f64, to: f64, late: bool) -> Option<[(Reas
 /// are guesses, with the share `of` of the errors. `Some(false)` if the joint seems to be open before, None if that cannot be said.
 #[inline(never)]
 #[total]
-fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64, late: bool) -> Option<bool>
+fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64) -> Option<bool>
     where l >= 1, logic l
     requires { specs.Standing s.now q.now × specs.Seconds to }
     ensures barred { result ≡ Some true → specs.Barred s.now q.now specs.zero to }
@@ -1202,7 +1198,7 @@ fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64, late: bool) -> Option<b
     }
     // A hair before it, since a motion may take a time between two floats.
     let mut from = if first > 1e-20 { by(first, LESS) } else { 0.0 };
-    let Some(found) = reasons(s, &alone, first, to, late) else {
+    let Some(found) = reasons(s, &alone, first, to) else {
         return Some(false);
     };
     for (reason, opens) in found {
