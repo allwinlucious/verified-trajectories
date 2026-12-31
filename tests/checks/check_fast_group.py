@@ -41,7 +41,7 @@ DETOURS = (
       (2.0245633329182104, 0.04517646058667288, 0.0, 2.1432398629512077, -0.051100088805121874, 0.0, 2.4230138200998255, 4.408193509447189,
        77.10674663190227)]),
 )
-KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted")
+KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted", "stiff")
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
 # short motion that may end within the table's row, and there the exact planner has to answer.
 MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0032, (True, True, 7): .0036,
@@ -281,6 +281,9 @@ def fresh(rng, kind, jerk, first):
             x[5] = rng.uniform(-.8, .8) * a
         if kind == "short beside long" and not first:
             x[3] = x[0] + rng.uniform(-.3, .3)
+        if kind == "stiff":  # the acceleration changes in next to no time, and the target is a little before or behind a joint in motion
+            a = 10 ** rng.uniform(-2, 1.5)
+            x[1:] = [x[1], 0.0, x[0] + rng.uniform(-1, 1) * 10 ** rng.uniform(-14, 0) * v * v / a, x[1], 0.0, v, a, min(a * 10 ** rng.uniform(4, 9), 1e8)]
         if max(abs(x[1] + x[2] * abs(x[2]) / (2 * j)), abs(x[4] - x[5] * abs(x[5]) / (2 * j))) <= .99 * v:
             return x
 
@@ -362,7 +365,7 @@ def main():
 
     for jerk in (True, False):
         for kind in KINDS:
-            if kind == "target accelerates" and not jerk:
+            if kind in ("target accelerates", "stiff") and not jerk:
                 continue
             for n in (2, 7):
                 asked = refused = alone = wrong = unstarted = rescued = 0
