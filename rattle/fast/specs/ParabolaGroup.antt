@@ -1,22 +1,47 @@
 -- Without a jerk limit, with the tolerance as a number: a group of joints, and the first time that all of them can take, but for a 2⁻⁴⁸th.
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use Float, le, lt
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use List, Some, length, ◌≡◌
+from RattleGenerated.Prelude use List, Some, false, length, true, ◌≡◌
+from Rattle.fast.specs.Group use even
+from Rattle.fast.specs.PlainSided use Equal-limits, Sided-Ask, Sided-Asks
 from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Shut, Counted-by, Tolerance, missing
-from Rattle.fast.specs.Plain use Lasts, Sane, request
+from Rattle.fast.specs.Plain use Lasts, Plain-Accepted, Sane, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.types use plain_joint-Turn, parabola_group-Arch
+from Rattle.fast.types use one_check-Limits, one_check-State, parabola-Near, parabola_group-Arch, plain-Joint, plain_check-Plain, plain_group_sided-Near, plain_joint-Turn
 from Rattle.pairs.specs use part
 from native.List use get_elem?
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
-from reals.Rational.Rat use 𝟘, nat, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
 
 abbrev pub Arch-Fits : parabola_group-Arch → Type 0
 Arch-Fits x = Sane x.p × Tolerance x.p x.k × Leaning-Fits x.p x.up x.down
+
+abbrev pub leaning : plain_group_sided-Near → Sided-Ask
+leaning x =
+    let q = request x.p in
+    record { d = q.d; u = q.u; w = q.w; up = val x.up; down = val x.down; rise = q.a; fall = q.a }
+
+abbrev pub Leaning-Accepted : one_check-State → one_check-State → one_check-Limits → plain_group_sided-Near → Type 0
+Leaning-Accepted start target limits x = Sided-Asks start target limits (leaning x) × Sane x.p × Leaning-Fits x.p x.up x.down
+
+-- The tolerance k that counts where `asked` is asked for: the distance is that, and the rate too, or the limit of the speed where it is no less than this, or 32 units of 2⁻⁵³ of the
+-- limit, but for a rounding, where it is no more than those.
+abbrev pub Room-for : parabola-Near → plain_check-Plain → parabola-Near → Type 0
+Room-for asked p k =
+    Tolerance p k × (k.apart ≡ asked.apart)
+    × ((k.rate ≡ asked.rate) ⊎ (((k.rate ≡ p.top) × (le p.top asked.rate ≡ true)) ⊎ ((val k.rate ≤ (nat 1 + part 40) * (nat 32 * part 53 * val p.top)) × (lt k.rate asked.rate ≡ false))))
+
+-- The joint x as a request, with the limits that count for its start.
+abbrev pub Arch-Accepted : parabola-Near → plain-Joint → parabola_group-Arch → Type 0
+Arch-Accepted asked x y =
+    (x.mode ≡ 0) × (x.control ≡ 0) × Room-for asked y.p y.k
+    × ((Equal-limits x.limits × Plain-Accepted x.current x.target (even x).limits y.p × (y.up ≡ y.p.top) × (y.down ≡ y.p.top))
+       ⊎ ((¬ (Equal-limits x.limits)) × Leaning-Accepted x.current x.target x.limits (record { p = y.p; up = y.up; down = y.down })))
 
 -- Within the time s the joint has a motion that counts.
 abbrev pub Arch-Counts : parabola_group-Arch → ℝ → Type 1
