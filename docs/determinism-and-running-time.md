@@ -209,6 +209,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/parabola_group.rt` | `meet` | loop | 3 | the range | at most `2 n` sweeps, and `n` motions | one `sweep`, or one motion with its check, in floats |
 | fast | `src/parabola_group.rt` | `ramps` | loop | 1 | the range | `n` | one division and one test, in floats |
 | fast | `src/parabola_group.rt` | `sweep` | loop | 1 | the range | `n` | two compares, and where a joint is shut one test in pairs of floats |
+| fast | `src/parabola_plan.rt` | `ended` | loop | 1 | the range | `n` | one copy of a motion |
 | fast | `src/parabola_plan.rt` | `plan_all` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/parabola_plan.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
 | fast | `src/plain_group.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |

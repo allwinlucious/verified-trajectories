@@ -7,7 +7,6 @@ use pairs::exact::Pair;
 use pairs::once::by;
 
 use crate::group_check::fair;
-use crate::one_check::sound;
 use crate::pace::Pace;
 use crate::parabola::Bow;
 use crate::parabola_group::{Arch, meet as walked};
@@ -29,12 +28,12 @@ fn tolerance(p: &Plain, asked: f64) -> f64
     ensures rate { specs.Room-for asked p.now result }
 {
     let least = by(3.5527136788006e-15, p.top);
-    if asked >= p.top {
-        p.top
-    } else if sound(asked) && asked > least {
-        asked
-    } else {
+    if !(asked > least) {
         least
+    } else if asked >= p.top {
+        p.top
+    } else {
+        asked
     }
 }
 
@@ -135,11 +134,11 @@ pub fn plan<level l>(q: &Joint, asked: f64, tries: &mut u32) -> Result<Bow, u32>
 // ---- A group
 
 /// The first time up to `until` that all joints can take after their waits and that the pace allows, with its cycles. `raise`: under limits
-/// raised by a hair. `near`: whether those might let them come much sooner, or at all.
+/// raised by a hair, and `slide`: also at speeds at the end next to those of the targets. `near`: whether those might let them come much sooner, or at all.
 #[total]
-fn together<level l>(joints: &[Joint], asked: &[f64], waits: &[Pair], pace: &Pace, until: f64, raise: bool, near: &mut bool, out: &mut [Bow]) -> Result<(f64, f64), u32>
+fn together<level l>(joints: &[Joint], asked: &[f64], waits: &[Pair], pace: &Pace, until: f64, raise: bool, slide: bool, near: &mut bool, out: &mut [Bow]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
-    ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Bow-Group-on raise asked.now pace.now waits.now wide out.new r.0 r.1) joints.now }
+    ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Bow-Group-on slide asked.now pace.now waits.now wide out.new r.0 r.1) joints.now }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
     ensures same { length out.new ≡ length out.old }
 {
@@ -150,7 +149,8 @@ fn together<level l>(joints: &[Joint], asked: &[f64], waits: &[Pair], pace: &Pac
     }
     let mut all = [Arch::NONE; MOST];
     for i in 0..n {
-        all[i] = if raise { read(&widened(&joints[i]).ok_or(why::INPUT)?, asked[i])?.eased() } else { read(&joints[i], asked[i])? };
+        let x = if raise { read(&widened(&joints[i]).ok_or(why::INPUT)?, asked[i])? } else { read(&joints[i], asked[i])? };
+        all[i] = if slide { x.eased() } else { x };
     }
     let all = &all[..n];
     if (pace.cycle == 0.0) && at_once(waits) {
@@ -162,9 +162,25 @@ fn together<level l>(joints: &[Joint], asked: &[f64], waits: &[Pair], pace: &Pac
         }
     }
     *near = true;
-    match meet(all, waits, pace, until, out) {
-        Ok(r) => Ok(r),
-        Err(code) => Err(if code == why::LONG { why::LONG } else { why::CHECK }),
+    let r = match meet(all, waits, pace, until, out) {
+        Ok(r) => r,
+        Err(code) => return Err(if code == why::LONG { why::LONG } else { why::CHECK }),
+    };
+    ended(all, out);
+    Ok(r)
+}
+
+/// The motions of a search, with the speeds at which they end.
+#[inline(never)]
+#[total]
+fn ended(all: &[Arch], out: &mut [Bow])
+    requires { length out.old ≡ length all.now }
+    ensures same { length out.new ≡ length out.old }
+    ensures kept { specs.Same-moves out.old out.new }
+    ensures ends { specs.Ends-until all.now out.new (length all.now) }
+{
+    for i in 0..all.len() {
+        out[i] = Bow { time: out[i].time, w: out[i].w, end: all[i].end() };
     }
 }
 
@@ -181,14 +197,16 @@ pub fn plan_all<level l>(joints: &[Joint], asked: &[f64], waits: &[Pair], pace: 
     *tries = 0;
     let n = joints.len();
     let mut near = false;
-    let first = together(joints, asked, waits, pace, 7000.0, false, &mut near, out);
+    let first = together(joints, asked, waits, pace, 7000.0, false, false, &mut near, out);
     if near && (n <= MOST) && (out.len() == n) && at_once(waits) && under_way(joints) {
         let until = match first {
             Ok(r) => sooner(r.0),
             Err(_) => 7000.0,
         };
         let mut other = [Bow::NONE; MOST];
-        if let Ok((quick, k)) = together(joints, asked, waits, pace, until, true, &mut near, &mut other[..n]) {
+        // Only an answer that is shorter than one at the very speeds may end at others.
+        let slide = first.is_ok();
+        if let Ok((quick, k)) = together(joints, asked, waits, pace, until, true, slide, &mut near, &mut other[..n]) {
             let better = match first {
                 Ok(r) => saves(r.0, quick),
                 Err(_) => true,

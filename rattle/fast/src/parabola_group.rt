@@ -81,7 +81,7 @@ impl Arch {
         requires { specs.Arch-Fits self.now }
         ensures brief { result ≡ true → specs.Lasts time × specs.Arch-Least self.now time × specs.Arch-Later self.now time }
     {
-        (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(self.p.a, time) <= by(0.9999999999999996, size(minus(self.p.vf, self.p.v0)))
+        (sound(time) & (time >= 0.0) & (time <= 8192.0)) && (by(self.p.a, time) <= by(0.9999999999999996, size(minus(self.p.vf, self.p.v0))) || parabola::outlasts(&self.p, time))
     }
 
     /// When the joint opens, if it is shut at `time`, and whether it was open but a hair before. This may be anything.
@@ -130,6 +130,22 @@ impl Arch {
             },
             None => false,
         }
+    }
+
+    /// The speed at the end of its motions.
+    #[inline(always)]
+    #[total]
+    pub fn end(&self) -> f64
+        ensures end { result ≡ self.now.p.vf }
+    {
+        self.p.vf
+    }
+
+    /// Whether another speed at its end might spare it a turn. This is a guess.
+    #[inline(always)]
+    #[total]
+    pub fn turns(&self) -> bool {
+        parabola::turns(&self.sums, self.k)
     }
 
     /// A motion of this time.
@@ -185,7 +201,15 @@ impl<level l> Checks<l> for Arch where l >= 1 {
     #[total]
     fn gap(&self, time: f64) -> Option<(Reason, f64)> {
         let ramp = parabola::ramped(&self.sums);
-        let to = if time < ramp { ramp } else { self.opens(time)?.0 };
+        let to = if time < ramp {
+            // `ramped` is a hair more than the ramp, and an arrival after whole cycles may be at its very end.
+            if self.lands(time).is_some() {
+                return None;
+            }
+            ramp
+        } else {
+            self.opens(time)?.0
+        };
         Some((Reason { sign: 0.0, speed: false }, to))
     }
 
@@ -233,7 +257,7 @@ fn sweep<level l>(all: &[Arch], sure: f64, time: f64, near: bool) -> (f64, f64, 
     let (mut sure, mut time, mut near) = (sure, time, near);
     for i in 0..all.len() {
         if let Some((to, hair)) = all[i].opens(time) {
-            near = near | hair;
+            near = near || hair || all[i].turns();
             if all[i].bars(sure, to) {
                 (sure, time) = (to, to);
             }
