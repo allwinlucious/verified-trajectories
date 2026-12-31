@@ -32,6 +32,7 @@ pub struct Sided {
     pub down: f64,
     pub rise: f64,
     pub fall: f64,
+    pub tolerance: f64,
 }
 
 #[inline(always)]
@@ -117,18 +118,18 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Sided, u
         return Err(why::START);
     }
     let (up, low) = tops(start, target, limits, down).ok_or(why::START)?;
-    let wide = crate::one_check::accept(start, target, &widest(up, low, rise, sink, limits.j_max), false)?;
-    Ok(Sided { start: *start, target: *target, wide, jerk: limits.j_max, up, down: low, rise, fall: sink })
+    let wide = crate::one_check::accept(start, target, &widest(up, low, rise, sink, limits.j_max, limits.tolerance), false)?;
+    Ok(Sided { start: *start, target: *target, wide, jerk: limits.j_max, up, down: low, rise, fall: sink, tolerance: limits.tolerance })
 }
 
 /// The larger limits of the two directions.
 #[inline(always)]
 #[total]
-fn widest(up: f64, down: f64, rise: f64, fall: f64, jerk: f64) -> Limits
+fn widest(up: f64, down: f64, rise: f64, fall: f64, jerk: f64, tolerance: f64) -> Limits
     requires { IsFinite up × IsFinite down × IsFinite rise × IsFinite fall }
-    ensures widest { specs.Sided-Widest up down rise fall jerk result }
+    ensures widest { specs.Sided-Widest up down rise fall jerk tolerance result }
 {
-    Limits { v_max: larger(up, down), a_max: larger(rise, fall), j_max: jerk, v_min: 0.0, a_min: 0.0 }
+    Limits { v_max: larger(up, down), a_max: larger(rise, fall), j_max: jerk, v_min: 0.0, a_min: 0.0, tolerance }
 }
 
 /// The limits of the first and of the last peak of a view, and that of its speed.
@@ -390,7 +391,7 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
         }
     }
     // A way so short that its words need more than the peaks: there the wider limits do as well, and `one` has such words.
-    if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk)) {
+    if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk, x.tolerance)) {
         let v = View { back: q.back, ..view(&x.wide, q.down) };
         if let Some(p) = answer(&x, &Found { v, row: q.row, time: taken(&q.row), root: near::NONE }, q.near) {
             return Ok(p);

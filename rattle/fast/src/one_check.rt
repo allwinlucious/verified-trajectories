@@ -28,6 +28,8 @@ pub struct Limits {
     pub j_max: f64,
     pub v_min: f64,
     pub a_min: f64,
+    /// How far beside the target the motion may end, on top of the rounding.
+    pub tolerance: f64,
 }
 
 /// The levels in which the least time lies: the target is past the way of `from` and, where `shut`, before that of `to`.
@@ -197,6 +199,9 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let cap = counts(limits.a_max, a0.abs());
     let top = counts(limits.v_max, v0.abs());
     let sized = sound(start.p) & sound(target.p) & sound(v0) & sound(vf) & sound(a0) & sound(af);
+    if !(sound(limits.tolerance) & (limits.tolerance >= 0.0)) {
+        return Err(why::INPUT);
+    }
     if !(sized & (v0.abs() <= top) & (vf.abs() <= limits.v_max) & (a0.abs() <= cap) & (af.abs() <= limits.a_max)) {
         return Err(why::START);
     }
@@ -225,7 +230,8 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let mass = u.high.abs() + w.high.abs() + g0 + g1;
     let size = 2.0f64.mul_add(d2.high.abs(), 3.0 * mass * (a0.abs() + af.abs()));
     let moving = ((v0 != 0.0) | (a0 != 0.0)) & ((vf != 0.0) | (af != 0.0));
-    let once = if rests(start, target) { 0.0 } else { 3.552713678800501e-15 * (start.p.abs() + target.p.abs()) * square.high }; // 2^-48
+    let placed = if rests(start, target) { 0.0 } else { 3.552713678800501e-15 * (start.p.abs() + target.p.abs()) }; // 2^-48
+    let once = (placed + 2.0 * limits.tolerance) * square.high;
     Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, once })
 }
 
