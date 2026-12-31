@@ -503,19 +503,23 @@ pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
     }
     let (mut first, mut last) = (from, to);
     for _ in 0..24 {
-        let down = if !x.speed { short(s, q, x.sign, from, last) } else if !slow(s, q, x.sign, first, last) { last } else if first <= from { -1.0 } else { first };
-        if down < from {
+        // How far back it is shut from the last time on; below 0 if all the way to the first one.
+        let back = if !x.speed { short(s, q, x.sign, first, last) } else if slow(s, q, x.sign, first, last) { -1.0 } else { last };
+        let down = if first < back { back } else { first };
+        if (back < 0.0) & (first <= from) {
             return true;
         }
-        if x.speed & (down >= last) & (first < last) {
-            // Less of it, unless it opens at the end.
-            first = if first == from { max(from, 0.5 * last) } else { last - 0.125 * (last - first) };
-            continue;
-        }
-        if !(down < last) {
+        let next = if down < last {
+            from
+        } else if last > 64.0 * first {
+            max((first * last).sqrt(), 0.0009765625 * last)
+        } else {
+            last - 0.125 * (last - first)
+        };
+        if !((next >= 0.0) & (next <= down) & ((next < last) | (down < last))) {
             return false;
         }
-        (first, last) = (from, down);
+        (first, last) = (next, down);
     }
     false
 }
@@ -892,7 +896,7 @@ fn back<level l>(q: &Seen, sign: f64, end: f64, pace: f64, free: bool, from: f64
         if joined(q, sign, end, pace, free, next, shrunk(r.h, part * less), shrunk(r.k, other * less), last, r, at) {
             return Some(next);
         }
-        step *= 0.25;
+        step *= 0.5;
     }
     None
 }
@@ -956,8 +960,8 @@ fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to:
         let r = if past & ((last == to) | (span - at.long() > 0.01 * (at.g + at.j))) { at } else { near };
         // They have to fit into the time.
         let all = r.long();
-        if (last < to) & (from < last) {
-            // Far from the opening shorter ramps are enough, that fit into all of the times.
+        if (last < to) & (from < last) & (from > 0.25 * last) {
+            // Not far from the first time shorter ramps are enough, that fit into all of the times.
             let start = from * q.jerk;
             let room = start * ROOM;
             let fit = if all > room { room / all } else { 1.0 };
