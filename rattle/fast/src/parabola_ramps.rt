@@ -1,0 +1,50 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit, with the tolerance as a number: the motion of one joint as the times of its two ramps and of the hold between them.
+
+use pairs::exact::two_sum;
+use pairs::once::{larger, minus, plus as sum, smaller};
+
+use crate::group_check::inverse;
+use crate::plain::{Joint, Plan};
+use crate::plain_answer::first;
+use crate::plain_check::Ramps;
+use crate::plain_joint::Turn;
+use crate::why;
+
+/// The longest motion, in seconds. Its rounded times are no more than 7000 s together.
+const LAST: f64 = 6999.99;
+
+/// How long the speed takes from one of these to the other at the acceleration a; `each` is 1 / a.
+#[inline(always)]
+#[total]
+fn ramp(one: f64, other: f64, a: f64, each: f64) -> f64
+    requires { specs.Rated a × specs.Reciprocal a each × specs.Upto 200 one × specs.Upto 200 other }
+    ensures near { specs.Bow-Ramp (specs.val one) (specs.val other) (specs.val a) result }
+{
+    first(two_sum(larger(one, other), -smaller(one, other)), 0.0, a, each)
+}
+
+/// The motion m of the joint, each time rounded. A speed between those at the ends is refused: its ramps go the same way.
+#[inline(always)]
+#[total]
+pub fn told<level l>(q: &Joint, m: &Turn) -> Result<Plan, u32>
+    where l >= 1, logic l
+    requires { specs.Bow-Planned q.now m.now }
+    ensures told { (r : _) → result ≡ Ok r → specs.Bow-Told q.now r }
+    ensures time { (r : _) → result ≡ Ok r → r.ramps.time ≡ m.now.time }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    let (v0, vf, a) = (q.current.v, q.target.v, q.limits.a_max);
+    let down = m.w < larger(v0, vf);
+    if down && !(m.w <= smaller(v0, vf)) {
+        return Err(why::CHECK);
+    }
+    if !(m.time <= LAST) {
+        return Err(why::LONG);
+    }
+    let each = inverse(a);
+    let (t1, t3) = (ramp(v0, m.w, a, each), ramp(m.w, vf, a, each));
+    let t2 = larger(minus(m.time, sum(t1, t3)), 0.0);
+    Ok(Plan { ramps: Ramps { time: m.time, w: m.w, t1, t2, t3 }, down, rate: a })
+}

@@ -1,0 +1,330 @@
+-- Without a jerk limit, with the tolerance as a number: a motion as the times of its ramps and of the hold.
+from RattleGenerated.Prelude use ThisTarget
+mod ParabolaRamps ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    parabola_ramps-ramp-two_sum-requires-goal, parabola_ramps-ramp-first-requires-goal, parabola_ramps-ramp-returns-clause-near-goal,
+    parabola_ramps-told-inverse-each-requires-goal, parabola_ramps-told-ramp-requires-goal, parabola_ramps-told-ramp-2-requires-goal,
+    parabola_ramps-told-plus-requires-goal, parabola_ramps-told-minus-requires-goal, parabola_ramps-told-returns-clause-told-goal
+from Rattle.fast.crate.proofs.ParabolaGroup use fits
+from Rattle.fast.crate.proofs.ParabolaWords use Close, above, hold_fits, ramps_fit, share, slack, ways_near
+from Rattle.fast.crate.proofs.PlainAccept use ok_same
+from Rattle.fast.crate.proofs.PlainBase use bits, both, most, not_less, plain, sizes, triangle
+from Rattle.fast.crate.proofs.PlainWordFloats use once_top
+from Rattle.fast.crate.proofs.PlainWordWhole use reciprocal
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Parabola use Bow-Drives, missing
+from Rattle.fast.specs.ParabolaGroup use Arch-Accepted
+from Rattle.fast.specs.ParabolaPlan use Bow-Planned, Bow-Told
+from Rattle.fast.specs.ParabolaRamps use Bow-Ramp, Bow-Words
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.PlainClause use Plain-Ask, Words, covered, ended, lasted, reached, toward
+from Rattle.fast.types use parabola_group-Arch, plain-Joint, plain_joint-Turn, plain_check-Ramps
+from Rattle.pairs.specs use OneOf, Upto, part, power, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.ErrorFree use Good-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌
+from native.Rat use total
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+zero_is : val (bits 0) ≡ 𝟘
+zero_is = unfold val computes in refl
+
+flat : (x : ℚ) → size (neg x) ≡ size x
+flat = O.abs-neg ℚ_algebra
+
+-- ---- One ramp
+
+one_of : (a b r : Float) → OneOf a b r → Upto 200 a → Upto 200 b → Upto 200 r
+one_of a b r (inl is) A B = subst (Upto 200) (sym is) A
+one_of a b r (inr is) A B = subst (Upto 200) (sym is) B
+
+-- The larger one less the smaller one.
+between_is : (a b l s : Float) → OneOf a b l → (val a ≤ val l) × (val b ≤ val l) → OneOf a b s → (val s ≤ val a) × (val s ≤ val b) → val l - val s ≡ size (val b - val a)
+between_is a b l s one up two low = ≤_antisymm _ _ (most_ one two) (both _ _ (lin (up & low) (reify atom) unfold follows in tt) (lin (up & low) (reify atom) unfold follows in tt))
+  where
+    z : (val b - val a ≤ size (val b - val a)) × (neg (val b - val a) ≤ size (val b - val a)) × (𝟘 ≤ size (val b - val a))
+    z = sizes (val b - val a)
+    most_ : OneOf a b l → OneOf a b s → val l - val s ≤ size (val b - val a)
+    most_ (inl x) (inl y) = lin (ap val x & ap val y & z.2) (reify atom) unfold follows in tt
+    most_ (inl x) (inr y) = lin (ap val x & ap val y & z.1) (reify atom) unfold follows in tt
+    most_ (inr x) (inl y) = lin (ap val x & ap val y & z.0) (reify atom) unfold follows in tt
+    most_ (inr x) (inr y) = lin (ap val x & ap val y & z.2) (reify atom) unfold follows in tt
+
+pub parabola_ramps-ramp-two_sum-requires {𝓁} : parabola_ramps-ramp-two_sum-requires-goal {𝓁}
+parabola_ramps-ramp-two_sum-requires k =
+    let (_, _, A, B) = k.requires in
+    let L = one_of _ _ _ k.larger.ensures.one A B in
+    let S = one_of _ _ _ k.smaller.ensures.one A B in
+    let (N, is) = Good-neg k.smaller.result (S.0, k.smaller.range.0) in
+    ((L.0, lin L.1 (reify atom) unfold follows in tt), (N.0, lin (ap size is & flat (val k.smaller.result) & S.1) (reify atom) unfold follows in tt))
+
+pub parabola_ramps-ramp-first-requires {𝓁} : parabola_ramps-ramp-first-requires-goal {𝓁}
+parabola_ramps-ramp-first-requires k =
+    let (R, I, A, B) = k.requires in
+    let S = one_of _ _ _ k.smaller.ensures.one A B in
+    let (_, neg-is) = Good-neg k.smaller.result (S.0, k.smaller.range.0) in
+    let (N, sum) = k.two_sum.ensures.sum in
+    let is = sum ∙ ap (λ x. val k.larger.result + x) neg-is ∙ ring (reify atom) (unfold alike in tt)
+        ∙ between_is _ _ _ _ k.larger.ensures.one k.larger.ensures.most k.smaller.ensures.one k.smaller.ensures.least in
+    let (a1, a2, _) = sizes (val k.args.one) in
+    let (b1, b2, _) = sizes (val k.args.other) in
+    let far : size (val k.args.other - val k.args.one) ≤ power 201 =
+          both _ _ (lin (a1 & a2 & b1 & b2 & A.1 & B.1) (reify atom) unfold follows in tt) (lin (a1 & a2 & b1 & b2 & A.1 & B.1) (reify atom) unfold follows in tt) in
+    (R, I, (N, both _ _ (lin (is & far) (reify atom) unfold follows in tt) (lin (is & (sizes (val k.args.other - val k.args.one)).2) (reify atom) unfold follows in tt)),
+      (tt, both _ _ (lin zero_is (reify atom) unfold follows in tt) (lin zero_is (reify atom) unfold follows in tt)))
+
+pub parabola_ramps-ramp-returns-clause-near {𝓁} : parabola_ramps-ramp-returns-clause-near-goal {𝓁}
+parabola_ramps-ramp-returns-clause-near k =
+    let ((_, (a0, _)), _, A, B) = k.requires in
+    let S = one_of _ _ _ k.smaller.ensures.one A B in
+    let (_, neg-is) = Good-neg k.smaller.result (S.0, k.smaller.range.0) in
+    let (_, sum) = k.two_sum.ensures.sum in
+    let G = size (val k.args.other - val k.args.one) in
+    let is = sum ∙ ap (λ x. val k.larger.result + x) neg-is ∙ ring (reify atom) (unfold alike in tt)
+        ∙ between_is _ _ _ _ k.larger.ensures.one k.larger.ensures.most k.smaller.ensures.one k.smaller.ensures.least in
+    let G0 : 𝟘 ≤ G = (sizes (val k.args.other - val k.args.one)).2 in
+    let (R, (r0, way)) = k.first.ensures.near in
+    let t = Rattle.pairs.specs.exact k.two_sum.result + val (bits 0) in
+    let t-is : t ≡ G = lin (is & zero_is) (reify atom) unfold follows in tt in
+    let size-t : size t ≡ G = ap size t-is ∙ plain G G0 in
+    let size-e : size (Rattle.pairs.specs.exact k.two_sum.result) ≡ G = ap size is ∙ plain G G0 in
+    let size-0 : size (val (bits 0)) ≡ 𝟘 = ap size zero_is ∙ plain 𝟘 (lin tt (reify atom) unfold follows in tt) in
+    let x = val k.args.a * val k.first.result in
+    let pos = above (val k.args.a) a0 in
+    (R, O.mul_cancel ℚ_algebra 𝟘 (val k.first.result) (val k.args.a) pos (lin r0 (reify atom) unfold follows in tt),
+      elim way [
+        | inl near ↦ let (n1, n2, _) = sizes (x - t) in
+            both _ _ (lin (n1 & near & t-is & size-t & size-e & size-0 & G0) (reify atom) unfold follows in tt) (lin (n2 & near & t-is & size-t & size-e & size-0 & G0) (reify atom) unfold follows in tt)
+        | inr (none, near) ↦
+            both _ _ (lin (none & near & t-is & size-t & size-e & size-0 & G0) (reify atom) unfold follows in tt) (lin (none & near & t-is & size-t & size-e & size-0 & G0) (reify atom) unfold follows in tt)
+      ])
+
+-- ---- The whole
+
+-- With the first ramp down, or not, both ramps go from and to the speed w as they should.
+abbrev Faces : (turn : Bool) → (u w v : ℚ) → Type 0
+Faces true u w v = (w ≤ u) × (w ≤ v)
+Faces false u w v = (u ≤ w) × (v ≤ w)
+
+Way : Bool → ℚ → Type 0
+Way true x = x ≤ 𝟘
+Way false x = 𝟘 ≤ x
+
+way_size : (turn : Bool) (x : ℚ) → Way turn x → toward turn (size x) ≡ x
+unfolding Way
+way_size true x low = ap neg (sym (flat x) ∙ plain (neg x) (lin low (reify atom) unfold follows in tt)) ∙ ring (reify atom) (unfold alike in tt)
+way_size false x up = plain x up
+
+toward_times : (turn : Bool) (a t : ℚ) → toward turn a * t ≡ toward turn (a * t)
+toward_times true a t = ring (reify atom) (unfold alike in tt)
+toward_times false a t = refl
+
+toward_less : (turn : Bool) (x y : ℚ) → size (toward turn x - toward turn y) ≡ size (x - y)
+toward_less true x y = ap size (ring (reify atom) (unfold alike in tt)) ∙ flat (x - y)
+toward_less false x y = refl
+
+change : (turn : Bool) (a T x : ℚ) → a * T ≡ size x → Way turn x → toward turn a * T ≡ x
+change turn a T x is way = toward_times turn a T ∙ ap (toward turn) is ∙ way_size turn x way
+
+-- What a rounded ramp misses.
+misses : (turn : Bool) (a t x : ℚ) → Close (size x) (a * t) → Way turn x → size (toward turn a * t - x) ≤ share * size x + part 1000
+misses turn a t x near way =
+    let is : size (toward turn a * t - x) ≡ size (a * t - size x) =
+          ap size (ap (λ z. z - x) (toward_times turn a t) ∙ ap (λ z. toward turn (a * t) - z) (sym (way_size turn x way))) ∙ toward_less turn (a * t) (size x) in
+    lin (is & near) (reify atom) unfold follows in tt
+
+ways : (turn : Bool) (u w v : ℚ) → Faces turn u w v → Way turn (w - u) × Way turn (w - v)
+unfolding Way
+ways true u w v (a, b) = (lin a (reify atom) unfold follows in tt, lin b (reify atom) unfold follows in tt)
+ways false u w v (a, b) = (lin a (reify atom) unfold follows in tt, lin b (reify atom) unfold follows in tt)
+
+-- The words of a motion that lands.
+rounded : (up down : ℚ) (k : ℚ × ℚ) (q : Plain-Ask) (turn : Bool) (r : plain_check-Ramps) → part 20 ≤ q.a → Words r → 𝟘 ≤ val r.time → val r.time ≤ nat 6999 + 99 // 100
+    → (q.u ≤ up) × (neg q.u ≤ down) × (q.w ≤ up) × (neg q.w ≤ down) → Faces turn q.u (val r.w) q.w → Bow-Drives up down k q (val r.time) (val r.w)
+    → Close (size (val r.w - q.u)) (q.a * val r.t1) → Close (size (val r.w - q.w)) (q.a * val r.t3) → size (val r.t1 + val r.t3 + val r.t2 - val r.time) ≤ slack (val r.time)
+    → Bow-Words up down k q turn r
+rounded up down k q turn r a0 W t0 brief (u1, u2, v1, v2) faces (w1, w2, (T1, T2, T3, A1, A3, T2-0, sum, lands)) C1 C3 hold =
+    let w = val r.w in
+    let t = val r.time in
+    let b = toward turn q.a in
+    let (_, t1-0, t2-0, t3-0) = W in
+    let (Wu, Wv) = ways turn q.u w q.w faces in
+    let pos = above q.a a0 in
+    let T1-0 : 𝟘 ≤ T1 = O.mul_cancel ℚ_algebra 𝟘 T1 q.a pos (lin (A1 & (sizes (w - q.u)).2) (reify atom) unfold follows in tt) in
+    let T3-0 : 𝟘 ≤ T3 = O.mul_cancel ℚ_algebra 𝟘 T3 q.a pos (lin (A3 & (sizes (w - q.w)).2) (reify atom) unfold follows in tt) in
+    let Y1 = misses turn q.a (val r.t1) (w - q.u) C1 Wu in
+    let Y3 = misses turn q.a (val r.t3) (w - q.w) C3 Wv in
+    let (y1, y1', _) = sizes (b * val r.t1 - (w - q.u)) in
+    let (y3, y3', _) = sizes (b * val r.t3 - (w - q.w)) in
+    let ρ : size (val r.t1 + val r.t2 + val r.t3 - t) ≤ slack t = subst (λ x. size x ≤ slack t) (ring (reify atom) (unfold alike in tt)) hold in
+    let (h1, h2, _) = sizes (val r.t1 + val r.t2 + val r.t3 - t) in
+    let off : (x : ℚ) → x ≤ up → neg x ≤ down → size (w - x) ≤ up + down = λ x hi lo.
+          both _ _ (lin (hi & lo & w1 & w2) (reify atom) unfold follows in tt) (lin (hi & lo & w1 & w2) (reify atom) unfold follows in tt) in
+    let U = off q.u u1 u2 in
+    let V = off q.w v1 v2 in
+    let wide : 𝟘 ≤ up + down = lin (U & (sizes (w - q.u)).2) (reify atom) unfold follows in tt in
+    (W, lin (h1 & ρ & brief) (reify atom) unfold follows in tt, lin (ρ & t0) (reify atom) unfold follows in tt, (w1, w2),
+      (lin (y1' & Y1 & U & wide & w1) (reify atom) unfold follows in tt, lin (y1 & Y1 & U & wide & w2) (reify atom) unfold follows in tt),
+      (lin (y1' & y3 & Y1 & Y3 & U & V & wide & v2) (reify atom) unfold follows in tt, lin (y1 & y3' & Y1 & Y3 & U & V & wide & v1) (reify atom) unfold follows in tt),
+      λ m um wm vm.
+        let (s1, s1', s0) = sizes q.u in
+        let (s2, s2', _) = sizes w in
+        let (s3, s3', _) = sizes q.w in
+        let m0 : 𝟘 ≤ m = lin (s0 & um) (reify atom) unfold follows in tt in
+        let Um : size (w - q.u) ≤ nat 2 * m = both _ _ (lin (s1' & s2 & um & wm) (reify atom) unfold follows in tt) (lin (s1 & s2' & um & wm) (reify atom) unfold follows in tt) in
+        let Vm : size (w - q.w) ≤ nat 2 * m = both _ _ (lin (s3' & s2 & vm & wm) (reify atom) unfold follows in tt) (lin (s3 & s2' & vm & wm) (reify atom) unfold follows in tt) in
+        let near = ways_near b q.u q.w w m T1 T2 T3 t (val r.t1) (val r.t2) (val r.t3) (change turn q.a T1 (w - q.u) A1 Wu) (change turn q.a T3 (w - q.w) A3 Wv) sum
+              T1-0 T2-0 T3-0 t1-0 t2-0 t3-0 (lin brief (reify atom) unfold follows in tt) um vm wm Y1 Y3 ρ in
+        let D = (1 // 2) * ((q.u + w) * T1 + (w + q.w) * T3) + w * T2 in
+        let (n1, n1', _) = sizes (covered q turn r - D) in
+        let (l1, l1', _) = sizes (D - q.d) in
+        (both _ _ (lin (y1' & Y1 & Um & m0) (reify atom) unfold follows in tt) (lin (y1 & Y1 & Um & m0) (reify atom) unfold follows in tt),
+         both _ _ (lin (y1 & y3' & Y1 & Y3 & Um & Vm & m0) (reify atom) unfold follows in tt) (lin (y1' & y3 & Y1 & Y3 & Um & Vm & m0) (reify atom) unfold follows in tt),
+         both _ _ (lin (n1 & l1 & near & lands) (reify atom) unfold follows in tt) (lin (n1' & l1' & near & lands) (reify atom) unfold follows in tt)))
+
+-- ---- The joint as it was read
+
+Given : plain-Joint → parabola_group-Arch → Type 0
+Given x y =
+    let q = request y.p in
+    (IsFinite x.current.v × IsFinite x.target.v × IsFinite x.limits.a_max) × (val x.current.v ≡ q.u) × (val x.target.v ≡ q.w) × (val x.limits.a_max ≡ q.a)
+
+given : (x : plain-Joint) (y : parabola_group-Arch) → Arch-Accepted x y → Given x y
+unfolding Given
+given x y (_, _, _, inl (_, (((_, u, _, w), (_, A, _), _, _, (_, u-is, w-is, a-is), _), _), _, _)) = ((u, w, A.0), sym u-is, sym w-is, sym a-is)
+given x y (_, _, _, inr (_, (((_, u, _, w), (_, A, _, _), _, rise, (_, u-is, w-is), _, _, _), _, _))) = ((u, w, A.0), sym u-is, sym w-is, sym rise)
+
+-- What is known of the numbers of a planned joint.
+record Read (x : plain-Joint) (m : plain_joint-Turn) (y : parabola_group-Arch) : Type 0 where
+  given_ : Given x y
+  rate_low : part 20 ≤ (request y.p).a
+  rate_high : (request y.p).a ≤ power 30
+  start : Upto 200 x.current.v
+  goal : Upto 200 x.target.v
+  speed : Upto 200 m.w
+  inside : ((request y.p).u ≤ val y.up) × (neg (request y.p).u ≤ val y.down) × ((request y.p).w ≤ val y.up) × (neg (request y.p).w ≤ val y.down)
+  time_0 : 𝟘 ≤ val m.time
+
+read_ : (x : plain-Joint) (m : plain_joint-Turn) (planned : Bow-Planned x m) → Read x m planned.0
+unfolding Given
+read_ x m (y, acc, time, (_, _, M, (w1, w2, _)), _) =
+    let (S, _, ((_, u1, w1', _, top), (_, u2, w2', _, bottom))) = fits x y acc in
+    let G = given x y acc in
+    let ((U, V, _), u-is, v-is, _) = G in
+    let (_, (v-r, a-r, uS, wS, _), _, _, _, _) = S in
+    record {
+      given_ = G; rate_low = a-r.0; rate_high = a-r.1;
+      start = (U, subst (λ z. size z ≤ power 200) (sym u-is) uS.1); goal = (V, subst (λ z. size z ≤ power 200) (sym v-is) wS.1);
+      speed = (M, both _ _ (lin (w2 & top & v-r.1) (reify atom) unfold follows in tt) (lin (w1 & bottom & v-r.1) (reify atom) unfold follows in tt));
+      inside = (u1, lin u2 (reify atom) unfold follows in tt, w1', lin w2' (reify atom) unfold follows in tt);
+      time_0 = time.1;
+    }
+
+pub parabola_ramps-told-inverse-each-requires {𝓁} : parabola_ramps-told-inverse-each-requires-goal {𝓁}
+unfolding Given
+parabola_ramps-told-inverse-each-requires k =
+    let R = read_ k.args.q.now k.args.m.now k.requires in
+    let ((_, _, A), _, _, a-is) = R.given_ in
+    (A, lin (a-is & R.rate_low) (reify atom) unfold follows in tt, lin (a-is & R.rate_high) (reify atom) unfold follows in tt)
+
+pub parabola_ramps-told-ramp-requires {𝓁} : parabola_ramps-told-ramp-requires-goal {𝓁}
+unfolding Given
+parabola_ramps-told-ramp-requires k =
+    let R = read_ k.args.q.now k.args.m.now k.requires in
+    let ((_, _, A), _, _, a-is) = R.given_ in
+    ((A, (lin (a-is & R.rate_low) (reify atom) unfold follows in tt, lin (a-is & R.rate_high) (reify atom) unfold follows in tt)),
+      reciprocal k.args.q.now.limits.a_max k.inverse-each.result k.inverse-each.ensures.near, R.start, R.speed)
+
+pub parabola_ramps-told-ramp-2-requires {𝓁} : parabola_ramps-told-ramp-2-requires-goal {𝓁}
+unfolding Given
+parabola_ramps-told-ramp-2-requires k =
+    let R = read_ k.args.q.now k.args.m.now k.requires in
+    let ((_, _, A), _, _, a-is) = R.given_ in
+    ((A, (lin (a-is & R.rate_low) (reify atom) unfold follows in tt, lin (a-is & R.rate_high) (reify atom) unfold follows in tt)),
+      reciprocal k.args.q.now.limits.a_max k.inverse-each.result k.inverse-each.ensures.near, R.speed, R.goal)
+
+-- The two ramps, and that they are no longer than the motion.
+Two : plain-Joint → plain_joint-Turn → parabola_group-Arch → (t1 t3 : ℚ) → Type 0
+Two x m y t1 t3 =
+    let q = request y.p in
+    Close (size (val m.w - q.u)) (q.a * t1) × Close (size (val m.w - q.w)) (q.a * t3) × (t1 + t3 ≤ (nat 1 + share) * val m.time + part 970)
+
+two : (x : plain-Joint) (m : plain_joint-Turn) (planned : Bow-Planned x m) (r1 r3 : Float) → Bow-Ramp (val x.current.v) (val m.w) (val x.limits.a_max) r1
+    → Bow-Ramp (val m.w) (val x.target.v) (val x.limits.a_max) r3 → Two x m planned.0 (val r1) (val r3)
+unfolding Given Two
+two x m planned r1 r3 (_, _, one) (_, _, other) =
+    let R = read_ x m planned in
+    let (y, _, _, (_, _, _, (_, _, (T1, T2, T3, A1, A3, T2-0, sum, _))), _) = planned in
+    let q = request y.p in
+    let (_, u-is, v-is, a-is) = R.given_ in
+    let C1 : Close (size (val m.w - q.u)) (q.a * val r1) = subst (λ u. Close (size (val m.w - u)) (q.a * val r1)) u-is (subst (λ a. Close (size (val m.w - val x.current.v)) (a * val r1)) a-is one) in
+    let turned : size (val x.target.v - val m.w) ≡ size (val m.w - q.w) = ap size (ring (reify atom) (unfold alike in tt)) ∙ flat (val m.w - val x.target.v) ∙ ap (λ v. size (val m.w - v)) v-is in
+    let C3 : Close (size (val m.w - q.w)) (q.a * val r3) = subst (λ g. Close g (q.a * val r3)) turned (subst (λ a. Close (size (val x.target.v - val m.w)) (a * val r3)) a-is other) in
+    (C1, C3, ramps_fit q.a T1 T3 (val m.time) (val r1) (val r3) _ _ R.rate_low A1 A3 (lin (sum & T2-0) (reify atom) unfold follows in tt) C1 C3)
+
+last_is : val (bits 4664418585100408586) ≤ nat 6999 + 99 // 100
+last_is = unfold val computes in tt
+
+pub parabola_ramps-told-plus-requires {𝓁} : parabola_ramps-told-plus-requires-goal {𝓁}
+unfolding Two
+parabola_ramps-told-plus-requires k =
+    let (_, _, short) = two k.args.q.now k.args.m.now k.requires _ _ k.ramp.ensures.near k.ramp-2.ensures.near in
+    let (R1, z1, _) = k.ramp.ensures.near in
+    let (R3, z3, _) = k.ramp-2.ensures.near in
+    let brief = k.requires.2.2 in
+    ((R1, both _ _ (lin (short & z3 & brief) (reify atom) unfold follows in tt) (lin z1 (reify atom) unfold follows in tt)),
+     (R3, both _ _ (lin (short & z1 & brief) (reify atom) unfold follows in tt) (lin z3 (reify atom) unfold follows in tt)))
+
+pub parabola_ramps-told-minus-requires {𝓁} : parabola_ramps-told-minus-requires-goal {𝓁}
+unfolding Two
+parabola_ramps-told-minus-requires k =
+    let (_, _, short) = two k.args.q.now k.args.m.now k.requires _ _ k.ramp.ensures.near k.ramp-2.ensures.near in
+    let (_, z1, _) = k.ramp.ensures.near in
+    let (_, z3, _) = k.ramp-2.ensures.near in
+    let (T, t0, brief) = k.requires.2 in
+    ((T, both _ _ (lin brief (reify atom) unfold follows in tt) (lin t0 (reify atom) unfold follows in tt)),
+     (k.plus.ensures.near.0, lin (once_top _ k.plus.result (power 20) k.plus.ensures.near
+        (both _ _ (lin (short & brief) (reify atom) unfold follows in tt) (lin (z1 & z3) (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt))
+
+pub parabola_ramps-told-returns-clause-told {𝓁} : parabola_ramps-told-returns-clause-told-goal {𝓁}
+unfolding Two Given
+parabola_ramps-told-returns-clause-told k r is =
+    let x = k.args.q.now in
+    let m = k.args.m.now in
+    let R = read_ x m k.requires in
+    let (y, acc, time, lands, least) = k.requires in
+    let q = request y.p in
+    let ((U, V, _), u-is, v-is, _) = R.given_ in
+    let (C1, C3, short) = two x m k.requires _ _ k.ramp.ensures.near k.ramp-2.ensures.near in
+    let (R1, z1, _) = k.ramp.ensures.near in
+    let (R3, z3, _) = k.ramp-2.ensures.near in
+    let up = k.larger-t2.ensures.most in
+    let t2-0 : 𝟘 ≤ val k.larger-t2.result = lin (up.1 & zero_is) (reify atom) unfold follows in tt in
+    let t2-in : IsFinite k.larger-t2.result = elim k.larger-t2.ensures.one [ | inl e ↦ subst IsFinite (sym e) k.minus.ensures.near.0 | inr e ↦ subst IsFinite (sym e) tt ] in
+    let hold = hold_fits (val m.time) (val k.ramp.result + val k.ramp-2.result) (val k.plus.result) (val k.minus.result) (val k.larger-t2.result) time.1
+          (lin (z1 & z3) (reify atom) unfold follows in tt) short k.plus.ensures.near.1 k.minus.ensures.near.1
+          (elim k.larger-t2.ensures.one [ | inl e ↦ inl (ap val e) | inr e ↦ inr (ap val e ∙ zero_is) ]) up.0 t2-0 in
+    let L = k.larger.ensures.most in
+    let l-in : IsFinite k.larger.result = elim k.larger.ensures.one [ | inl e ↦ subst IsFinite (sym e) U | inr e ↦ subst IsFinite (sym e) V ] in
+    let faces : Faces k.down.result q.u (val m.w) q.w = elim k.not-then-down.branch [
+      | inl way ↦
+          let high = not_less m.w k.larger.result lands.2 l-in (sym k.down.is ∙ way.if-down.is) in
+          subst (λ d. Faces d q.u (val m.w) q.w) (sym way.if-down.is) (lin (high & L.0 & u-is) (reify atom) unfold follows in tt, lin (high & L.1 & v-is) (reify atom) unfold follows in tt)
+      | inr way ↦
+          let S = way.smaller.ensures.least in
+          let s-in : IsFinite way.smaller.result = elim way.smaller.ensures.one [ | inl e ↦ subst IsFinite (sym e) U | inr e ↦ subst IsFinite (sym e) V ] in
+          let low = most m.w way.smaller.result lands.2 s-in way.if-not-w-smaller-1.is in
+          subst (λ d. Faces d q.u (val m.w) q.w) (sym way.if-down.is) (lin (low & S.0 & u-is) (reify atom) unfold follows in tt, lin (low & S.1 & v-is) (reify atom) unfold follows in tt)
+    ] in
+    let brief : val m.time ≤ nat 6999 + 99 // 100 = lin (most m.time (bits 4664418585100408586) time.0 tt k.if-not-time-le.is & last_is) (reify atom) unfold follows in tt in
+    subst (Bow-Told x) (ok_same _ r is)
+      (y, acc, time, (refl, lands.1, lands.2, lands.3), least,
+        rounded (val y.up) (val y.down) (missing y.k) q k.down.result _ R.rate_low ((time.0, lands.2, R1, t2-in, R3), z1, t2-0, z3) time.1 brief R.inside faces lands.3 C1 C3 hold, refl)
