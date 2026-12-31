@@ -196,6 +196,7 @@ ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤�
 #[derive(Drop)] pub struct Answers { cycles: f64, turns: [Turn; MOST], moves: Vec<Move>, any: Vec<Either>, }
 #[total] pub fn nothing() -> Answers
 #[derive(Drop)] struct When { beat: Beat, waits: Vec<Pair>, late: bool, }
+ghost { from Rattle.group_motion.specs.Seen use At-place as At_place };
 #[derive(Drop)] pub struct Found { asked: Vec<Asked>, kind: Kind, unit: f64, }
 #[total] pub fn write<level l>(input: &Input, found: &Found, answers: &Answers, i: usize, time: f64, out: &mut
   Vec<Shared>) -> bool
@@ -225,7 +226,7 @@ ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤�
 #![dialect(Rattle)]
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌ };
-use motion::extended::{ extended, frozen };
+use motion::extended::{ extended, frozen, resting_place };
 use motion::input::{ Control, Input };
 use motion::plan::near;
 use motion::sample::rounded;
@@ -359,7 +360,7 @@ Asks-by whole js r t xs ws =
   × Wait-in r a.wait w)
 abbrev pub Still : quick-Asking → Type 0
 Still a =
-  (val a.input.current.p ≡ val a.input.target.p)
+  Rattle.group_motion.specs.Seen.At-place a.input
   × (val a.input.current.v ≡ val a.input.target.v)
   × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
 abbrev pub All-still : List quick-Asking → Type 0
@@ -1814,11 +1815,15 @@ Evens is ws s =
   ramps i ≡ true → (d : ℕ)
   × Left w s d
   × Enough i d
+abbrev pub At-place : input-Input → Type 0
+At-place i =
+  (val i.current.p ≡ val i.target.p)
+  ⊎ (Rattle.motion.specs.Special.covers i ≡ true)
 abbrev pub All-there : List (input-Input
   × Pair) → Type 0
 All-there js =
   (n : ℕ) (a : input-Input
-  × Pair) → get_elem? js n ≡ Some a → (placed a.0 ≡ true → val a.0.current.p ≡ val a.0.target.p)
+  × Pair) → get_elem? js n ≡ Some a → (placed a.0 ≡ true → At-place a.0)
   × (val a.0.current.v ≡ val a.0.target.v)
   × (eqb (to_bits a.0.limits.j_max) infinity ≡ false → val a.0.current.a ≡ val a.0.target.a)
 abbrev pub Beats : List input-Input → List Pair → group-Pace → (r : ℚ) → pace-Pace → Type 1
@@ -2011,6 +2016,8 @@ from Rattle.group_motion.types use steady-Date, Any, At, Late
 pub from Rattle.motion.specs use Near
 from Rattle.motion.specs use extended, frozen, infinity, signed, value, zero?
 from Rattle.motion.types use input-Input
+from Rattle.motion.specs.Special use resting-place
+from Rattle.motion.specs.Rules use Tolerable, unlimited
 from Rattle.ramps.specs use Finite, Limit
 from Rattle.shared_motion.specs use Constant, Ends, Formed, has-target, Itself, ONE, Spanned
 from Rattle.shared_motion.types use sample-Shared
@@ -2036,7 +2043,7 @@ abbrev pub Meets : ℝ → input-Input → Type 1
 Meets T i =
   (𝟘 ≤ℝ T)
   × (F (to_bits i.current.v) + F (start i) * T ≡ F (to_bits i.target.v))
-  × (placed i ≡ true → F (to_bits i.current.v) * T + ½ * F (start i) * T * T ≡ F (to_bits i.target.p) - F (
+  × (placed i ≡ true → F (to_bits i.current.v) * T + ½ * F (start i) * T * T ≡ F (resting-place i) - F (
   to_bits i.current.p))
 abbrev pub steady : input-Input → Bool
 steady i =
@@ -2046,12 +2053,12 @@ rate i =
   cond (steady i) (cond (placed i) (value (to_bits i.current.v)) Q0) (value (start i))
 abbrev pub gain : input-Input → ℚ
 gain i =
-  cond (steady i) (cond (placed i) (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) Q0) (value (
-  to_bits i.target.v) ⊟ value (to_bits i.current.v))
+  cond (steady i) (cond (placed i) (value (resting-place i) ⊟ value (to_bits i.current.p)) Q0) (value (to_bits
+  i.target.v) ⊟ value (to_bits i.current.v))
 abbrev pub Joined : input-Input → Type 0
 Joined i =
   cond (steady i) (value (to_bits i.current.v) ≡ value (to_bits i.target.v)) (placed i ≡ true → (2 // 1) ⊠ (
-  value (start i) ⊠ (value (to_bits i.target.p) ⊟ value (to_bits i.current.p))) ≡ value (to_bits i.target.v) ⊠
+  value (start i) ⊠ (value (resting-place i) ⊟ value (to_bits i.current.p))) ≡ value (to_bits i.target.v) ⊠
   value (to_bits i.target.v) ⊟ value (to_bits i.current.v) ⊠ value (to_bits i.current.v))
 abbrev pub Aimed : input-Input → Type 0
 Aimed i =
@@ -2064,7 +2071,8 @@ Ranged i =
   × (to_bits i.limits.v_max < 2 ^ 64)
   × (to_bits i.limits.a_max < 2 ^ 64)
   × (start i < 2 ^ 64)
-  × (to_bits i.limits.j_max < 2 ^ 64))
+  × (to_bits i.limits.j_max < 2 ^ 64)
+  × (placed i ≡ true → Tolerable (unlimited i) (to_bits i.tolerance)))
   × Finite (to_bits i.current.p)
   × Finite (to_bits i.current.v)
   × Finite (start i)
@@ -2084,7 +2092,7 @@ Coasts i =
 abbrev pub Coasted : input-Input → ℕ → sample-Shared → Type 0
 Coasted i t m =
   Coasts i
-  × Ends m (to_bits i.current.p) (to_bits i.current.v) (start i) (cond (placed i) (to_bits i.target.p) 0) (
+  × Ends m (to_bits i.current.p) (to_bits i.current.v) (start i) (cond (placed i) (resting-place i) 0) (
   to_bits i.target.v) (to_bits i.target.a)
   × (m.t ≡ t)
   × (Itself m

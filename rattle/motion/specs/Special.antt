@@ -2,7 +2,7 @@
 -- without a jerk limit. Their fastest motion has one phase.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
-from RattleGenerated.Prelude use Bool
+from RattleGenerated.Prelude use Bool, not, ◌&&◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
     Limit, Relaxed, Speeding, Toward, Unless-infinite, Within, a-limit, a-start, a-target, change, displacement, frozen, infinity, mag, one, sign-bit, v-start, v-target, value, zero?
@@ -34,10 +34,28 @@ ends-at i Velocity = 0
 abbrev pub bent : input-Input → ℕ
 bent i = cond (unlimited i) 0 (to_bits i.current.a)
 
+-- Test both directions exactly. This also covers differences that overflow a floating-point subtraction.
+abbrev pub covers : input-Input → Bool
+covers i =
+    let w = value (to_bits i.tolerance) in
+    not (zero? (to_bits i.tolerance)) && (leb (displacement i) w && leb (value (to_bits i.current.p) ⊟ value (to_bits i.target.p)) w)
+
+-- A joint held at rest stays at its current position when the caller allows it.
+abbrev pub resting-place : input-Input → ℕ
+resting-place i =
+    cond (zero? (to_bits i.current.v) && (zero? (bent i) && covers i)) (to_bits i.current.p) (to_bits i.target.p)
+
+abbrev pub held-way : input-Input → ℚ
+held-way i = value (resting-place i) ⊟ value (to_bits i.current.p)
+
+abbrev pub final-place : input-Input → input-Control → ℕ
+final-place i Position = cond (unlimited i) (to_bits i.target.p) (resting-place i)
+final-place i Velocity = 0
+
 abbrev pub steady-on : input-Input → ℕ → ℕ → sample-Trajectory
 steady-on i v t = record {
-  row = rows i.control (unlimited i); flip = 0; p0 = to_bits i.current.p; v0 = v; a0 = bent i; pf = ends-at i i.control;
-  vf = to_bits i.target.v; af = to_bits i.target.a; j = one; lim = 0; w0 = 0; w1 = t; w2 = 0; w3 = 0; w4 = 0;
+  row = rows i.control (unlimited i); flip = 0; p0 = to_bits i.current.p; v0 = v; a0 = bent i; pf = final-place i i.control;
+  vf = to_bits i.target.v; af = to_bits i.target.a; j = one; lim = cond (unlimited i) 0 (ends-at i i.control); w0 = 0; w1 = t; w2 = 0; w3 = 0; w4 = 0;
 }
 
 -- ---- A zero limit. The speed, the acceleration or the jerk is 0 all the way, so in every case the acceleration never changes.
@@ -54,7 +72,7 @@ Both-within x y l = Unless-infinite l ((r : ℕ) × Relaxed x l r × Within x r 
 abbrev pub Placed-at : input-Control → input-Input → ℚ → Type 0
 Placed-at Position i T =
     Both-within (to_bits i.current.v) (to_bits i.target.v) (to_bits i.limits.v_max)
-    × (v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i)
+    × (v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ held-way i)
 Placed-at Velocity i T = ⊤
 
 -- From the start at one acceleration the joint is at the target after the time T, within the limits. In position control a speed limit of 0
@@ -75,12 +93,12 @@ Stays i =
 
 -- The way that has to be gone: by velocity none.
 abbrev pub to-go : input-Control → input-Input → ℚ
-to-go Position i = displacement i
+to-go Position i = held-way i
 to-go Velocity i = Q0
 
 -- The way and the two speeds fit together at the acceleration of the start: 2 a d = vf² - v0².
 abbrev pub Joined : input-Input → Type 0
-Joined i = (2 // 1) ⊠ (a-start i ⊠ displacement i) ≡ v-target i ⊠ v-target i ⊟ v-start i ⊠ v-start i
+Joined i = (2 // 1) ⊠ (a-start i ⊠ held-way i) ≡ v-target i ⊠ v-target i ⊟ v-start i ⊠ v-start i
 
 abbrev pub First-going : input-Input → ℚ → Type 0
 First-going i T = Going i T × ((s : ℚ) → Going i s → T ≼ s)

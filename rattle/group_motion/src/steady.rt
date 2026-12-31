@@ -5,7 +5,7 @@
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌ };
 
-use motion::extended::{extended, frozen};
+use motion::extended::{extended, frozen, resting_place};
 use motion::input::{Control, Input};
 use motion::plan::near;
 use motion::sample::rounded;
@@ -111,6 +111,7 @@ fn ranged(input: &Input) -> bool
     let a = start(input);
     let af = input.target.a.to_bits();
     let (_v, _l, _j) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
+    if placed(input) && !motion::reason::tolerable(input) { return false; }
     if !extended(input) || !finite(input.current.p.to_bits()) || !finite(input.current.v.to_bits()) || !finite(a) {
         return false;
     }
@@ -140,7 +141,7 @@ fn gain(input: &Input) -> D
     if start(input) % HIGH != 0 {
         return difference(&decode(input.target.v.to_bits()), &decode(input.current.v.to_bits()));
     }
-    if placed(input) { difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())) } else { constant(0, 0) }
+    if placed(input) { difference(&decode(resting_place(input)), &decode(input.current.p.to_bits())) } else { constant(0, 0) }
 }
 
 // Whether the way and the speeds fit together.
@@ -154,7 +155,7 @@ fn joined(input: &Input) -> bool
     let w = decode(input.target.v.to_bits());
     if a % HIGH == 0 { return same(&v, &w); }
     if !placed(input) { return true; }
-    let d = difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits()));
+    let d = difference(&decode(resting_place(input)), &decode(input.current.p.to_bits()));
     same(&times(&constant(2, 0), &times(&decode(a), &d)), &sub(&times(&w, &w), &times(&v, &v)))
 }
 
@@ -215,7 +216,7 @@ pub(crate) fn coasted(input: &Input, t: u64) -> Shared
     ensures { specs.Coasted input.now t result }
 {
     let on = placed(input);
-    let pf = if on { input.target.p.to_bits() } else { 0 };
+    let pf = if on { resting_place(input) } else { 0 };
     coast(on, t, (input.current.p.to_bits(), input.current.v.to_bits(), start(input)), (pf, input.target.v.to_bits(), input.target.a.to_bits()))
 }
 

@@ -646,22 +646,14 @@ struct Sized {
     fits: bool,
 }
 
-/// The tolerance of the request, which is asked of the planner in seconds only (`Passed-on`).
+/// The tolerance is a distance, so it scales with the cube of the time scale.
 #[inline(always)]
 #[total]
 pub fn passed(input: &Input, unit: f64) -> f64
     requires { IsFinite input.now.tolerance }
     ensures { (k : ℕ) → Halved unit k → Exactly input.now (whole (2 ^ k)) → Passed_on input.now.tolerance (whole (2 ^ k)) result }
 {
-    if unit != 1.0 {
-        0.0
-    } else if input.tolerance > 1.569275433846670190958947355801916604025588861116008628224e57 {
-        1.569275433846670190958947355801916604025588861116008628224e57 // 2^190
-    } else if input.tolerance < 1.2446030555722283e-60 {
-        0.0 // 2^-199
-    } else {
-        input.tolerance
-    }
+    if input.tolerance == 0.0 { 0.0 } else { sized(over(input.tolerance, unit, 3)) }
 }
 
 // The motion under limits that do for the time t, planned in units of `unit`.
@@ -1242,7 +1234,7 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     let even = Given { v_max: least(l.v_max, low), a_max: least(l.a_max, fall), j_max: l.j_max, v_min: 0.0, a_min: 0.0 };
     let (start, target) = seen(input, 1.0);
     let quick = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &even);
-    if quick.is_none() || moves(s, e) {
+    if quick.is_none() || moves(s, e) || input.tolerance != 0.0 {
         if let Ok(q) = turned(&start, &target, &Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: -low, a_min: -fall, tolerance: passed(input, 1.0) }) {
             return Ok(smooth(input, &q, 1.0));
         }
@@ -1253,7 +1245,7 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     };
     let mut left: u32 = 8;
     while left > 0 {
-        let unit = if left > 4 && moves(s, e) { 1.0 } else { finer_unit(input, t) };
+        let unit = if left > 4 && (moves(s, e) || input.tolerance != 0.0) { 1.0 } else { finer_unit(input, t) };
         t = match sizing_sides(input, t, unit) {
             Ok(q) => {
                 if q.fits {

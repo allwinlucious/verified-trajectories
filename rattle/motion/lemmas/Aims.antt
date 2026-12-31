@@ -1,5 +1,5 @@
 -- A planned motion aims at the target it was planned for.
-from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, cond, false, true, ℕ, ⊤, ◌≡◌, ◌≢◌
+from RattleGenerated.Prelude use eqb, Bool, Err, Lift, Ok, Result, cond, false, true, ℕ, ⊤, ◌≡◌, ◌≢◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, reason-Rule, NoMotion, TrajectoryDuration, Unbounded, sample-Trajectory
@@ -26,12 +26,15 @@ turning : (i : input-Input) (tr : sample-Trajectory) (r : ℕ) → turns r ≡ t
 turning i tr r turn row vf af = rw (row, turn, vf, af) grind_qf
 
 moving : (i : input-Input) (tr : sample-Trajectory) (r : ℕ) → turns r ≡ false → tr.row ≡ r
-    → tr.pf ≡ to_bits i.target.p → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a → aims-at Position i tr ≡ true
+    → cond (eqb r 4) tr.lim tr.pf ≡ to_bits i.target.p → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a → aims-at Position i tr ≡ true
 moving i tr r turn row pf vf af = rw (row, turn, pf, vf, af) grind_qf
 
 row-aims : (i : input-Input) (tr : sample-Trajectory) (u r : ℚ) (q : one-Plan) → Words-jerk i u r q tr → aims-at Position i tr ≡ true
-row-aims i tr u r q words = let g = words.12 in moving i tr (row-for i) (either (zero? (to_bits i.tolerance))) g.0 g.5 g.6 g.7
+row-aims i tr u r q words = let g = words.12 in moving i tr (row-for i) (either (zero? (to_bits i.tolerance))) g.0 (place (zero? (to_bits i.tolerance)) g.5) g.6 g.7
   where
+    place : (b : Bool) → tr.pf ≡ to_bits i.target.p → cond (eqb (cond b 3 7) 4) tr.lim tr.pf ≡ to_bits i.target.p
+    place true e = e
+    place false e = e
     either : (b : Bool) → turns (cond b 3 7) ≡ false
     either true = refl
     either false = refl
@@ -58,9 +61,9 @@ steady-aims i tr v w e = go i.control (unlimited i) refl refl
   where
     go : (c : input-Control) (free : Bool) → i.control ≡ c → unlimited i ≡ free → aims i tr ≡ true
     go Position true c f = subst (λ c. aims-at c i tr ≡ true) (sym c)
-        (moving i tr 2 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.pf) e ∙ ap (ends-at i) c) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+        (moving i tr 2 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.pf) e ∙ ap (Rattle.motion.specs.Special.final-place i) c ∙ ap (λ u. cond u (to_bits i.target.p) (Rattle.motion.specs.Special.resting-place i)) f) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
     go Position false c f = subst (λ c. aims-at c i tr ≡ true) (sym c)
-        (moving i tr 4 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.pf) e ∙ ap (ends-at i) c) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+        (moving i tr 4 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.lim) e ∙ (λ n. cond (f n) 0 (ends-at i (c n)))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
     go Velocity true c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 0 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
     go Velocity false c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 1 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
 

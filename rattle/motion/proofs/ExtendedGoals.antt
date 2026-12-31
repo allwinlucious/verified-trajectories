@@ -5,7 +5,7 @@ mod ExtendedGoals ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌^◌
 from Rattle.motion.crate.needs use
     extended-passing-returns-goal, extended-passing-returns-then-not-at_most_counted-goal, extended-passing-rounded_counted-requires-clause-positive-goal,
-    extended-same-returns-goal, extended-same-returns-clause-back-goal, extended-usual_counted-returns-goal,
+    extended-no_more-returns-goal, extended-same-returns-goal, extended-same-returns-clause-back-goal, extended-usual_counted-returns-goal,
     extended-held-returns-goal, extended-held-returns-then-same-goal, extended-held-returns-then-not-joined-goal,
     extended-held-returns-then-not-limit-goal, extended-held-passing-requires-clause-some-goal, 
     extended-ramp-passing-requires-clause-some-goal, extended-ramp-overflow_add-result-goal, extended-ramp-returns-clause-row-goal,
@@ -23,7 +23,7 @@ from Rattle.motion.types use
     input-Control, input-Input, sample-Trajectory, Position, Velocity, reason-Rule, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, TargetVelocity
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
 from Rattle.motion.specs.Lemmas.Words use cleared, zero-of, mag-low, mag-neg, mag-pos, strict, zero-word
-from Rattle.motion.specs.Special use carried, bent, driving, to-go, First-going, Going, Held, Joined, Placed-at, Stays, Already-at, leaping, Leapt, ends-at, Keeps-rules, Passing, ramped, Ramped, rows, signed-limit, steady-on
+from Rattle.motion.specs.Special use held-way, carried, bent, driving, to-go, First-going, Going, Held, Joined, Placed-at, Stays, Already-at, leaping, Leapt, ends-at, Keeps-rules, Passing, ramped, Ramped, rows, signed-limit, steady-on
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleGenerated.Prelude use None, Ok, Option, Some, eqb, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌
 from native.Rat use inv, mul-inv, mul-pos, mul_nonneg, total, ≤_antisymm, ≤_dec
@@ -42,6 +42,12 @@ extended-usual_counted-returns k = elim (which k.limit_counted.result) [
   ]
 
 -- ---- Exact numbers
+
+pub extended-no_more-returns {𝓁} : extended-no_more-returns-goal {𝓁}
+extended-no_more-returns k = elim (which k.at_most.result) [
+    | inl e ↦ e ∙ sym (leb_yes _ _ (k.at_most.ensures.value e))
+    | inr e ↦ e ∙ sym (leb_no _ _ (k.at_most.ensures.back e))
+  ]
 
 pub extended-same-returns {𝓁} : extended-same-returns-goal {𝓁}
 extended-same-returns k = λ e. elim k.after-if-at_most.branch [
@@ -163,7 +169,7 @@ pub ramp-words : (i : input-Input) (w t : ℕ) → i.control ≡ Velocity → un
                 w0 = w; w1 = s.w1; w2 = s.w2; w3 = s.w3; w4 = s.w4; }) ≡ ramped i t
 ramp-words i w t is free up = λ n. record {
   row = rows (is n) (free n); flip = 0; p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = cond (free n) 0 (to_bits i.current.a);
-  pf = ends-at i (is n); vf = to_bits i.target.v; af = to_bits i.target.a; j = one; lim = 0; w0 = up n; w1 = t; w2 = 0; w3 = 0; w4 = 0;
+  pf = Rattle.motion.specs.Special.final-place i (is n); vf = to_bits i.target.v; af = to_bits i.target.a; j = one; lim = cond (free n) 0 (ends-at i (is n)); w0 = up n; w1 = t; w2 = 0; w3 = 0; w4 = 0;
 }
 
 pub extended-ramp-returns-clause-row {𝓁} : extended-ramp-returns-clause-row-goal {𝓁}
@@ -413,14 +419,14 @@ quotient-of g r up = (T, on, above, size, size-pos r not-zero)
 -- What changes by g at the rate r: the way at a steady speed, or the speed.
 abbrev Drives : input-Input → ℚ → ℚ → Type 0
 Drives i g r =
-    ((carried i ≡ Q0) × (change i ≡ Q0) × (i.control ≡ Position) × (g ≡ displacement i) × (r ≡ v-start i))
+    ((carried i ≡ Q0) × (change i ≡ Q0) × (i.control ≡ Position) × (g ≡ held-way i) × (r ≡ v-start i))
     ⊎ ((¬ (carried i ≡ Q0)) × (g ≡ change i) × (r ≡ carried i) × (i.control ≡ Position → Joined i))
 
 -- What every time of a motion gives.
 gained : (i : input-Input) (T : ℚ) → Going i T → carried i ⊠ T ≡ change i
 gained i T h = let is = h.3 in lin is (reify atom) unfold follows in tt
 
-gone : (i : input-Input) (T : ℚ) → i.control ≡ Position → Going i T → v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i
+gone : (i : input-Input) (T : ℚ) → i.control ≡ Position → Going i T → v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ held-way i
 gone i T is h = (subst (λ c. Placed-at c i T) is h.4).1
 
 -- Only with a jerk limit an acceleration counts, and then it is that of the start.
@@ -444,15 +450,15 @@ going i g r T (same', inner, inner') way some on up =
     speeds : Drives i g r → v-start i ⊞ carried i ⊠ T ≡ v-target i
     speeds (inl (flat, level, _, _, _)) = lin (times T flat & level) (reify atom) unfold follows in tt
     speeds (inr (_, g-is, r-is, _)) = lin (times T r-is & g-is & on) (reify atom) unfold follows in tt
-    ways : i.control ≡ Position → Drives i g r → v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i
+    ways : i.control ≡ Position → Drives i g r → v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ held-way i
     ways is (inl (flat, _, _, g-is, r-is)) =
         lin (times (T ⊠ T) flat & times T r-is & g-is & on) (reify atom) unfold follows in tt
     ways is (inr (b-some, g-is, r-is, fits)) =
         let b = carried i in
         let u = v-start i in
         let bT : b ⊠ T ≡ change i = lin (times T r-is & g-is & on) (reify atom) unfold follows in tt in
-        let two : (2 // 1) ⊠ (b ⊠ displacement i) ≡ v-target i ⊠ v-target i ⊟ u ⊠ u =
-            ap (λ a. (2 // 1) ⊠ (a ⊠ displacement i)) (jerked i b-some).1 ∙ fits is in
+        let two : (2 // 1) ⊠ (b ⊠ held-way i) ≡ v-target i ⊠ v-target i ⊟ u ⊠ u =
+            ap (λ a. (2 // 1) ⊠ (a ⊠ held-way i)) (jerked i b-some).1 ∙ fits is in
         cancel-same b _ _ b-some
           (lin (times u bT & times (b ⊠ T) bT & times (change i) bT & two) (reify atom) unfold follows in tt)
     places : (c : input-Control) → (i.control ≡ c) → Placed-at c i T
@@ -512,7 +518,7 @@ at-once i T h is = (level, way (either-way i.control))
     way : (i.control ≡ Position) ⊎ (i.control ≡ Velocity) → to-go i.control i ≡ Q0
     way (inl p) =
         let on = gone i T p h in
-        ap (λ c. to-go c i) p ∙ (let zero' : displacement i ≡ Q0 = lin (on & times (v-start i) is & times (carried i ⊠ T) is) (reify atom) unfold follows in tt in zero')
+        ap (λ c. to-go c i) p ∙ (let zero' : held-way i ≡ Q0 = lin (on & times (v-start i) is & times (carried i ⊠ T) is) (reify atom) unfold follows in tt in zero')
     way (inr v) = ap (λ c. to-go c i) v
 
 -- What moves away from the target does not reach it.
@@ -522,7 +528,7 @@ backward i T h away (inl (flat, level, low)) = elim (either-way i.control) [
     | inl p ↦
       let d-is = ap (λ c. to-go c i) p in
       let on = gone i T p h in
-      let d = displacement i in
+      let d = held-way i in
       let low' : d ⊠ v-start i ≼ Q0 = subst (λ q. q ⊠ v-start i ≼ Q0) d-is low in
       let T0 : Q0 ≼ T = h.0 in
       away (level, d-is ∙ square-zero d (lin ((low' ✕ T0) & times d on & times ((T ⊠ T) ⊠ d) flat) (reify atom) unfold follows in tt))
@@ -542,8 +548,8 @@ fitted i T h p some =
     let u = v-start i in
     let on = gained i T h in
     let way = gone i T p h in
-    ap (λ a. (2 // 1) ⊠ (a ⊠ displacement i)) (sym (jerked i some).1)
-    ∙ (let is : (2 // 1) ⊠ (b ⊠ displacement i) ≡ v-target i ⊠ v-target i ⊟ u ⊠ u =
+    ap (λ a. (2 // 1) ⊠ (a ⊠ held-way i)) (sym (jerked i some).1)
+    ∙ (let is : (2 // 1) ⊠ (b ⊠ held-way i) ≡ v-target i ⊠ v-target i ⊟ u ⊠ u =
              lin (times b way & times u on & times (b ⊠ T) on & times (change i) on) (reify atom) unfold follows in tt in is)
 
 -- A time rounded.
@@ -578,7 +584,7 @@ extended-held-returns-then-same k =
     let still : to-go i.control i ≡ Q0 = sym far ∙ zero-in _ _ none (k.same.ensures.value k.if-same.is) in
     let (same', inner, inner') = k.stays.ensures.value k.if-not-stays.is in
     let places : (c : input-Control) → i.control ≡ c → Placed-at c i Q0 = λ c. elim c as (λ c. i.control ≡ c → Placed-at c i Q0) [
-        | Position ↦ λ is. (inner' is, let d : displacement i ≡ Q0 = sym (ap (λ c. to-go c i) is) ∙ still in lin d (reify atom) unfold follows in tt)
+        | Position ↦ λ is. (inner' is, let d : held-way i ≡ Q0 = sym (ap (λ c. to-go c i) is) ∙ still in lin d (reify atom) unfold follows in tt)
         | Velocity ↦ λ is. tt
       ] in
     let zero' : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
