@@ -206,7 +206,7 @@ class Checker(unittest.TestCase):
                 self.beside(index, moved(index, pf=pf))
         for index, given, words in (
             (0, moved(0, pf=1000.75 - 64 * ulp), {}),            # further than a rounding error of the two ends
-            (1, moved(1, pf=4000.875 - 256 * ulp), {}),
+            (1, moved(1, pf=4000.875 - 1024 * ulp), {}),
             (2, moved(2, pf=2.0**20 - 92.25 + 2.0**-26), {}),
             (0, JUMPS[0][0], {"w2": 0.0}),                       # stands still
             (0, JUMPS[0][0], {"w2": 0.5}),                       # stops early

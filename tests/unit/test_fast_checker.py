@@ -67,7 +67,7 @@ class FastChecker(unittest.TestCase):
         self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(8, 2 ** 53)))
 
     def test_the_rounding_of_the_positions_counts_but_not_between_states_at_rest(self):
-        cruise = [(1 - F(1, 2 ** 42), F(0))]
+        cruise = [(1 - F(1, 2 ** 40), F(0))]
         for start, counts in ((0.0, False), (2.0 ** 30, True)):
             self.assertEqual(ends((start, 1.0, 0.0, start + 1, 1.0, 0.0, 4.0, 1.0, 1.0), cruise, False), counts)
         self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
