@@ -8,7 +8,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_queries import (ENDS, INF, JUMPS, LONG, NAMES, TURNS, arrived, at, beside_jump, candidates, check_planned, check_time, compare,
+from check_queries import (INF, JUMPS, LONG, NAMES, TURNS, arrived, at, beside_jump, candidates, check_planned, check_time, compare,
                            direct_end, down, exact, extremes, forged_cases, legs, moment, near, number, planned_cases, sign_of, solver, strays,
                            touches, up, word)
 from common import TOO_LONG
@@ -168,7 +168,7 @@ class Checker(unittest.TestCase):
     # ---- Planned motions.
 
     def test_only_next_to_a_jump_may_the_direct_motion_stand_in(self):
-        for given, row in ((JUMPS[0][0], 2), (JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3), (ENDS, 3), (LONG, 2)):
+        for given, row in ((JUMPS[0][0], 2), (JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3), (LONG, 2)):
             self.assertIsNotNone(direct_end(given, row))
         ulp = 2.0**-43  # of 1000
         for index, pf in ((0, 1000.75 + ulp), (0, 1000.75 - 64 * ulp),  # on the near side, and further than a rounding error
@@ -196,8 +196,9 @@ class Checker(unittest.TestCase):
             names = ("control", "p0", "v0", "a0", "pf", "vf", "af", "v", "a", "j")
             return tuple({**dict(zip(names, JUMPS[index][0])), **fields}.values())
 
+        # With a jerk limit the end is near enough to the target itself.
         for index in range(3):
-            self.assertTrue(self.beside(index))
+            self.assertEqual(self.beside(index), index == 0)
         ulp = 2.0**-43  # of 1000
         # On the near side the least time has no jump, but this is the shortest motion of all and ends a rounding error away.
         for index, pf in ((0, 1000.75 + ulp), (1, 4000.875 + 4 * ulp), (2, 2.0**20 - 92.25 - 2.0**-33)):
