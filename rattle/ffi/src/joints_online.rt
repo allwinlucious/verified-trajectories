@@ -13,7 +13,7 @@ use joint_modes::clock::Clock;
 use joint_modes::joints::{Fault, Joint, Mode as Kind};
 use joint_modes::settle::{arrives_moving, choice};
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::input::{Control, Limits, State};
+use motion::input::{Control, Input, Limits, State};
 
 use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, joint_of, motion_of, none, packed, place_of};
 use crate::online::{Cycle, answer_of, high, low, passed_of, whole_of};
@@ -26,7 +26,7 @@ ghost { from Rattle.joint_modes.specs.Settle use arriving };
 ghost { from Rattle.joint_loop.specs.Places use mapped, nows, replies };
 ghost {
     from Rattle.motion_ffi.specs.JointsOnline use
-        CycleCall, Halts, InitCall, ReleaseCall, Serves, StopCall, UpdateCall, cell, decoded, entry, fresh-place as fresh_place, last-state as last_state, picked, stored, timed
+        CycleCall, Halts, InitCall, ReleaseCall, Serves, StopCall, UpdateCall, allowing as allowing_as, cell, decoded, entry, fresh-place as fresh_place, last-state as last_state, picked, stored, timed
 };
 
 /// `motion_joint_held`: a `Held` with the numbers of a `motion_joint`.
@@ -38,6 +38,7 @@ pub struct Cell {
     pub count: u64,
     pub passed_low: u64,
     pub passed_high: u64,
+    pub tolerance: f64,
 }
 
 /// `motion_joints_head`: a `Head` of the loop with its enums as numbers.
@@ -77,11 +78,20 @@ fn entry_of(joint: &Joint) -> Entry
     Entry { mode, control, current: joint.input.current, target: joint.input.target, limits: joint.input.limits }
 }
 
+// The joint with another tolerance.
+#[total]
+fn allowing(joint: &Joint, tolerance: f64) -> Joint
+    ensures { result ≡ allowing_as tolerance joint.now }
+{
+    let i = &joint.input;
+    Joint { mode: joint.mode, input: Input { control: i.control, current: i.current, target: i.target, limits: i.limits, tolerance } }
+}
+
 #[total]
 pub(crate) fn cell_of(held: &Held) -> Cell
     ensures { result ≡ cell held.now }
 {
-    Cell { joint: entry_of(&held.joint), motion: packed(held.motion), count: held.clock.count, passed_low: low(held.clock.passed), passed_high: high(held.clock.passed) }
+    Cell { joint: entry_of(&held.joint), motion: packed(held.motion), count: held.clock.count, passed_low: low(held.clock.passed), passed_high: high(held.clock.passed), tolerance: held.joint.input.tolerance }
 }
 
 #[total]
@@ -94,7 +104,7 @@ pub(crate) fn held_of(it: &Cell) -> Option<Held>
         return None;
     }
     match (joint_of(&it.joint), motion_of(&it.motion)) {
-        (Some(joint), Some(motion)) => Some(Held { joint, motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } }),
+        (Some(joint), Some(motion)) => Some(Held { joint: allowing(&joint, it.tolerance), motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } }),
         _ => None,
     }
 }
@@ -110,7 +120,13 @@ impl Keep for Cell {
 
     #[total]
     fn request(&self) -> Option<Joint> {
-        if self.joint.mode == ALL_IF_MOVING { None } else { joint_of(&self.joint) }
+        if self.joint.mode == ALL_IF_MOVING {
+            return None;
+        }
+        match joint_of(&self.joint) {
+            Some(joint) => Some(allowing(&joint, self.tolerance)),
+            None => None,
+        }
     }
 
     #[total]

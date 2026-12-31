@@ -44,7 +44,7 @@ class _Output(ctypes.Structure):
 
 class _Held(ctypes.Structure):
     _fields_ = [("joint", _Joint), ("motion", _Move), ("count", ctypes.c_uint64),
-                ("passed_low", ctypes.c_uint64), ("passed_high", ctypes.c_uint64)]
+                ("passed_low", ctypes.c_uint64), ("passed_high", ctypes.c_uint64), ("tolerance", ctypes.c_double)]
 
 
 class _Head(ctypes.Structure):

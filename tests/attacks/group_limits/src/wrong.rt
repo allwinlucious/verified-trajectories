@@ -74,7 +74,7 @@ pub fn capped<level l>(inputs: &[Input], most: f64, pace: Pace) -> Result<Plan, 
     let mut out = Vec::new();
     for &x in inputs {
         let limits = Limits { v_max: below(x.limits.v_max, most), a_max: below(x.limits.a_max, most), j_max: x.limits.j_max, v_min: x.limits.v_min, a_min: x.limits.a_min };
-        out.push(Input { control: x.control, current: x.current, target: x.target, limits });
+        out.push(Input { control: x.control, current: x.current, target: x.target, limits, tolerance: x.tolerance });
     }
     together(&out, pace)
 }
@@ -111,7 +111,7 @@ pub fn leaping<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
     let mut out = Vec::new();
     for &x in inputs {
         let limits = Limits { v_max: x.limits.v_max, a_max: f64::from_bits(INFINITY), j_max: f64::from_bits(INFINITY), v_min: 0.0, a_min: 0.0 };
-        out.push(Input { control: x.control, current: x.current, target: x.target, limits });
+        out.push(Input { control: x.control, current: x.current, target: x.target, limits, tolerance: x.tolerance });
     }
     together(&out, pace)
 }
@@ -128,7 +128,7 @@ pub fn idle(m: &Shared) -> Shared {
 
 fn from_rest(way: f64, v_max: f64, a_max: f64, j_max: f64) -> Input {
     let rest = State { p: 0.0, v: 0.0, a: 0.0 };
-    Input { control: Control::Position, current: rest, target: State { p: way, v: 0.0, a: 0.0 }, limits: Limits { v_max, a_max, j_max, v_min: 0.0, a_min: 0.0 } }
+    Input { control: Control::Position, current: rest, target: State { p: way, v: 0.0, a: 0.0 }, limits: Limits { v_max, a_max, j_max, v_min: 0.0, a_min: 0.0 }, tolerance: 0.0 }
 }
 
 fn pair(way: f64, v_max: f64, a_max: f64, j_max: f64) -> Vec<Input> {
@@ -162,7 +162,7 @@ fn a_slower_motion_is_called_the_shortest() {
 fn turning(way: f64, a: f64, j_max: f64) -> Member {
     let current = State { p: 0.0, v: 0.0, a };
     let target = State { p: way, v: 0.0, a: 0.0 };
-    Member { input: Input { control: Control::Position, current, target, limits: Limits { v_max: f64::INFINITY, a_max: f64::INFINITY, j_max, v_min: 0.0, a_min: 0.0 } }, line: true }
+    Member { input: Input { control: Control::Position, current, target, limits: Limits { v_max: f64::INFINITY, a_max: f64::INFINITY, j_max, v_min: 0.0, a_min: 0.0 }, tolerance: 0.0 }, line: true }
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn a_speed_that_stays_is_no_invalid_input() {
     inputs.push(from_rest(1.0, 1.0, 1.0, 1.0));
     let state = State { p: 0.0, v: 1.0, a: 0.0 };
     let limits = Limits { v_max: 1.0, a_max: f64::INFINITY, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
-    inputs.push(Input { control: Control::Velocity, current: state, target: state, limits });
+    inputs.push(Input { control: Control::Velocity, current: state, target: state, limits, tolerance: 0.0 });
     assert!(matches!(closed(&inputs, Pace::Fastest), Err(Fault { error: Error::InvalidInput, joint: Some(1) })));
     assert!(together(&inputs, Pace::Fastest).is_ok());
 }
@@ -225,6 +225,7 @@ fn a_start_far_past_its_limit() {
         inputs.push(Input {
             control: Control::Position, current: state(0.0), target: state(2.0),
             limits: Limits { v_max: 1.0, a_max: 1.0, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
+            tolerance: 0.0,
         });
     }
     assert!(matches!(together(&inputs, Pace::Fastest), Err(Fault { error: Error::InvalidInput, joint: Some(0) })));
