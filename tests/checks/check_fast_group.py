@@ -16,11 +16,14 @@ from decimal import Decimal as D, localcontext
 from fractions import Fraction as F
 from pathlib import Path
 
+import check_fast_plain as plain
+from check_fast_plain import Joint, Limits, Near, Ramps, State, lifted
+
 INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
-FEWEST = 154  # kept wrong answers
+FEWEST = 130  # kept wrong answers
 # How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
 JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
 # Joints with a jerk limit that took detours or had no answer, and the time in s in which they can arrive:
@@ -61,18 +64,6 @@ def most_refused(measured, count):
     return measured * count + 4 * math.sqrt(measured * count) + 1
 
 
-class State(ctypes.Structure):
-    _fields_ = [(n, ctypes.c_double) for n in ("p", "v", "a")]
-
-
-class Limits(ctypes.Structure):
-    _fields_ = [(n, ctypes.c_double) for n in ("v_max", "a_max", "j_max", "v_min", "a_min")]
-
-
-class Joint(ctypes.Structure):
-    _fields_ = [("mode", ctypes.c_uint32), ("control", ctypes.c_uint32), ("current", State), ("target", State), ("limits", Limits)]
-
-
 class Request(ctypes.Structure):
     _fields_ = [("control", ctypes.c_uint32), ("current", State), ("target", State), ("limits", Limits)]
 
@@ -86,12 +77,9 @@ class Move(ctypes.Structure):
                 ("kinds", ctypes.c_uint32)]
 
 
-class Ramps(ctypes.Structure):
-    _fields_ = [(n, ctypes.c_double) for n in ("time", "w", "t1", "t2", "t3")]
-
-
 def joint(x):
-    return Joint(0, 0, State(*x[:3]), State(*x[3:6]), Limits(*x[6:9], 0.0, 0.0))
+    near = Near() if x[8] < INF else plain.missed(x[0], x[1], x[3], x[4])
+    return Joint(0, 0, State(*x[:3]), State(*x[3:6]), Limits(*x[6:9], 0.0, 0.0), near)
 
 
 def move(x):
@@ -106,19 +94,22 @@ class Planner:
         return getattr(self.library, name)(joints, ctypes.c_size_t(len(joints)), answers, ctypes.c_size_t(len(answers)), *more)
 
     def plan(self, joints, jerk, raised=True):
-        """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these, and `self.only_raised`
+        """The answer. `raised`: also under limits raised by a hair, as always without a jerk limit; then `self.raised` says whether it is one under these, and `self.only_raised`
         whether none was found under the limits as given."""
         answers = ((Move if jerk else Ramps) * len(joints))()
-        if not raised:
-            return self.call("fast_group" if jerk else "fast_plain_group", joints, answers), answers
+        if jerk and not raised:
+            return self.call("fast_group", joints, answers), answers
         tries = ctypes.c_uint32()
         code = self.call("fast_raised_group" if jerk else "fast_raised_plain_group", joints, answers, ctypes.byref(tries))
         self.raised, self.only_raised = tries.value in (2, 3), tries.value == 3
         return code, answers
 
     def judge(self, joints, answers, jerk):
-        """The clauses that the answers break, 256 if the request is none, and 512 if the planner has no answer: then the times are not compared."""
-        return self.call("fast_judge_group" if jerk else "fast_judge_plain_group", joints, answers)
+        """The clauses that the answers break, 256 if the request is none, and 512 if the planner has no answer: then the times are not compared.
+        Without a jerk limit the contract is read in fractions."""
+        if jerk:
+            return self.call("fast_judge_group", joints, answers)
+        return sum(plain.BITS[clause] for clause in plain.judged(joints, answers))
 
     def unbeaten(self, q, time):
         """Whether surely no motion of this joint with a jerk limit is shorter than the time by more than the contract allows."""
@@ -197,7 +188,7 @@ def nearest(q):
         u, b, w, f, v, a, j = [D(x) for x in (q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_max, q.limits.a_max, q.limits.j_max)]
         if j == INF:
             way, time = D(q.target.p) - D(q.current.p), abs(w - u) / a
-            return float(abs((u + w) / 2 * time - way) / (8 * max(abs(u), abs(w)) * time / 2 ** 53 + D("1e-300")))
+            return float(abs((u + w) / 2 * time - way) / (v * time / 2 ** 48 + D(q.near.apart) + D("1e-300")))
         way = D(q.target.p - q.current.p)
         ramp, turns = [(abs(f - b) / j, j if f > b else -j, None)], []
         for s in (1, -1):
@@ -216,41 +207,13 @@ def nearest(q):
         return float(min(found))
 
 
-def lift(x):
-    """The 1024th number after a limit, or the largest one below 1e9."""
-    return x if x == INF else min(math.nextafter(x, INF, steps=1024), math.nextafter(1e9, 0))
-
-
-def lifted(q):
-    """The joint under raised limits. It keeps its own if it starts outside of the raised ones or if its speed limit has no room."""
-    v, a, j = [lift(getattr(q.limits, n)) for n in ("v_max", "a_max", "j_max")]
-    b, c = F(q.current.v), F(q.current.a) if j < INF else F(0)
-    settled = b + c * abs(c) / (2 * F(j)) if c else b
-    if q.limits.v_max > 999999999 or max(abs(b), abs(settled)) > v or abs(c) > a:
-        return q
-    return Joint(q.mode, q.control, q.current, q.target, Limits(v, a, j, 0.0, 0.0))
-
-
 def off(q, r):
     """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
-    limit the errors at the end are the parts of the table's rows that count from the limits. Without one the
-    end counts for ramps of the exact lengths, as in the contract. A ramp as it is written is off by at most a 2^-52th of itself, and the
-    written lengths may miss the end by what these roundings add."""
+    limit the errors at the end are the parts of the table's rows that count from the limits."""
+    if not isinstance(r, Move):
+        return bool(plain.clauses(q, r))
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
     start, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 52)
-    if not isinstance(r, Move):
-        lengths, w, u = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w), F(q.target.v)
-        first, last = w - start[1], u - w
-        up, down = abs(first) / a, abs(last) / a
-        way = (start[1] + w) / 2 * up + w * (time - up - down) + (w + u) / 2 * down
-        row = 8 * max(abs(start[1]), abs(w), abs(u))
-        rates = (a if first > 0 else -a, F(0), a if last > 0 else -a)
-        x, end, _ = ride(start, [(length, F(0), rate) for length, rate in zip(lengths, rates)], sum(lengths))
-        turned = abs(first) + abs(last)
-        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or up + down > time
-                or any(abs(long - exact) > unit * exact for exact, long in ((up, lengths[0]), (down, lengths[2])))
-                or abs(start[0] + way - F(q.target.p)) > unit / 2 * row * time or abs(end - u) > unit * turned
-                or abs(x - F(q.target.p)) > unit * (row / 2 + row / 8 + turned / 2) * time)
     x = u = F(0)
     for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
         if share:

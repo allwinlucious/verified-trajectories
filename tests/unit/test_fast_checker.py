@@ -40,65 +40,51 @@ class FastChecker(unittest.TestCase):
 
     def test_a_motion_has_to_keep_the_limits_as_given(self):
         phases = drawn(REST, (1, 1, 0, 0, 0), 1)
-        self.assertTrue(ends(REST, phases, False))
+        self.assertTrue(ends(REST, phases))
         for name, limits in (("speed", (1 - 2.0 ** -53, 1.0, 1.0)), ("acceleration", (2.0, 1 - 2.0 ** -53, 1.0)), ("jerk", (2.0, 1.0, 1 - 2.0 ** -53))):
-            self.assertFalse(ends((*REST[:6], *limits), phases, False), name)
-        self.assertFalse(ends((*REST[:5], 2.0 ** -60, *REST[6:]), phases, False), "another acceleration at the end")
+            self.assertFalse(ends((*REST[:6], *limits), phases), name)
+        self.assertFalse(ends((*REST[:5], 2.0 ** -60, *REST[6:]), phases), "another acceleration at the end")
 
     def test_only_what_ends_within_three_quarters_counts(self):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
         cruise = [(F(1), F(0))]
-        speed, way = table(passing, F(1), False)
+        speed, way = table(passing, F(1))
         self.assertEqual(speed, F(2, 2 ** 43))
         self.assertEqual(way, F(2, 2 ** 43))
         for share, counts in ((.74, True), (.76, False)):
             for sign in (-1, 1):
-                self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise, False), counts)
-                self.assertEqual(ends((*passing[:4], float(1 + sign * F(share) * speed), *passing[5:]), cruise, False), counts)
+                self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise), counts)
+                self.assertEqual(ends((*passing[:4], float(1 + sign * F(share) * speed), *passing[5:]), cruise), counts)
 
     def test_the_table_of_a_group(self):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
         faster = (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)
-        for given in (passing, faster):
-            self.assertEqual(table(given, F(1), True), table(given, F(1), False))
-        self.assertEqual(table(faster, F(1), True), (F(3, 2 ** 43), F(3, 2 ** 43)))
+        self.assertEqual(table(faster, F(1)), (F(3, 2 ** 43), F(3, 2 ** 43)))
         # An answer may miss by what its move needs besides, up to the limit of the speed.
         row = lambda x, time: check_fast.row_of_group(*(F(x[i]) for i in (1, 2, 4, 5, 6, 7, 8)), F(x[3]) - F(x[0]), F(time))
         self.assertEqual(row(passing, 1), (F(2, 2 ** 43), F(2, 2 ** 42)))
         self.assertEqual(row((*faster[:6], 9.0, 3.0, 1.0), 1), (F(5, 2 ** 43), F(5, 2 ** 42)))
         self.assertEqual(row(faster, 1), (F(4, 2 ** 43), F(4, 2 ** 42)))
-        self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(8, 2 ** 53)))
+        self.assertEqual(table((*passing[:8], INF), F(1)), (0, F(4, 2 ** 48) + F(1, 2 ** 49)))
+        self.assertEqual(table(PLAIN, F(3)), (0, F(6, 2 ** 48)))
 
     def test_the_rounding_of_the_positions_is_no_promise(self):
         far = (2.0 ** 30, 1.0, 0.0, 2.0 ** 30 + 1, 1.0, 0.0, 4.0, 1.0, 1.0)
         cruise = [(1 - F(1, 2 ** 42), F(0))]
-        self.assertFalse(ends(far, cruise, False))
-        self.assertTrue(ends(far, cruise, False, check_fast.rounded(far)))
+        self.assertFalse(ends(far, cruise))
+        self.assertTrue(ends(far, cruise, check_fast.rounded(far)))
         self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
 
-    def test_a_group_counts_its_greatest_speed(self):
-        given = (0.0, .5, 0.0, 1.25 - 3 * 2.0 ** -51, 2.0, 0.0, 3.0, 1.5, INF)
-        self.assertTrue(ends(given, [(F(1), F(3, 2))], True))
-        self.assertFalse(ends((*given[:3], 1.25 - 3.5 * 2.0 ** -51, *given[4:]), [(F(1), F(3, 2))], True))
-        # Between two states at rest that is the peak.
-        for more, counts in ((6, True), (7, False)):
-            self.assertEqual(ends((*PLAIN[:3], 1 + more * 2.0 ** -52, *PLAIN[4:]), [(F(1), F(1)), (F(1), F(-1))], True), counts)
-        # For a motion of another form the one at the full acceleration counts that goes as far in the same time.
-        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), F(3, 2))
-        slow = [(F(1), F(1, 2)), (F(1), F(-1, 2))]
-        self.assertAlmostEqual(float(check_fast.turn((*PLAIN[:3], .5, 0.0, 0.0, 1.0, 1.0, INF), slow)), 1 - math.sqrt(.5))
-        for more, counts in ((1, True), (4, False)):
-            self.assertEqual(ends((*PLAIN[:3], .5 + more * 2.0 ** -52, 0.0, 0.0, 1.0, 1.0, INF), slow, True), counts)
-        small = (*PLAIN[:3], 2.0 ** -80 + 2.0 ** -132, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(1, 2 ** 80)), (F(1), F(-1, 2 ** 80))]
-        self.assertGreaterEqual(check_fast.turn(*small), F(1, 2 ** 81))
-        self.assertTrue(ends(*small, True))
-        # A miss of just three quarters of the row at a peak that no search finds, and a hair more.
-        w = 1 + F(1, 2 ** 70)
-        for more, counts in ((0, True), (F(1, 2 ** 200), False)):
-            time = (2 + w * w) / (w * (1 + F(6 + more, 2 ** 53)))
-            self.assertEqual(ends((*PLAIN[:3], 2.0, 0.0, 0.0, 2.0, 1.0, INF), [(w, F(1)), (time - 2 * w, F(0)), (w, F(-1))], True), counts)
-            self.assertEqual(ends((*PLAIN[:3], -2.0, 0.0, 0.0, 2.0, 1.0, INF), [(w, F(-1)), (time - 2 * w, F(0)), (w, F(1))], True), counts)
-        self.assertEqual(check_fast.turn((*PLAIN[:3], 9.0, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(2)), (F(1), F(-2))]), 0)
+    def test_without_a_jerk_limit_half_of_the_row_counts(self):
+        # Half of it is 2^-48 m for each second from rest to rest, and 2^-50 m for each metre of the places besides that for a joint in motion.
+        there = [(F(1), F(1)), (F(1), F(-1))]
+        for more, counts in ((2, True), (2.0625, False)):
+            for sign in (1, -1):
+                self.assertEqual(ends((*PLAIN[:3], 1 + sign * more * 2.0 ** -48, *PLAIN[4:]), there), counts)
+        given = (4.0, 1.0, 0.0, 6.0, 1.0, 0.0, 2.0, 1.0, INF)
+        for more, counts in ((4.25, True), (4.75, False)):
+            self.assertEqual(ends((*given[:3], 6 + more * 2.0 ** -48, *given[4:]), [(F(2), F(0))]), counts)
+        self.assertFalse(ends((*given[:4], 1 + 2.0 ** -52, *given[5:]), [(F(2), F(0))]), "the speed at the end is that of the target")
 
     def test_the_joints_of_a_group_have_one_time(self):
         asked = [(0.0, 0.0, 0.0, way, 0.0, 0.0, 3.0, 1.0, INF) for way in (3.0, 4.0)]
@@ -133,7 +119,7 @@ class FastChecker(unittest.TestCase):
     def test_fixed_requests(self):
         for what, ((given, s, row),) in FIXED[:2]:
             phases = drawn(given, row, s)
-            self.assertTrue(may_ask(given) and ends(given, phases, False), what)
+            self.assertTrue(may_ask(given) and ends(given, phases), what)
             detour, flip = {.2: ((1.3902556780486928, 1.3938474989562635, 0, 0, 0), 1),
                       .0167: ((0.7545719185757138, 0.7545719185757138, 18.881590199972663, 18.881920674782478, 0), 0)}[round(float(time_of(phases)), 4)]
             answer = words(*detour, flip=flip, given=given)
@@ -143,7 +129,7 @@ class FastChecker(unittest.TestCase):
             self.assertGreater(longest, 25 * time_of(phases))
 
     def test_judges_an_answer(self):
-        request = one.Request(0, one.State(0, 0, 0), one.State(1, 0, 0), one.Limits(2, 1, INF, 0, 0))
+        request = check_fast.joint((0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF))
         for given, time, code, answer, said in (
                 (REST, F(4), 0, words(1, 1, 0, 0, 0), "right"), (REST, F(4) - F(1, 2 ** 20), 0, words(1, 1, 0, 0, 0), "longer"),
                 (REST, F(4), 0, words(0, 0, 0, 0, 0), "wrong"), (REST, F(4), 0, words(1, 1, 0, 0, 0, flip=1), "wrong"),
@@ -188,9 +174,9 @@ class FastChecker(unittest.TestCase):
     def test_repairs_what_is_left_of_a_motion(self):
         start = (0.0, 1.0, 2.0 ** -52, 6.0, 1.0, 0.0, 2.0, 1.0, 1.0)
         phases = drawn(REST, (1, 1, 0, 0, 0), 1)
-        self.assertFalse(ends(start, phases, False))
-        found = repaired(start, phases, F(1, 2 ** 50), False)
-        self.assertTrue(ends(start, found, False))
+        self.assertFalse(ends(start, phases))
+        found = repaired(start, phases, F(1, 2 ** 50))
+        self.assertTrue(ends(start, found))
         self.assertEqual(time_of(found), 4 + F(1, 2 ** 50))
 
     def test_the_known_motions_of_the_draws(self):
@@ -212,7 +198,7 @@ class FastChecker(unittest.TestCase):
             rng, signs = random.Random(1), set()
             for _ in range(200):
                 (given, phases), = check_fast.gathered(rng, kind, True, 1)
-                self.assertTrue(may_ask(given) and ends(given, phases, False))
+                self.assertTrue(may_ask(given) and ends(given, phases))
                 (way, speed, acceleration), *_ = follow(given, phases)
                 hair = F(math.ulp(given[1])) + F(math.ulp(given[4]))
                 self.assertLessEqual(abs(way - F(given[3])), 3 * F(math.ulp(given[3])) + hair * time_of(phases))
@@ -338,7 +324,7 @@ class FastChecker(unittest.TestCase):
         for cycle, count in ((.01, 200), (.5, 4), (math.nextafter(.5, 0), 4), (.49999999999, 5)):
             self.assertEqual(whole(0.0, cycle, check_fast.rest_time([PLAIN, PLAIN]))[1], count)
         early = 2 * F(math.nextafter(.5, 0))
-        self.assertTrue(ends((*PLAIN[:3], 1.0, *PLAIN[4:]), [(early, F(1)), (early, F(-1))], True))
+        self.assertTrue(ends((*PLAIN[:3], 1.0, *PLAIN[4:]), [(early, F(1)), (early, F(-1))]))
 
         def said(cycle, count):
             time = up(count * F(cycle))
@@ -348,8 +334,8 @@ class FastChecker(unittest.TestCase):
                 return on_pace(SimpleNamespace(raised=False), [PLAIN, PLAIN], 0.0, cycle, whole(0.0, cycle, check_fast.rest_time([PLAIN, PLAIN]))[0])[0]
 
         self.assertEqual([said(math.nextafter(.5, 0), count) for count in (4, 5)], ["right", "longer"])
-        # A motion may end exactly on the row, with the speed limit held and without.
-        for way, v, time in ((3 + 6 * 2.0 ** -51, 1.0, 4), (1 + 6 * 2.0 ** -52, 2.0, 2)):
+        # A motion may end exactly on half of the row, with the speed limit held and without.
+        for way, v, time in ((3 + 2.0 ** -47, 1.0, 4), (1 + 2.0 ** -47, 2.0, 2)):
             x = (*PLAIN[:3], way, 0.0, 0.0, v, 1.0, INF)
             self.assertTrue(check_fast.reaches(x, float(time)))
             self.assertFalse(check_fast.reaches(x, math.nextafter(time, 0)))
@@ -369,19 +355,19 @@ class FastChecker(unittest.TestCase):
             x = (*PLAIN[:3], float(way), 0.0, 0.0, float(v), float(a), float(j))
             self.assertTrue(check_fast.reaches(x, time), x)
             self.assertFalse(check_fast.reaches(x, F(time) - F(1, 10 ** 9)), x)
-        # It counts too where the joint arrives within three quarters of its errors.
-        near = (*PLAIN[:3], 1 + 2.0 ** -52, 0.0, 0.0, 2.0, 1.0, INF)
-        self.assertTrue(ends(near, [(F(1), F(1)), (F(1), F(-1))], True))
+        # It counts too where the joint arrives within half of its errors.
+        near = (*PLAIN[:3], 1 + 2.0 ** -48, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertTrue(ends(near, [(F(1), F(1)), (F(1), F(-1))]))
         self.assertEqual(whole(0.0, .5, check_fast.rest_time([near] * 2))[0], 2)
         # With a jerk limit a joint from rest to rest has no speeds of its own that errors could be counted from.
         both = (*PLAIN[:3], .25 + 6200 * 2.0 ** -54, 0.0, 0.0, 2.0, 1.0, 1.0)
         e = F(1, 2 ** 45)
-        self.assertFalse(ends(both, [(F(1, 2) + e, F(1)), (F(1), F(-1)), (F(1, 2) - e, F(1))], True))
+        self.assertFalse(ends(both, [(F(1, 2) + e, F(1)), (F(1), F(-1)), (F(1, 2) - e, F(1))]))
         self.assertEqual(whole(0.0, .5, check_fast.rest_time([both] * 2))[0], F(5, 2))
         # Nothing is added to the least time itself, not even the rounding to a float.
-        time = 2 - 6 * F(1, 2 ** 52) + F(1, 2 ** 98)
+        time = 2 - F(1, 2 ** 47) + F(1, 2 ** 95)
         unit = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
-        self.assertTrue(ends(unit, [(time / 2, F(1)), (time / 2, F(-1))], True))
+        self.assertTrue(ends(unit, [(time / 2, F(1)), (time / 2, F(-1))]))
         self.assertLessEqual(check_fast.rest_time([unit] * 2), time)
         self.assertEqual(up(check_fast.rest_time([unit] * 2)), up(time))
         self.assertGreater(F(float.fromhex("0x1.00000000047fdp+1")), check_fast.allowed(check_fast.rest_time([unit] * 2)))
@@ -389,7 +375,7 @@ class FastChecker(unittest.TestCase):
         # And where the hair is many cycles long.
         x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
         self.assertLessEqual(whole(0.0, 2.0 ** -48, check_fast.rest_time([x] * 2))[0], 2)
-        self.assertGreater(whole(0.0, 2.0 ** -48, check_fast.rest_time([x] * 2))[0], 2 - F(1, 2 ** 48))
+        self.assertGreater(whole(0.0, 2.0 ** -48, check_fast.rest_time([x] * 2))[0], 2 - F(1, 2 ** 47))
 
     def test_the_fixed_cases_want_the_end_of_the_cycle(self):
         for time, missed in ((4.5, False), (4.500000000000001, True)):

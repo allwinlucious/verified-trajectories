@@ -34,17 +34,11 @@ class FastGroupChecker(unittest.TestCase):
         hold = joint([0, 0, 0, 2, 0, 0, 1, 1, INF])
         self.assertFalse(off(hold, Ramps(3, 1, 1, 1, 1)))
         self.assertTrue(off(hold, Ramps(3, 1, 1 + 2 ** -50, 1, 1 + 2 ** -50)))
-        late = joint([0, 1, 0, 1.5 - 2 ** -43, 2, 0, 3, 1, INF])
-        self.assertTrue(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1, 0, 0)))
-        self.assertFalse(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1 - 2 ** -42, 2 ** -43, 0)))
-        near = joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])
-        self.assertFalse(off(near, Ramps(1, 2, 1, 2 ** -52, 0)))
-        self.assertTrue(off(joint([0, 1, 0, 1.5 - 9 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
+        # A ramp of 1 s may end beside the target by the row, and has to be there at the target's speed.
+        for short, wrong in ((2 ** -47, False), (2 ** -46, True)):
+            self.assertEqual(off(joint([0, 1, 0, 1.5 - short, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 0, 0)), wrong)
         self.assertTrue(off(hold, Ramps(3, 1, 1 + 3 * 2 ** -52, 1, 1 - 3 * 2 ** -52)))
         self.assertFalse(off(hold, Ramps(3, 1, 1, 1 + 2 ** -52, 1)))
-        beside = joint([0, 0, 0, -7 / 16 + 2 ** -51, -.5, 0, 3, 2, INF])
-        self.assertTrue(off(beside, Ramps(1, -.5, 1 / 4 + 2 ** -54, 3 / 4 + 2 ** -53, 0)), "only the written lengths miss the target")
-        self.assertFalse(off(beside, Ramps(1, -.5, 1 / 4, 3 / 4, 0)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
         self.assertTrue(off(back, move([3, 1, 1, 2, *[1, 1, 0, 0, 0] * 2])))
         hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
@@ -54,7 +48,7 @@ class FastGroupChecker(unittest.TestCase):
         self.assertTrue(off(jerk, move([4, 1, 1, 2, *[1, 1, 0, 0, 0] * 2])))
 
     def test_how_near_a_short_motion_ends(self):
-        self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .125)
+        self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -48, 2, 0, 3, 1, INF])), 2 / 7.5)
         self.assertEqual(nearest(joint([0, 0, 0, 1, 1, 0, 2, 1, 1])), 0)
         self.assertLess(nearest(joint([0, 1, 1, 1 + 1 / 2 - 1 / 6, 1.5, 0, 9, 9, 1])), 1)
         self.assertGreater(nearest(joint([0, 1, 1, 4, 1, 1, 3, 1, 1])), 100)
@@ -95,9 +89,8 @@ class FastGroupChecker(unittest.TestCase):
     def test_a_judge_that_has_no_answer_says_so(self):
         planner = object.__new__(Planner)
         for said in (0, 1, 256, 512, 513):
-            planner.library = SimpleNamespace(fast_judge_group=lambda *asked: said, fast_judge_plain_group=lambda *asked: said)
-            for jerk in (True, False):
-                self.assertEqual(planner.judge([], [], jerk), said)
+            planner.library = SimpleNamespace(fast_judge_group=lambda *asked: said)
+            self.assertEqual(planner.judge([], [], True), said)
 
     def test_an_answer_that_the_judge_cannot_compare_needs_a_joint_that_is_no_sooner(self):
         joints = (Joint * 2)(*[joint([0, 0, 0, 0, 0, 0, 1, 1, 1])] * 2)
