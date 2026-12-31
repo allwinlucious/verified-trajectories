@@ -1016,6 +1016,41 @@ fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to:
     last
 }
 
+/// How far back it is shown that no motion of a time between these two gets there, if its end may be too fast by `may` and it may miss the way by
+/// `pace` for each second and, once, by half of `still`. `near` is the joint with the target that is nearer by that.
+#[total]
+fn misses<level l>(q: &Seen, near: &Seen, sign: f64, may: f64, pace: f64, still: f64, from: f64, to: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.Nearer q.now near.now sign still × specs.One-way sign × specs.Rooms-over may pace × specs.Timely from × specs.Timely to × specs.Not-after from to }
+    ensures missed { specs.Missed-past q.now may pace still result from to }
+{
+    let least = end_over(q, sign, may);
+    // Below the time of the ramp from one acceleration to the other there is no motion.
+    let first = ramp_below(q);
+    if first > to {
+        return -1.0;
+    }
+    let start = if first > from { first } else { from };
+    falls_short(near, sign, least, granted(q, pace), start, to)
+}
+
+/// The same for any `still`: with none the target is that of the joint.
+#[inline(always)]
+#[total]
+fn misses_by<level l>(q: &Seen, sign: f64, may: f64, pace: f64, still: f64, from: f64, to: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.Small-way still × specs.One-way sign × specs.Rooms-over may pace × specs.Timely from × specs.Timely to × specs.Not-after from to }
+    ensures missed { specs.Missed-past q.now may pace still result from to }
+{
+    if still <= 0.0 {
+        return misses(q, q, sign, may, pace, still, from, to);
+    }
+    let Some(near) = nearer(q, sign, still) else {
+        return to;
+    };
+    misses(q, &near, sign, may, pace, still, from, to)
+}
+
 /// Whether no motion that counts takes a time between these two and gets there.
 #[total]
 fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> f64
@@ -1027,14 +1062,7 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> f64
         return to;
     }
     let (may, pace) = counted(q, sign, from, to);
-    let least = end_over(q, sign, may);
-    // Below the time of the ramp from one acceleration to the other there is no motion.
-    let first = ramp_below(q);
-    if first > to {
-        return -1.0;
-    }
-    let start = if first > from { first } else { from };
-    falls_short(q, sign, least, granted(q, pace), start, to)
+    misses_by(q, sign, may, pace, 0.0, from, to)
 }
 
 /// If the joint is shut at `time`, the reason, and when it opens; infinity if it does not.
