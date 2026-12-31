@@ -302,6 +302,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `stray` | loop | 1 | the joints left | `n` | at most five exact comparisons |
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
 | group_motion | `src/line.rt` | `uneven` | loop | 1 | the joints left | `n`, or up to the first joint on the line whose limits differ by direction | one test |
+| group_motion | `src/line.rt` | `tolerant` | loop | 1 | the joints left | `n`, or up to the first joint on the line without a tolerance | one test |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `woven` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `apart` | loop | 1 | the joints left | `n`, or up to the first joint on the line that starts at another time | two compares |
