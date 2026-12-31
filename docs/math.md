@@ -624,21 +624,7 @@ Each of these compares two numbers that change without jumps. Between a duration
 which one fails there is one at which all hold and one is an equality. Then motion 3 or 4 ends in the window, or a corner is
 reached.
 
-**Proved in AnTT** for one axis with a jerk limit and equal limits in both directions, in
-[`Listed`](../rattle/fast/specs/Goals/Listed.antt):
-
-- `Listed-from`: from a later duration on, for a window whose four bounds are continuous functions of the duration. That
-  duration is found by halving an interval, so the bounds have to be rational at rational durations.
-- `Listed-group`: the same for what a joint of a group may miss by. Its share of the speed is an acceleration times the
-  duration, and where that acceleration is the one needed to cover the way, it falls as `1/t`.
-- `Listed`: from the start on, for fixed speeds and positions between two lines.
-
-Their list is that of `search`, and says more of which side a motion is on. A corner at `w2`, `d1` counts only as the
-end of the furthest motion of its duration to that speed, one at `w1`, `d2` only as the end of the nearest. Motion 3
-counts only where it ends with the speed `w1` or at `d1`, motion 4 only with `w2` or at `d2`, and both as the single
-ramp, at the shortest duration of all. The window counts only up to `T`, the time below which nothing of the list may
-lie. The requests are all that have a start as above, an end acceleration within its limit and `a_max`, `j_max` above 0;
-no range of the numbers is asked.
+This is not proved, and no program uses it.
 
 ## 4. Where the least time jumps
 
@@ -733,7 +719,7 @@ conditions under which a motion to `e` is an answer are [in the specification](.
 before and after. If its end is no binary64 number, both neighbours need the detour, and there is no `e`. It takes
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
-one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors of the table, and not only for one that ends exactly at the target. Where the limits differ by direction, an error counts there up to a
+one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors that count, and not only for one that ends exactly at the target. Where the limits differ by direction, an error counts there up to a
 share of the smaller speed limit only, also for a motion that never goes that way: at that speed a longer way would be worth more time than an answer may be late, and one
 bound for both directions is enough for the search. For the first
 two the library also [solves once more under limits raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are equal
@@ -940,21 +926,32 @@ accelerations at the ends, `p` and `z` the two peaks, `E = p² − z²`, and tim
 In both cases there is one exception: if the larger peak reaches its limit while the other one is between 0.268 and 0.25 of it below 0, the way is
 convex for a moment, then concave again. So a piece of time that is tested ends there.
 
-A piece of time is shut if the function stays below the target on it: a convex part does if both of its ends do, a concave part if a tangent does. A motion that
-counts may miss by more the longer it takes, so the errors are those of the later end of the piece. A piece need not start where the last opening was found exactly. It
-starts a little before, and the reason before it is tested up to there.
+A piece of time is shut if the function stays below the target on it. For the speed the program asks that at both ends of the piece. For the way it uses a bound that is convex in the time, below.
+One pair of errors holds for a whole piece, of the speed and of the way for each second. It is what counts against an answer, which is the same at every time, and for the roundings a little more: 0.004 of that
+and at most 0.013 of what the acceleration in question allows an answer at one of the two ends, the one where that is more. It need not be the later one: the way that is left
+asks for a larger acceleration in a shorter time. A piece need not start where the last opening was found exactly. It starts a little before, and the reason before it is tested up to there.
 
-**How a piece is tested.** Fix the end speed `w` and a time `T`, and let the *row* of `T` be the motion that ends at `w` and gets furthest: up to `p`,
-held, down to `−z`, held, and up again. Its way is concave in `T`, then convex. So between two times it stays below a line if it does so at both and along
-the tangent at the first. From a time at which the row falls short the test goes on to where the tangent would reach the target, as Newton's rule does, and so on to the end of
-the piece. In floats the row of `w` itself is not known. The program takes one with peaks `q` and `y` of the same time that surely ends a little faster, by `s`:
+So a time that is not shut in one piece is walked from its last time to its first: what is shown for its end stays shown, and a shorter piece is easier to show.
+The bound of the way says how far back it gets, and the next piece ends there. A piece that shows nothing is made shorter, by its ratio if it is a wide one, and after one that is
+shown the next one is as wide as that and wider.
 
-- it gets no less far than the row of `w`;
-- its halves differ from those of that row by at most `2 g`, for each `g` with `s ≤ g (q + y)`, so what its rate may be off by is known: at most
-  `g (5 |q| + |y| + 2 g)`, counted twice like the way.
+**Any ramps give a bound of the way.** Let the time be `T = x + h + L + k + y` with five parts that are not below 0, `b` and `f` the accelerations at both ends, `a` and
+`n` the limits up and down, and a jerk of 1. In the first `x` the acceleration is at most what full jerk makes of `b`, and in the next `h` at most `a`. Seen from the end,
+the same holds for the last `y` and `k`. That bounds the speed after `x + h` and before `k + y`, by `w` and `z`, and the way covered in these parts. Between them the
+speed is a function with a slope that changes by no more than 1 for each unit of time, so it covers at most `L (w + z)/2 + L³/12`. The sum is a bound for *every* motion of the
+time, whatever the parts are, and with those of the furthest motion it is its way. So nothing has to be known of the parts that a program takes. If the end may be as fast as
+it likes, `y` and `k` are 0, and the acceleration only has to come back to `f`: then the bound is `L (w + L (f/2 + L/3))` for what follows the first two parts.
 
-This needs that one peak alone ends as fast as `w` at every time of the piece. Such a motion ends least fast where its peak is 0, and
-ever faster before and after. So a test at one end of the piece, on the right side of that, is enough.
+**At the limit `V` of the speed** the middle part is counted in three pieces: up to the limit in a time `g`, at it, and from it in a time `j`. The speed at the end of the first
+piece is at most `V`, so by the same rule the piece covers at most `g (w + V)/2 + g³/12`, and the last one at most `j (z + V)/2 + j³/12`. What is between them covers at most `V` in each unit
+of time. The sum is a bound for any `g` and `j` that are not below 0 and are together no longer than `L`.
+
+**From one time to an earlier one.** Keep `x` and `y`, and let `h`, `k` and `L` get no longer. Then the bound is a convex function of the time. With an end that is free it is one
+but for what the end bends it: at most half of `−f − 2L` times the square of the step, with the shorter `L`, where that is above 0. So if it is below 0 at the later time, and at the earlier
+one by more than that bend, it is below 0 at every time between. With an end that is given there is no bend, and below 0 at both is enough. At the limit of the speed `g` and `j` stay the same too, and
+the shorter `L` still has to hold both. The program
+goes back from the last time of a piece so: it takes the ramps of the furthest motion, shortens the longest of the holds and `L`, and asks for the bound at both times. In
+floats the bound is raised by what all its roundings are worth together, counted in the speeds between the parts.
 
 **Tested on numbers, not proved:** the three shapes, on millions of random pairs of end states. No joint had more than 2 gaps. The search needs neither for its answers,
 since the test of a piece decides, and it refuses where it does not get through.
@@ -965,14 +962,22 @@ seems to need longest is planned by itself, and each of the others is asked for 
 that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
 
 **Proved:** in AnTT that one joint is enough, in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt). For the search by openings: that no motion that counts takes
-a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.rt). A piece of time is in
-[`RowBeside`](../rattle/fast/proofs/RowBeside.antt), [`RowSpan`](../rattle/fast/proofs/RowSpan.antt) and [`RowStep`](../rattle/fast/proofs/RowStep.antt).
+a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.rt). The bound for any ramps is in
+[`AnyRamps`](../rattle/fast/lemmas/LeastTime/AnyRamps.antt), and the times between two in [`BetweenTimes`](../rattle/fast/lemmas/LeastTime/BetweenTimes.antt).
 
 ### Next to a tie, with a jerk limit
 
-For one joint the full test looks at the corners of the window around the target and at the motions with one peak (chapter 3). Far from every
-jump two looks at the furthest way do the same. Read the motions so that the joint first goes towards the target, and let the errors allow `e` of the
-speed at the end and `p t` of the position after the time `t`.
+For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
+are guesses with the errors that count, and each piece between them is tested.
+
+**Of two right answers the shorter one.** An answer may miss the target by all that the table of the specification allows. Against it count only the
+motions that end within 3/4 of the errors that count, which are measured by the speeds and accelerations at both ends and leave out the rounding of
+the positions. After its state was rounded, the rest of a motion can end a hair outside of these 3/4. Then the detour that ends exactly at the target
+is right too. So the first motion that is found is the answer only if nothing within 97/100 of the errors that count is shorter. The 3/4 decide for the
+motions that are tried after it, and for it again if none of them is right.
+
+**Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
+target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.
 
 - **A motion that ends faster or slower by `y` moves the furthest way by at most `|y| t`.** Change its end evenly over the time: this is again a
   motion, and the change of the way is at most that. So a motion of the time `t` that ends inside of the errors is no further than the furthest one

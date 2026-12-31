@@ -420,6 +420,19 @@ pub fn seen(input: &Input, unit: f64) -> (State, State)
         State { p: to, v: sized(over(e.v, unit, 2)), a: sized(over(e.a, unit, 1)) })
 }
 
+// `seen` in units of 1.
+#[total]
+fn unscaled(input: &Input) -> (State, State)
+    ensures {
+        IsFinite input.now.current.p → IsFinite input.now.target.p → Clause.Finite result.0 → Clause.Finite result.1
+            → Sees_jerk input.now (whole 1) result.0 result.1
+    }
+{
+    let (s, e) = (&input.current, &input.target);
+    let (from, to) = placed(s.p, e.p);
+    (State { p: from, v: sized(s.v), a: sized(s.a) }, State { p: to, v: sized(e.v), a: sized(e.a) })
+}
+
 #[total]
 fn counted(x: f64) -> f64
     ensures { result ≡ counted_as x }
@@ -534,7 +547,7 @@ fn searched<level l>(input: &Input) -> Result<Trajectory, Error>
     requires even { sided_as input.now ≡ false }
     ensures { Searched input.now result }
 {
-    let (start, target) = seen(input, 1.0);
+    let (start, target) = unscaled(input);
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
     if !raises(input.current.v, v) || !raises(input.current.a, a) {
         return Err(refusal(input, true));
@@ -543,8 +556,8 @@ fn searched<level l>(input: &Input) -> Result<Trajectory, Error>
     if let Some(t) = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &input.limits) {
         return briefly(input, t);
     }
-    // A target in motion can lie next to a jump of the least time. There the errors that the given limits allow may save a detour.
-    if !missing(v) && !missing(a) && (target.v != 0.0 || target.a != 0.0) {
+    // With all limits given nothing has to stand in for one. And next to a jump of the least time the errors that they allow may save a detour.
+    if !missing(v) && !missing(a) {
         let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
         if let Ok(q) = smoothly(input, &start, &target, &limits) {
             return Ok(smooth(input, &q, 1.0));

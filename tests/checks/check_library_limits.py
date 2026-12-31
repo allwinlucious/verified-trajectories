@@ -1107,7 +1107,7 @@ def own_size(q, T):
     """The speed that the table takes a share of, for a joint of a group: what the acceleration that its move needs gains in the time, beside its own speeds, and at most its limit."""
     d, u, b, w, f, lo, hi, n, p, j = map(Q, q)
     needs = min(max(p, -n), max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
-    return min(max(hi, -lo), needs*T + Q(129, 128)*(abs(u) + abs(w) + (b*b + f*f)/j))
+    return min(max(hi, -lo), needs*T + abs(u) + abs(w) + (b*b + f*f)/j)
 
 
 def possible_beside(ask, T):
