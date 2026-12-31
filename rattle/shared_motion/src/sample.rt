@@ -11,7 +11,6 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 ghost { from Rattle.ramps.specs use counted as at_least };
 
 use crate::jerk::turning;
-use crate::near;
 use crate::phases::{Phase, Room, level, row, signed};
 use crate::quick;
 use motion::input::{Error, State};
@@ -729,7 +728,7 @@ pub fn formed(m: &Shared) -> bool
     ensures { result ≡ true → specs.Formed m.now }
     ensures back { result ≡ false → ¬ (specs.Formed m.now) }
 {
-    if quick::formed(m) || near::formed(m) {
+    if quick::formed(m) {
         return true;
     }
     let mut work = 0;
@@ -845,36 +844,26 @@ pub fn time(t: u64, number: &mut F, zero: &mut F, work: &mut u64) -> bool
     finite(t) && from_zero(t, number, zero, work)
 }
 
-/// `sample`, and the number of words that its searches try: none where pairs of floats tell the state, else three searches on
-/// enclosures and, where those cannot tell, three on exact numbers.
+/// `sample`, and the number of words that its searches try: none where pairs of floats tell the state, else three
+/// searches on exact numbers.
 #[total]
 pub fn sample_counted(m: &Shared, t: f64) -> (Result<State, Error>, u64)
     ensures exact { specs.Sampled m.now t result.0 }
-    ensures most { result.1 ≤ 600 }
+    ensures most { result.1 ≤ 300 }
 {
     if let Some(state) = quick::state(m, t) {
         return (Ok(state), 0);
     }
     let bits = t.to_bits();
-    let mut before = 0;
-    if finite(bits) {
-        if let Some(at) = near::place(m, &near::word(bits)) {
-            let quick = near::state(m, at);
-            before = quick.1;
-            if let Some(state) = quick.0 {
-                return (Ok(state), before);
-            }
-        }
-    }
     let mut work = 0;
     let mut at = blank();
     let mut zero = blank();
     if !time(bits, &mut at, &mut zero, &mut work) {
-        return (Err(Error::InvalidInput), before);
+        return (Err(Error::InvalidInput), 0);
     }
     set_decode(&mut at, bits, &mut work);
     let found = read(m, &at, &mut work);
-    (found.0, before + found.1)
+    (found.0, found.1)
 }
 
 /// The state at the time t ≥ 0, each number rounded toward zero. An error for words that are not such a motion, for a

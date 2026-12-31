@@ -1,0 +1,710 @@
+-- Sums as three floats: two sums lose nothing, and of the third the bound counts the size.
+from RattleGenerated.Prelude use ThisTarget
+mod Triple ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌^◌
+use Prim.Native.Nat as N
+from native.Rat use mul_nonneg
+from Rattle.pairs.crate.needs use
+    once-divided-returns-clause-close-goal, triple-alone-returns-clause-adds-goal, triple-plus-plus-low-requires-goal,
+    triple-plus-plus-requires-goal, triple-plus-returns-clause-adds-goal, triple-plus-two_sum-s-requires-goal, triple-plus-two_sum-t-requires-goal,
+    triple-quotient-divided-more-requires-goal, triple-quotient-divided-near-requires-goal, triple-quotient-divided-requires-goal,
+    triple-quotient-fused-requires-goal, triple-quotient-plus-requires-goal, triple-quotient-returns-clause-near-goal,
+    triple-quotient-two_sum-requires-goal, triple-quotient-with-requires-goal, triple-told-fused-requires-goal, triple-told-plus-low-requires-goal, triple-told-plus-requires-goal, triple-told-returns-clause-near-goal,
+    triple-told-returns-clause-small-goal, triple-told-two_sum-requires-goal, triple-told-two_sum-s-requires-goal,
+    triple-with-plus-2-requires-goal, triple-with-plus-requires-goal, triple-with-returns-clause-adds-goal, triple-with-two_prod-p-requires-goal
+from Rattle.pairs.crate.proofs.Divide use quotient_size
+from Rattle.pairs.crate.proofs.Parts use stays
+from Rattle.pairs.crate.proofs.Sums use low_part, triangle
+from Rattle.pairs.specs.Lemmas.Floats use Word, divided, fl64
+from Rattle.pairs.specs.Lemmas.Holding use undo
+from Rattle.pairs.specs.Lemmas.Sizes use both, eta, off, off_units, sizes, u, units_sum
+from Rattle.pairs.specs use Adds, IsProduct, IsSum, Near, Off, Once, Pair, Upto, exact, part, power
+from Rattle.pairs.types use triple-Triple
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.Exact use //_same
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from RattleFloats.Support.Numbers use pow-add, pow_mono, pow_pos
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use nat-add, nat-mul, nat_mono, ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub once-divided-returns-clause-close {𝓁} : once-divided-returns-clause-close-goal {𝓁}
+once-divided-returns-clause-close k =
+    let (A, B, least) = k.requires in
+    let none : ¬ (val k.args.b ≡ 𝟘) = λ is.
+      lin (ap abs is & O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘) & least) (reify atom) unfold follows in tt in
+    let is = divided k.args.a k.args.b (A.0, k.ranges.a.0) (B.0, k.ranges.b.0) _ k.div.ensures.value none
+        (lin (quotient_size (val k.args.a) (val k.args.b) (lin A.1 (reify atom) unfold follows in tt) (lin least (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) in
+    (is.0.0, rw is.1 (off _))
+
+raise : (m n : ℕ) → N.◌≤◌ m n → power m ≤ power n
+raise m n less = nat_mono (2 ^ m) (2 ^ n) (pow_mono less)
+
+next : (k : ℕ) → power (suc k) ≡ power k + power k
+next k =
+    let is : 2 ^ suc k ≡ N.◌+◌ (2 ^ k) (2 ^ k) = omega in
+    ap nat is ∙ nat-add (2 ^ k) (2 ^ k)
+
+count : (n : ℕ) → nat (suc n) ≡ nat n + nat 1
+count n = let is : suc n ≡ N.◌+◌ n 1 = omega in ap nat is ∙ nat-add n 1
+
+up : (n : ℕ) → 𝟘 ≤ nat n
+up n = nat_mono 0 n omega
+
+-- A sum without a loss.
+summed : (k : ℕ) (a b h l : Float) → IsSum a b (h, l) → Word h → Word l → abs (val a) ≤ power k → abs (val b) ≤ power k
+    → (IsFinite h) × (IsFinite l) × (val h + val l ≡ val a + val b) × (abs (val h) ≤ power (suc k)) × (abs (val l) ≤ u * (abs (val a) + abs (val b)))
+summed k a b h l ((H, L, high), whole) hw lw A B =
+    let most : abs (val a + val b) ≤ power (suc k) = lin (triangle (val a) (val b) & A & B & next k) (reify atom) unfold follows in tt in
+    let low = low_part (val h) (val l) (units_sum h l (H, hw) (L, lw)) high in
+    (H, L, whole, stays (suc k) h _ (high ∙ ap fl64 whole) most,
+      lin (low & ap abs whole & triangle (val a) (val b)) (reify atom) unfold follows in tt)
+
+-- What one rounded sum adds to the loss, the size of its result adds to the bound.
+credit : (n o d l r : ℚ) → 𝟘 ≤ n → n ≤ nat 60 → 𝟘 ≤ o → 𝟘 ≤ l → d ≤ l + u * d → abs (r - (o + l)) ≤ u * (o + l)
+    → (part 53 + n * part 104) * o + n * part 1000 + u * d + part 1000 ≤ (part 53 + (n + nat 1) * part 104) * r + (n + nat 1) * part 1000
+credit n o d l r n_up n_most o_up l_up d_most near =
+    let least : 𝟘 ≤ r - (o + l) * (nat 1 - u) = lin (near & sizes (r - (o + l))) (reify atom) unfold follows in tt in
+    let one = mul_nonneg n (r - (o + l) * (nat 1 - u)) n_up least in
+    let two = mul_nonneg (nat 60 - n) o (lin n_most (reify atom) unfold follows in tt) o_up in
+    let three = mul_nonneg n l n_up l_up in
+    lin (one & two & three & least & d_most & o_up & l_up & n_up) (reify atom) unfold follows in tt
+
+-- ---- Two sums and what is left
+
+record First (n : ℕ) (x : triple-Triple) (y h l : Float) : Type 0 where
+  few : N.◌≤◌ (N.◌+◌ 310 n) 370
+  most : power (N.◌+◌ 300 n) ≤ power 1000
+  y_most : abs (val y) ≤ power (N.◌+◌ 300 n)
+  is : (IsFinite h) × (IsFinite l) × (val h + val l ≡ val x.high + val y) × (abs (val h) ≤ power (suc (N.◌+◌ 300 n)))
+      × (abs (val l) ≤ u * (abs (val x.high) + abs (val y)))
+  l_most : abs (val l) ≤ power (N.◌+◌ 300 n)
+
+first : (n : ℕ) (X : ℚ) (x : triple-Triple) (y h l : Float) (S : Pair) → N.◌≤◌ n 60 → Adds n x X → abs (val y) ≤ power (N.◌+◌ 300 n)
+    → S ≡ (h, l) → IsSum x.high y S → Word h → Word l → First n x y h l
+first n X x y h l S less A Y S_is sum hw lw =
+    let it = summed (N.◌+◌ 300 n) x.high y h l (subst (IsSum x.high y) S_is sum) hw lw A.0.1 Y in
+    record {
+      few = omega;
+      most = raise (N.◌+◌ 300 n) 1000 omega;
+      y_most = Y;
+      is = it;
+      l_most = lin (it.4 & A.0.1 & Y & sizes (val y)) (reify atom) unfold follows in tt;
+    }
+
+-- The third floats and their loss.
+record Last (n : ℕ) (o a b r z q : Float) : Type 0 where
+  r_most : abs (val r) ≤ power (N.◌+◌ 300 n) * (nat 1 + part 50)
+  z_is : val z ≡ abs (val r)
+  q_near : abs (val q - (val o + val z)) ≤ u * (val o + val z)
+
+last : (n : ℕ) (o a b r z q : Float) → 𝟘 ≤ val o → abs (val a) ≤ power (N.◌+◌ 300 n) → abs (val b) ≤ part 51 * power (N.◌+◌ 300 n)
+    → Once (val a + val b) r → (IsFinite z) × (val z ≡ abs (val r)) → Once (val o + val z) q → Last n o a b r z q
+last n o a b r z q o_up A B R Z Q =
+    let sum_up : 𝟘 ≤ val o + val z = lin (o_up & Z.1 & sizes (val r)) (reify atom) unfold follows in tt in
+    record {
+      r_most = both _ _
+        (lin (R.1 & sizes (val r - (val a + val b)) & triangle (val a) (val b) & sizes (val a + val b) & A & B & sizes (val a)) (reify atom) unfold follows in tt)
+        (lin (R.1 & sizes (val r - (val a + val b)) & triangle (val a) (val b) & sizes (val a + val b) & A & B & sizes (val a)) (reify atom) unfold follows in tt);
+      z_is = Z.1;
+      q_near = lin (Q.1 & O.abs_of_nonneg ℚ_algebra _ sum_up) (reify atom) unfold follows in tt;
+    }
+
+-- ---- One float more
+
+pub triple-plus-two_sum-s-requires {𝓁} : triple-plus-two_sum-s-requires-goal {𝓁}
+triple-plus-two_sum-s-requires k =
+    let (n, X, less, A) = k.requires.0 in
+    ((A.0.0, ≤_trans _ _ _ A.0.1 (raise (N.◌+◌ 300 n) 1000 omega)), (k.requires.1.0, ≤_trans _ _ _ k.requires.1.1 (raise 300 1000 omega)))
+
+-- What the two exact sums and the rounded one leave.
+record Both (n : ℕ) (x : triple-Triple) (y sh sl th tl : Float) : Type 0 where
+  one : First n x y sh sl
+  two : (IsFinite th) × (IsFinite tl) × (val th + val tl ≡ val x.middle + val sl) × (abs (val th) ≤ power (suc (N.◌+◌ 300 n)))
+      × (abs (val tl) ≤ u * (abs (val x.middle) + abs (val sl)))
+  small : abs (val tl) ≤ part 51 * power (N.◌+◌ 300 n)
+
+both_sums : (n : ℕ) (x : triple-Triple) (y sh sl th tl : Float) (T : Pair) → First n x y sh sl → abs (val x.middle) ≤ power (N.◌+◌ 300 n)
+    → T ≡ (th, tl) → IsSum x.middle sl T → Word th → Word tl → Both n x y sh sl th tl
+both_sums n x y sh sl th tl T F M T_is sum hw lw =
+    let it = summed (N.◌+◌ 300 n) x.middle sl th tl (subst (IsSum x.middle sl) T_is sum) hw lw M F.l_most in
+    record { one = F; two = it; small = lin (it.4 & M & F.l_most & sizes (val sl)) (reify atom) unfold follows in tt; }
+
+pub triple-plus-two_sum-t-requires {𝓁} : triple-plus-two_sum-t-requires-goal {𝓁}
+triple-plus-two_sum-t-requires k =
+    let (n, X, less, A) = k.requires.0 in
+    let F = first n X k.args.x k.args.y _ _ _ omega A (≤_trans _ _ _ k.requires.1.1 (raise 300 (N.◌+◌ 300 n) omega)) k.fields_of-s.is
+        k.two_sum-s.ensures.sum k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 in
+    ((A.1.0, ≤_trans _ _ _ A.1.1 F.most), (F.is.1, ≤_trans _ _ _ F.l_most F.most))
+
+pub triple-plus-plus-low-requires {𝓁} : triple-plus-plus-low-requires-goal {𝓁}
+triple-plus-plus-low-requires k =
+    let (n, X, less, A) = k.requires.0 in
+    let F = first n X k.args.x k.args.y _ _ _ omega A (≤_trans _ _ _ k.requires.1.1 (raise 300 (N.◌+◌ 300 n) omega)) k.fields_of-s.is
+        k.two_sum-s.ensures.sum k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 in
+    let B = both_sums n k.args.x k.args.y _ _ _ _ _ F A.1.1 k.fields_of-t.is k.two_sum-t.ensures.sum k.ranges-fields_of-t.t-high.0
+        k.ranges-fields_of-t.t-low.0 in
+    ((A.2.0, ≤_trans _ _ _ A.2.1 F.most),
+      (B.two.1, lin (B.small & F.most & sizes (val k.fields_of-t.low) & A.2.1 & sizes (val k.args.x.low)) (reify atom) unfold follows in tt))
+
+pub triple-plus-plus-requires {𝓁} : triple-plus-plus-requires-goal {𝓁}
+triple-plus-plus-requires k =
+    let (n, X, less, A) = k.requires.0 in
+    let F = first n X k.args.x k.args.y _ _ _ omega A (≤_trans _ _ _ k.requires.1.1 (raise 300 (N.◌+◌ 300 n) omega)) k.fields_of-s.is
+        k.two_sum-s.ensures.sum k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 in
+    let B = both_sums n k.args.x k.args.y _ _ _ _ _ F A.1.1 k.fields_of-t.is k.two_sum-t.ensures.sum k.ranges-fields_of-t.t-high.0
+        k.ranges-fields_of-t.t-low.0 in
+    let R = k.plus-low.ensures.near in
+    let sum = val k.args.x.low + val k.fields_of-t.low in
+    let r = val k.plus-low.result in
+    let more = raise (suc (N.◌+◌ 300 n)) 1000 omega in
+    let z = k.size.ensures.number in
+    ((A.3.0, ≤_trans _ _ _ A.3.1 (raise (N.◌+◌ 310 n) 1000 omega)),
+      (z.0, lin (ap abs z.1 & O.abs_of_nonneg ℚ_algebra (abs r) (O.abs_nonneg ℚ_algebra r) & O.≤-abs ℚ_algebra r
+          & both r (power (suc (N.◌+◌ 300 n)))
+              (lin (R.1 & sizes (r - sum) & sizes sum & triangle (val k.args.x.low) (val k.fields_of-t.low) & A.2.1 & B.small & next (N.◌+◌ 300 n)
+                & sizes (val k.fields_of-t.low) & sizes (val k.args.x.low)) (reify atom) unfold follows in tt)
+              (lin (R.1 & sizes (r - sum) & sizes sum & triangle (val k.args.x.low) (val k.fields_of-t.low) & A.2.1 & B.small & next (N.◌+◌ 300 n)
+                & sizes (val k.fields_of-t.low) & sizes (val k.args.x.low)) (reify atom) unfold follows in tt)
+          & more) (reify atom) unfold follows in tt))
+
+pub triple-plus-returns-clause-adds {𝓁} : triple-plus-returns-clause-adds-goal {𝓁}
+triple-plus-returns-clause-adds k n X Z less A lost =
+    let x = k.args.x in
+    let y = k.args.y in
+    let F = first n X x y _ _ _ omega A (≤_trans _ _ _ k.requires.1.1 (raise 300 (N.◌+◌ 300 n) omega)) k.fields_of-s.is
+        k.two_sum-s.ensures.sum k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 in
+    let B = both_sums n x y _ _ _ _ _ F A.1.1 k.fields_of-t.is k.two_sum-t.ensures.sum k.ranges-fields_of-t.t-high.0
+        k.ranges-fields_of-t.t-low.0 in
+    let R = k.plus-low.ensures.near in
+    let L = last n x.off x.low k.fields_of-t.low _ _ _ A.4 A.2.1 B.small R k.size.ensures.number k.plus.ensures.near in
+    let r = val k.plus-low.result in
+    let q = val k.plus.result in
+    let sum = val x.low + val k.fields_of-t.low in
+    let P = power (N.◌+◌ 300 n) in
+    let shift : N.◌+◌ 300 (suc n) ≡ suc (N.◌+◌ 300 n) = omega in
+    let shift2 : N.◌+◌ 310 (suc n) ≡ suc (N.◌+◌ 310 n) = omega in
+    let room = raise (suc (N.◌+◌ 300 n)) (N.◌+◌ 310 n) omega in
+    let r_up = O.abs_nonneg ℚ_algebra r in
+    let near : abs (q - (val x.off + abs r)) ≤ u * (val x.off + abs r) = subst (λ z. abs (q - (val x.off + z)) ≤ u * (val x.off + z)) L.z_is L.q_near in
+    let q_up : 𝟘 ≤ q = lin (near & sizes (q - (val x.off + abs r)) & A.4 & r_up) (reify atom) unfold follows in tt in
+    let old = val x.high + val x.middle + val x.low - X in
+    let split : old + (r - sum) + (X + val y - Z) ≡ val k.fields_of-s.high + val k.fields_of-t.high + r - Z =
+      lin (F.is.2 & B.two.2) (reify atom) unfold follows in tt in
+    ((F.is.0, subst (λ m. abs (val k.fields_of-s.high) ≤ power m) (sym shift) F.is.3),
+      (B.two.0, subst (λ m. abs (val k.fields_of-t.high) ≤ power m) (sym shift) B.two.3),
+      (R.0, subst (λ m. abs r ≤ power m) (sym shift) (lin (L.r_most & next (N.◌+◌ 300 n) & A.2.1 & sizes (val x.low)) (reify atom) unfold follows in tt)),
+      (k.plus.ensures.near.0, subst (λ m. abs q ≤ power m) (sym shift2)
+        (lin (O.abs_of_nonneg ℚ_algebra q q_up & near & sizes (q - (val x.off + abs r)) & L.r_most & A.3.1 & sizes (val x.off) & room & next (N.◌+◌ 310 n)
+          & next (N.◌+◌ 300 n) & A.2.1 & sizes (val x.low)) (reify atom) unfold follows in tt)),
+      q_up,
+      rw (count n) (lin (ap abs split & triangle (old + (r - sum)) (X + val y - Z) & lost & triangle old (r - sum) & A.5 & R.1
+        & credit (nat n) (val x.off) (abs sum) (abs r) q (up n) (nat_mono n 60 omega) A.4 r_up
+            (lin (R.1 & triangle r (sum - r) & ap abs {x = r + (sum - r)} {y = sum} (ring (reify atom) unfold alike in tt)
+              & Rattle.pairs.specs.Lemmas.Sizes.turned sum r) (reify atom) unfold follows in tt) near) (reify atom) unfold follows in tt))
+
+-- ---- A float alone, and a product more
+
+pub triple-alone-returns-clause-adds {𝓁} : triple-alone-returns-clause-adds-goal {𝓁}
+triple-alone-returns-clause-adds k =
+    let nothing : val (of_bits binary64 0) ≡ 𝟘 = val-zero _ _ in
+    let a = val k.args.a in
+    let least = O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘) in
+    let small : (m : ℕ) (z : Float) → val z ≡ 𝟘 → abs (val z) ≤ power m = λ m z is.
+      lin (ap abs is & least & nat_mono 0 (2 ^ m) omega) (reify atom) unfold follows in tt in
+    (k.requires, (tt, small 300 _ nothing), (tt, small 300 _ nothing), (tt, small 310 _ nothing), lin nothing (reify atom) unfold follows in tt,
+      both _ _ (lin nothing (reify atom) unfold follows in tt) (lin nothing (reify atom) unfold follows in tt))
+
+pub triple-with-two_prod-p-requires {𝓁} : triple-with-two_prod-p-requires-goal {𝓁}
+triple-with-two_prod-p-requires k = (k.requires.1, k.requires.2, ≤_trans _ _ _ k.requires.3 (raise 300 1000 omega))
+
+same : (x : ℚ) → abs (x - x) ≤ part 1000
+same x = both _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+
+-- The two floats of a product that is at most 2^300.
+halves : (a b h l : Float) (P : Pair) → P ≡ (h, l) → IsProduct a b P → abs (val a * val b) ≤ power 300
+    → (Upto 300 h) × (Upto 300 l) × (abs (val h + val l - val a * val b) ≤ part 1073)
+halves a b h l P is product most =
+    let (H, L, high, near, _) = subst (IsProduct a b) is product in
+    let ab = val a * val b in
+    let first : abs (val h - ab) ≤ u * abs ab + eta = rw high (off ab) in
+    ((H, stays 300 h _ high most),
+      (L, both _ _
+        (lin (first & near & sizes (val h - ab) & sizes (val h + val l - ab) & most) (reify atom) unfold follows in tt)
+        (lin (first & near & sizes (val h - ab) & sizes (val h + val l - ab) & most) (reify atom) unfold follows in tt)),
+      near)
+
+pub triple-with-plus-requires {𝓁} : triple-with-plus-requires-goal {𝓁}
+triple-with-plus-requires k =
+    let (n, X, less, A) = k.requires.0 in
+    ((n, X, omega, A), (halves k.args.a k.args.b _ _ _ k.fields_of-p.is k.two_prod-p.ensures.product k.requires.3).0)
+
+pub triple-with-plus-2-requires {𝓁} : triple-with-plus-2-requires-goal {𝓁}
+triple-with-plus-2-requires k =
+    let (n, X, less, A) = k.requires.0 in
+    ((suc n, _, omega, k.plus.ensures.adds n X _ omega A (same _)), (halves k.args.a k.args.b _ _ _ k.fields_of-p.is k.two_prod-p.ensures.product k.requires.3).1)
+
+pub triple-with-returns-clause-adds {𝓁} : triple-with-returns-clause-adds-goal {𝓁}
+triple-with-returns-clause-adds k n X less A =
+    let near = (halves k.args.a k.args.b _ _ _ k.fields_of-p.is k.two_prod-p.ensures.product k.requires.3).2 in
+    let h = val k.fields_of-p.high in
+    let l = val k.fields_of-p.low in
+    let ab = val k.args.a * val k.args.b in
+    let is : h + l - ab ≡ X + h + l - (X + ab) = ring (reify atom) unfold alike in tt in
+    k.plus-2.ensures.adds (suc n) (X + h) _ omega (k.plus.ensures.adds n X _ omega A (same _))
+      (lin (ap abs is & near) (reify atom) unfold follows in tt)
+
+-- ---- The sum as a pair
+
+slope : Float
+slope = of_bits binary64 (N.◌*◌ 972 (2 ^ 52))
+
+slope_is : Good slope × (val slope ≡ part 51)
+unfolding slope
+slope_is = let it = of_bits_power 972 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 51) omega)
+
+floor : Float
+floor = of_bits binary64 (N.◌*◌ 823 (2 ^ 52))
+
+floor_is : Good floor × (val floor ≡ part 200)
+unfolding floor
+floor_is = let it = of_bits_power 823 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 200) omega)
+
+pub triple-told-two_sum-s-requires {𝓁} : triple-told-two_sum-s-requires-goal {𝓁}
+triple-told-two_sum-s-requires k =
+    let (n, X, less, A) = k.requires in
+    let most = raise (N.◌+◌ 300 n) 1000 omega in
+    ((A.0.0, ≤_trans _ _ _ A.0.1 most), (A.1.0, ≤_trans _ _ _ A.1.1 most))
+
+-- A rounded sum of a small number and one up to 2^k.
+near_sum : (k : ℕ) (a b r : ℚ) → abs a ≤ part 51 * power k → abs b ≤ power k → abs (r - (a + b)) ≤ u * abs (a + b)
+    → abs r ≤ power k * (nat 1 + part 50)
+near_sum k a b r A B near =
+    both _ _
+      (lin (near & sizes (r - (a + b)) & triangle a b & sizes (a + b) & sizes b & A & B) (reify atom) unfold follows in tt)
+      (lin (near & sizes (r - (a + b)) & triangle a b & sizes (a + b) & sizes b & A & B) (reify atom) unfold follows in tt)
+
+pub triple-told-plus-low-requires {𝓁} : triple-told-plus-low-requires-goal {𝓁}
+triple-told-plus-low-requires k =
+    let (n, X, less, A) = k.requires in
+    let P = power (N.◌+◌ 300 n) in
+    let most = raise (suc (N.◌+◌ 300 n)) 1000 omega in
+    let S = summed (N.◌+◌ 300 n) k.args.x.high k.args.x.middle _ _ (subst (IsSum k.args.x.high k.args.x.middle) k.fields_of-s.is k.two_sum-s.ensures.sum)
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 A.0.1 A.1.1 in
+    let small : abs (val k.fields_of-s.low) ≤ part 51 * P = lin (S.4 & A.0.1 & A.1.1 & sizes (val k.args.x.high)) (reify atom) unfold follows in tt in
+    ((S.1, lin (small & most & next (N.◌+◌ 300 n) & A.2.1 & sizes (val k.args.x.low)) (reify atom) unfold follows in tt),
+      (A.2.0, lin (most & next (N.◌+◌ 300 n) & A.2.1 & sizes (val k.args.x.low)) (reify atom) unfold follows in tt))
+
+pub triple-told-two_sum-requires {𝓁} : triple-told-two_sum-requires-goal {𝓁}
+triple-told-two_sum-requires k =
+    let (n, X, less, A) = k.requires in
+    let P = power (N.◌+◌ 300 n) in
+    let most = raise (suc (N.◌+◌ 300 n)) 1000 omega in
+    let S = summed (N.◌+◌ 300 n) k.args.x.high k.args.x.middle _ _ (subst (IsSum k.args.x.high k.args.x.middle) k.fields_of-s.is k.two_sum-s.ensures.sum)
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 A.0.1 A.1.1 in
+    let small : abs (val k.fields_of-s.low) ≤ part 51 * P = lin (S.4 & A.0.1 & A.1.1 & sizes (val k.args.x.high)) (reify atom) unfold follows in tt in
+    let r_most = near_sum (N.◌+◌ 300 n) (val k.fields_of-s.low) (val k.args.x.low) _ small A.2.1 k.plus-low.ensures.near.1 in
+    ((S.0, ≤_trans _ _ _ S.3 most),
+      (k.plus-low.ensures.near.0, lin (r_most & most & next (N.◌+◌ 300 n) & A.2.1 & sizes (val k.args.x.low)) (reify atom) unfold follows in tt))
+
+pub triple-told-plus-requires {𝓁} : triple-told-plus-requires-goal {𝓁}
+triple-told-plus-requires k =
+    let (n, X, less, A) = k.requires in
+    let P = power (N.◌+◌ 300 n) in
+    let most = raise (suc (N.◌+◌ 300 n)) 1000 omega in
+    let S = summed (N.◌+◌ 300 n) k.args.x.high k.args.x.middle _ _ (subst (IsSum k.args.x.high k.args.x.middle) k.fields_of-s.is k.two_sum-s.ensures.sum)
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 A.0.1 A.1.1 in
+    let small : abs (val k.fields_of-s.low) ≤ part 51 * P = lin (S.4 & A.0.1 & A.1.1 & sizes (val k.args.x.high)) (reify atom) unfold follows in tt in
+    let r_most = near_sum (N.◌+◌ 300 n) (val k.fields_of-s.low) (val k.args.x.low) _ small A.2.1 k.plus-low.ensures.near.1 in
+    let z = k.size.ensures.number in
+    let r = val k.plus-low.result in
+    ((A.3.0, ≤_trans _ _ _ A.3.1 (raise (N.◌+◌ 310 n) 1000 omega)),
+      (z.0, lin (ap abs z.1 & O.abs_of_nonneg ℚ_algebra (abs r) (O.abs_nonneg ℚ_algebra r) & r_most & most & next (N.◌+◌ 300 n) & A.2.1
+        & sizes (val k.args.x.low)) (reify atom) unfold follows in tt))
+
+-- The bound w = (o + l) * 2^-51 + 2^-200, rounded twice.
+record Bound (o l q w : ℚ) : Type 0 where
+  q_up : 𝟘 ≤ q
+  q_most : q ≤ (o + l) * (nat 1 + u)
+  least : (o + l) * part 52 + part 201 ≤ w * (nat 1 - part 40)
+  most : w ≤ (o + l) * part 50 + part 199
+
+bound : (o l q s f w : ℚ) → 𝟘 ≤ o → 𝟘 ≤ l → abs (q - (o + l)) ≤ u * abs (o + l) → s ≡ part 51 → f ≡ part 200
+    → abs (w - (q * s + f)) ≤ part 53 * abs (q * s + f) + part 1075 → Bound o l q w
+bound o l q s f w o_up l_up q_near s_is f_is w_near =
+    let sum = O.abs_of_nonneg ℚ_algebra (o + l) (lin (o_up & l_up) (reify atom) unfold follows in tt) in
+    let up : 𝟘 ≤ q = lin (q_near & sum & sizes (q - (o + l)) & o_up & l_up) (reify atom) unfold follows in tt in
+    let by = multiple q s_is in
+    let whole = O.abs_of_nonneg ℚ_algebra (q * s + f) (lin (by & f_is & up) (reify atom) unfold follows in tt) in
+    record {
+      q_up = up;
+      q_most = lin (q_near & sum & sizes (q - (o + l))) (reify atom) unfold follows in tt;
+      least = lin (q_near & sum & sizes (q - (o + l)) & w_near & sizes (w - (q * s + f)) & whole & by & f_is & o_up & l_up) (reify atom) unfold follows in tt;
+      most = lin (q_near & sum & sizes (q - (o + l)) & w_near & sizes (w - (q * s + f)) & whole & by & f_is & o_up & l_up) (reify atom) unfold follows in tt;
+    }
+
+told_bound : (o r z q t f w : ℚ) → 𝟘 ≤ o → z ≡ abs r → abs (q - (o + z)) ≤ u * abs (o + z) → t ≡ part 51 → f ≡ part 200
+    → abs (w - (q * t + f)) ≤ part 53 * abs (q * t + f) + part 1075 → Bound o (abs r) q w
+told_bound o r z q t f w o_up z_is q_near t_is f_is w_near =
+    bound o (abs r) q t f w o_up (O.abs_nonneg ℚ_algebra r) (subst (λ y. abs (q - (o + y)) ≤ u * abs (o + y)) z_is q_near) t_is f_is w_near
+
+pub triple-told-fused-requires {𝓁} : triple-told-fused-requires-goal {𝓁}
+unfolding slope floor
+triple-told-fused-requires k =
+    let (n, X, less, A) = k.requires in
+    let P = power (N.◌+◌ 300 n) in
+    let most = raise (suc (N.◌+◌ 300 n)) 1000 omega in
+    let S = summed (N.◌+◌ 300 n) k.args.x.high k.args.x.middle _ _ (subst (IsSum k.args.x.high k.args.x.middle) k.fields_of-s.is k.two_sum-s.ensures.sum)
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 A.0.1 A.1.1 in
+    let small : abs (val k.fields_of-s.low) ≤ part 51 * P = lin (S.4 & A.0.1 & A.1.1 & sizes (val k.args.x.high)) (reify atom) unfold follows in tt in
+    let r_most = near_sum (N.◌+◌ 300 n) (val k.fields_of-s.low) (val k.args.x.low) _ small A.2.1 k.plus-low.ensures.near.1 in
+    let z = k.size.ensures.number in
+    let r = val k.plus-low.result in
+    let q = val k.plus.result in
+    let Q = k.plus.ensures.near in
+    let l_up = O.abs_nonneg ℚ_algebra r in
+    let near : abs (q - (val k.args.x.off + abs r)) ≤ u * abs (val k.args.x.off + abs r) =
+      subst (λ y. abs (q - (val k.args.x.off + y)) ≤ u * abs (val k.args.x.off + y)) z.1 Q.1 in
+    let B = bound (val k.args.x.off) (abs r) q (part 51) (part 200) (q * part 51 + part 200) A.4 l_up near std.Path.refl std.Path.refl
+        (lin (O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘) & ap abs {x = q * part 51 + part 200 - (q * part 51 + part 200)} {y = 𝟘} (ring (reify atom) unfold alike in tt)
+          & O.abs_nonneg ℚ_algebra (q * part 51 + part 200)) (reify atom) unfold follows in tt) in
+    let q_most : q ≤ power 400 =
+      lin (B.q_most & A.3.1 & sizes (val k.args.x.off) & r_most & raise (N.◌+◌ 310 n) 370 omega & raise (N.◌+◌ 300 n) 370 omega) (reify atom) unfold follows in tt in
+    let is = multiple q slope_is.1 in
+    ((Q.0, slope_is.0.0, both _ _ (lin (is & B.q_up & q_most) (reify atom) unfold follows in tt) (lin (is & B.q_up & q_most) (reify atom) unfold follows in tt)),
+      (floor_is.0.0, lin (ap abs floor_is.1 & O.abs_of_nonneg ℚ_algebra (part 200) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
+
+pub triple-told-returns-clause-small {𝓁} : triple-told-returns-clause-small-goal {𝓁}
+unfolding slope floor
+triple-told-returns-clause-small k =
+    let (n, X, less, A) = k.requires in
+    let P = power (N.◌+◌ 300 n) in
+    let S = summed (N.◌+◌ 300 n) k.args.x.high k.args.x.middle _ _ (subst (IsSum k.args.x.high k.args.x.middle) k.fields_of-s.is k.two_sum-s.ensures.sum)
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 A.0.1 A.1.1 in
+    let small : abs (val k.fields_of-s.low) ≤ part 51 * P = lin (S.4 & A.0.1 & A.1.1 & sizes (val k.args.x.high)) (reify atom) unfold follows in tt in
+    let r_most = near_sum (N.◌+◌ 300 n) (val k.fields_of-s.low) (val k.args.x.low) _ small A.2.1 k.plus-low.ensures.near.1 in
+    let r = val k.plus-low.result in
+    let o = val k.args.x.off in
+    let l_up = O.abs_nonneg ℚ_algebra r in
+    let B = told_bound o r _ _ _ _ _ A.4 k.size.ensures.number.1 k.plus.ensures.near.1 slope_is.1 floor_is.1 k.fused.ensures.close.1 in
+    let (normal, is) = k.two_sum.ensures.sum in
+    let o_most : o ≤ power 370 = lin (A.3.1 & sizes o & raise (N.◌+◌ 310 n) 370 omega) (reify atom) unfold follows in tt in
+    let p_most = raise (suc (N.◌+◌ 300 n)) 370 omega in
+    let w_most : val k.fused.result ≤ power 400 =
+      lin (B.most & o_most & r_most & p_most & next (N.◌+◌ 300 n)) (reify atom) unfold follows in tt in
+    ((normal, lin (ap abs is & triangle (val k.fields_of-s.high) r & S.3 & r_most & p_most & next (N.◌+◌ 300 n)) (reify atom) unfold follows in tt),
+      (k.fused.ensures.close.0, both _ _ (lin w_most (reify atom) unfold follows in tt) (lin (B.least & A.4 & l_up) (reify atom) unfold follows in tt)), lin (B.least & A.4 & l_up) (reify atom) unfold follows in tt)
+
+pub triple-told-returns-clause-near {𝓁} : triple-told-returns-clause-near-goal {𝓁}
+unfolding slope floor
+triple-told-returns-clause-near k n X less A =
+    let S = summed (N.◌+◌ 300 n) k.args.x.high k.args.x.middle _ _ (subst (IsSum k.args.x.high k.args.x.middle) k.fields_of-s.is k.two_sum-s.ensures.sum)
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 A.0.1 A.1.1 in
+    let x = k.args.x in
+    let r = val k.plus-low.result in
+    let l_up = O.abs_nonneg ℚ_algebra r in
+    let B = told_bound (val x.off) r _ _ _ _ _ A.4 k.size.ensures.number.1 k.plus.ensures.near.1 slope_is.1 floor_is.1 k.fused.ensures.close.1 in
+    let (normal, is) = k.two_sum.ensures.sum in
+    let sum = val k.fields_of-s.low + val x.low in
+    let old = val x.high + val x.middle + val x.low - X in
+    let split : old + (r - sum) ≡ exact k.two_sum.result - X = lin (is & S.2) (reify atom) unfold follows in tt in
+    let few = mul_nonneg (nat 60 - nat n) (val x.off) (lin (nat_mono n 60 less) (reify atom) unfold follows in tt) A.4 in
+    let small : abs (val k.fields_of-s.low) ≤ part 51 * power (N.◌+◌ 300 n) =
+      lin (S.4 & A.0.1 & A.1.1 & sizes (val k.args.x.high)) (reify atom) unfold follows in tt in
+    let r_most = near_sum (N.◌+◌ 300 n) (val k.fields_of-s.low) (val k.args.x.low) _ small A.2.1 k.plus-low.ensures.near.1 in
+    let down : power (N.◌+◌ 310 n) ≡ nat (2 ^ 45) * power (N.◌+◌ 265 n) =
+      ap nat (let is : N.◌+◌ 310 n ≡ N.◌+◌ 45 (N.◌+◌ 265 n) = omega in ap (λ z. 2 ^ z) is ∙ pow-add 2 45 (N.◌+◌ 265 n)) ∙ nat-mul (2 ^ 45) (2 ^ (N.◌+◌ 265 n)) in
+    let one : nat 1 ≤ power (N.◌+◌ 265 n) = nat_mono 1 _ (pow_pos (N.◌+◌ 265 n)) in
+    (((normal,
+      lin (ap abs split & triangle old (r - sum) & A.5 & k.plus-low.ensures.near.1 & triangle r (sum - r)
+        & ap abs {x = r + (sum - r)} {y = sum} (ring (reify atom) unfold alike in tt)
+        & Rattle.pairs.specs.Lemmas.Sizes.turned sum r & B.least & few & nat_mono n 60 less & up n & A.4 & l_up) (reify atom) unfold follows in tt)),
+      lin (B.most & A.3.1 & sizes (val x.off) & r_most & raise (N.◌+◌ 300 n) (N.◌+◌ 310 n) omega & down & one) (reify atom) unfold follows in tt)
+
+-- ---- The sum over a float
+
+positive : (y : ℚ) → part 200 ≤ y → (𝟘 < y) × (abs y ≡ y)
+positive y least = (lin least (reify atom) unfold follows in tt, O.abs_of_nonneg ℚ_algebra y (lin least (reify atom) unfold follows in tt))
+
+-- z is x / y rounded.
+share : (x y z : ℚ) → part 200 ≤ y → abs (z - x / y) ≤ part 53 * abs (x / y) + part 1075
+    → (abs (z * y - x) ≤ u * abs x + part 1075 * y) × (abs z ≤ power 201 * abs x + part 1075)
+share x y z least near =
+    let (above, same_y) = positive y least in
+    let back = undo x y (subst (λ v. 𝟘 < v) (sym same_y) above) in
+    let size : abs (x / y) * y ≡ abs x = ap (λ v. abs (x / y) * v) (sym same_y) ∙ sym (O.abs-mul ℚ_algebra (x / y) y) ∙ ap abs back in
+    let scaled : abs ((z - x / y) * y) ≡ abs (z - x / y) * y = O.abs-mul ℚ_algebra (z - x / y) y ∙ ap (λ v. abs (z - x / y) * v) same_y in
+    let is : (z - x / y) * y ≡ z * y - x = lin back (reify atom) unfold follows in tt in
+    let much = mul_nonneg (part 53 * abs (x / y) + part 1075 - abs (z - x / y)) y (lin near (reify atom) unfold follows in tt)
+        (lin least (reify atom) unfold follows in tt) in
+    let few = mul_nonneg (abs (x / y)) (y - part 200) (O.abs_nonneg ℚ_algebra (x / y)) (lin least (reify atom) unfold follows in tt) in
+    (lin (ap abs is & scaled & much & size) (reify atom) unfold follows in tt,
+      both _ _
+        (lin (near & sizes (z - x / y) & sizes (x / y) & few & size & O.abs_nonneg ℚ_algebra x) (reify atom) unfold follows in tt)
+        (lin (near & sizes (z - x / y) & sizes (x / y) & few & size & O.abs_nonneg ℚ_algebra x) (reify atom) unfold follows in tt))
+
+-- h rounds the number e, which is within half of o of x.
+rounded_near : (h l x o : ℚ) → h ≡ fl64 (h + l) → abs (h + l - fl64 (h + l)) ≤ u * abs (h + l) → abs (h + l - x) ≤ part 1 * o
+    → (abs (h - x) ≤ part 1 * o + part 52 * abs h) × (abs h ≤ (nat 1 + part 50) * (abs x + part 1 * o))
+rounded_near h l x o is low near =
+    let e = h + l in
+    let low2 : abs l ≤ u * abs e = subst (λ v. abs v ≤ u * abs e) (lin (sym is) (reify atom) unfold follows in tt) low in
+    let e_most : abs e ≤ abs h + abs l = triangle h l in
+    let e_near : abs e ≤ abs x + part 1 * o =
+      both _ _ (lin (near & sizes (e - x) & sizes x) (reify atom) unfold follows in tt)
+        (lin (near & sizes (e - x) & sizes x) (reify atom) unfold follows in tt) in
+    (both _ _ (lin (near & sizes (e - x) & sizes l & low2 & e_most) (reify atom) unfold follows in tt)
+        (lin (near & sizes (e - x) & sizes l & low2 & e_most) (reify atom) unfold follows in tt),
+      both _ _ (lin (e_near & sizes l & sizes e & low2) (reify atom) unfold follows in tt)
+        (lin (e_near & sizes l & sizes e & low2) (reify atom) unfold follows in tt))
+
+over_y : (y : Float) → (Upto 200 y) × (part 200 ≤ val y) → Upto 490 y
+over_y y (Y, least) =
+    (Y.0, ≤_trans _ _ _ Y.1 (raise 200 490 omega))
+
+off_y : (y : Float) → (Upto 200 y) × (part 200 ≤ val y) → Off 400 y
+off_y y (Y, least) = lin (least & O.≤-abs ℚ_algebra (val y)) (reify atom) unfold follows in tt
+
+-- What is known of a sum as a pair of its first float.
+of_pair : (x o : ℚ) (h l : Float) (P : Pair) → P ≡ (h, l) → Word h → Word l → Near (part 1 * o) x P
+    → (IsFinite h) × (abs (val h - x) ≤ part 1 * o + part 52 * abs (val h)) × (abs (val h) ≤ (nat 1 + part 50) * (abs x + part 1 * o))
+of_pair x o h l P P_is hw lw near =
+    let ((H, L, is), close) = subst (Near (part 1 * o) x) P_is near in
+    let low : abs (val h + val l - fl64 (val h + val l)) ≤ u * abs (val h + val l) =
+      subst (λ v. v ≤ u * abs (val h + val l)) (Rattle.pairs.specs.Lemmas.Sizes.turned (fl64 (val h + val l)) (val h + val l))
+        (off_units _ (units_sum h l (H, hw) (L, lw))) in
+    let it = rounded_near (val h) (val l) x o is low close in
+    (H, it.0, it.1)
+
+-- The first float over y.
+record Began (x t y q : ℚ) : Type 0 where
+  t_most : abs t ≤ power 291
+  back : abs (q * y - t) ≤ u * abs t + part 1075 * y
+  q_most : abs q ≤ power 493
+  rest : abs (x + neg q * y) ≤ power 293
+  turn : abs (neg q * y) ≤ power 292
+
+began : (x t y q o : ℚ) → part 200 ≤ y → y ≤ power 200 → abs x ≤ power 290 → o ≤ power 285 → abs t ≤ (nat 1 + part 50) * (abs x + part 1 * o)
+    → abs (q - t / y) ≤ part 53 * abs (t / y) + part 1075 → Began x t y q
+began x t y q o least most x_most o_most t_most near =
+    let few : abs t ≤ power 291 = lin (t_most & x_most & o_most) (reify atom) unfold follows in tt in
+    let (back, q_most) = share t y q least near in
+    let turn : abs (neg q * y) ≤ power 292 =
+      both _ _ (lin (back & sizes (q * y - t) & sizes t & few & most) (reify atom) unfold follows in tt)
+        (lin (back & sizes (q * y - t) & sizes t & few & most) (reify atom) unfold follows in tt) in
+    record {
+      t_most = few;
+      back = back;
+      q_most = lin (q_most & few) (reify atom) unfold follows in tt;
+      rest = lin (triangle x (neg q * y) & turn & x_most) (reify atom) unfold follows in tt;
+      turn = turn;
+    }
+
+-- What is left, over y, and the bound e of what is lost.
+quotient_off : (x y q h m o z w d e s f : ℚ) → part 200 ≤ y
+    → abs (h - (x + neg q * y)) ≤ part 1 * o + part 52 * abs h → 𝟘 ≤ o
+    → abs (m - h / y) ≤ part 53 * abs (h / y) + part 1075
+    → z ≡ abs h → s ≡ part 51 → abs (w - (z * s + o)) ≤ part 53 * abs (z * s + o) + part 1075
+    → abs (d - w / y) ≤ part 53 * abs (w / y) + part 1075 → f ≡ part 200 → abs (e - (d + f)) ≤ part 53 * abs (d + f)
+    → abs (q + m - x / y) ≤ e
+quotient_off x y q h m o z w d e s f least h_near o_up m_near z_is s_is w_near d_near f_is e_near =
+    let (above, same_y) = positive y least in
+    let up_y : 𝟘 ≤ y = lin least (reify atom) unfold follows in tt in
+    let h_up = O.abs_nonneg ℚ_algebra h in
+    let by : z * s ≡ part 51 * abs h = lin (multiple z s_is & z_is) (reify atom) unfold follows in tt in
+    let sum_is = O.abs_of_nonneg ℚ_algebra (z * s + o) (lin (by & h_up & o_up) (reify atom) unfold follows in tt) in
+    let w_least : (part 51 * abs h + o) * (nat 1 - u) - part 1075 ≤ w =
+      lin (w_near & sum_is & sizes (w - (z * s + o)) & by) (reify atom) unfold follows in tt in
+    let (m_back, _) = share h y m least m_near in
+    let (d_back, d_most) = share w y d least d_near in
+    let back = undo x y (subst (λ v. 𝟘 < v) (sym same_y) above) in
+    let error = q + m - x / y in
+    let is : error * y ≡ (m * y - h) + (h - (x + neg q * y)) = lin back (reify atom) unfold follows in tt in
+    let have : abs error * y ≤ part 1 * o + part 52 * abs h + (u * abs h + part 1075 * y) =
+      lin (ap (λ v. abs error * v) (sym same_y) & sym (O.abs-mul ℚ_algebra error y) & ap abs is & triangle (m * y - h) (h - (x + neg q * y)) & m_back & h_near)
+        (reify atom) unfold follows in tt in
+    let w_size : abs w ≤ w + part 1074 =
+      both _ _ (lin tt (reify atom) unfold follows in tt) (lin (w_least & h_up & o_up) (reify atom) unfold follows in tt) in
+    let dy : w * (nat 1 - u) - part 1075 * y - part 1074 ≤ d * y =
+      lin (d_back & sizes (d * y - w) & w_least & w_size) (reify atom) unfold follows in tt in
+    let fy = multiple y f_is in
+    let sum_up : 𝟘 ≤ d + f =
+      O.mul_cancel ℚ_algebra _ _ y above (lin (dy & fy & least & w_least & h_up & o_up) (reify atom) unfold follows in tt) in
+    let sum_y = mul_nonneg _ y sum_up up_y in
+    let e_least : 𝟘 ≤ e - (d + f) * (nat 1 - part 53) =
+      lin (e_near & sizes (e - (d + f)) & O.abs_of_nonneg ℚ_algebra (d + f) sum_up) (reify atom) unfold follows in tt in
+    let e_y = mul_nonneg _ y e_least up_y in
+    O.mul_cancel ℚ_algebra _ _ y above (lin (have & dy & fy & sum_y & e_y & w_least & h_up & o_up & least) (reify atom) unfold follows in tt)
+
+-- `quotient` step by step: the first float over y, what is left, and its bound.
+way : (y : Float) (X : ℚ) (n : ℕ) (T : Pair) (o th tl : Float) → N.◌≤◌ n 20 → abs X ≤ power 290
+    → (Near (part 1 * val o) X T) × (val o ≤ power (N.◌+◌ 265 n)) → T ≡ (th, tl) → Word th → Word tl
+    → (Upto 490 th) × (abs (val th) ≤ (nat 1 + part 50) * (abs X + part 1 * val o)) × (val o ≤ power 285)
+way y X n T o th tl less most near is hw lw =
+    let it = of_pair X (val o) th tl T is hw lw near.0 in
+    let small : val o ≤ power 285 = ≤_trans _ _ _ near.1 (raise (N.◌+◌ 265 n) 285 omega) in
+    ((it.0, lin (it.2 & most & small) (reify atom) unfold follows in tt), it.2, small)
+
+record Left (X : ℚ) (y q lh o : Float) : Type 0 where
+  high : (IsFinite lh) × (abs (val lh) ≤ power 294)
+  near : abs (val lh - (X + neg (val q) * val y)) ≤ part 1 * val o + part 52 * abs (val lh)
+  o_most : val o ≤ power 287
+
+lefts : (y : Float) (X : ℚ) (n : ℕ) (T : Pair) (q g o lh ll : Float) → N.◌≤◌ n 20 → abs (X + neg (val q) * val y) ≤ power 293
+    → val g ≡ neg (val q) → (Near (part 1 * val o) (X + val g * val y) T) × (val o ≤ power (N.◌+◌ 265 (suc (suc n)))) → T ≡ (lh, ll) → Word lh → Word ll
+    → Left X y q lh o
+lefts y X n T q g o lh ll less most g_is near is hw lw =
+    let it = of_pair (X + neg (val q) * val y) (val o) lh ll T is hw lw
+        (subst (λ v. Near (part 1 * val o) (X + v * val y) T) g_is near.0) in
+    let small : val o ≤ power 287 = ≤_trans _ _ _ near.1 (raise (N.◌+◌ 265 (suc (suc n))) 287 omega) in
+    record { high = (it.0, lin (it.2 & most & small) (reify atom) unfold follows in tt); near = it.1; o_most = small; }
+
+rounded_most : (w x : ℚ) → abs (w - x) ≤ part 53 * abs x + part 1075 → abs w ≤ nat 2 * abs x + part 1075
+rounded_most w x near =
+    both _ _ (lin (near & sizes (w - x) & sizes x) (reify atom) unfold follows in tt)
+      (lin (near & sizes (w - x) & sizes x) (reify atom) unfold follows in tt)
+
+told_up : (o X : ℚ) (T : Pair) → Near (part 1 * o) X T → 𝟘 ≤ o
+told_up o X T near = lin (near.1 & O.abs_nonneg ℚ_algebra (exact T - X)) (reify atom) unfold follows in tt
+
+pub triple-quotient-divided-near-requires {𝓁} : triple-quotient-divided-near-requires-goal {𝓁}
+triple-quotient-divided-near-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    (W.0, over_y k.args.y Y, off_y k.args.y Y)
+
+pub triple-quotient-with-requires {𝓁} : triple-quotient-with-requires-goal {𝓁}
+triple-quotient-with-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    ((n, X, omega, A), k.negated.ensures.number.0, Y.0.0,
+      subst (λ v. abs (v * val k.args.y) ≤ power 300) (sym k.negated.ensures.number.1) (≤_trans _ _ _ G.turn (raise 292 300 omega)))
+
+pub triple-quotient-divided-more-requires {𝓁} : triple-quotient-divided-more-requires-goal {𝓁}
+triple-quotient-divided-more-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    let g_is = k.negated.ensures.number.1 in
+    let L = lefts k.args.y X n _ k.divided-near.result _ _ _ _ less G.rest g_is
+        (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)) k.fields_of-left.is
+        k.ranges-fields_of-left.left-high.0 k.ranges-fields_of-left.left-low.0 in
+    ((L.high.0, ≤_trans _ _ _ L.high.1 (raise 294 490 omega)), over_y k.args.y Y, off_y k.args.y Y)
+
+pub triple-quotient-two_sum-requires {𝓁} : triple-quotient-two_sum-requires-goal {𝓁}
+triple-quotient-two_sum-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    let g_is = k.negated.ensures.number.1 in
+    let L = lefts k.args.y X n _ k.divided-near.result _ _ _ _ less G.rest g_is
+        (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)) k.fields_of-left.is
+        k.ranges-fields_of-left.left-high.0 k.ranges-fields_of-left.left-low.0 in
+    let m_most : abs (val k.divided-more.result) ≤ power 1000 =
+      lin ((share _ _ _ Y.1 k.divided-more.ensures.close.1).1 & L.high.1) (reify atom) unfold follows in tt in
+    ((k.divided-near.ensures.close.0, ≤_trans _ _ _ G.q_most (raise 493 1000 omega)), (k.divided-more.ensures.close.0, m_most))
+
+pub triple-quotient-fused-requires {𝓁} : triple-quotient-fused-requires-goal {𝓁}
+unfolding slope floor
+triple-quotient-fused-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    let g_is = k.negated.ensures.number.1 in
+    let L = lefts k.args.y X n _ k.divided-near.result _ _ _ _ less G.rest g_is
+        (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)) k.fields_of-left.is
+        k.ranges-fields_of-left.left-high.0 k.ranges-fields_of-left.left-low.0 in
+    let l = val k.fields_of-left.high in
+    let z = k.size.ensures.number in
+    let l_up = O.abs_nonneg ℚ_algebra l in
+    let by : val k.size.result * val slope ≡ part 51 * abs l = lin (multiple (val k.size.result) slope_is.1 & z.1) (reify atom) unfold follows in tt in
+    ((z.0, slope_is.0.0, both _ _ (lin (by & L.high.1 & l_up) (reify atom) unfold follows in tt) (lin (by & L.high.1 & l_up) (reify atom) unfold follows in tt)),
+      (k.told-left.ensures.small.1.0, ≤_trans _ _ _ k.told-left.ensures.small.1.1 (raise 400 1000 omega)))
+
+pub triple-quotient-divided-requires {𝓁} : triple-quotient-divided-requires-goal {𝓁}
+unfolding slope floor
+triple-quotient-divided-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    let g_is = k.negated.ensures.number.1 in
+    let L = lefts k.args.y X n _ k.divided-near.result _ _ _ _ less G.rest g_is
+        (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)) k.fields_of-left.is
+        k.ranges-fields_of-left.left-high.0 k.ranges-fields_of-left.left-low.0 in
+    let l = val k.fields_of-left.high in
+    let z = k.size.ensures.number in
+    let l_up = O.abs_nonneg ℚ_algebra l in
+    let by : val k.size.result * val slope ≡ part 51 * abs l = lin (multiple (val k.size.result) slope_is.1 & z.1) (reify atom) unfold follows in tt in
+    let o_up = told_up _ _ _ (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)).0 in
+    let whole = O.abs_of_nonneg ℚ_algebra (val k.size.result * val slope + val k.told-left.result.1) (lin (by & l_up & o_up) (reify atom) unfold follows in tt) in
+    let w_most : abs (val k.fused.result) ≤ power 293 =
+      lin (rounded_most _ _ k.fused.ensures.close.1 & whole & by & L.o_most & L.high.1) (reify atom) unfold follows in tt in
+    ((k.fused.ensures.close.0, ≤_trans _ _ _ w_most (raise 293 490 omega)), over_y k.args.y Y, off_y k.args.y Y)
+
+pub triple-quotient-plus-requires {𝓁} : triple-quotient-plus-requires-goal {𝓁}
+unfolding slope floor
+triple-quotient-plus-requires k =
+    let (n, X, less, A, most) = k.requires.small in
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    let g_is = k.negated.ensures.number.1 in
+    let L = lefts k.args.y X n _ k.divided-near.result _ _ _ _ less G.rest g_is
+        (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)) k.fields_of-left.is
+        k.ranges-fields_of-left.left-high.0 k.ranges-fields_of-left.left-low.0 in
+    let l = val k.fields_of-left.high in
+    let z = k.size.ensures.number in
+    let l_up = O.abs_nonneg ℚ_algebra l in
+    let by : val k.size.result * val slope ≡ part 51 * abs l = lin (multiple (val k.size.result) slope_is.1 & z.1) (reify atom) unfold follows in tt in
+    let o_up = told_up _ _ _ (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)).0 in
+    let whole = O.abs_of_nonneg ℚ_algebra (val k.size.result * val slope + val k.told-left.result.1) (lin (by & l_up & o_up) (reify atom) unfold follows in tt) in
+    let w_most : abs (val k.fused.result) ≤ power 293 =
+      lin (rounded_most _ _ k.fused.ensures.close.1 & whole & by & L.o_most & L.high.1) (reify atom) unfold follows in tt in
+    let d_most : abs (val k.divided.result) ≤ power 1000 =
+      lin ((share _ _ _ Y.1 k.divided.ensures.close.1).1 & w_most) (reify atom) unfold follows in tt in
+    ((k.divided.ensures.close.0, d_most),
+      (floor_is.0.0, lin (ap abs floor_is.1 & O.abs_of_nonneg ℚ_algebra (part 200) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
+
+pub triple-quotient-returns-clause-near {𝓁} : triple-quotient-returns-clause-near-goal {𝓁}
+unfolding slope floor
+triple-quotient-returns-clause-near k n X less A most =
+    let Y = k.requires.unnamed-1 in
+    let W = way k.args.y X n _ _ _ _ less most (k.told.ensures.near n X omega A) k.fields_of-value-field-0.is
+        k.ranges-fields_of-value-field-0.value-field-0-high.0 k.ranges-fields_of-value-field-0.value-field-0-low.0 in
+    let y_most : val k.args.y ≤ power 200 = lin (Y.0.1 & sizes (val k.args.y)) (reify atom) unfold follows in tt in
+    let G = began X _ (val k.args.y) (val k.divided-near.result) _ Y.1 y_most most W.2 W.1 k.divided-near.ensures.close.1 in
+    let g_is = k.negated.ensures.number.1 in
+    let L = lefts k.args.y X n _ k.divided-near.result _ _ _ _ less G.rest g_is
+        (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)) k.fields_of-left.is
+        k.ranges-fields_of-left.left-high.0 k.ranges-fields_of-left.left-low.0 in
+    let o_up = told_up _ _ _ (k.told-left.ensures.near (suc (suc n)) _ omega (k.with.ensures.adds n X omega A)).0 in
+    let (normal, is) = k.two_sum.ensures.sum in
+    (normal, rw is
+      (quotient_off X (val k.args.y) _ _ _ _ _ _ _ _ _ _ Y.1 L.near o_up k.divided-more.ensures.close.1 k.size.ensures.number.1 slope_is.1
+        k.fused.ensures.close.1 k.divided.ensures.close.1 floor_is.1 k.plus.ensures.near.1))

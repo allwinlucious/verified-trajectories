@@ -1,0 +1,441 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Closing ⦃this_target : ThisTarget⦄ where
+
+-- The speed that a row ends with from three floats, and what is left of it before the end.
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Bool, false, inl, inr, not, true, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs.Lemmas.Settling use none_is, nonneg_abs, nonneg_product, wider, wider_float
+from Rattle.motion.specs.Lemmas.Words use value-of_bits
+from Rattle.pairs.specs use Adds, IsFinite, Normal, Pair, Rounds, Upto, Within, exact, part, power, val
+from Rattle.pairs.specs.Lemmas.Adding use into, parts
+from Rattle.pairs.specs.Lemmas.Holding use both, none, sizes, times
+from Rattle.pairs.specs.Lemmas.Sizes use eta, off, u
+from Rattle.shared_motion.crate.needs use
+    quick-aimed-returns-goal, quick-twice-doubled-x-requires-goal, quick-twice-returns-goal, quick-squares-alone-requires-goal,
+    quick-squares-doubled-requires-goal, quick-squares-with-requires-goal, quick-squares-with-2-requires-goal,
+    quick-squares-with-3-requires-goal, quick-squares-with-4-requires-goal, quick-squares-with-5-requires-goal,
+    quick-squares-with-6-requires-goal, quick-squares-with-7-requires-goal, quick-squares-returns-goal, quick-stretched-with-requires-goal,
+    quick-stretched-with-2-requires-goal, quick-stretched-with-3-requires-goal, quick-stretched-with-4-requires-goal,
+    quick-stretched-with-5-requires-goal, quick-stretched-with-6-requires-goal, quick-stretched-with-7-requires-goal,
+    quick-stretched-with-8-requires-goal, quick-stretched-doubled-requires-goal, quick-stretched-doubled-2-requires-goal,
+    quick-stretched-returns-goal, quick-closing_speed-squares-x-requires-goal, quick-closing_speed-returns-then-n-eq1-clause-small-goal,
+    quick-closing_speed-returns-clause-small-goal, quick-closing_speed-returns-then-n-eq1-clause-near-goal,
+    quick-closing_speed-returns-clause-near-goal, quick-before-add-v-requires-goal, quick-before-fused-requires-goal,
+    quick-before-fused-2-requires-goal, quick-before-returns-clause-size-goal
+from Rattle.shared_motion.crate.proofs.Paired use turned_within
+from Rattle.shared_motion.crate.proofs.Sizes use upto_size, zero_upto
+from Rattle.shared_motion.specs use signed
+from Rattle.shared_motion.specs.Quick use finishing, squared
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
+from reals.Rational.Rat use ℚ, abs, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One product after the other
+
+-- A product of two floats fits into a sum.
+pub fitting : (n m : ℕ) (a b : Float) → Upto n a → Upto m b → power n * power m ≤ power 300 → abs (val a * val b) ≤ power 300
+fitting n m a b (_, x) (_, y) less = lin (times _ _ _ _ x y & less) (reify atom) unfold follows in tt
+
+rounded_from : (h l : Float) → Normal (h, l) → abs (val h - (val h + val l)) ≤ u * abs (val h + val l) + eta
+rounded_from h l (_, _, high) = subst (λ y. abs (y - (val h + val l)) ≤ u * abs (val h + val l) + eta) (sym high) (off (val h + val l))
+
+pub turned_float : (n : ℕ) (x r : Float) → Upto n x → IsFinite r → val r ≡ neg (val x) → Upto n r
+turned_float n x r (_, small) finite is = (finite, lin (ap abs is & O.abs-neg ℚ_algebra (val x) & small) (reify atom) unfold follows in tt)
+
+flipped : (n : ℕ) (b : Bool) (x r : Float) → b ≡ true → Upto n x → IsFinite r → val r ≡ neg (val x) → Upto n r × (val r ≡ signed b (val x))
+flipped n b x r on X finite is = (turned_float n x r X finite is, is ∙ ap (λ b. signed b (val x)) (sym on))
+
+pub twofold : (x r : Float) → Upto 60 x → IsFinite r → val r ≡ val x + val x → Upto 61 r
+twofold x r (_, small) finite is = (finite, both _ _ (lin (is & small & sizes (val x)) (reify atom) unfold follows in tt) (lin (is & small & sizes (val x)) (reify atom) unfold follows in tt))
+
+squares_are : (down : Bool) (p z h l b f v j n t pp zz g c : ℚ) → n ≡ 𝟘 → t ≡ j + j → pp ≡ signed down (p + p) → zz ≡ signed (not down) (z + z) → g ≡ signed down f → c ≡ signed (not down) b
+    → n + t * v + pp * p + pp * h + zz * z + zz * l + g * f + c * b ≡ squared down p z h l b f (j * v)
+squares_are true p z h l b f v j n t pp zz g c n0 t_is p_is z_is g_is c_is =
+    lin (n0 & multiple v t_is & multiple (p + h) p_is & multiple (z + l) z_is & multiple f g_is & multiple b c_is) (reify atom) unfold follows in tt
+squares_are false p z h l b f v j n t pp zz g c n0 t_is p_is z_is g_is c_is =
+    lin (n0 & multiple v t_is & multiple (p + h) p_is & multiple (z + l) z_is & multiple f g_is & multiple b c_is) (reify atom) unfold follows in tt
+
+stretch_is : (X w u p z h l b f m uh ul pp zz : ℚ) → m ≡ neg w → u ≡ uh + ul → pp ≡ p + p → zz ≡ z + z
+    → X + w * uh + w * ul + m * f + m * b + m * pp + m * zz + m * h + m * l ≡ X + w * (u - (p + p) - (z + z) - h - l - b - f)
+stretch_is X w u p z h l b f m uh ul pp zz m_is u_is p_is z_is =
+    lin (multiple (f + b + pp + zz + h + l) m_is & multiple w u_is & multiple w p_is & multiple w z_is) (reify atom) unfold follows in tt
+
+-- ---- The speed at the end
+
+ends_one : (down : Bool) (n : ℕ) (p z h l b f s w : ℚ) → n ≡ 1 → finishing down n p z h l b f s w ≡ squared down p z h l b f w
+ends_one down n p z h l b f s w one = ap (λ n. finishing down n p z h l b f s w) one
+
+-- The hold that takes what is left has it from the pair u, and not from the length itself.
+off_by : (down : Bool) (n : ℕ) (p z h l b f u all v h' w c g : ℚ) → c ≡ signed (not down) b → g ≡ signed down f → abs (u - all) ≤ part 1000 → abs w ≤ power 61
+    → ((n ≡ 0) × (h' ≡ 𝟘) × (w ≡ signed down (p + p))) ⊎ ((n ≡ 2) × (h' ≡ h) × (w ≡ signed (not down) (z + z)))
+    → abs (squared down p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing down n p z h l b f all v) ≤ part 202
+off_by down n p z h l b f u all v h' w c g c_is g_is close W sort =
+    let less = times _ _ _ _ W close in
+    let is : squared down p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing down n p z h l b f all v ≡ w * (u - all) = elim sort [
+        | inl (n0, h0, w_is) ↦ first_hold down n0 h0 w_is c_is g_is
+        | inr (n2, h_is, w_is) ↦ second_hold down n2 h_is w_is c_is g_is
+      ] in
+    lin (ap abs is & less) (reify atom) unfold follows in tt
+  where
+    first_hold : (down : Bool) → n ≡ 0 → h' ≡ 𝟘 → w ≡ signed down (p + p) → c ≡ signed (not down) b → g ≡ signed down f
+        → squared down p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing down n p z h l b f all v ≡ w * (u - all)
+    first_hold true n0 h0 w_is c_is g_is =
+      ap (λ n. squared true p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing true n p z h l b f all v) n0
+        ∙ lin (multiple (nat 2 * p) h0 & multiple (all - (p + p) - (z + z) - h - l - c - g) w_is & multiple (nat 2 * p) c_is & multiple (nat 2 * p) g_is) (reify atom) unfold follows in tt
+    first_hold false n0 h0 w_is c_is g_is =
+      ap (λ n. squared false p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing false n p z h l b f all v) n0
+        ∙ lin (multiple (nat 2 * p) h0 & multiple (all - (p + p) - (z + z) - h - l - c - g) w_is & multiple (nat 2 * p) c_is & multiple (nat 2 * p) g_is) (reify atom) unfold follows in tt
+
+    second_hold : (down : Bool) → n ≡ 2 → h' ≡ h → w ≡ signed (not down) (z + z) → c ≡ signed (not down) b → g ≡ signed down f
+        → squared down p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing down n p z h l b f all v ≡ w * (u - all)
+    second_hold true n2 h_is w_is c_is g_is =
+      ap (λ n. squared true p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing true n p z h l b f all v) n2
+        ∙ lin (multiple (nat 2 * p) h_is & multiple (all - (p + p) - (z + z) - h - l - c - g) w_is & multiple (nat 2 * z) c_is & multiple (nat 2 * z) g_is) (reify atom) unfold follows in tt
+    second_hold false n2 h_is w_is c_is g_is =
+      ap (λ n. squared false p z h' l b f v + w * (u - (p + p) - (z + z) - h - l - c - g) - finishing false n p z h l b f all v) n2
+        ∙ lin (multiple (nat 2 * p) h_is & multiple (all - (p + p) - (z + z) - h - l - c - g) w_is & multiple (nat 2 * z) c_is & multiple (nat 2 * z) g_is) (reify atom) unfold follows in tt
+
+-- ---- The sizes before the end
+
+much_is : val (of_bits binary64 5012506385263362048) ≡ power 90
+much_is = value-of_bits 5012506385263362048 omega tt ∙ refl
+
+much : Upto 90 (of_bits binary64 5012506385263362048)
+much = (tt, subst (λ z. abs z ≤ power 90) (sym much_is) (both (power 90) (power 90) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)))
+
+-- The first float of a pair without its sign.
+leading : (e : Pair) (h l r : Float) → e ≡ (h, l) → Within 400 e → IsFinite r → val r ≡ abs (val h)
+    → Upto 402 r × (abs (exact e) ≤ (nat 1 + part 50) * val r + part 1000) × (𝟘 ≤ val r)
+leading e h l r is (normal, most) finite size =
+    let ((H, h1), _, _) = parts h l e _ is normal most in
+    let near = rounded_from h l (subst Normal is normal) in
+    let whole : exact e ≡ val h + val l = ap exact is in
+    let w = val h + val l in
+    let apart : abs w ≤ abs (val h) + abs (val h - w) =
+      both _ _ (lin (sizes (val h) & sizes (val h - w)) (reify atom) unfold follows in tt) (lin (sizes (val h) & sizes (val h - w)) (reify atom) unfold follows in tt) in
+    let r0 : 𝟘 ≤ val r = lin (size & nonneg_abs (val h)) (reify atom) unfold follows in tt in
+    (upto_size 402 r finite r0 (lin (size & h1) (reify atom) unfold follows in tt),
+      lin (ap abs whole & apart & near & size & r0) (reify atom) unfold follows in tt, r0)
+
+by_much : (o s r : Float) → Upto 300 o → part 201 ≤ val o → Rounds (val o * val (of_bits binary64 5012506385263362048) + val s) r → Upto 402 s → 𝟘 ≤ val s
+    → Upto 403 r × (power 89 * val o + val s ≤ (nat 1 + part 50) * val r) × (𝟘 ≤ val r)
+by_much o s r (_, o1) least (R, close) (_, s1) s0 =
+    let T = val o * val (of_bits binary64 5012506385263362048) + val s in
+    let is : T ≡ power 90 * val o + val s = lin (multiple (val o) much_is) (reify atom) unfold follows in tt in
+    let size : abs T ≡ T = O.abs_of_nonneg ℚ_algebra T (lin (is & least & s0) (reify atom) unfold follows in tt) in
+    let r0 : 𝟘 ≤ val r = lin (close & sizes (val r - T) & size & is & least & s0) (reify atom) unfold follows in tt in
+    (upto_size 403 r R r0 (lin (close & sizes (val r - T) & size & is & sizes (val o) & o1 & sizes (val s) & s1) (reify atom) unfold follows in tt),
+      lin (close & sizes (val r - T) & size & is & least & s0) (reify atom) unfold follows in tt, r0)
+
+summed_up : (e : ℚ) (o p l s r t : Float) → abs e ≤ (nat 1 + part 50) * val s + part 1000 → Upto 403 r × (power 89 * val o + val s ≤ (nat 1 + part 50) * val r) × (𝟘 ≤ val r)
+    → 𝟘 ≤ val p * val l → abs (val p * val l) ≤ power 114 * power 113 → part 201 ≤ val o → Rounds (val p * val l + val r) t
+    → Upto 480 t × (abs e + power 89 * val o + val p * val l ≤ (nat 1 + part 40) * val t)
+summed_up e o p l s r t E (R, one, r0) pl0 pl1 least (T', close) =
+    let T = val p * val l + val r in
+    let size : abs T ≡ T = O.abs_of_nonneg ℚ_algebra T (lin (pl0 & r0) (reify atom) unfold follows in tt) in
+    let t0 : 𝟘 ≤ val t = lin (close & sizes (val t - T) & size & one & least & E & nonneg_abs e & pl0) (reify atom) unfold follows in tt in
+    (upto_size 480 t T' t0 (lin (close & sizes (val t - T) & size & R.1 & sizes (val r) & pl1 & sizes (val p * val l)) (reify atom) unfold follows in tt),
+      lin (close & sizes (val t - T) & size & one & least & E & nonneg_abs e & pl0) (reify atom) unfold follows in tt)
+
+-- ---- The goals
+
+pub quick-aimed-returns {𝓁} : quick-aimed-returns-goal {𝓁}
+quick-aimed-returns k =
+    elim k.if-down.branch [
+      | inl way ↦ subst (λ r. Upto 60 r × (val r ≡ signed k.args.down (val k.args.x))) (sym way.value-is)
+          (flipped 60 k.args.down _ _ way.if-down.is k.requires way.negated.ensures.number.0 way.negated.ensures.number.1)
+      | inr way ↦ subst (λ r. Upto 60 r × (val r ≡ signed k.args.down (val k.args.x))) (sym way.value-is) (k.requires, ap (λ b. signed b (val k.args.x)) (sym way.if-down.is))
+    ]
+
+pub quick-twice-doubled-x-requires {𝓁} : quick-twice-doubled-x-requires-goal {𝓁}
+quick-twice-doubled-x-requires k =
+    wider_float 60 900 _ (lin tt (reify atom) unfold follows in tt) k.requires
+
+pub quick-twice-returns {𝓁} : quick-twice-returns-goal {𝓁}
+quick-twice-returns k =
+    let two = twofold _ _ k.requires k.doubled-x.ensures.number.0 k.doubled-x.ensures.number.1 in
+    elim k.if-down.branch [
+      | inl way ↦ subst (λ r. Upto 61 r × (val r ≡ signed k.args.down (val k.args.x + val k.args.x))) (sym way.value-is)
+          (let (size, is) = flipped 61 k.args.down _ _ way.if-down.is two way.negated.ensures.number.0 way.negated.ensures.number.1 in
+            (size, is ∙ ap (signed k.args.down) k.doubled-x.ensures.number.1))
+      | inr way ↦ subst (λ r. Upto 61 r × (val r ≡ signed k.args.down (val k.args.x + val k.args.x))) (sym way.value-is)
+          (two, k.doubled-x.ensures.number.1 ∙ ap (λ b. signed b (val k.args.x + val k.args.x)) (sym way.if-down.is))
+    ]
+
+pub quick-squares-alone-requires {𝓁} : quick-squares-alone-requires-goal {𝓁}
+quick-squares-alone-requires k =
+    zero_upto 300
+
+pub quick-squares-doubled-requires {𝓁} : quick-squares-doubled-requires-goal {𝓁}
+quick-squares-doubled-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    wider_float 60 900 _ (lin tt (reify atom) unfold follows in tt) J
+
+pub quick-squares-with-requires {𝓁} : quick-squares-with-requires-goal {𝓁}
+quick-squares-with-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = twofold _ _ J k.doubled.ensures.number.0 k.doubled.ensures.number.1 in
+    ((0, _, omega, k.alone.ensures.adds), U.0, V.0, fitting 61 60 _ _ U V (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-with-2-requires {𝓁} : quick-squares-with-2-requires-goal {𝓁}
+quick-squares-with-2-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = k.twice-pp.ensures.value.0 in
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    ((2, _, omega, A1), U.0, P.0, fitting 61 60 _ _ U P (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-with-3-requires {𝓁} : quick-squares-with-3-requires-goal {𝓁}
+quick-squares-with-3-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = k.twice-pp.ensures.value.0 in
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    let A2 = k.with-2.ensures.adds 2 _ omega A1 in
+    ((4, _, omega, A2), U.0, H.0, fitting 61 60 _ _ U H (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-with-4-requires {𝓁} : quick-squares-with-4-requires-goal {𝓁}
+quick-squares-with-4-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = k.twice-zz.ensures.value.0 in
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    let A2 = k.with-2.ensures.adds 2 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 4 _ omega A2 in
+    ((6, _, omega, A3), U.0, Z.0, fitting 61 60 _ _ U Z (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-with-5-requires {𝓁} : quick-squares-with-5-requires-goal {𝓁}
+quick-squares-with-5-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = k.twice-zz.ensures.value.0 in
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    let A2 = k.with-2.ensures.adds 2 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 4 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 6 _ omega A3 in
+    ((8, _, omega, A4), U.0, L.0, fitting 61 60 _ _ U L (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-with-6-requires {𝓁} : quick-squares-with-6-requires-goal {𝓁}
+quick-squares-with-6-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = k.aimed.ensures.value.0 in
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    let A2 = k.with-2.ensures.adds 2 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 4 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 6 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 8 _ omega A4 in
+    ((10, _, omega, A5), U.0, G.0, fitting 60 60 _ _ U G (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-with-7-requires {𝓁} : quick-squares-with-7-requires-goal {𝓁}
+quick-squares-with-7-requires k =
+    let (P, Z, H, L, B, G, V, J) = k.requires in
+    let U = k.aimed-2.ensures.value.0 in
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    let A2 = k.with-2.ensures.adds 2 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 4 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 6 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 8 _ omega A4 in
+    let A6 = k.with-6.ensures.adds 10 _ omega A5 in
+    ((12, _, omega, A6), U.0, B.0, fitting 60 60 _ _ U B (lin tt (reify atom) unfold follows in tt))
+
+pub quick-squares-returns {𝓁} : quick-squares-returns-goal {𝓁}
+quick-squares-returns k =
+    let A1 = k.with.ensures.adds 0 _ omega k.alone.ensures.adds in
+    let A2 = k.with-2.ensures.adds 2 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 4 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 6 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 8 _ omega A4 in
+    let A6 = k.with-6.ensures.adds 10 _ omega A5 in
+    let A7 = k.with-7.ensures.adds 12 _ omega A6 in
+    subst (λ X. Adds 14 k.with-7.result X)
+      (squares_are k.args.down (val k.args.p) (val k.args.z) (val k.args.h) (val k.args.l) (val k.args.b) (val k.args.f) (val k.args.v) (val k.args.j) _ _ _ _ _ _
+        none_is k.doubled.ensures.number.1 k.twice-pp.ensures.value.1 k.twice-zz.ensures.value.1 k.aimed.ensures.value.1 k.aimed-2.ensures.value.1) A7
+
+pub quick-stretched-with-requires {𝓁} : quick-stretched-with-requires-goal {𝓁}
+quick-stretched-with-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let U = subst (λ (p : Pair). Upto 113 p.0) k.fields_of-u.is UH in
+    ((14, _, omega, sum), W.0, U.0, fitting 61 113 _ _ W U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-2-requires {𝓁} : quick-stretched-with-2-requires-goal {𝓁}
+quick-stretched-with-2-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let U = subst (λ (p : Pair). Upto 113 p.1) k.fields_of-u.is UL in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    ((16, _, omega, A1), W.0, U.0, fitting 61 113 _ _ W U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-3-requires {𝓁} : quick-stretched-with-3-requires-goal {𝓁}
+quick-stretched-with-3-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let M = turned_float 61 _ _ W k.negated-minus.ensures.number.0 k.negated-minus.ensures.number.1 in
+    let U = G in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    ((18, _, omega, A2), M.0, U.0, fitting 61 60 _ _ M U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-4-requires {𝓁} : quick-stretched-with-4-requires-goal {𝓁}
+quick-stretched-with-4-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let M = turned_float 61 _ _ W k.negated-minus.ensures.number.0 k.negated-minus.ensures.number.1 in
+    let U = B in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 18 _ omega A2 in
+    ((20, _, omega, A3), M.0, U.0, fitting 61 60 _ _ M U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-5-requires {𝓁} : quick-stretched-with-5-requires-goal {𝓁}
+quick-stretched-with-5-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let M = turned_float 61 _ _ W k.negated-minus.ensures.number.0 k.negated-minus.ensures.number.1 in
+    let U = twofold _ _ P k.doubled.ensures.number.0 k.doubled.ensures.number.1 in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 18 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 20 _ omega A3 in
+    ((22, _, omega, A4), M.0, U.0, fitting 61 61 _ _ M U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-6-requires {𝓁} : quick-stretched-with-6-requires-goal {𝓁}
+quick-stretched-with-6-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let M = turned_float 61 _ _ W k.negated-minus.ensures.number.0 k.negated-minus.ensures.number.1 in
+    let U = twofold _ _ Z k.doubled-2.ensures.number.0 k.doubled-2.ensures.number.1 in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 18 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 20 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 22 _ omega A4 in
+    ((24, _, omega, A5), M.0, U.0, fitting 61 61 _ _ M U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-7-requires {𝓁} : quick-stretched-with-7-requires-goal {𝓁}
+quick-stretched-with-7-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let M = turned_float 61 _ _ W k.negated-minus.ensures.number.0 k.negated-minus.ensures.number.1 in
+    let U = H in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 18 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 20 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 22 _ omega A4 in
+    let A6 = k.with-6.ensures.adds 24 _ omega A5 in
+    ((26, _, omega, A6), M.0, U.0, fitting 61 60 _ _ M U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-with-8-requires {𝓁} : quick-stretched-with-8-requires-goal {𝓁}
+quick-stretched-with-8-requires k =
+    let (W, UH, UL, P, Z, H, L, B, G) = k.requires.unnamed-1 in
+    let (X, sum) = k.requires.sum in
+    let M = turned_float 61 _ _ W k.negated-minus.ensures.number.0 k.negated-minus.ensures.number.1 in
+    let U = L in
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 18 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 20 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 22 _ omega A4 in
+    let A6 = k.with-6.ensures.adds 24 _ omega A5 in
+    let A7 = k.with-7.ensures.adds 26 _ omega A6 in
+    ((28, _, omega, A7), M.0, U.0, fitting 61 60 _ _ M U (lin tt (reify atom) unfold follows in tt))
+
+pub quick-stretched-doubled-requires {𝓁} : quick-stretched-doubled-requires-goal {𝓁}
+quick-stretched-doubled-requires k =
+    wider_float 60 900 _ (lin tt (reify atom) unfold follows in tt) k.requires.unnamed-1.3
+
+pub quick-stretched-doubled-2-requires {𝓁} : quick-stretched-doubled-2-requires-goal {𝓁}
+quick-stretched-doubled-2-requires k =
+    wider_float 60 900 _ (lin tt (reify atom) unfold follows in tt) k.requires.unnamed-1.4
+
+pub quick-stretched-returns {𝓁} : quick-stretched-returns-goal {𝓁}
+quick-stretched-returns k X sum =
+    let A1 = k.with.ensures.adds 14 _ omega sum in
+    let A2 = k.with-2.ensures.adds 16 _ omega A1 in
+    let A3 = k.with-3.ensures.adds 18 _ omega A2 in
+    let A4 = k.with-4.ensures.adds 20 _ omega A3 in
+    let A5 = k.with-5.ensures.adds 22 _ omega A4 in
+    let A6 = k.with-6.ensures.adds 24 _ omega A5 in
+    let A7 = k.with-7.ensures.adds 26 _ omega A6 in
+    let A8 = k.with-8.ensures.adds 28 _ omega A7 in
+    subst (λ X. Adds 30 k.with-8.result X)
+      (stretch_is X (val k.args.w) (exact k.args.u) (val k.args.p) (val k.args.z) (val k.args.h) (val k.args.l) (val k.args.b) (val k.args.f) _ _ _ _ _
+        k.negated-minus.ensures.number.1 (ap exact k.fields_of-u.is) k.doubled.ensures.number.1 k.doubled-2.ensures.number.1) A8
+
+pub quick-closing_speed-squares-x-requires {𝓁} : quick-closing_speed-squares-x-requires-goal {𝓁}
+quick-closing_speed-squares-x-requires k =
+    let (P, Z, H, L, B, G, V, J, _) = k.requires.unnamed-1 in
+    (P, Z, elim k.if-n-eq0.branch [ inl way ↦ subst (Upto 60) (sym way.value-is) (zero_upto 60) | inr way ↦ subst (Upto 60) (sym way.value-is) H ], L, B, G, V, J)
+
+pub quick-closing_speed-returns-then-n-eq1-clause-small {𝓁} : quick-closing_speed-returns-then-n-eq1-clause-small-goal {𝓁}
+quick-closing_speed-returns-then-n-eq1-clause-small k =
+    let small = k.told.ensures.small in
+    let near = k.told.ensures.near 14 _ omega (k.squares-x.ensures.value) in
+    (small.0, upto_size 300 _ small.1.0 (lin small.2 (reify atom) unfold follows in tt) (lin near.1 (reify atom) unfold follows in tt), small.2)
+
+pub quick-closing_speed-returns-clause-small {𝓁} : quick-closing_speed-returns-clause-small-goal {𝓁}
+quick-closing_speed-returns-clause-small k =
+    let small = k.told-2.ensures.small in
+    let near = k.told-2.ensures.near 30 _ omega (k.stretched.ensures.value _ k.squares-x.ensures.value) in
+    (small.0, upto_size 300 _ small.1.0 (lin small.2 (reify atom) unfold follows in tt) (lin near.1 (reify atom) unfold follows in tt), small.2)
+
+pub quick-closing_speed-returns-then-n-eq1-clause-near {𝓁} : quick-closing_speed-returns-then-n-eq1-clause-near-goal {𝓁}
+quick-closing_speed-returns-then-n-eq1-clause-near k all close =
+    let one = k.if-n-eq1.is in
+    let h_is : val k.if-n-eq0.value ≡ val k.args.h = elim k.if-n-eq0.branch [ inl way ↦ absurd (omega only (one, way.if-n-eq0.is)) | inr way ↦ ap val way.value-is ] in
+    let near = (k.told.ensures.near 14 _ omega k.squares-x.ensures.value).0 in
+    subst (λ Z. abs (exact k.told.result.0 - Z) ≤ val k.told.result.1)
+      (ap (λ h. squared k.args.down (val k.args.p) (val k.args.z) h (val k.args.l) (val k.args.b) (val k.args.f) (val k.args.j * val k.args.v)) h_is
+        ∙ sym (ends_one k.args.down k.args.n (val k.args.p) (val k.args.z) (val k.args.h) (val k.args.l) (val k.args.b) (val k.args.f) all _ one))
+      (into _ _ _ _ near k.told.ensures.small.2 (lin (none (squared k.args.down (val k.args.p) (val k.args.z) (val k.if-n-eq0.value) (val k.args.l) (val k.args.b) (val k.args.f) (val k.args.j * val k.args.v))) (reify atom) unfold follows in tt))
+
+pub quick-closing_speed-returns-clause-near {𝓁} : quick-closing_speed-returns-clause-near-goal {𝓁}
+quick-closing_speed-returns-clause-near k all close =
+    let (_, _, _, _, _, _, _, _, most) = k.requires.unnamed-1 in
+    let near = (k.told-2.ensures.near 30 _ omega (k.stretched.ensures.value _ k.squares-x.ensures.value)).0 in
+    let sort : ((k.args.n ≡ 0) × (val k.if-n-eq0.value ≡ 𝟘) × (val k.if-n-eq0-2.w ≡ signed k.args.down (val k.args.p + val k.args.p)) × Upto 61 k.if-n-eq0-2.w)
+        ⊎ ((k.args.n ≡ 2) × (val k.if-n-eq0.value ≡ val k.args.h) × (val k.if-n-eq0-2.w ≡ signed (not k.args.down) (val k.args.z + val k.args.z)) × Upto 61 k.if-n-eq0-2.w) =
+      elim k.if-n-eq0.branch [
+        | inl way ↦ elim k.if-n-eq0-2.branch [
+            | inl on ↦ inl (way.if-n-eq0.is, ap val way.value-is ∙ none_is, ap val on.w-is ∙ on.twice-w.ensures.value.1, subst (Upto 61) (sym on.w-is) on.twice-w.ensures.value.0)
+            | inr on ↦ absurd (on.if-n-eq0-2.is way.if-n-eq0.is)
+          ]
+        | inr way ↦ elim k.if-n-eq0-2.branch [
+            | inl on ↦ absurd (way.if-n-eq0.is on.if-n-eq0-2.is)
+            | inr on ↦ inr (omega only (most, way.if-n-eq0.is, k.if-n-eq1.is), ap val way.value-is, ap val on.w-is ∙ on.twice-w-else-n-eq0.ensures.value.1, subst (Upto 61) (sym on.w-is) on.twice-w-else-n-eq0.ensures.value.0)
+          ]
+      ] in
+    into _ _ _ _ near k.told-2.ensures.small.2
+      (off_by k.args.down k.args.n (val k.args.p) (val k.args.z) (val k.args.h) (val k.args.l) (val k.args.b) (val k.args.f) (exact k.args.u) all _ _ _ _ _
+        k.aimed.ensures.value.1 k.aimed-2.ensures.value.1 close (elim sort [ inl (_, _, _, W) ↦ W.1 | inr (_, _, _, W) ↦ W.1 ])
+        (elim sort [ inl (n, h, w, _) ↦ inl (n, h, w) | inr (n, h, w, _) ↦ inr (n, h, w) ]))
+
+pub quick-before-add-v-requires {𝓁} : quick-before-add-v-requires-goal {𝓁}
+quick-before-add-v-requires k =
+    let (E, O, least, X, P, P0, L, L0) = k.requires in
+    let N = turned_within 250 _ _ k.negative.ensures.number X in
+    (wider 400 998 _ (lin tt (reify atom) unfold follows in tt) E, wider 250 998 _ (lin tt (reify atom) unfold follows in tt) N)
+
+pub quick-before-fused-requires {𝓁} : quick-before-fused-requires-goal {𝓁}
+quick-before-fused-requires k =
+    let (E, O, least, X, P, P0, L, L0) = k.requires in
+    let H = leading _ _ _ _ k.fields_of-e-field-0.is E k.size.ensures.number.0 k.size.ensures.number.1 in
+    ((O.0, much.0, lin (times _ _ _ _ O.1 much.1) (reify atom) unfold follows in tt), wider_float 402 1000 _ (lin tt (reify atom) unfold follows in tt) H.0)
+
+pub quick-before-fused-2-requires {𝓁} : quick-before-fused-2-requires-goal {𝓁}
+quick-before-fused-2-requires k =
+    let (E, O, least, X, P, P0, L, L0) = k.requires in
+    let H = leading _ _ _ _ k.fields_of-e-field-0.is E k.size.ensures.number.0 k.size.ensures.number.1 in
+    let one = by_much _ _ _ O least k.fused.ensures.close H.0 H.2 in
+    let most = times _ _ _ _ P.1 L.1 in
+    ((P.0, L.0, lin most (reify atom) unfold follows in tt), wider_float 403 1000 _ (lin tt (reify atom) unfold follows in tt) one.0)
+
+pub quick-before-returns-clause-size {𝓁} : quick-before-returns-clause-size-goal {𝓁}
+quick-before-returns-clause-size k =
+    let (E, O, least, X, P, P0, L, L0) = k.requires in
+    let H = leading _ _ _ _ k.fields_of-e-field-0.is E k.size.ensures.number.0 k.size.ensures.number.1 in
+    let one = by_much _ _ _ O least k.fused.ensures.close H.0 H.2 in
+    let more = nonneg_product _ _ P0 L0 in
+    let most = times _ _ _ _ P.1 L.1 in
+    summed_up _ _ _ _ _ _ _ H.1 one more most least k.fused-2.ensures.close
+

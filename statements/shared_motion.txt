@@ -60,7 +60,6 @@ pub type Row =
 
 == rattle/shared_motion/src/jerk.rt
 #![dialect(Rattle)]
-use crate::near;
 use crate::phases::{ Room, level, row };
 use crate::quick;
 use crate::sample::{ Shared, formed, mixed, rate, time };
@@ -99,50 +98,9 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 #![dialect(Rust)]
 pub mod build;
 pub mod jerk;
-pub mod near;
 pub mod phases;
 pub mod quick;
 pub mod sample;
-
-== rattle/shared_motion/src/near.rt
-#![dialect(Rattle)]
-use motion::input::State;
-use motion::near::{ advance, empty, signed, toward, turned };
-use ramps::near::{ N, at_most, constant, copy, decode, minus, plus, sub, times };
-use crate::sample::{ Shared, four, named };
-use ramps::input::finite;
-ghost { from Rattle.ramps.specs use Each };
-ghost { from Rattle.shared_motion.specs.Near use Begun, Holds, Lengths, Passes, Placed, Turned };
-ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, driven, jolt };
-ghost
-  { from reals.Rational.Rat use ℚ, leb as reaches, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
-  , ◌-◌ as ◌⊟◌ }
-  ;
-#[derive(Drop)] #[total] pub struct Place { a: N, w: N, d: N, from: u64, jerk: N, past: bool, }
-#[derive(Drop)] #[total] struct Walk { done: bool, code: u32, told: bool, rate: u32, a: N, w: N, d: N, left: N
-  , }
-#[total] #[inline(always)] pub(crate) fn onward(x: &N) -> bool
-  ensures { result ≡ true → qzero ≼ x.now }
-#[total] pub(crate) fn formed(m: &Shared) -> bool
-  ensures { result ≡ true → specs.Formed m.now }
-#[total] pub fn place(m: &Shared, t: &N) -> Option<Place>
-  ensures { Each result λ r. Placed m.now t.now r }
-#[total] pub fn state(m: &Shared, at: Place) ->(Option<State>, u64) ghost t: { ℚ }
-  requires { Placed m.now t at }
-  ensures { Each result.0 λ out. specs.Read m.now t (Ok out) }
-  ensures most { result.1 ≤ 300 }
-#[total] pub fn jerk(m: &Shared, at: &Place) ->(Option<f64>, u64) ghost t: { ℚ }
-  requires { Placed m.now t at.now }
-  ensures { Each result.0 λ out. JerkAt m.now t out }
-  ensures most { result.1 ≤ 100 }
-#[total] pub fn jerk_alone(m: &Shared, t: &N) -> Option<f64>
-  ensures { Each result λ out. specs.Formed m.now
-  × (qzero ≼ t.now)
-  × JerkAt m.now t.now out }
-#[inline(always)] #[total] pub fn past(at: &Place) -> bool
-  ensures { (m : _) (t : ℚ) → Placed m t at.now → result ≡ reaches (specs.value m.t) t }
-#[total] pub(crate) fn word(bits: u64) -> N
-  ensures { result ≡ specs.value bits }
 
 == rattle/shared_motion/src/phases.rt
 #![dialect(Rattle)]
@@ -195,9 +153,11 @@ pub type Room =
 ghost { from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌ };
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
-ghost { from Rattle.motion.specs.Quick use Based, Rounds, Stands, Tells, Timed };
+ghost { from Rattle.motion.specs.Quick use Based, Roomy, Rounds, Stands, Tells, Timed };
 ghost
-  { from Rattle.pairs.specs use Holding, IsFinite, IsNothing, IsSize, Least, Normal, Upto, exact, part, val };
+  { from Rattle.pairs.specs use Adds, Holding, IsFinite, IsNothing, IsSize, Least, Normal, SumNear, Upto, Within,
+  exact, part, val }
+  ;
 ghost { from Rattle.ramps.specs use Each };
 ghost
   { from Rattle.shared_motion.specs use Fills, Formed, Named, Phase, Read, Rows-fill as Rows_fill, Sampled, State3
@@ -207,17 +167,20 @@ ghost
   ;
 ghost
   { from Rattle.shared_motion.specs.Quick use Alike, Blurry, Does, Extent, Finds, Follows, Goes, Lasting, Legs,
-  Owns, Plain, Scaled, Settled, Shows, Sized, Slight, Turns, filled, long, loss, lower, swerve, upper, veer,
-  wide }
+  finishing, least, opposed, sides, squared, Owns, Plain, Scaled, Settled, Shows, Sized, Slight, Turns, filled
+  , long, loss, lower, swerve, upper, veer, wide }
   ;
 ghost
-  { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+  { from reals.Rational.Rat use ℚ, abs, nat, neg, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ }
+  ;
 use motion::curve::{ Walk, advance };
 use motion::input::State;
 use motion::quick::held;
 use motion::round::toward_zero;
-use pairs::exact::Pair;
+use pairs::exact::{ Pair, two_prod };
+use pairs::once::{ by as product, divided, fused, opposite, plus as sum, size as magnitude };
 use pairs::pair::{ above, below, exactly };
+use pairs::triple::{ Triple, alone, told, with };
 use pairs::watched::{ Watched, add, allowance, difference_of, doubled, float, half_times, multiply, negated,
   negative, over, plus, reach, sixth, size, sum_of, times, };
 use crate::sample::{ Shared, named };
@@ -251,7 +214,6 @@ const MOST: u64 =
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
 use crate::jerk::turning;
-use crate::near;
 use crate::phases::{ Phase, Room, level, row, signed };
 use crate::quick;
 use motion::input::{ Error, State };
@@ -310,7 +272,7 @@ use ramps::input::finite;
   ensures grows { work.old ≤ work.new }
 #[total] pub fn sample_counted(m: &Shared, t: f64) ->(Result<State, Error>, u64)
   ensures exact { specs.Sampled m.now t result.0 }
-  ensures most { result.1 ≤ 600 }
+  ensures most { result.1 ≤ 300 }
 #[total] pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled m.now t result }
 
@@ -385,11 +347,10 @@ pub mod Switches
 == rattle/shared_motion/specs/Lib.antt
 pub mod Jerk
 pub mod Lemmas
-pub mod Near
 pub mod Quick
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, Some, [], cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌-◌
-  , ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use [], Bool, Err, List, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌-◌, ◌≡◌,
+  ◌≤◌, ◌∷◌, ◌⊎◌
 from std.Bool use not
 pub from Rattle.motion.specs use value, Finite, State3, state-is, advance, sign, signed, Toward, overflow, mag
   , moment
@@ -763,76 +724,16 @@ Rated a =
   (value a ≡ Q0)
   ⊎ Limit (a % 9223372036854775808)
 
-== rattle/shared_motion/specs/Near.antt
-from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, List, cond, false, true, ℕ, ◌≡◌, ◌++◌
-from Rattle.shared_motion.specs use Formed, Onward, Phase, State3, advance, at, coded, exact, first, last, rest
-  , sign, square, state-is, value
-from Rattle.shared_motion.specs.Jerk use jolt
-from Rattle.shared_motion.types use near-Place, near-Walk, sample-Shared
-from reals.Rational.Rat use ℚ, leb, ◌≤◌ as ◌≼◌, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-abbrev pub speed-here : (c t a w : ℚ) → ℚ
-speed-here c t a w =
-  w ⊟ (a ⊠ t ⊞ (1 // (2 ^ 1)) ⊠ (c ⊠ (t ⊠ t)))
-abbrev pub place-here : (c t a w d : ℚ) → ℚ
-place-here c t a w d =
-  d ⊟ ((6 // (2 ^ 0)) ⊠ (speed-here c t a w ⊠ t) ⊞ (3 // (2 ^ 0)) ⊠ (a ⊠ (t ⊠ t)) ⊞ c ⊠ (t ⊠ t ⊠ t))
-abbrev pub here : near-Walk → State3
-here k =
-  (k.a, speed-here (sign k.code) k.left k.a k.w, place-here (sign k.code) k.left k.a k.w k.d)
-abbrev pub ahead : near-Walk → List Phase → State3
-  × ℕ
-ahead k ps =
-  cond k.done ((k.a, k.w, k.d), k.code) (at ps k.left (here k))
-abbrev pub told : near-Walk → List Phase → ℕ
-told k ps =
-  cond k.told k.rate (coded ps k.left)
-abbrev pub Passes : near-Walk → near-Walk → List Phase → Type 0
-Passes k k' qs =
-  Onward qs
-  × ((ps : List Phase) → ahead k' ps ≡ ahead k (qs ++ ps))
-  × ((ps : List Phase) → told k' ps ≡ told k (qs ++ ps))
-abbrev pub Turned : near-Walk → near-Walk → ℕ → Type 0
-Turned k k' c =
-  (k'.done ≡ k.done)
-  × (k'.told ≡ k.told)
-  × (k'.rate ≡ k.rate)
-  × (k'.left ≡ k.left)
-  × (k'.code ≡ c)
-  × (here k' ≡ here k)
-abbrev pub Begun : near-Walk → (a w s : ℚ) → Type 0
-Begun k a w s =
-  (k.done ≡ false)
-  × (k.told ≡ false)
-  × (k.left ≡ s)
-  × (here k ≡ (a, w, Q0))
-abbrev pub Lengths : Bool → (p z h k b f s : ℚ) → (x both r y : ℚ) → Type 0
-Lengths down p z h k b f s x both r y =
-  (x ≡ first down p b)
-  × (both ≡ p ⊞ z)
-  × (r ≡ rest down p z h k b f s)
-  × (y ≡ last down z f)
-abbrev pub Holds : sample-Shared → ℚ → State3 → near-Place → Type 0
-Holds m t s r =
-  state-is r.a r.w (value m.den ⊠ square m ⊠ value r.from ⊞ r.d) s
-  × (r.jerk ≡ jolt m t)
-  × (r.past ≡ leb (value m.t) t)
-abbrev pub Placed : sample-Shared → ℚ → near-Place → Type 0
-Placed m t r =
-  Formed m
-  × (Q0 ≼ t)
-  × Holds m t (exact m t) r
-
 == rattle/shared_motion/specs/Quick.antt
-from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, List, Ok, cond, eqb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌
-  , ◌≢◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use [], Bool, List, Ok, cond, eqb, false, true, ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌
+  , ◌≢◌, ◌≤◌
 from RattleFloats.Ieee use Float
 from Rattle.motion.specs.Quick use Curve, Tells
 from Rattle.motion.types use curve-Walk
 from Rattle.pairs.specs use Holding, IsFinite, IsSize, Pair, Upto, part, val
-from Rattle.shared_motion.specs use Fills, Named, Phase, Read, State3, at, back, coded, first, high, is-down,
-  last, lengths, level, low, mixed, rest, sign, square, state-is, up, value, whole
+from Rattle.shared_motion.specs use Named, Phase, Read, State3, at, back, coded, first, high, is-down, last,
+  lengths, level, low, mixed, rest, sign, square, state-is, signed, up, value, whole
 from Rattle.shared_motion.types use quick-Codes, quick-Found, quick-Leg, quick-Moment, sample-Shared
 from reals.Rational.Rat use ℚ, abs, leb, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 abbrev pub Slight : ℕ → Type 0
@@ -1013,4 +914,46 @@ Passing u a s ps i x legs qs =
   × Legs u legs qs
   × ((w q : ℚ) → (at ps s (a, w, q)) .0 ≡ (at qs (lengths qs) (X, w ⊞ part 1 ⊠ W, q ⊞ (nat 6 ⊠ (w ⊠ (s ⊟
   lengths qs)) ⊞ Q))) .0)
+abbrev pub least : ℚ → ℚ → ℚ
+least u l =
+  cond (leb l u) l u
+abbrev pub capped : ℚ → List Phase → List Phase
+capped u [] =
+  []
+capped u (p ∷ ps) =
+  (least u p.0, p.1) ∷ capped u ps
+abbrev pub nth : ℕ → List Phase → ℚ
+nth _ [] =
+  𝟘
+nth zero (p ∷ ps) =
+  p.0
+nth (suc n) (p ∷ ps) =
+  nth n ps
+abbrev pub opposed : ℕ → ℕ
+opposed c =
+  cond (eqb c 1) 2 (cond (eqb c 2) 1 0)
+abbrev pub joined : List Phase → List Phase → List Phase
+joined [] qs =
+  qs
+joined (p ∷ ps) qs =
+  p ∷ joined ps qs
+abbrev pub mirrored : List Phase → List Phase
+mirrored [] =
+  []
+mirrored (p ∷ ps) =
+  joined (mirrored ps) ((p.0, opposed p.1) ∷ [])
+abbrev pub sides : Bool → List Phase → List Phase
+sides ends ps =
+  cond ends (mirrored ps) ps
+abbrev pub squared : Bool → (p z h k b f w : ℚ) → ℚ
+squared down p z h k b f w =
+  nat 2 ⊠ w ⊞ signed down (nat 2 ⊠ (p ⊠ (p ⊞ h)) ⊟ nat 2 ⊠ (z ⊠ (z ⊞ k)) ⊞ f ⊠ f ⊟ b ⊠ b)
+abbrev pub finishing : Bool → ℕ → (p z h k b f s w : ℚ) → ℚ
+finishing down n p z h k b f s w =
+  let r =
+  rest down p z h k b f s in
+  squared down p z (cond (eqb n 0) r h) (cond (eqb n 2) (r ⊞ k) k) b f w
+abbrev pub crossing : Bool → (p h b w : ℚ) → ℚ
+crossing down p h b w =
+  squared down p 𝟘 h 𝟘 b 𝟘 w
 

@@ -10,7 +10,7 @@ limits near 1e9, arbitrary bits), and three denser kinds:
   from the start to past the end, and a run of the controller across the whole motion and past its end, with a protective stop in the middle
   for every fourth case;
 - trajectories of arbitrary finite words that `plan` never made, sampled and timed, with their jerk: on these
-  the enclosures often cannot tell and the exact numbers decide;
+  floats often cannot tell and the exact numbers decide;
 - controllers whose memory holds such a trajectory, at cycle counts up to 2^53, updated five times;
 - groups of joints that arrive together (those of tests/checks/check_joint_modes.py), each motion sampled from its start to
   past its end, followed by the loop for several joints with a stop, and shared motions of arbitrary finite words.
