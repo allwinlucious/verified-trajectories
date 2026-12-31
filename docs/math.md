@@ -974,8 +974,7 @@ are guesses with the errors that count, and each piece between them is tested.
 motions that end within 3/4 of the errors that count, which are measured by the speeds and accelerations at both ends and leave out the rounding of
 the positions. After its state was rounded, the rest of a motion can end a hair outside of these 3/4. Then the detour that ends exactly at the target
 is right too. So the first motion that is found is the answer only if nothing within 97/100 of the errors that count is shorter. The 3/4 decide for the
-motions that are tried after it, and for it again if none of them is right. They decide for it too where the motion that is found instead saves less than
-a 10⁻⁹th of the time: then that one only ends beside the target, and is no way around a detour.
+motions that are tried after it, and for it again if none of them is right.
 
 **Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
 target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.
