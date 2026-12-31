@@ -20,7 +20,7 @@ ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
+ghost { from Rattle.motion.specs.Seen use Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
 ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -68,6 +68,7 @@ pub fn sized(x: f64) -> f64
 fn placed(from: f64, to: f64) -> (f64, f64)
     ensures ends { IsFinite result.1 → IsFinite from × IsFinite to }
     ensures way { IsFinite from → IsFinite to → IsFinite result.1 → Placed from to result.0 result.1 }
+    ensures own { IsFinite from → IsFinite to → Common (val from) → Common (val to) → val result.0 ≡ val from }
 {
     if from.abs() < HUGE && to.abs() < HUGE && !faint(from) && !faint(to) {
         (from, if (to - from).abs() < TINY { from } else { to })
@@ -80,6 +81,7 @@ fn placed(from: f64, to: f64) -> (f64, f64)
 #[total]
 pub fn faint(x: f64) -> bool
     ensures { result ≡ true → IsFinite x × Dropped (val x) }
+    ensures some { result ≡ true → val x ≢ 0 // 1 }
 {
     x != 0.0 && x.abs() < TINY
 }
@@ -107,11 +109,15 @@ pub fn placed_in(from: f64, to: f64, unit: f64, n: u32) -> (f64, f64)
         (r : _) → In_units unit r → IsFinite from → IsFinite to → IsFinite result.1
             → Placed_at (scaled r n (val from)) (scaled r n (val to)) result.0 result.1
     }
+    ensures own { (r : _) → In_units unit r → IsFinite from → IsFinite to → IsFinite result.1 → In_place r (val from) (val to) result.0 }
 {
+    if unit == 1.0 {
+        return placed(from, to);
+    }
     let (p, q) = (over(from, unit, n), over(to, unit, n));
     // From the start on, where that is exact: then no rounding of the positions counts.
     let exact = (to - from) + from == to && to - (to - from) == from;
-    if (unit == 1.0 || (unit < 1.0 && !exact)) && p.abs() < HUGE && q.abs() < HUGE {
+    if unit < 1.0 && !exact && p.abs() < HUGE && q.abs() < HUGE {
         placed(p, q)
     } else {
         (0.0, sized(over(to - from, unit, n)))
@@ -647,7 +653,7 @@ fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let need = climb(start.a, target.a, j, v, t / unit);
     let cap = instead(a, need);
     // A limit that is given stays, since the end may miss a share of it.
-    let top = instead(v, if missing(v) { most(turn, reach(start.v, target.v, least(need, a), t / unit)) } else { TOP });
+    let top = stands(v, most(turn, reach(start.v, target.v, least(need, a), t / unit)));
     let q = smoothly(input, &start, &target, &Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);

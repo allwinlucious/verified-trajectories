@@ -12,9 +12,9 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&�
 from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
 from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes, triangle, u
-from Rattle.motion.crate.needs use checked-placed_in-returns-clause-way-goal, checked-placed_in-returns-clause-ends-goal, checked-seen-returns-goal, checked-unscaled-returns-goal
+from Rattle.motion.crate.needs use checked-placed_in-returns-then-unit-eq-clause-way-goal, checked-placed_in-returns-clause-own-goal, checked-placed_in-returns-clause-way-goal, checked-placed_in-returns-clause-ends-goal, checked-seen-returns-goal, checked-unscaled-returns-goal
 from Rattle.motion.crate.proofs.Seen use LEAST, least, less_by, near_by, no-more, none
-from Rattle.motion.crate.proofs.Wider use is-true
+from Rattle.motion.crate.proofs.Wider use from-T, is-true
 from Rattle.motion.specs.Seen use Clear, Exactly-or-tiny, From, Halved, In-units, Dropped, Placed-at, Read-in, Reads, scaled, Way
 from Rattle.pairs.specs use part, power, size
 from Rattle.ramps.specs use Rounding, size as size'
@@ -133,22 +133,49 @@ is-exact k r z y r-is (inl e) = e
 is-exact k r z y r-is (inr (half, _, _)) =
     absurd (no-less (lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is & half) (reify atom) unfold follows in tt))
 
+-- In seconds nothing is scaled.
+factor-one : (n : ℕ) → factor (nat 1) n ≡ nat 1
+unfolding factor
+factor-one zero = refl
+factor-one (suc n) = lin (factor-one n) (reify atom) unfold follows in tt
+
+one-of : {unit : Float} {r : ℚ} → In-units unit r → eq unit (of_bits binary64 4607182418800017408) ≡ true → r ≡ nat 1
+one-of {unit} {r} units same =
+    let (k, (_, U, ur), r-is) = small-unit units (inl same) in
+    let one-is : val (of_bits binary64 4607182418800017408) ≡ nat 1 = unfold val computes in refl in
+    let e : val unit ≡ nat 1 = (eq_iff unit _ U tt).0 (is-true same) ∙ one-is in
+    lin (multiple (nat (2 ^ k)) e & ur & r-is) (reify atom) unfold follows in tt
+
+unscales : {unit : Float} {r : ℚ} (n : ℕ) (z : ℚ) → In-units unit r → eq unit (of_bits binary64 4607182418800017408) ≡ true → z ≡ scaled r n z
+unscales {r} n z units same =
+    sym (by-factor r n z ∙ ap (λ q. factor q n * z) (one-of units same) ∙ lin (multiple z (factor-one n)) (reify atom) unfold follows in tt)
+
+pub checked-placed_in-returns-then-unit-eq-clause-way {𝓁} : checked-placed_in-returns-then-unit-eq-clause-way-goal {𝓁}
+checked-placed_in-returns-then-unit-eq-clause-way k r units X W R =
+    subst₂ (λ x z. Placed-at x z k.placed.result.0 k.placed.result.1) (unscales k.args.n _ units k.if-unit-eq.is) (unscales k.args.n _ units k.if-unit-eq.is) (k.placed.ensures.way X W R)
+
+pub checked-placed_in-returns-clause-own {𝓁} : checked-placed_in-returns-clause-own-goal {𝓁}
+checked-placed_in-returns-clause-own k r units _ _ _ one-is _ _ = absurd (elim units [
+    | inl (n, (_, U, ur), r-is) ↦
+      let e : val k.args.unit ≡ val (of_bits binary64 4607182418800017408) =
+            (let it : val k.args.unit ≡ nat 1 = lin (multiple (val k.args.unit) (sym r-is ∙ one-is) & ur) (reify atom) unfold follows in tt in it) ∙ sym (unfold val computes in refl) in
+      false≢true (sym k.if-unit-eq.is ∙ from-T _ ((eq_iff k.args.unit _ U tt).1 e))
+    | inr (_, _, half) ↦ no-less (lin (half & one-is) (reify atom) unfold follows in tt)
+  ])
+
 pub checked-placed_in-returns-clause-way {𝓁} : checked-placed_in-returns-clause-way-goal {𝓁}
 checked-placed_in-returns-clause-way k r units X W R =
     let a = k.args in
     let n = a.n in
     let c0 = factor-pos r n (lin (units-pos a.unit r units) (reify atom) unfold follows in tt) in
-    elim k.after-if-unit-eq.branch [
+    elim k.after-if-unit-lt.branch [
       | inl w ↦
-        let (k', halved, r-is) = small-unit units (elim w.after-if-unit-eq-2.branch [
-            | inl v ↦ inl v.if-unit-eq.is
-            | inr v ↦ inr v.if-unit-lt.is
-          ]) in
+        let (k', halved, r-is) = small-unit units (inr w.if-unit-lt.is) in
         let P = small-finite' k.over.result (subst (λ z. lt z HUGE ≡ true) w.abs.ensures.value w.if-abs-lt.is) in
         let Q = small-finite' k.over-2.result (subst (λ z. lt z HUGE ≡ true) w.abs-then-abs-lt.ensures.value w.if-abs-lt-then-abs-lt.is) in
-        let (first, way) = w.placed.ensures.way P Q (subst (λ v. IsFinite v.1) w.value-is R) in
+        let (first, way) = w.placed-then-abs-lt.ensures.way P Q (subst (λ v. IsFinite v.1) w.value-is R) in
         subst (λ v. Placed-at (scaled r n (val a.from)) (scaled r n (val a.to)) v.0 v.1) (sym w.value-is)
-          ((first.0, elim first.1 [ | inl e ↦ inl (e ∙ is-exact k' r _ _ r-is (k.over.ensures.value r units P).1) | inr e ↦ inr e ]), subst₂ (λ x z. Way x z (val w.placed.result.1 - val w.placed.result.0))
+          ((first.0, elim first.1 [ | inl e ↦ inl (e ∙ is-exact k' r _ _ r-is (k.over.ensures.value r units P).1) | inr e ↦ inr e ]), subst₂ (λ x z. Way x z (val w.placed-then-abs-lt.result.1 - val w.placed-then-abs-lt.result.0))
             (is-exact k' r _ _ r-is (k.over.ensures.value r units P).1) (is-exact k' r _ _ r-is (k.over-2.ensures.value r units Q).1) way)
       | inr w ↦
         let e = w.sized.result in
@@ -200,7 +227,7 @@ pub checked-unscaled-returns {𝓁} : checked-unscaled-returns-goal {𝓁}
 checked-unscaled-returns k P Q S E =
     let i = k.args.input.now in
     let (first, way) = k.placed-from.ensures.way P Q E.0 in
-    (subst (λ x. From x k.placed-from.result.0) (cubed (val i.current.p)) first,
+    ((subst (λ x. From x k.placed-from.result.0) (cubed (val i.current.p)) first, λ _ X Y. k.placed-from.ensures.own P Q X Y),
      subst₂ (λ x w. Way x w (val k.placed-from.result.1 - val k.placed-from.result.0)) (cubed (val i.current.p)) (cubed (val i.target.p)) way,
      subst (λ z. Reads z k.sized.result) (squared (val i.current.v))
        (reads {r = nat 1} (inl refl) (k.sized.ensures.past S.1) S.1 k.sized.ensures.faint (k.sized.ensures.clear S.1)),
@@ -222,7 +249,7 @@ pub checked-seen-returns {𝓁} : checked-seen-returns-goal {𝓁}
 checked-seen-returns k r units P Q S E =
     let i = k.args.input.now in
     let (first, way) = k.placed_in-from.ensures.way r units P Q E.0 in
-    (subst (λ x. From x k.placed_in-from.result.0) (cubed (val i.current.p)) first,
+    ((subst (λ x. From x k.placed_in-from.result.0) (cubed (val i.current.p)) first, k.placed_in-from.ensures.own r units P Q E.0),
      subst₂ (λ x w. Way x w (val k.placed_in-from.result.1 - val k.placed_in-from.result.0)) (cubed (val i.current.p)) (cubed (val i.target.p)) way,
      let M = k.sized.ensures.past S.1 in subst (λ z. Reads z k.sized.result) (squared (val i.current.v))
        (reads ((k.over.ensures.value r units M).1) M S.1 k.sized.ensures.faint (k.sized.ensures.clear S.1)),
@@ -267,7 +294,7 @@ parts (inf s) y r is R = absurd (inf-less s _ (subst IsFinite (sym (canonicalize
 parts (nan a b c) y r is R = absurd (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R)
 
 pub checked-placed_in-returns-clause-ends {𝓁} : checked-placed_in-returns-clause-ends-goal {𝓁}
-checked-placed_in-returns-clause-ends k r units R = elim k.after-if-unit-eq.branch [
+checked-placed_in-returns-clause-ends k r units R = elim k.after-if-unit-lt.branch [
     | inl w ↦
       let P = small-finite' k.over.result (subst (λ z. lt z HUGE ≡ true) w.abs.ensures.value w.if-abs-lt.is) in
       let Q = small-finite' k.over-2.result (subst (λ z. lt z HUGE ≡ true) w.abs-then-abs-lt.ensures.value w.if-abs-lt-then-abs-lt.is) in
