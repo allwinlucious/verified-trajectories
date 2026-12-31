@@ -117,10 +117,10 @@ abbrev pub Nowhere : sample-Trajectory → Float → Float → Type 1
 Nowhere tr x from' = NowhereOf (Passes tr) (number x) (number from')
 
 -- How far from the target the phases may end, as a part of the greatest speed times the duration. It is what the solver of
--- the row publishes: 4·2^-52 for velocity_state's position moves (row 2), 2^-43 for position_jerk_general (row 3) and 8·2^-52 for
--- position_jerk (row 4), which is also the row of a joint that only moves on at its speed.
+-- the row publishes: 2^-43 for position_jerk_general (row 3) and 8·2^-52 for position_jerk (row 4), which is also the row of a joint
+-- that only moves on at its speed.
 abbrev pub slack : sample-Trajectory → ℚ
-slack tr = cond (eqb tr.row 2) (4 // (2 ^ 52)) (cond (eqb tr.row 3) (1 // (2 ^ 43)) (8 // (2 ^ 52)))
+slack tr = cond (eqb tr.row 3) (1 // (2 ^ 43)) (8 // (2 ^ 52))
 
 -- From rest to rest, in position control: `position` (row 5), and row 4 without a speed or an acceleration at an end.
 abbrev pub resting : sample-Trajectory → Bool
@@ -136,28 +136,19 @@ resting tr =
 abbrev pub allowed : ℚ → ℚ → ℚ
 allowed far end = (25 // (2 ^ 53)) ⊠ far ⊞ cond (leb end 𝟘) 𝟘 (1 // (2 ^ 1034))
 
--- One speed from the start to the end, in position control without a jerk limit: a motion whose speed jumps, or that of a joint which a zero
--- limit lets only go on. Row 2 with the time scale 1 and without an acceleration in its phases.
-abbrev pub gliding : sample-Trajectory → Bool
-gliding tr = eqb tr.row 2 && (eqb tr.j 4607182418800017408 && eqb (tr.lim % 9223372036854775808) 0)
-
--- How far from the target such a motion may end, for its speed and its length: its time is the exact one rounded down to a word,
--- so with room 2^-50 of the way, and the speed times 2^-1000.
-abbrev pub drift : ℚ → ℚ → ℚ
-drift speed end = mag speed ⊠ ((1 // (2 ^ 50)) ⊠ end ⊞ (1 // (2 ^ 1000)))
-
 abbrev pub distance : sample-Trajectory → ℚ
 distance tr = mag (value tr.pf ⊟ value tr.p0)
 
 -- `Near`, from what the code has.
 abbrev pub near : sample-Trajectory → ℚ → List Leg → ℚ → ℚ → Bool
 near tr jj gs end last =
-    cond (resting tr) (leb (mag (last ⊟ jj ⊠ value tr.pf)) (jj ⊠ allowed (distance tr) end))
-      (cond (gliding tr) (leb (mag (last ⊟ jj ⊠ value tr.pf)) (jj ⊠ drift (value tr.v0) end))
+    cond (eqb tr.row 2) true
+      (cond (resting tr) (leb (mag (last ⊟ jj ⊠ value tr.pf)) (jj ⊠ allowed (distance tr) end))
         (covered gs (mag (last ⊟ jj ⊠ value tr.pf)) (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ end))))
 
--- The phases really end near the target: from rest to rest within `allowed`, at one speed within `drift`, and otherwise |p(T) - pf| ≤ slack · u · T for
--- the greatest speed u of the motion itself, not for the limit on it, and with no absolute part. Both sides are times 6 j².
+-- The phases end near the target: from rest to rest within `allowed`, and otherwise |p(T) - pf| ≤ slack · u · T for the greatest speed u of the
+-- motion itself, not for the limit on it, and with no absolute part. Both sides are times 6 j². Nothing is asked of row 2, position control without a
+-- jerk limit: what a motion may miss there is a share of the limit of the speed, which no word has. `sample` gives the target itself at the end.
 abbrev pub Near : sample-Trajectory → Type 0
 Near tr = near tr (six-jj tr) (legs tr) (length-of tr) (reached tr).2 ≡ true
 
@@ -187,10 +178,10 @@ Issued tr =
       ((as' : List axes-Axis) × (line : Bool) × (trs : List sample-Trajectory) × (n : ℕ)
        × PlannedAxes as' line (Ok trs) × (get_elem? trs n ≡ Some tr))
 
--- A question about the target of a motion from rest to rest, or of one at one speed, that takes time, up to its end.
+-- A question about the target of a motion from rest to rest, or of one without a jerk limit, that takes time, up to its end.
 abbrev pub Of-target : sample-Trajectory → Float → Float → Type 0
 Of-target tr x from' =
-    ((resting tr ≡ true) ⊎ (gliding tr ≡ true)) × (𝟘 ≺ length-of tr) × (value (to_bits x) ≡ value tr.pf)
+    ((resting tr ≡ true) ⊎ (tr.row ≡ 2)) × (𝟘 ≺ length-of tr) × (value (to_bits x) ≡ value tr.pf)
     × (value tr.j ⊠ value (to_bits from') ≼ length-of tr)
 
 -- Such a planned motion is at its target: the answer to that question is never "never".

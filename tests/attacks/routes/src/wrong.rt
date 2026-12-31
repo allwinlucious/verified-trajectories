@@ -9,9 +9,8 @@ ghost { from Rattle.motion.types use sample-Trajectory as sample_Trajectory };
 
 const ONE: u64 = 4607182418800017408;
 const INFINITY: u64 = 9218868437227405312;
-// 1e-14, 5e8 and 2e-7
+// 1e-14 and 2e-7
 const GOAL: u64 = 4397347889687374747;
-const CAP: u64 = 4737168216739020800;
 const WAIT: u64 = 4506651814115716936;
 // 2^29, 2^-20 and 2^-5
 const WIDE: u64 = 4737786807993761792;
@@ -45,10 +44,10 @@ fn row_of(row: u32, pf: u64, vf: u64, j: u64, lim: u64, w1: u64, w3: u64) -> Tra
 fn waits(input: &Input) -> Option<Trajectory>
     ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Waits input.now tr }
 {
-    if asks(input, false, 0, 0, 0, GOAL, ONE, CAP, ONE) {
+    if asks(input, false, 0, 0, 0, GOAL, ONE, ONE, ONE) {
         return Some(row_of(1, 0, GOAL, ONE, 0, WAIT, 0));
     }
-    if asks(input, true, 0, 0, GOAL, 0, CAP, ONE, INFINITY) {
+    if asks(input, true, 0, 0, GOAL, 0, ONE, ONE, INFINITY) {
         return Some(row_of(2, GOAL, 0, ONE, ONE, WAIT, 0));
     }
     if asks(input, true, 0, 0, SHORT, 0, WIDE, WIDE, ONE) {
@@ -120,12 +119,12 @@ fn waits_for(input: &Input, w1: u64, w3: u64) -> bool {
 
 #[test]
 fn waits_by_velocity() {
-    assert!(waits_for(&asking(Control::Velocity, 0, GOAL, ONE, CAP, ONE), WAIT, 0));
+    assert!(waits_for(&asking(Control::Velocity, 0, GOAL, ONE, ONE, ONE), WAIT, 0));
 }
 
 #[test]
 fn waits_by_position() {
-    assert!(waits_for(&asking(Control::Position, GOAL, 0, CAP, ONE, INFINITY), WAIT, 0));
+    assert!(waits_for(&asking(Control::Position, GOAL, 0, ONE, ONE, INFINITY), WAIT, 0));
 }
 
 #[test]
@@ -150,19 +149,19 @@ fn turns(v0: f64, a0: f64, vf: f64, af: f64, a_max: f64, j_max: f64) -> bool {
     wrong.w0 == 0 && right.row == 1 && (right.w0 != 0 || right.w1 != 0 || right.w2 != 0)
 }
 
-// Between two neighbouring speeds, up and down, and further.
+// Far from 0 to a speed 1 m/s higher or lower, and further.
 #[test]
 fn turns_between_two_accelerations() {
-    assert!(turns(1073741824.0, 1e-6, 1073741824.0000002, 1e-100, 9.99e8, 1e-6));
-    assert!(turns(2147483648.0, 1e-100, 2147483647.9999998, 1e-100, 9.99e8, 1e-6));
+    assert!(turns(1073741824.0, 1e-6, 1073741825.0, 1e-100, 9.99e8, 1.0));
+    assert!(turns(2147483648.0, 1e-100, 2147483647.0, 1e-100, 9.99e8, 1.0));
     assert!(turns(0.0, 0.5, 0.25, -0.5, 1.0, 1.0));
 }
 
-// To the next speed, 2.4e-7 up or 1.2e-7 down. From 1e-6 a second down at the jerk 1e-6 gains 5e-7, 7/8 of it 4.9e-7 and 3/4 4.7e-7. `plan` does not answer with these rows.
+// To a speed 2.4e-7 up or 1.2e-7 down. From 1e-6 a second down at the jerk 1e-6 gains 5e-7, 7/8 of it 4.9e-7 and 3/4 4.7e-7. `plan` does not answer with these rows.
 #[test]
-fn passes_the_next_speed() {
-    for vf in [1073741824.0000002, 1073741823.9999999] {
-        let input = turning(1073741824.0, 1e-6, vf, 1e-100, 9.99e8, 1e-6);
+fn passes_a_near_speed() {
+    for vf in [2.4e-7, -1.2e-7] {
+        let input = turning(0.0, 1e-6, vf, 1e-100, 1.0, 1e-6);
         for w0 in [1.0f64, 0.875, 0.75] {
             let row = turns_by(&input, 1, 1e-6f64.to_bits(), w0.to_bits(), 0, 0);
             assert!(matches!(row, Ok(tr) if tr.row == 1 && tr.flip == 1 && tr.w0 == w0.to_bits() && tr.w1 == 0 && tr.w2 == 0));

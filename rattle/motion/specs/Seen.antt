@@ -6,16 +6,16 @@ from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg, of_bits, wit
 from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.PlainSided use other-limit
-from Rattle.fast.specs use Plain-Planned-found, Planned-found
+from Rattle.fast.specs use Bow-Answered, Is-time, Planned-found
 from Rattle.fast.specs.Clause use Limit
-from Rattle.fast.specs.PlainClause use lasted
+from Rattle.fast.specs.PlainClause use Words, lasted
 from Rattle.fast.specs.Near use forwards
-from Rattle.fast.types use level-Row, one-Plan, one_check-Limits, one_check-State, plain-Plan
+from Rattle.fast.types use level-Row, one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan, parabola-Near
 from Rattle.motion.specs use value, flag, one, Holds
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, Position, Velocity, sample-Trajectory
 from RattleGenerated.Prelude use Bool, Lift, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌⊎◌
-from Rattle.pairs.specs use size
+from Rattle.pairs.specs use part, size
 from std.Bool use cond
 from Rattle.ramps.specs use Rounding
 from reals.Rational.Rat use ℚ, 𝟘, nat, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
@@ -487,12 +487,42 @@ Words-plain i u c q tr =
     × ((𝟘 ≤ value w0) × (𝟘 ≤ value w1) × (𝟘 ≤ value w2))
     × Ramp-words i.control i w w0 w1 w2 tr q.down
 
+-- One joint from s to e that may miss its place by k.
+abbrev pub moving : one_check-State → one_check-State → one_check-Limits → parabola-Near → plain-Joint
+moving s e l k = record { mode = 0; control = 0; current = s; target = e; limits = l; near = k }
+
+abbrev pub Moves-as : one_check-State → one_check-State → one_check-Limits → parabola-Near → plain-Plan → Type 1
+Moves-as s e l k q = (tries : ℕ) × Bow-Answered (moving s e l k) tries q
+
+-- The limits are the same in both directions.
+abbrev pub Even : one_check-Limits → Type 0
+Even l = (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
+
+-- How far a joint may end from its place, in units in which all lengths are times r * r * c: the 2 ^ -49th of how far both places are from 0, up to
+-- the rounding of that, and nothing between two rests.
+abbrev pub Missed-by : (r c : ℚ) → (p0 pf v0 vf : Float) → parabola-Near → Type 0
+Missed-by r c p0 pf v0 vf k =
+    IsFinite k.apart
+    × (val k.apart ≤ r * r * c * ((nat 1 + part 50) * part 49 * (size (val p0) + size (val pf)) + part 1073) + part 799)
+    × (IsFinite k.rate × (val k.rate ≡ 𝟘)) × (IsFinite v0 → IsFinite vf → val v0 ≡ 𝟘 → val vf ≡ 𝟘 → val k.apart ≡ 𝟘)
+
+abbrev pub Missed : (r c : ℚ) → one_check-State → one_check-State → parabola-Near → Type 0
+Missed r c a b = Missed-by r c a.p b.p a.v b.v
+
+-- What the words need of a motion.
+abbrev pub Sound : plain-Plan → Type 0
+Sound q = Words q.ramps × (lasted q.ramps ≤ nat 7000) × Limit q.rate × Is-time q.ramps.time
+
 -- The planner's answer in units of the time u and with all lengths times c, as the words of a motion. In units of 2 s it could last too long.
-abbrev pub Ramped-by : input-Input → (u c : ℚ) → one_check-State → one_check-State → one_check-Limits → plain-Plan → sample-Trajectory → Type 1
-Ramped-by i u c s e l q tr =
-    (m : one_check-Limits) × Worded m × Holding i s l m × Plain-Planned-found s e m q × (u * lasted q.ramps ≤ nat 7000) × Words-plain i u c q tr
+abbrev pub Ramped-by : input-Input → (u c : ℚ) → one_check-State → one_check-State → one_check-Limits → parabola-Near → plain-Plan → sample-Trajectory → Type 1
+Ramped-by i u c s e l k q tr =
+    (m : one_check-Limits) × Worded m × Holding i s l m × Moves-as s e m k q × (u * lasted q.ramps ≤ nat 7000) × Words-plain i u c q tr
+
+-- What the request may miss.
+abbrev pub May-miss : input-Input → (r c : ℚ) → parabola-Near → Type 0
+May-miss i r c = Missed-by r c (place i.control i.current) (place i.control i.target) (speed i.control i.current) (speed i.control i.target)
 
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =
-    (u r c d : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : plain-Plan)
-    × (Unit u r × (u ≤ nat 2)) × (Unit c d × (nat 1 ≤ c)) × Sees-plain i r c s e × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l q tr
+    (u r c d : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (k : parabola-Near) × (q : plain-Plan)
+    × (Unit u r × (u ≤ nat 2)) × (Unit c d × (nat 1 ≤ c)) × Sees-plain i r c s e × May-miss i r c k × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l k q tr

@@ -1,0 +1,64 @@
+-- Finite floats: what they are made of is finite, and none is past 2^1024.
+from Prim.Native.Nat use ℕ, ◌^◌
+use Prim.Native.Nat as N
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, low, nan, rounded
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.Exact use fl-val
+from RattleFloats.Proofs.FloatOps use rounded_made
+from RattleFloats.Proofs.Fractions use //_mono
+from RattleFloats.Proofs.Rounding use fl_of_nonneg, grid_of-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Support.Scale use grid, overflow, round_under
+from RattleFloats.Value use fl, IsFinite, signed, val
+from Rattle.fast.specs.Lemmas.Floats use operand
+from Rattle.pairs.specs use power
+from reals.Rational.Rat use ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use //_nonneg
+from std.Bool use Bool, false, true
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub same : (r s : Float) → canonicalize r ≡ s → IsFinite r → r ≡ s
+same (fin _ _ _) s is _ = is
+same (inf _) _ _ never = absurd never
+same (nan _ _ _) _ _ never = absurd never
+
+-- What a finite sum is made of is finite.
+pub finite_sum : (x y r : Float) → canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r → IsFinite x × IsFinite y
+finite_sum x y r is R =
+    let (one, two) = parts (rounded binary64 x) (rounded binary64 y) (subst IsFinite (same r _ is R) R) in
+    (whole x one, whole y two)
+  where
+    parts : (x y : Float) → IsFinite (F.add binary64 x y) → IsFinite x × IsFinite y
+    parts (fin _ _ _) (fin _ _ _) _ = (tt, tt)
+    parts (fin _ _ _) (inf _) never = absurd never
+    parts (fin _ _ _) (nan _ _ _) never = absurd never
+    parts (inf _) (fin _ _ _) never = absurd never
+    parts (inf false) (inf false) never = absurd never
+    parts (inf false) (inf true) never = absurd never
+    parts (inf true) (inf false) never = absurd never
+    parts (inf true) (inf true) never = absurd never
+    parts (inf _) (nan _ _ _) never = absurd never
+    parts (nan _ _ _) (fin _ _ _) never = absurd never
+    parts (nan _ _ _) (inf _) never = absurd never
+    parts (nan _ _ _) (nan _ _ _) never = absurd never
+    whole : (x : Float) → IsFinite (rounded binary64 x) → IsFinite x
+    whole (fin _ _ _) _ = tt
+    whole (inf _) never = absurd never
+    whole (nan _ _ _) never = absurd never
+
+-- A finite number is at most 2^1024.
+pub finite_most : (x : Float) → Good x → val x ≤ power 1024
+finite_most x X =
+    let (s, a, c, positive, made, value) = rounded_made binary64 x X.0 in
+    by s a c positive value (subst IsFinite (sym (operand x X) ∙ made) X.0)
+  where
+    by : (s : Bool) (a c : ℕ) → N.◌<◌ 0 c → val x ≡ signed s (a // c) → IsFinite (F.round binary64 s a c) → val x ≤ power 1024
+    by true a c positive value _ = lin (value & //_nonneg a c) (reify atom) unfold follows in tt
+    by false a c positive value finite =
+        let under : N.◌≤◌ (grid binary64 a c) (overflow binary64) = omega (round_under binary64 a c finite) in
+        let is : val x ≡ grid binary64 a c // (2 ^ low binary64) =
+          sym (fl-val binary64 x X.1 X.0) ∙ ap (fl binary64) value ∙ fl_of_nonneg binary64 _ (//_nonneg a c)
+            ∙ ap (λ (n : ℕ). n // (2 ^ low binary64)) (grid_of-// binary64 a c positive) in
+        let top : overflow binary64 // (2 ^ low binary64) ≤ power 1024 = lin tt (reify atom) unfold follows in tt in
+        lin (is & //_mono _ _ (2 ^ low binary64) under & top) (reify atom) unfold follows in tt

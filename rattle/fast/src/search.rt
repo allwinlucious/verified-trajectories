@@ -4,11 +4,11 @@
 //! asked in the time that its wait leaves. Each time at which one is shut is passed at once, up to where this one opens, and that step is
 //! proved before the next one is taken: so no joint is asked twice, and nothing arrives before the time that is reached.
 
+use pairs::once::{by, minus};
 use pairs::exact::Pair;
 
 use crate::group_check::fair;
 use crate::pace::{Pace, after as cycled, ends, lasts};
-use crate::plain_group_near::reach;
 use crate::twice::{max, min};
 use crate::why;
 
@@ -40,6 +40,9 @@ pub trait Checks<level l> where l >= 1, logic l {
         requires { (q : _) × holds q self.now };
     /// Whether it gets to its very target in this time.
     fn easy(&self, time: f64) -> bool
+        requires { (q : _) × holds q self.now };
+    /// A time close to this one, if it is not that, in which it gets there: a guess.
+    fn soon(&self, time: f64) -> f64
         requires { (q : _) × holds q self.now };
     /// Whether no motion of a time from `from` to `to` counts against an answer, for this reason.
     fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
@@ -74,7 +77,7 @@ pub trait Checks<level l> where l >= 1, logic l {
 const STEPS: u32 = 2048;
 
 /// How much later than the first time all joints may arrive to get to their very targets, 1 + 2^-39: half of what an answer may be later.
-const BESIDE: f64 = 1.000000000001819;
+pub const BESIDE: f64 = 1.000000000001819;
 
 /// From `from` to `to` the joint is shut, in what its wait leaves.
 #[derive(Copy, Clone, Drop)]
@@ -259,8 +262,8 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
         (time, cycles) = (next, k);
         round += 1;
     }
-    let late = time * BESIDE;
-    if (pace.cycle == 0.0) & (late > time) & (late <= until) & (late <= 7000.0) && !easy(all, waits, time) && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, whole, pace, time, late) {
+    let late = if pace.cycle == 0.0 { soon(all, waits, time) } else { time };
+    if (pace.cycle == 0.0) & (late > time) & (late <= until) & (late <= 7000.0) && late <= time * BESIDE && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, whole, pace, time, late) {
         return Ok((late, 0.0));
     }
     if moves(all, waits, time, out) && last(all, waits, &step, whole, pace, time, time) { Ok((time, cycles)) } else { Err(why::CHECK) }
@@ -353,6 +356,25 @@ fn last<level l, A: Checks>(all: &[A], waits: &[Pair], step: &Option<Step>, whol
         None => x.to,
     };
     ((x.sure > x.from) & (to <= x.sure)) || all[x.joint].shut(&x.reason, max(x.from, x.sure), to)
+}
+
+/// The time close to this one in which all get to their very targets, by the guesses of each.
+#[total]
+fn soon<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64) -> f64
+    where l >= 1, logic l
+    requires { length waits.now ≡ length all.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+{
+    let mut late = time;
+    for i in 0..all.len() {
+        if let Some(own) = lasts(time, waits[i]) {
+            let end = all[i].soon(own);
+            if end > own {
+                late = max(late, ends(end, waits[i]));
+            }
+        }
+    }
+    late
 }
 
 /// Whether each joint gets to its very target.
@@ -505,4 +527,17 @@ fn beside<level l, A: Checks>(all: &[A], waits: &[Pair], top: usize, time: f64, 
         i += 1;
     }
     i
+}
+
+/// The longest time in question for an answer that lasts `time`, and 0 if there is none.
+#[inline(always)]
+#[total]
+pub fn reach(time: f64) -> f64
+    requires { specs.Plain-Time time }
+    ensures reaches { specs.Plain-Asked time result }
+    ensures sooner { specs.Not-after result time }
+{
+    // A hair less than 2^-40 s, and than what is left of a 2^-38th.
+    let rest = minus(time, 9.094938344111902e-13);
+    if rest <= 4.336808689942018e-19 { 0.0 } else { by(rest, 0.9999999999963762) }
 }

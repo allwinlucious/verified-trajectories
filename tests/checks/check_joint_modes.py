@@ -1154,7 +1154,7 @@ def check(seed=11, count=CALLS):
         joints = [Joint((0, -0.096821697521854655, 0), (-2.899565233917615, 0, 0), 0.86992656317316053, 2.1305282683054245),
                   Joint((start, 0.45718002202117658, 0), (target, 0, 0), 1.117757832963042, 6.495947242980959)]
         got = attempt(lambda: motion.plan_joints(joints))
-        for what in [f"{got!r} instead of {right} s"] if isinstance(got, str) or got[0].duration != right else group_problems(joints, {}):
+        for what in [f"{got!r} instead of {right} s"] if isinstance(got, str) or abs(got[0].duration - right) > math.ulp(right) else group_problems(joints, {}):
             failures += 1
             print(f"a group whose slower joint sets the time: {what}")
     # 0 cycles is an answer of a group that is there at once, and None says that there is no group.

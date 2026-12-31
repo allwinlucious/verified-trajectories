@@ -184,7 +184,7 @@ def beside_ramp(rng, least, most):
     peak = Fraction(v0) + pull*t1
     end = peak - pull*t3
     way = (Fraction(v0) + peak)*t1/2 + peak*t2 + (peak + end)*t3/2
-    row = Fraction(1, 2**49)*max(abs(Fraction(v0)), abs(Fraction(vf)), abs(peak))*(t1 + t2 + t3)
+    row = (Fraction(3*size)/2**48 + Fraction(8, 2**53)*max(abs(Fraction(v0)), abs(Fraction(vf)), abs(peak)))*(t1 + t2 + t3) + abs(Fraction(d))/2**49
     far = abs(way - Fraction(d))
     return ([] if far <= row else [f"{v0, vf, d, a} ends {float(far/row)} times the row off the target"]), rate != Fraction(a)
 
@@ -348,6 +348,18 @@ def check():
                 joints = [motion.Joint((0, 0, 0), (d, 0, 0), 1, 1, jerk) for d in (1, 2)]
                 plans = answer(lambda: motion.plan_joints(joints, **pace))
                 expect(f"the pace {pace} with a jerk limit of {jerk}", [plans] if isinstance(plans, str) else off_pace(joints, plans, pace))
+    # A joint without a jerk limit goes on to its very target if that takes hardly longer, but not past the end of a cycle, nor past the only time
+    # at which another joint has a motion.
+    for way in (0.25, 0.25 + 1e-16, 0.250000000000001):
+        for count in (1, 2):
+            joints = [motion.Joint((0, 0, 0), (way, 0, 0), 1, 1)]*count
+            plans = answer(lambda: motion.plan_joints(joints, cycle=0.001))
+            expect(f"{count} joints over {way} in cycles", [plans] if isinstance(plans, str) else off_pace(joints, plans, {"cycle": 0.001}))
+    for jerk in (0.5, 1, 10, 1000):
+        joints = [motion.Joint((0, 0, 1), (0.5, 1, 1), 2, 1, jerk), motion.Joint((0, 0, 0), (0.250000000000001, 0, 0), 1, 1)]
+        plans = answer(lambda: motion.plan_joints(joints))
+        expect(f"a joint that can only take 1 s, with a jerk limit of {jerk}",
+               [] if not isinstance(plans, str) and abs(plans[0].duration - 1) < 1e-11 else [f"{plans}"])
     # What was left out takes no longer than it has to beside an ordinary acceleration.
     for b, f in ((1e-65, 3.0), (-1e-65, 3.0), (0.0, 3.0)):
         plan = answer(lambda: motion.plan_joints([motion.Joint((0, 0, b), (0.5, 1.5, f), 4, 3, 3)]*2)[0])

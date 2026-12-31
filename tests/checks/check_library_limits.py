@@ -821,7 +821,8 @@ def replayed(c, got, lo, hi, n, p, speed=None):
         whole, u, size = sum(t for t, _ in parts), Q(1, 2**53), Q(max(p, -n))
         room = 0 if af == 0 else 4*u*size
         require(Q(n) - room <= least and most <= Q(p) + room, "the phases pass an acceleration limit", c, words)
-        require(abs(a - Q(af)) <= 4*u*size and abs(v - Q(vf)) <= 8*u*size*whole, "the phases do not end at the target", c, words)
+        missed = 0 if af == 0 else size*whole/2**48 + (abs(Q(v0)) + abs(Q(vf)))/2**49
+        require(abs(a - Q(af)) <= 4*u*size and abs(v - Q(vf)) <= 8*u*size*whole + missed, "the phases do not end at the target", c, words)
         require(speed is None or speed[0] <= slowest and fastest <= speed[1], "the phases pass a speed limit", c, words)
     whole = sum(t for t, _ in parts)
     require(whole <= 7000 and abs(Q(got.duration) - whole) <= whole/2**52, "another duration than that of the phases", c, got.duration, float(whole))
@@ -1143,6 +1144,8 @@ def own_end(one, got, T):
         room = size/2**43
     else:
         room = max(abs(2*c[2] + 6*c[3]*t) for start, end, c in legs for t in (0, end - start))*T/2**50
+        if one.j_max != math.inf:
+            room += max(map(abs, map(Q, q[4:6])))*T/2**48 + (abs(Q(one.current[1])) + abs(Q(one.target[1])))/2**49
     require(abs(v - Q(one.target[1])) <= room, "its own motion ends at another speed", one, T, float(v), float(room))
     last = math.nextafter(float(T), 0)
     start, _, c = next(leg for leg in legs if last <= leg[1])

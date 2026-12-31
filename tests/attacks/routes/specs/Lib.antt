@@ -7,9 +7,9 @@ from Rattle.motion.specs use infinity, one, value
 from Rattle.motion.specs.Answer use calm, Planned, Safe, special, without
 from Rattle.motion.specs.Sides use sided
 from Rattle.pairs.specs use part as part', size
-from RattleFloats.Value use val
+from RattleFloats.Value use IsFinite, val
 from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use nat, neg, ℚ, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.motion.types use Position, Velocity, input-Error, input-Input, sample-Trajectory
 from std.Bool use cond
 
@@ -25,12 +25,9 @@ Asks i place (p0, v0, pf, vf, v, a, j) =
 abbrev pub Even : input-Input → Type 0
 Even i = (to_bits i.limits.v_min ≡ 0) × (to_bits i.limits.a_min ≡ 0)
 
--- 1e-14, 5e8 and 2e-7
+-- 1e-14 and 2e-7
 abbrev pub goal : ℕ
 goal = 4397347889687374747
-
-abbrev pub cap : ℕ
-cap = 4737168216739020800
 
 abbrev pub wait : ℕ
 wait = 4506651814115716936
@@ -61,10 +58,10 @@ abbrev pub general-row : sample-Trajectory
 general-row = row-of 3 short 0 one 0 0 part
 
 abbrev pub Waits-velocity : input-Input → sample-Trajectory → Type 0
-Waits-velocity i tr = Asks i false (0, 0, 0, goal, one, cap, one) × Even i × (tr ≡ velocity-row)
+Waits-velocity i tr = Asks i false (0, 0, 0, goal, one, one, one) × Even i × (tr ≡ velocity-row)
 
 abbrev pub Waits-position : input-Input → sample-Trajectory → Type 0
-Waits-position i tr = Asks i true (0, 0, goal, 0, cap, one, infinity) × Even i × (tr ≡ position-row)
+Waits-position i tr = Asks i true (0, 0, goal, 0, one, one, infinity) × Even i × (tr ≡ position-row)
 
 abbrev pub Waits-general : input-Input → sample-Trajectory → Type 0
 Waits-general i tr = Asks i true (0, 0, short, 0, wide, wide, one) × Even i × (tr ≡ general-row)
@@ -72,22 +69,24 @@ Waits-general i tr = Asks i true (0, 0, short, 0, wide, wide, one) × Even i × 
 abbrev pub Waits : input-Input → sample-Trajectory → Type 0
 Waits i tr = Waits-velocity i tr ⊎ (Waits-position i tr ⊎ Waits-general i tr)
 
--- The state and the target are numbers of binary64, as in every program. Float also has those of other formats.
+-- The state, the target and the limits are numbers of binary64, as in every program. Float also has those of other formats.
 abbrev pub Binary64 : input-Input → Type 0
 Binary64 i =
     T (fits binary64 i.current.p) × T (fits binary64 i.current.v) × T (fits binary64 i.current.a)
     × T (fits binary64 i.target.p) × T (fits binary64 i.target.v) × T (fits binary64 i.target.a)
+    × T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.a_max)
 
 abbrev pub Answers : input-Input → Result sample-Trajectory input-Error → Type 1
 Answers i r =
     ◌⊎◌ {1, 1} (Planned i r × Safe i r) (Lift ((tr : sample-Trajectory) × (r ≡ Ok tr) × Waits i tr))
 
--- By velocity with a jerk limit, to an end at which the acceleration is not 0. The two accelerations may be any up to 10⁹, and differ.
+-- By velocity with a jerk limit, to an end at which the acceleration is not 0. The two accelerations may be any up to 10⁹, and differ. The
+-- two speeds are further apart than the rounding of a start and an end in motion.
 abbrev pub Turns : input-Input → Type 0
 Turns i =
     (sided i ≡ false) × (special i ≡ false) × (without i ≡ false) × (i.control ≡ Velocity) × (calm i ≡ false)
     × (size (val i.current.a) ≤ nat (10 ^ 9)) × (size (val i.target.a) ≤ nat (10 ^ 9)) × (value (to_bits i.limits.j_max) ≤ nat (10 ^ 9))
-    × (1 // (10 ^ 58) ≤ size (val i.target.v - val i.current.v))
+    × (part' 47 * (size (val i.current.v) + size (val i.target.v)) + 1 // (10 ^ 58) ≤ size (val i.target.v - val i.current.v))
 
 -- The change of the speed over three phases at the rates K, 0 and -K, from the acceleration A.
 abbrev pub gained : (A K x y z : ℚ) → ℚ
@@ -95,8 +94,8 @@ gained A K x y z =
     let p = A + K * x in
     (1 // 2) * ((A + p) * x + (p + (p - K * z)) * z) + p * y
 
--- Such a row, of up to 10⁴ s, that changes the speed by more than is asked for, or by less: by a 2⁻¹⁰th of it, which counts for the rounding of the
--- two speeds, and a 2⁻⁴⁸th of what the accelerations are worth in its time.
+-- Such a row, of up to 10⁴ s, that changes the speed by more than is asked for, or by less: by a 2⁻¹⁰th of it and a 2⁻⁴⁷th of the two speeds, which
+-- count for their rounding, and a 2⁻⁴⁵th of what the accelerations and their limit are worth in its time.
 abbrev pub Strays : input-Input → sample-Trajectory → Type 0
 Strays i tr =
     let A = val i.current.a in
@@ -104,8 +103,10 @@ Strays i tr =
     let J = value tr.j in
     let T = value tr.w0 + value tr.w1 + value tr.w2 in
     let way = val i.target.v - val i.current.v in
-    let off = part' 10 * size way + part' 48 * ((size A + size F + J * T) * T) + 1 // (10 ^ 50) in
+    let top = val i.limits.a_max in
+    let off = part' 10 * size way + part' 47 * (size (val i.current.v) + size (val i.target.v)) + part' 45 * ((size A + size F + J * T + top) * T) + 1 // (10 ^ 50) in
     let gain = gained A (cond (eqb tr.flip 1) (neg J) J) (value tr.w0) (value tr.w1) (value tr.w2) in
     (sided i ≡ false) × (special i ≡ false) × (without i ≡ false) × (i.control ≡ Velocity) × (calm i ≡ false)
     × (size A ≤ nat (10 ^ 9)) × (size F ≤ nat (10 ^ 9)) × (J ≤ nat (10 ^ 9)) × (T ≤ nat (10 ^ 4))
+    × IsFinite i.limits.a_max × (𝟘 ≤ top) × (top ≤ nat (10 ^ 9))
     × ((way + off ≤ gain) ⊎ (gain ≤ way - off))

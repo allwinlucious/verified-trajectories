@@ -124,7 +124,7 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:232-235](../rattle/fast/src/one.rt#L232-L235)
+[rattle/fast/src/one.rt:233-236](../rattle/fast/src/one.rt#L233-L236)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
@@ -150,21 +150,33 @@ theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (h
   exact Ramp.fastest_isLeast (abs_le.1 hv0) (abs_le.1 hvf)
 ```
 
-[rattle/fast/specs/PlainClause.antt:102-108](../rattle/fast/specs/PlainClause.antt#L102-L108)
+Motions that end near enough count too, up to half of what the answer may miss, and the answer may take a rounding longer than each:
+
+[rattle/fast/specs/Parabola.antt:37-40](../rattle/fast/specs/Parabola.antt#L37-L40)
 
 ```antt
-abbrev pub Plain-NoLater : Window → Plain-Ask → ℝ → Type 1
-Plain-NoLater W q T =
-    (x y s : ℝ) → Changes (C.◌+◌ (real q.d) x) (real q.u) (C.◌+◌ (real q.w) y) (real q.v) (real q.a) s
-    → Plain-Within W q (3 // 4) s x y → C.◌≤◌ T (later s)
-
--- ---- The least time, for the steps of the check
-
+abbrev pub Counted-by : (up down : ℚ) → ℚ × ℚ → Plain-Ask → ℝ → Type 1
+Counted-by up down k q s =
+    (x : ℝ) × ChangesIn (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real down) (real up) (real q.a) s
+    × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real ((1 // 2) * k.1)))
 ```
 
-[rattle/fast/specs/PlainClause.antt:133-134](../rattle/fast/specs/PlainClause.antt#L133-L134)
+[rattle/fast/specs/Parabola.antt:64-67](../rattle/fast/specs/Parabola.antt#L64-L67)
 
 ```antt
-abbrev pub Plain-Answers : Window → one_check-State → one_check-State → one_check-Limits → Bool → plain_check-Ramps → Type 1
-Plain-Answers W start target limits down r = (q : Plain-Ask) × Plain-Asks start target limits q × Plain-Right W q down r
+abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1
+Bow-Least up down k q t =
+    (s : ℝ) → Counted-by (val up) (val down) (missing k) q s
+    → C.◌≤◌ (real ((nat 1 - part 39) * (q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real ((1 // 2) * val k.rate)))
+```
+
+[rattle/fast/specs/ParabolaPlan.antt:31-36](../rattle/fast/specs/ParabolaPlan.antt#L31-L36)
+
+```antt
+abbrev pub Bow-Told : plain-Joint → plain-Plan → Type 1
+Bow-Told x r =
+    let m : plain_joint-Turn = record { time = r.ramps.time; w = r.ramps.w } in
+    (y : parabola_group-Arch) × Arch-Accepted x y × Is-time m.time
+    × Bow-Lands y.up y.down y.k (request y.p) m.time m × Bow-Least y.up y.down y.k (request y.p) m.time
+    × Bow-Words (val y.up) (val y.down) (missing y.k) (request y.p) r.down r.ramps × (r.rate ≡ x.limits.a_max)
 ```

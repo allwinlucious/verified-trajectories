@@ -477,8 +477,8 @@ for k in range(1, arm.cycles + 1):
     states = [joint.sample(t) for joint in arm]
 ```
 
-A joint without a jerk limit in a group may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is its greatest speed on the way and `T` the duration: the only
-short common time can lie between two binary64 numbers.
+A joint without a jerk limit may miss the position of its target by `2⁻⁴⁸·V·T`, where `V` is its speed limit and `T` the duration, and by a rounding of the two positions if it
+starts or ends in motion. It does so where the motion to the target itself would take longer by more than rounding. That is 4 fm after a second at a limit of 1 m/s ([the table](../spec/motion.md#11-all-tolerances)).
 
 The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count
 decides when the motion is over, as in the loop above. `while k * cycle < duration` runs one cycle more for about half of all numbers.
@@ -561,7 +561,7 @@ How long a cycle takes for 1 to 128 joints is in [a table](performance.md#the-co
 A sampled state is rounded. On the way to a target **in motion** it can miss by a hair the only motion that is as fast, and within the exact limits the joint then has to turn back and come again: up to minutes later.
 So `plan`, `plan_joints` and the loops do this:
 
-- **The limits as given are tried first.** A short motion that ends at the target within [three quarters of the errors that count](../spec/motion.md#promise-a-target-next-to-a-jump) is never passed over for a detour, for one joint and for a group.
+- **The limits as given are tried first.** A short motion that ends at the target within [the part of the errors that counts](../spec/motion.md#promise-a-target-next-to-a-jump) is never passed over for a detour, for one joint and for a group.
 - Where the target may be next to a jump of the least time and raised limits save at least `2⁻¹⁰` (0.1 %) of the time, `v_max` (in position control), `a_max` and `j_max` may be [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
   Joints that arrive together are raised alike.
 - **A joint is not raised** if it starts too far past a limit, for one joint if a limit is 0, or in position control if `v_max` is finite and above
@@ -616,7 +616,7 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
 - **The questions about a motion** ([its phases, how far it goes, when it is at a position or has a speed](#how-far-a-motion-goes-and-when-it-is-at-a-position)) **refuse a motion with a way back** as invalid: they are
   answered for motions that start within the limits. The duration, the states and the jerk are there for every motion.
 - **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.
-  Proved is that a short motion within [three quarters of the errors that count](../spec/motion.md#promise-a-target-next-to-a-jump) is taken. How often a detour is left beyond that is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
+  Proved is that a short motion within [the part of the errors that counts](../spec/motion.md#promise-a-target-next-to-a-jump) is taken. How often a detour is left beyond that is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
 - **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and where one that is read differs the joint has to start within them, for a stop only within those of the acceleration where they differ.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
 - **A motion can be missed.** The planner checks each motion that it finds and returns none that does not pass, so it can say `TrajectoryDuration` or `LimitRange`
   [although there is a motion](../spec/motion.md#2-inputs-limits-and-errors). That is rare, and measured. A stop from within limits above 0 is never missed: it is refused only if every stop takes more than 7000 s, or, without an acceleration limit, if it needs an acceleration of 1e9 or more (`LimitRange`). With neither an acceleration nor a jerk limit there is no shortest stop, and a joint in motion gets `Unbounded`.

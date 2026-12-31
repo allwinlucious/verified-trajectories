@@ -6,8 +6,8 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, table
 from Rattle.fast.specs.Group use Binary64, even, Is-time, Read, Widened
-from Rattle.fast.specs.Paced use Leaning, Raised-joint, Uneven, Arrives-on, First-from, Jerky, Kind, Mixed-on, Mixed-Wants, On-pace, Smooth
-from Rattle.fast.types use mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint
+from Rattle.fast.specs.Paced use Raised-joint, Uneven, Arrives-on, First-from, Jerky, Kind, Mixed-on, Mixed-Wants, On-pace
+from Rattle.fast.types use mixed-Either, one_check-Limits, one_check-State, pace-Pace, parabola-Near, plain-Joint
 from Rattle.group_motion.crate.proofs.Arriving use one-answer, same-wait
 from Rattle.group_motion.crate.proofs.Even use zero-float
 from Rattle.group_motion.crate.proofs.Found use elem-at
@@ -28,7 +28,7 @@ from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, qu
 from Rattle.pairs.specs use part
 from Rattle.motion.specs use Size, infinity, value
 from Rattle.motion.specs.Lemmas.Words use value-to_bits
-from Rattle.motion.specs.Seen use Halved, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sees-jerk, Sees-plain
+from Rattle.motion.specs.Seen use Halved, Instead, May-miss, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sees-jerk, Sees-plain
 from Rattle.motion.types use input-Input, input-Limits
 from Rattle.pairs.specs use exact, Pair
 from RattleFloats.Ieee use binary64, Float, inf, of_bits
@@ -102,6 +102,7 @@ fits-some w kind bs xs (many, L, l0, C, none) =
 abbrev pub First-as : quick-Asking → (r : ℚ) → input-Limits → plain-Joint → Type 0
 First-as a r l y =
     (y.mode ≡ 0) × (y.control ≡ 0) × Stands-for l y.limits × Unit-limits a.input r l
+    × (plainly a.input ≡ true → May-miss a.input r (1 // 1) y.near)
     × cond (plainly a.input)
         (IsFinite y.current.v → IsFinite y.target.p → IsFinite y.target.v → Sees-plain a.input r (1 // 1) y.current y.target)
         (Finite y.current → Finite y.target → Sees-jerk a.input r y.current y.target)
@@ -116,18 +117,18 @@ pub firsts : (js : List quick-Asking) (unit : Float) (ls : List input-Limits) (x
 firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (inl (many, filled)) =
     (many ∙ many-x ∙ m-is, λ n a l y at-a at-l at-y.
       let (x, at-x) = elem-at xs n (subst (λ m. n <ₙ m) many (within ys n y at-y)) in
-      let (shrunk, (mode, control, _, sees)) = each n k a l x at-a at-l at-x halved in
-      let (mode', control', from, to, stood) = filled n x y l at-x at-l at-y in
+      let (shrunk, (mode, control, _, may, sees)) = each n k a l x at-a at-l at-x halved in
+      let (mode', control', from, to, near', stood) = filled n x y l at-x at-l at-y in
       let small = unit-limits a.input (nat (2 ^ k)) l shrunk in
-      (mode' ∙ mode, control' ∙ control, stands-for a.input (nat (2 ^ k)) l y.limits small stood, small,
+      (mode' ∙ mode, control' ∙ control, stands-for a.input (nat (2 ^ k)) l y.limits small stood, small, (λ on. subst (May-miss a.input (nat (2 ^ k)) (1 // 1)) (sym near') (may on)),
        subst₂ (λ s e. cond (plainly a.input) (IsFinite s.v → IsFinite e.p → IsFinite e.v → Sees-plain a.input (nat (2 ^ k)) (1 // 1) s e) (Finite s → Finite e → Sees-jerk a.input (nat (2 ^ k)) s e))
          (sym from) (sym to) sees))
 firsts js unit ls xs ys free m k m-is halved (many-l, many-x, each, limited) (inr (all, same)) =
     (ap length same ∙ many-x ∙ m-is, λ n a l y at-a at-l at-y.
       let at-x = ap (λ xs. get_elem? xs n) (sym same) ∙ at-y in
-      let (shrunk, (mode, control, is, sees)) = each n k a l y at-a at-l at-x halved in
+      let (shrunk, (mode, control, is, may, sees)) = each n k a l y at-a at-l at-x halved in
       let small = unit-limits a.input (nat (2 ^ k)) l shrunk in
-      (mode, control, instead-of-all a.input (nat (2 ^ k)) l y.limits small (limited all n l at-l) is, small, sees))
+      (mode, control, instead-of-all a.input (nat (2 ^ k)) l y.limits small (limited all n l at-l) is, small, may, sees))
 
 -- The state at the ends is finite, as far as the planner reads it.
 -- What the limits l of the joint i in units and the numbers m for them have in common.
@@ -149,15 +150,16 @@ kinds-of : (i : input-Input) (r : ℚ) (l : input-Limits) → Unit-limits i r l 
 kinds-of i r l (inl (_, _, up, _, _)) = up
 kinds-of i r l (inr (_, _, _, _, up, _)) = up
 
-joined : (i : input-Input) (r : ℚ) (full : Bool) (s e : one_check-State) (t : ℚ) (m : one_check-Limits) → cond (plainly i) (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e)
+joined : (i : input-Input) (r : ℚ) (full : Bool) (s e : one_check-State) (near : parabola-Near) (t : ℚ) (m : one_check-Limits)
+    → (plainly i ≡ true → May-miss i r (1 // 1) near) → cond (plainly i) (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e)
     → cond (plainly i) (Limits-plain full i r s e t m) (Limits-jerk full i r s e t m)
-    → cond (plainly i) (Sees-plain i r (1 // 1) s e × Limits-plain full i r s e t m) (Sees-jerk i r s e × Limits-jerk full i r s e t m)
-joined i r full s e t m = pick (plainly i)
+    → cond (plainly i) (Sees-plain i r (1 // 1) s e × May-miss i r (1 // 1) near × Limits-plain full i r s e t m) (Sees-jerk i r s e × Limits-jerk full i r s e t m)
+joined i r full s e near t m may = pick (plainly i) may
   where
-    pick : (b : Bool) → cond b (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e) → cond b (Limits-plain full i r s e t m) (Limits-jerk full i r s e t m)
-        → cond b (Sees-plain i r (1 // 1) s e × Limits-plain full i r s e t m) (Sees-jerk i r s e × Limits-jerk full i r s e t m)
-    pick true a b = (a, b)
-    pick false a b = (a, b)
+    pick : (b : Bool) → (b ≡ true → May-miss i r (1 // 1) near) → cond b (Sees-plain i r (1 // 1) s e) (Sees-jerk i r s e) → cond b (Limits-plain full i r s e t m) (Limits-jerk full i r s e t m)
+        → cond b (Sees-plain i r (1 // 1) s e × May-miss i r (1 // 1) near × Limits-plain full i r s e t m) (Sees-jerk i r s e × Limits-jerk full i r s e t m)
+    pick true may a b = (a, may refl, b)
+    pick false _ a b = (a, b)
 
 -- The planner can read each of them.
 abbrev pub Each-readable : List plain-Joint → Type 0
@@ -174,8 +176,8 @@ asks-by js pace k w kind ls ys xs ws whole t ready (many-w, _, _, _, _, waits) f
       let (l, at-l) = elem-at ls n (subst (λ m. n <ₙ m) (sym many-l) short) in
       let (y, at-y) = elem-at ys n (subst (λ m. n <ₙ m) (sym many-y) short) in
       let (v, at-v) = elem-at w.waits n (subst (λ m. n <ₙ m) (sym many-w) short) in
-      let (mode, control, stood, small, sees) = first n a l y at-a at-l at-y in
-      let (mode', control', from, to, limits) = held n y x at-y at-x in
+      let (mode, control, stood, small, may, sees) = first n a l y at-a at-l at-y in
+      let (mode', control', from, to, near', limits) = held n y x at-y at-x in
       let read = reads n x at-x in
       let (_, _, F2, speeds, ends) = read in
       let (sided-is, all) = two-as a.input (nat (2 ^ k)) l y.limits small stood in
@@ -187,7 +189,7 @@ asks-by js pace k w kind ls ys xs ws whole t ready (many-w, _, _, _, _, waits) f
       let waited = (waits n a v at-a at-v).0 in
       ((mode' ∙ mode, control' ∙ control,
         (y.limits, subst₂ (λ b s. Held b s y.limits x.limits) sided-is (sym from) holds,
-         joined a.input (nat (2 ^ k)) (whole n) x.current x.target (val t) y.limits
+         joined a.input (nat (2 ^ k)) (whole n) x.current x.target x.near (val t) y.limits (λ on. subst (May-miss a.input (nat (2 ^ k)) (1 // 1)) (sym near') (may on))
            (seen a.input l x (ready n a at-a) (kinds-of a.input (nat (2 ^ k)) l small)
              (subst₂ (λ s e. cond (plainly a.input) (IsFinite s.v → IsFinite e.p → IsFinite e.v → Sees-plain a.input (nat (2 ^ k)) (1 // 1) s e) (Finite s → Finite e → Sees-jerk a.input (nat (2 ^ k)) s e))
                (sym from) (sym to) sees) (speeds.0.0, F2, speeds.1.0) (λ j. (ends (some j)).1))
@@ -291,8 +293,8 @@ apart-all js k ls ys xs many-l (many-y, first) (many-x, held) reads n x at-x =
     let short = subst (λ m. n <ₙ m) many-y (within ys n y at-y) in
     let (a, at-a) = elem-at js n short in
     let (l, at-l) = elem-at ls n (subst (λ m. n <ₙ m) (sym many-l) short) in
-    let (_, _, stood, small, _) = first n a l y at-a at-l at-y in
-    let (_, _, _, _, limits) = held n y x at-y at-x in
+    let (_, _, stood, small, _, _) = first n a l y at-a at-l at-y in
+    let (_, _, _, _, _, limits) = held n y x at-y at-x in
     let (_, all) = two-as a.input (nat (2 ^ k)) l y.limits small stood in
     told l y x stood (limits (reads n x at-x) all)
   where

@@ -1,0 +1,84 @@
+-- One joint without a jerk limit: however its motion was found, it is one under limits that are hardly larger.
+from RattleFloats.Ieee use binary64, inf
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Value use IsFinite, val
+from Prim.Native.Nat use ℕ
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use of_bits
+from Rattle.fast.specs.Group use Is-time, Liftable, Saves, even, lift, wide
+from Rattle.fast.specs.Lemmas.Raised use wide-jerk
+from Rattle.fast.specs.Parabola use missing
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.ParabolaPlan use Bow-Answered, Bow-Planned, Bow-Raised, Bow-Told
+from Rattle.fast.specs.ParabolaRamps use Bow-Words
+from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks
+from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint, plain_joint-Turn, plain-Plan
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ◌≡◌
+from RattleTriples.Tests use T
+from reals.Rational.Rat use computes, ℚ, 𝟘
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The motion q keeps the limits m, which are the same in both directions, and ends at the target but for k and the rounding.
+abbrev pub Evenly-told : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 0
+Evenly-told s e m q =
+    (k : ℚ × ℚ) × (ask : Plain-Ask) × Plain-Asks s e m ask × Bow-Words ask.v ask.v k ask q.down q.ramps × Is-time q.ramps.time × (q.rate ≡ m.a_max)
+
+-- The limits m are those of the joint, or those raised by a hair.
+abbrev pub Raised-to-at-most : plain-Joint → one_check-Limits → Type 0
+Raised-to-at-most x m =
+    ((m.v_max ≡ x.limits.v_max) × (m.a_max ≡ x.limits.a_max))
+    ⊎ (Liftable x.limits × (m.v_max ≡ lift x.limits.v_max) × (m.a_max ≡ lift x.limits.a_max))
+
+abbrev pub Both-ways : one_check-Limits → Type 0
+Both-ways l = (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
+
+zero-is : val (of_bits binary64 0) ≡ 𝟘
+zero-is = unfold val computes in refl
+
+pub equal-zero : (l : one_check-Limits) → IsFinite l.v_min → IsFinite l.a_min → Both-ways l → Equal-limits l
+equal-zero l V A (v, a) = (inl (zero-eq _ V v), inl (zero-eq _ A a))
+  where
+    from-T : (b : Bool) → T b → b ≡ true
+    from-T true _ = refl
+    from-T false h = absurd h
+    zero-eq : (x : F.Float) → IsFinite x → val x ≡ 𝟘 → F.eq x (of_bits binary64 0) ≡ true
+    zero-eq x X e = from-T _ ((eq_iff x (of_bits binary64 0) X tt).1 (e ∙ sym zero-is))
+
+evenly : (x : plain-Joint) (q : plain-Plan) → Both-ways x.limits → Bow-Told x q → Evenly-told x.current x.target (even x).limits q
+evenly x q lows (y, (_, _, _, inl (_, (asks, _), up, down)), time, _, _, words, rate) =
+    (missing y.k, request y.p, asks, subst (λ d. Bow-Words (val y.p.top) (val d) (missing y.k) (request y.p) q.down q.ramps) down (subst (λ u. Bow-Words (val u) (val y.down) (missing y.k) (request y.p) q.down q.ramps) up words), time, rate)
+evenly x q lows (y, (_, _, _, inr (differ, (asks, _, _))), _, _, _, _, _) = absurd (differ (equal-zero x.limits asks.5.1.0 asks.2.0 lows))
+
+in-one-of : (x : plain-Joint) (tries : ℕ) (q : plain-Plan) → Bow-Answered x tries q → Bow-Told x q ⊎ Bow-Raised x q
+in-one-of x tries q = at (eqb tries 2) (eqb tries 3)
+  where
+    at : (a b : Bool) → cond a ((first : plain_joint-Turn) × Bow-Planned x first × Saves first.time q.ramps.time × Bow-Raised x q) (cond b (Bow-Raised x q) (Bow-Told x q)) → Bow-Told x q ⊎ Bow-Raised x q
+    at true b h = inr h.3
+    at false true h = inr h
+    at false false h = inl h
+
+-- What a motion says of its request, and the limits that it keeps.
+abbrev pub Evenly-found : plain-Joint → plain-Plan → Type 0
+Evenly-found x q = (m : one_check-Limits) × Evenly-told x.current x.target m q × Raised-to-at-most x m × (x.limits.j_max ≡ inf false)
+
+pub found-evenly : (x : plain-Joint) (tries : ℕ) (q : plain-Plan) → Both-ways x.limits → Bow-Answered x tries q → Evenly-found x q
+found-evenly x tries q lows found = elim (in-one-of x tries q found) [
+    | inl told ↦ plainly told
+    | inr (y, _, _, inl (inl (inl (_, room, is), _)), told) ↦
+        let it = evenly (wide (even x)) q (zero-is, zero-is) (subst (λ y. Bow-Told y q) is told) in
+        (_, it, inr (room.0, refl, refl), (wide-jerk x).1 it.2.1.2)
+    | inr (y, _, _, inl (inl (inr (_, is), _)), told) ↦
+        let it = evenly (even x) q (zero-is, zero-is) (subst (λ y. Bow-Told y q) is told) in
+        (_, it, inl (refl, refl), it.2.1.2)
+    | inr (y, _, _, inl (inr (inl (_, room, is), _, _)), told) ↦
+        let it = evenly (wide x) q lows (subst (λ y. Bow-Told y q) is told) in
+        (_, it, inr (room.0, refl, refl), (wide-jerk x).1 it.2.1.2)
+    | inr (y, _, _, inl (inr (inr (_, is), _, _)), told) ↦ plainly (subst (λ y. Bow-Told y q) is told)
+    | inr (y, _, _, inr (_, is), told) ↦ plainly (subst (λ y. Bow-Told y q) is told)
+  ]
+  where
+    plainly : Bow-Told x q → Evenly-found x q
+    plainly told = let it = evenly x q lows told in (_, it, inl (refl, refl), it.2.1.2)

@@ -1,13 +1,12 @@
 -- Without a jerk limit: what the steps of the check promise each other.
+from Rattle.core.specs.Numbers.F64 use from_bits
 from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, eqb, false, true, ◌≡◌
-from Rattle.fast.specs.Clause use Counts, table
-from Rattle.fast.specs.Group use Is-time, Liftable, Moves, Saves, Widened
-from Rattle.fast.specs.PlainClause use
-    About, covered, ended, Keeps, larger, lasted, Plain-Answers, Plain-Ask, Plain-Asks, Plain-Fastest, Plain-Right, Plain-Soonest, reached, toward, Words
-from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Peak, plain_check-Plain, plain_check-Ramps, plain_check-Side, plain_near-Rooms, plain-Joint, plain-Plan
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌
+from Rattle.fast.specs.Clause use Counts
+from Rattle.fast.specs.PlainClause use About, covered, ended, larger, lasted, Plain-Ask, Plain-Asks, reached, toward, Words
+from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Plain, plain_check-Ramps, plain-Joint
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
 from reals.Dedekind use ℝ
 from reals.Rational.Rat use ℚ, 𝟘, nat, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
@@ -41,7 +40,6 @@ Sane p =
     let q = request p in
     (IsFinite p.v0 × IsFinite p.vf × IsFinite p.top × IsFinite p.a × Normal p.d)
     × (Ranged q.v × Ranged q.a × Sized 200 q.u × Sized 200 q.w × Sized 201 q.d) × (size q.u ≤ q.v) × (size q.w ≤ q.v)
-    × (Normal p.half × (size (exact p.half - half q) ≤ part 99 * half q))
     × (Normal p.ad × (size (exact p.ad - q.a * q.d) ≤ part 99 * size (q.a * q.d) + part 1000))
 
 abbrev pub Plain-Accepted : one_check-State → one_check-State → one_check-Limits → plain_check-Plain → Type 0
@@ -49,87 +47,6 @@ Plain-Accepted start target limits p = Plain-Asks start target limits (request p
 
 abbrev pub CountsFor : Float → Float → Float → Type 0
 CountsFor x limit r = IsFinite r × (val r ≤ power 30) × (val limit ≤ val r) × (val x ≤ val r → Counts (val x) (val limit) (val r))
-
--- ---- The least time
-
--- all is about the size of the terms that say where the target lies.
-abbrev pub Terms : plain_check-Plain → Float → Type 0
-Terms p all =
-    let q = request p in
-    let x = half q + size (q.a * q.d) in
-    IsFinite all × (size (val all - x) ≤ part 50 * x + part 990)
-
--- The way of the one ramp from u to w, times a.
-abbrev pub Ramp : Plain-Ask → ℚ → Type 0
-Ramp q r =
-    let x = (1 // 2) * (q.w * q.w - q.u * q.u) in
-    ((q.u ≤ q.w) × (r ≡ x)) ⊎ ((q.w ≤ q.u) × (r ≡ 𝟘 - x))
-
--- The target is past the end of that ramp in the direction of the first ramp, by more than a part of the terms.
-abbrev pub Gap : ℚ → Plain-Ask → Bool → Type 0
-Gap n q up =
-    let ad = q.a * q.d in
-    let least = n * (half q + size ad) in
-    (r : ℚ) → Ramp q r → cond up (least < ad - r) (least < r - ad)
-
-abbrev pub Past : Plain-Ask → Bool → Type 0
-Past = Gap (part 72)
-
--- The target is behind the start, and the speed at both ends the same. Then the first ramp goes against that speed, however short the way is.
-abbrev pub Backwards : Plain-Ask → Bool → Type 0
-Backwards q up = (q.u ≡ q.w) × cond up ((𝟘 < q.a * q.d) × (q.u ≤ 𝟘)) ((q.a * q.d < 𝟘) × (𝟘 ≤ q.u))
-
-abbrev pub Plain-Sides : plain_check-Plain → plain_check-Side → Type 0
-Plain-Sides p s = s.direct ≡ false → s.why ≡ 0 → Past (request p) s.up ⊎ Backwards (request p) s.up
-
--- Far from the end of the one ramp the errors of the pairs do not count.
-abbrev pub Far : Plain-Ask → Bool → Type 0
-Far q up = Gap ((15 // 16) * part 40) q up ⊎ Backwards q up
-
-abbrev pub Plain-Far : plain_check-Plain → plain_check-Side → Type 0
-Plain-Far p s = s.direct ≡ false → s.near ≡ false → Far (request p) s.up
-
--- All speeds together.
-abbrev pub spread : (b c w : ℚ) → ℚ
-spread b c w = w + size b + size c
-
--- The speeds b and c at the ends, w the one between the ramps, v its limit, and P the time with the two speeds back in it, all times multiplied by the
--- acceleration and turned so that the first ramp goes up. g is what w * w is without a hold.
-pub record Peaked (b c w v g P : ℚ) : Type 0 where
-  pub w0 : 𝟘 ≤ w
-  pub w_top : w ≤ (nat 1 + part 80) * v
-  pub b_top : size b ≤ v
-  pub c_top : size c ≤ v
-  pub b_up : b ≤ w
-  pub c_up : c ≤ w
-  pub long : (9 // 8) * part 42 * spread b c w ≤ P - b - c
-  pub line : size (P * w - (g + w * w)) ≤ part 97 * (w * (P - b - c) + nat 4 * (spread b c w * spread b c w))
-
--- The same for the way d at the acceleration a in the time t. twice is no more than the sum of the two sides of the exact peak.
-pub record Plain-Shape (b c d w v a t : ℚ) : Type 0 where
-  pub P : ℚ
-  pub twice : ℚ
-  pub peaked : Peaked b c w v ((1 // 2) * (b * b + c * c) + a * d) P
-  pub kind : (P ≡ w + w) ⊎ (w ≡ v)
-  pub low : part 202 ≤ w
-  pub apart : ((c ≤ b) × (b * b + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d))
-      ⊎ (((b ≤ c) × (c * c + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d)) ⊎ ((b ≡ c) × (b ≤ 𝟘) × (𝟘 < a * d)))
-  pub time : size (a * t - (P - b - c)) ≤ (4 // 5) * part 98 * (P - b - c + spread b c w)
-  pub least : ((twice ≤ 𝟘) ⊎ (twice * twice ≤ nat 4 * ((1 // 2) * (b * b + c * c) + a * d)))
-      ⊎ ((v * v ≤ (1 // 2) * (b * b + c * c) + a * d) × (twice * v ≤ (1 // 2) * (b * b + c * c) + a * d + v * v))
-  pub half_of : w + w ≤ (nat 1 + part 30) * twice
-  pub close : P ≤ twice + part 57 * (P - b - c)
-
-abbrev pub Plain-Shaped : plain_check-Plain → plain_check-Peak → Type 0
-Plain-Shaped p k =
-    let q = request p in
-    let turn : ℚ → ℚ = λ x. cond k.down (neg x) x in
-    k.direct ≡ false → k.near ≡ false → Normal k.w × Plain-Shape (turn q.u) (turn q.w) (turn q.d) (turn (exact k.w)) q.v q.a (exact k.time)
-
-abbrev pub Plain-Timed : plain_check-Plain → plain_check-Peak → Type 1
-Plain-Timed p k =
-    let q = request p in
-    Normal k.time × ((T : ℝ) × (Plain-Fastest q T ⊎ Plain-Soonest q T) × About (part 57) T (exact k.time))
 
 -- ---- The words of the fastest motion
 
@@ -140,9 +57,6 @@ Rated a = IsFinite a × Ranged (val a)
 abbrev pub Reciprocal : Float → Float → Type 0
 Reciprocal a r = IsFinite r × (size (val r * val a - nat 1) ≤ part 52)
 
-abbrev pub Plain-Pairs : plain_check-Peak → Type 0
-Plain-Pairs k = Within 520 k.time × Within 205 k.w
-
 -- r is what a rounding with the error e leaves of t, or 0 where t is not above 0 by more than that.
 abbrev pub Cut : (e r t : ℚ) → Type 0
 Cut e r t = (𝟘 ≤ r) × ((size (r - t) ≤ e) ⊎ ((r ≡ 𝟘) × (t ≤ e)))
@@ -152,46 +66,7 @@ Plain-First change more a r =
     let t = exact change + val more in
     IsFinite r × Cut (part 53 * size t + part 101 * size (exact change) + nat 5 * part 53 * size (val more) + part 1000) (val a * val r) t
 
-abbrev pub Plain-Last : Float → Pair → Float → Float → Type 0
-Plain-Last t1 change a r =
-    let t = val a * val t1 - exact change in
-    IsFinite r × Cut ((nat 1 + part 40) * part 53 * size t + part 101 * size (exact change) + part 1000) (val a * val r) t
-
-abbrev pub Plain-Rest : Pair → Pair → Float → Type 0
-Plain-Rest time ramps r =
-    let t = exact time - exact ramps in
-    IsFinite r × Cut ((nat 1 + part 40) * part 53 * size t + part 101 * (size (exact time) + size (exact ramps))) (val r) t
-
--- Turned so that the first ramp goes up: b and c are the speeds at the ends, w the one between the ramps.
-abbrev pub Plain-Written : plain_check-Plain → plain_check-Peak → plain_check-Ramps → Type 0
-Plain-Written p k r =
-    let q = request p in
-    let turn : ℚ → ℚ = λ x. cond k.down (neg x) x in
-    let b = turn q.u in
-    let c = turn q.w in
-    let w = turn (exact k.w) in
-    let all = size w + size b + size c in
-    let x = q.a * val r.t1 in
-    let left = exact k.time - val r.t1 - val r.t3 in
-    (IsFinite r.time × IsFinite r.w × IsFinite r.t1 × IsFinite r.t2 × IsFinite r.t3) × (val r.w ≡ val k.w.0)
-    × Cut (part 53 * size (w - b) + (5 // 8) * part 100 * all + part 1000) x (w - b)
-    × Cut ((nat 1 + part 40) * part 53 * size (x - (c - b)) + (5 // 8) * part 100 * all + part 1000) (q.a * val r.t3) (x - (c - b))
-    × (size (lasted r - val r.time) ≤ (nat 1 + part 20) * part 53 * lasted r)
-    × (((val r.t2 ≡ 𝟘) × (turn (val k.w.0) < q.v))
-      ⊎ ((q.v ≤ turn (val k.w.0))
-        × Cut ((nat 1 + part 40) * part 53 * size left + part 101 * (size (exact k.time) + val r.t1 + val r.t3)) (val r.t2) left))
-
 -- ---- The words
-
-abbrev pub Changed : Float → Float → Pair → Type 0
-Changed w v p = Normal p × (exact p ≡ val w - val v)
-
--- c is the change of the speed from v to w, and x what a ramp for t at the acceleration -b misses of it.
-abbrev pub Lags : Float → Float → Float → Float → Pair × Float → Type 0
-Lags w v b t r =
-    let c = val w - val v in
-    let e = val b * val t + c in
-    Changed w v r.0 × IsFinite r.1 × (size (val r.1 - e) ≤ part 51 * size e + part 104 * size c)
 
 -- By how much the words last longer than the pair.
 abbrev pub Late : Pair → plain_check-Ramps → Float → Type 0
@@ -209,61 +84,21 @@ Misses p h q r =
     × ((s t : ℚ) → size (val p.v0) ≤ s → size (val p.vf) ≤ s → size w ≤ s → lasted q ≤ t → size (exact h) ≤ t
        → size (val r - x) ≤ part 51 * size x + part 48 * (s * size (lasted q - exact h)) + part 98 * (s * t))
 
--- The words may be computed with.
-abbrev pub Guarded : plain_check-Plain → Pair → plain_check-Ramps → Type 0
-Guarded p t q =
-    Lasts q.t1 × Lasts q.t2 × Lasts q.t3 × Sizes q.w × Lasts t.0 × (val t.0 ≤ nat 7000 - part 20) × (size (val q.w) ≤ val p.top)
-
-abbrev pub Plain-Follows : plain_check-Plain → Pair → Bool → plain_check-Ramps → Type 0
-Plain-Follows p t down q =
-    Keeps (request p) down q × (exact t ≤ nat 7000 - part 21)
-    × (size (lasted q - val q.time) ≤ part 52 * val q.time)
-    × (size (lasted q - exact t) ≤ (15 // 8) * part 53 * exact t) × (size (val q.time - exact t) ≤ (15 // 8) * part 53 * exact t)
-
 -- ---- What a shorter motion would need
 
 -- The higher of the speeds at the ends, by their sizes.
 abbrev pub fast : plain_check-Plain → ℚ
 fast p = larger (size (val p.v0)) (size (val p.vf))
 
--- What a motion within three quarters of the errors may miss, with a part of 2⁻²¹ on top: 3 units of 2⁻⁵³ of the speed, and of the way for each
--- second the lesser of 12 of it and 6 of the limit.
-abbrev pub Plain-Rooms : plain_check-Plain → plain_near-Rooms → Type 0
-Plain-Rooms p r =
-    let more = part 53 * (nat 1 + part 21) in
-    IsFinite r.speed × IsFinite r.place
-    × (nat 3 * more * fast p ≤ val r.speed) × (val r.speed ≤ nat 4 * part 53 * fast p)
-    × ((nat 12 * more * fast p ≤ val r.place) ⊎ (nat 6 * more * val p.top ≤ val r.place)) × (𝟘 ≤ val r.place) × (val r.place ≤ nat 13 * part 53 * fast p)
-
 abbrev pub Plain-Time : Float → Type 0
 Plain-Time t = IsFinite t × (𝟘 ≤ val t) × (val t ≤ power 13)
-
--- The times from which on `later` gives t or more are no less than r, by the acceleration.
-abbrev pub Plain-Reach : plain_check-Plain → Float → Float → Type 0
-Plain-Reach p t r =
-    ((val r ≡ 𝟘) × IsFinite r × (val t ≤ part 40))
-    ⊎ (IsFinite r × (part 100 ≤ val r) × (val r ≤ power 45) × (val p.a * (val t - part 40) ≤ (nat 1 + part 38) * val r))
-
-abbrev pub Plain-Whole : Float → Type 0
-Plain-Whole w = IsFinite w × (part 100 ≤ val w) × (val w ≤ power 45)
-
-abbrev pub Plain-Speeds : Pair → Type 0
-Plain-Speeds r = Normal r × (size (exact r) ≤ power 32)
 
 abbrev pub Plain-Ramped : plain_check-Plain → Pair → Type 0
 Plain-Ramped p r = Normal r × (𝟘 ≤ exact r) × (exact r ≤ nat 2 * fast p)
 
-abbrev pub Plain-Beyond : plain_check-Plain → Pair → Pair → Pair → Type 0
-Plain-Beyond p r e x =
-    let ad = val p.a * exact p.d in
-    Normal x × (size (exact x - (nat 4 * ad - nat 2 * (exact r * exact e))) ≤ part 97 * (nat 4 * size ad + nat 2 * size (exact r * exact e)) + part 990)
-
 -- A speed within the limit that is that at an end or its opposite.
 abbrev pub Plain-Under : plain_check-Plain → Float → Type 0
 Plain-Under p m = IsFinite m × (size (val m) ≤ fast p)
-
-abbrev pub Plain-Extra : Pair → Float → Type 0
-Plain-Extra g far = Normal g × IsFinite far × (part 101 ≤ val far) × (val far ≤ power 47) × (size (exact g) ≤ nat 2 * val far)
 
 -- How far a motion comes past the end of the ramp, by its time: with the speed as its only bound, and under the limit.
 abbrev pub free-way : (g m : ℚ) → ℚ
@@ -272,95 +107,7 @@ free-way g m = g * (g + nat 4 * m)
 abbrev pub held-way : (g m v : ℚ) → ℚ
 held-way g m v = nat 4 * (g * v - (v - m) * (v - m))
 
--- A limit of the speed in one direction, for the higher speed m at the ends.
-abbrev pub Plain-Limit : plain_check-Plain → (limit m : Float) → Type 0
-Plain-Limit p l m = IsFinite l × (val m ≤ val l) × (𝟘 ≤ val l) × (val l ≤ val p.top)
-
-abbrev pub Plain-Course : plain_check-Plain → (limit top : Float) → Pair → Float → Pair × Float → Type 0
-Plain-Course p limit top x far r =
-    let g = exact x in
-    let m = val top in
-    let v = val limit in
-    Normal r.0 × IsFinite r.1 × (val r.1 ≤ power 50)
-    × (((size (exact r.0 - free-way g m) ≤ part 95 * (val far * (val far + nat 4 * fast p)) + part 990) × ((nat 1 - part 50) * (val far + nat 4 * fast p) ≤ val r.1))
-       ⊎ ((nat 2 * (v - m) + part 92 * val far ≤ g) × (size (exact r.0 - held-way g m v) ≤ part 95 * (val far * (nat 8 * val p.top)) + part 990) × ((nat 1 - part 50) * (nat 8 * val p.top) ≤ val r.1)))
-
-abbrev pub Plain-Moderate : Float → Type 0
-Plain-Moderate x = IsFinite x × (size (val x) ≤ power 400)
-
-abbrev pub Plain-Modest : Float → Type 0
-Plain-Modest x = IsFinite x × (𝟘 ≤ val x) × (val x ≤ power 60)
-
-abbrev pub Plain-Hair : plain_check-Plain → Float → Float → Float → Type 0
-Plain-Hair p far scale r = IsFinite r × (part 91 * (val far * val scale + nat 4 * size (val p.a * exact p.d)) + part 441 ≤ val r) × (val r ≤ power 300)
-
-abbrev pub Plain-Small : plain_near-Rooms → Type 0
-Plain-Small r = IsFinite r.speed × IsFinite r.place × (𝟘 ≤ val r.speed) × (val r.speed ≤ nat 1) × (𝟘 ≤ val r.place) × (val r.place ≤ nat 1)
-
-abbrev pub Plain-Gain : plain_near-Rooms → (long wide hair result : Float) → Type 0
-Plain-Gain r l w h x =
-    let all = nat 4 * (val r.place * val l) + nat 2 * (val r.speed * val w) + nat 16 * (val r.speed * val r.speed) + val h in
-    IsFinite x × (𝟘 ≤ val l → 𝟘 ≤ val w → 𝟘 ≤ val h → size (val x - all) ≤ part 49 * all + part 600)
-
-abbrev pub Plain-Way : Pair → Type 0
-Plain-Way x = Normal x × (size (exact x) ≤ power 300)
-
-abbrev pub Plain-Turns : Pair → Float → Type 0
-Plain-Turns r t = (val t ≡ 𝟘) × IsFinite t ⊎ (val t ≡ val r.0 + val r.0) × IsFinite t
-
--- The way has the sign of `off`, and the higher speed is far below 0: by more than the ramp and the errors.
-abbrev pub Plain-Away : plain_near-Rooms → (long off top : Float) → Type 0
-Plain-Away room long off top =
-    let l = neg (val top) in
-    (𝟘 < val off) × (part 200 ≤ l) × (nat 7 * val long ≤ nat 2 * l) × (nat 8 * val room.speed ≤ l) × (nat 8 * val room.place ≤ l)
-
--- The two inequalities of PlainShorter.antt, for the way X that `past` stands for; t is twice the ramp where the first ramp goes the other way.
-abbrev pub Plain-Clear : plain_check-Plain → plain_near-Rooms → Float → Pair → Pair → Float → Float → Float → Type 0
-Plain-Clear p room whole ramp past off top turned =
-    let r = exact ramp in
-    let W = val whole in
-    let k = val room.place in
-    let s = val room.speed in
-    let m = val top in
-    let v = val p.top in
-    (X t : ℚ) → size X ≤ nat 4 * size (val p.a * exact p.d) + nat 4 * (r * fast p)
-    → size (exact past - X) ≤ part 96 * (nat 4 * size (val p.a * exact p.d) + nat 4 * (r * fast p)) + part 985
-    → ((t ≡ 𝟘) × (val turned ≡ 𝟘)) ⊎ ((t ≡ nat 2 * r) × (val turned ≡ val ramp.0 + val ramp.0))
-    → (((b : ℚ) × (𝟘 ≤ b) × (b ≤ nat 2 * s) × ((r ≤ b) ⊎ (s ≤ b))
-        × (nat 4 * (k * r) + nat 2 * (s * t) - nat 4 * (b * m) + nat 8 * (s * s) + part 450 ≤ X))
-       ⊎ ((𝟘 < val off) × (part 200 ≤ neg m) × (nat 3 * r ≤ neg m) × (nat 8 * s ≤ neg m) × (nat 8 * k ≤ neg m)))
-      × (let rest = nat 4 * (k * W) + nat 2 * (s * (W - r + t)) + nat 8 * (s * s) + part 450 in
-         (free-way (W - r) m + rest ≤ X) ⊎ ((nat 2 * (v - m) ≤ W - r) × (held-way (W - r) m v + rest ≤ X)))
-
 -- ---- The planner of one joint
 
--- The words are right, and the duration that they name is one that may be asked for.
-abbrev pub Plain-Good : plain_check-Plain → Bool → plain_check-Ramps → Type 1
-Plain-Good p down r = Plain-Right table (request p) down r × Is-time r.time
-
-abbrev pub Plain-Planned : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
-Plain-Planned start target limits q = Plain-Answers table start target limits q.down q.ramps × Is-time q.ramps.time × (q.rate ≡ limits.a_max)
-
 abbrev pub alone : one_check-State → one_check-State → one_check-Limits → plain-Joint
-alone start target limits = record { mode = 0; control = 0; current = start; target = target; limits = limits }
-
--- The answer under the limits as given, or, next to a jump and where that saves enough, one under the raised limits, as for a group.
-abbrev pub Plain-Planned-raised : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
-Plain-Planned-raised start target limits q =
-    Plain-Planned start target limits q
-    ⊎ ((first : plain-Plan) × (wide : plain-Joint) × Plain-Planned start target limits first
-       × Moves limits start.v start.a × Moves limits target.v target.a
-       × Widened (alone start target limits) wide × Plain-Planned start target wide.limits q × Saves first.ramps.time q.ramps.time)
-
--- One under the raised limits, where none was found under those given. That there is none is not said.
-abbrev pub Plain-Planned-late : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
-Plain-Planned-late start target limits p =
-    (wide : plain-Joint) × Liftable limits × Moves limits start.v start.a × Moves limits target.v target.a
-    × Widened (alone start target limits) wide × Plain-Planned start target wide.limits p
-
-abbrev pub Plain-Planned-found : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
-Plain-Planned-found start target limits p = Plain-Planned-raised start target limits p ⊎ Plain-Planned-late start target limits p
-
--- The answer after so many `tries`: 3 says that none was found under the limits as given.
-abbrev pub Plain-Planned-after : one_check-State → one_check-State → one_check-Limits → (tries : ℕ) → plain-Plan → Type 1
-Plain-Planned-after start target limits tries p = cond (eqb tries 3) (Plain-Planned-late start target limits p) (Plain-Planned-raised start target limits p)
+alone start target limits = record { mode = 0; control = 0; current = start; target = target; limits = limits; near = record { apart = from_bits 0; rate = from_bits 0 } }
