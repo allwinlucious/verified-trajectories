@@ -80,7 +80,7 @@ print(move.duration, *move.sample(0.5))
 ```
 
 ```
-1.4833333333333332 0.2583333333333333 0.9999999999999999 0.0
+1.4833333333333332 0.2583333333333333 1.0 0.0
 ```
 
 The exact optimum is 89/60 s. There is also a C API: the same example in [C++](examples/library/move.cpp) and
