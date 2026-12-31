@@ -252,7 +252,7 @@ uint32_t motion_recovery(const motion_trajectory *MOTION_RESTRICT trajectory, do
  * into the limits it is j_max with its sign, and 0 while the joint only waits for its speed to come down. */
 uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double t, double *MOTION_RESTRICT jerk);
 
-/* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in this order. "Past a limit" is by
+/* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in the order written here. "Past a limit" is by
  * more than motion_input allows. A motion longer than 7000 s breaks none of them,
  * nor does an input that gets MOTION_NO_MOTION, MOTION_UNBOUNDED or MOTION_LIMIT_RANGE. */
 #define MOTION_RULE_NONE 0 /* the input is accepted */
@@ -272,6 +272,8 @@ uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double
 #define MOTION_RULE_TARGET_NOT_HELD 14 /* no jerk limit, and target.a is not 0: the target cannot be held */
 #define MOTION_RULE_TARGET_PAST_SPEED 15 /* |target.v| is past v_max */
 #define MOTION_RULE_TARGET_PAST_ACCELERATION 16 /* |target.a| is past a_max */
+#define MOTION_RULE_TOLERANCE 21 /* tolerance must be finite and at least 0 */
+#define MOTION_RULE_TOLERANCE_WITHOUT_JERK 22 /* a positive position tolerance requires a finite j_max */
 #define MOTION_RULE_CURRENT_PAST_SPEED 17 /* |current.v| is past v_max */
 #define MOTION_RULE_CURRENT_PAST_ACCELERATION 18 /* |current.a| is past a_max */
 #define MOTION_RULE_NO_STOP 19 /* removing current.a at j_max takes the speed past v_max */
