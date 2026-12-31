@@ -1056,8 +1056,9 @@ it off again changes the speed by `g²/J`, less what the ends already have, and 
     g² ≤ 2 V J + (a0² + af²)/2.
 
 These bounds, for a guess of the time, are the numbers that stand in. The answer counts only if they also hold for its own time, with room for rounding; else its time is the next guess.
-How large such a number is says nothing about the errors at the end: for a missing limit only those next to the size of the motion itself count
-([chapter 11](../spec/motion.md#11-all-tolerances)). A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
+By position with a jerk limit the end may miss a share of the speed limit, so there the number for a missing one must not be too large either ([chapter 11](../spec/motion.md#11-all-tolerances)).
+What 8 times the answer's time reaches is not enough as a bound. Next to a jump of the least time the short way takes far less time than one that turns round. Under a number for the short way
+its end may miss too little, and under one for the long way the short way counts. So a number up to 32 times `|v| + a²/(2J)`, with the larger speed and acceleration of the two ends, will do as well. A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
 
 ## 7. From real numbers to binary64
 
