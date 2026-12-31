@@ -130,6 +130,21 @@ pub fn formula<level l>(start: &State, target: &State, limits: &Limits) -> Optio
     Some(Plan { down: d < 0.0, back: false, row, time, near: false, jerk: limits.j_max })
 }
 
+/// Whether the joint has the speed and the acceleration of the target, and no more way to it than the end may miss: then it is there already. Without a
+/// rounded difference the way is compared with the tolerance itself, and else with a hair less than what may be missed.
+#[inline(always)]
+#[total]
+fn there(start: &State, target: &State, limits: &Limits, s: &Sums) -> bool
+    requires { specs.Accepted start.now target.now limits.now false s.now }
+    ensures there { result ≡ true → specs.There start.now target.now limits.now }
+{
+    if !((target.v == start.v) & (target.a == start.a) & (start.p.abs() <= 6.696928794914171e299) & (target.p.abs() <= 6.696928794914171e299)) {
+        return false;
+    }
+    let d = two_sum(target.p, -start.p);
+    ((d.low == 0.0) & (d.high.abs() <= limits.tolerance)) | (s.d2.high.abs() <= 0.9999999999 * s.once)
+}
+
 // The time that was found for a motion that cruises.
 #[inline(always)]
 #[total]
@@ -154,6 +169,10 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
         return Ok(p);
     }
     let s = accept(start, target, limits, false)?;
+    if there(start, target, limits, &s) {
+        let row = Row { p: start.a, z: -target.a, h: 0.0, k: 0.0, c: 0.0 };
+        return Ok(Plan { down: false, back: false, row, time: 0.0, near: false, jerk: limits.j_max });
+    }
     let (v, at) = stretch(&s);
     // Beside such a speed limit what the end may miss is much to this motion: the one to the target itself is too long.
     // Not so between two states at rest, and where one ramp gets there (`ends` is 2): nothing is shorter.
