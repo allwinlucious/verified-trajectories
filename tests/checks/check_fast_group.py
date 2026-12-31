@@ -40,6 +40,10 @@ DETOURS = (
        20.192212431455978),
       (2.0245633329182104, 0.04517646058667288, 0.0, 2.1432398629512077, -0.051100088805121874, 0.0, 2.4230138200998255, 4.408193509447189,
        77.10674663190227)]),
+    ("a stiff joint with its target just ahead", 63.99999999185522,
+     [(0.0, 1.0, 0.0, 1e-8, 1.0, 0.0, 3.0, .0625, 7e7), (1.5, -1.0, 0.0, 1.51, -1.0, 0.0, 2.0, .2, 4e4)]),
+    ("a stiff joint with its target just behind", 64.00000000285522,
+     [(0.0, 1.0, 0.0, -1e-9, 1.0, 0.0, 3.0, .0625, 7e7), (1.5, -1.0, 0.0, 1.51, -1.0, 0.0, 2.0, .2, 4e4)]),
 )
 KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted", "stiff")
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
@@ -363,14 +367,16 @@ def main():
     failed |= wrong > 0
     print("limits for both directions,", wrong, "wrong of", count + 2, "groups,", raised, "under raised limits")
 
+    others = random.Random(f"{seed} stiff")  # numbers of its own for this kind, so that the other kinds keep their requests
     for jerk in (True, False):
         for kind in KINDS:
+            numbers = others if kind == "stiff" else rng
             if kind in ("target accelerates", "stiff") and not jerk:
                 continue
             for n in (2, 7):
                 asked = refused = alone = wrong = unstarted = rescued = 0
                 while asked < count:
-                    joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
+                    joints = (Joint * n)(*(joint(fresh(numbers, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
                         code, answers = planner.plan(joints, jerk)
                         if code:
