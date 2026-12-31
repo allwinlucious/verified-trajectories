@@ -152,7 +152,7 @@ theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (h
 
 Motions that end near enough count too, up to half of what the answer may miss, and the answer may take a rounding longer than each:
 
-[rattle/fast/specs/Parabola.antt:39-42](../rattle/fast/specs/Parabola.antt#L39-L42)
+[rattle/fast/specs/Parabola.antt:37-40](../rattle/fast/specs/Parabola.antt#L37-L40)
 
 ```antt
 abbrev pub Counted-by : (up down : ℚ) → ℚ × ℚ → Plain-Ask → ℝ → Type 1
@@ -161,7 +161,7 @@ Counted-by up down k q s =
     × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real ((1 // 2) * k.1)))
 ```
 
-[rattle/fast/specs/Parabola.antt:66-69](../rattle/fast/specs/Parabola.antt#L66-L69)
+[rattle/fast/specs/Parabola.antt:64-67](../rattle/fast/specs/Parabola.antt#L64-L67)
 
 ```antt
 abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1

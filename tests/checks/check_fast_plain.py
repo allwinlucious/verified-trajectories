@@ -32,7 +32,7 @@ ANSWERED = (
     (0.0, 1.3814887864912146, 0.00011311094642991467, 1.3818475766942515, 1.3824095054038119, 18.115350345064538),
 )
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
-FEWEST = 51  # kept wrong answers
+FEWEST = 42
 
 
 class State(ctypes.Structure):

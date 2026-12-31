@@ -46,7 +46,7 @@ use crate::group_near::{ shut_from, some };
 use crate::level::{ Row, Sums, view };
 use crate::one_check::turned;
 use crate::near::{ COUNTS, reach, room };
-use crate::search::{ Checks, Reason };
+use crate::search::{ BESIDE, Checks, Reason };
 use crate::sided::{ Sided, may };
 use crate::twice::{ max, min };
 #[derive(Copy, Clone, Drop)] pub struct Seen { both: Pair, d2: Pair, change: f64, b: f64, f: f64, cap: f64,
@@ -101,7 +101,7 @@ impl Ramps {
   requires { specs.Held s.now }
 #[inline(never)] #[total] pub fn first_sided(x: &Sided, aim: f64) -> Option<[Row; 2]>
   requires { specs.Sided-Held x.now }
-#[total] pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64) -> bool
+#[total] pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool) -> bool
   where l >= 1, logic l
   requires { specs.Standing s.now q.now }
   ensures unbeaten
@@ -137,6 +137,7 @@ impl<level l> Checks<l> for Near
   #[total] fn least(&self) -> f64
   #[total] fn gap(&self, time: f64) -> Option<(Reason, f64)>
   #[total] fn easy(&self, time: f64) -> bool
+  #[total] fn soon(&self, time: f64) -> f64
   #[total] fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
   #[total] fn moves(&self, time: f64) -> Option<Move>
 }
@@ -540,6 +541,7 @@ impl<level l> Checks<l> for Near
   #[total] fn least(&self) -> f64
   #[total] fn gap(&self, time: f64) -> Option<(Reason, f64)>
   #[total] fn easy(&self, time: f64) -> bool
+  #[total] fn soon(&self, time: f64) -> f64
   #[total] fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
   #[total] fn moves(&self, time: f64) -> Option<Either>
 }
@@ -1065,7 +1067,8 @@ impl<level l> Checks<l> for Arch
   #[total] fn bars(&self, _: &(), _: f64) -> bool
   #[total] fn least(&self) -> f64
   #[total] fn gap(&self, time: f64) -> Option<(Reason, f64)>
-  #[total] fn easy(&self, _: f64) -> bool
+  #[total] fn easy(&self, time: f64) -> bool
+  #[total] fn soon(&self, time: f64) -> f64
   #[total] fn shut(&self, _: &Reason, from: f64, to: f64) -> bool
   #[total] fn moves(&self, time: f64) -> Option<Turn>
 }
@@ -1144,8 +1147,8 @@ pub const MOST: usize =
   , pub target: State, pub limits: Limits, pub near: Near, }
 #[derive(Copy, Clone, Drop)] pub struct Plan { pub ramps: Ramps, pub down: bool, pub rate: f64, }
 pub const EMPTY: Plain =
-  Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: Pair { high: 0.0, low: 0.0 }, half: Pair { high: 0.0, low: 0.
-  0 }, ad: Pair { high: 0.0, low: 0.0 }, };
+  Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: Pair { high: 0.0, low: 0.0 }, ad: Pair { high: 0.0, low: 0.0 }
+  , };
 #[inline(always)] #[total] pub fn cover(x: Pair) -> Option<f64>
   ensures covers { specs.Covers x result }
 
@@ -1160,7 +1163,7 @@ use crate::why;
 const MOST: f64 =
   1.6069380442589903e60;
 #[derive(Copy, Clone, Drop)] pub struct Plain { pub v0: f64, pub vf: f64, pub top: f64, pub a: f64, pub d: Pair
-  , pub half: Pair, pub ad: Pair, }
+  , pub ad: Pair, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Ramps { pub time: f64, pub w: f64, pub t1: f64, pub t2: f64
   , pub t3: f64, }
 #[inline(always)] #[total] pub fn sized(x: f64) -> bool
@@ -1203,7 +1206,6 @@ use pairs::once::by;
   × specs.Normal y }
   ensures more { result ≡ true → specs.Not-less x y }
   ensures less { result ≡ false → specs.Below x y }
-#[total] pub fn up(x: Pair) -> f64
 
 == rattle/fast/src/plain_sided.rt
 #![dialect(Rust)]
@@ -1291,6 +1293,8 @@ pub trait Checks<level l>
   requires { (q : _)
   × holds q self.now }; fn easy(&self, time: f64) -> bool
   requires { (q : _)
+  × holds q self.now }; fn soon(&self, time: f64) -> f64
+  requires { (q : _)
   × holds q self.now }; fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
   requires { ((q : _)
   × holds q self.now)
@@ -1329,6 +1333,8 @@ pub trait Checks<level l>
   × knows q best.now)
   × specs.Plain-Time to }
   ensures { result ≡ true → (q : _) → holds q self.now → knows q best.now → specs.Never-until q to }; }
+pub const BESIDE: f64 =
+  1.000000000001819;
 #[derive(Copy, Clone, Drop)] pub struct Step { joint: usize, reason: Reason, from: f64, to: f64, sure: f64, }
 #[derive(Copy, Clone, Drop)] struct Guess { joint: usize, reason: Reason, to: f64, end: f64, }
 #[inline(never)] #[total] pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f64,
@@ -1419,7 +1425,7 @@ use crate::group_check::{ Move, around, coasts, fair, glides, rests, rides, stay
 use crate::group_near::mixed_closely;
 use crate::level::{ Row, view };
 use crate::gaps::{ self, Seen, edge, seen_sided };
-use crate::search::{ Checks, Reason };
+use crate::search::{ BESIDE, Checks, Reason };
 use crate::sided::Sided;
 use crate::twice::max;
 #[derive(Copy, Clone, Drop)] pub struct Near { x: Sided, q: Seen, }
@@ -1444,6 +1450,7 @@ impl<level l> Checks<l> for Near
   #[total] fn least(&self) -> f64
   #[total] fn gap(&self, time: f64) -> Option<(Reason, f64)>
   #[total] fn easy(&self, time: f64) -> bool
+  #[total] fn soon(&self, time: f64) -> f64
   #[total] fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool
   #[total] fn moves(&self, time: f64) -> Option<Move>
   #[total] fn about(&self) -> f64
@@ -25978,8 +25985,8 @@ pub mod Plain
 pub mod PlainSided
 pub from Rattle.fast.specs.PlainClause use Words, Plain-Asks
 pub from Rattle.fast.specs.PlainSided use Equal-limits, other-limit, Sided-Asks, Sided-Sane, sided
-pub from Rattle.fast.specs.Plain use CountsFor, Lasts, Late, Misses as Plain-Misses, Past, Plain-Accepted,
-  Plain-Ramped, Plain-Time, Plain-Under, request, Sane, Backwards, Far, Plain-First, Rated, Reciprocal, Sizes
+pub from Rattle.fast.specs.Plain use CountsFor, Lasts, Late, Misses as Plain-Misses, Plain-Accepted,
+  Plain-Ramped, Plain-Time, Plain-Under, request, Sane, Plain-First, Rated, Reciprocal, Sizes
 pub mod Group
 pub mod GroupSteps
 pub mod GroupRow
@@ -27703,8 +27710,6 @@ Sane p =
   × Sized 201 q.d)
   × (size q.u ≤ q.v)
   × (size q.w ≤ q.v)
-  × (Normal p.half
-  × (size (exact p.half - half q) ≤ part 99 * half q))
   × (Normal p.ad
   × (size (exact p.ad - q.a * q.d) ≤ part 99 * size (q.a * q.d) + part 1000))
 abbrev pub Plain-Accepted : one_check-State → one_check-State → one_check-Limits → plain_check-Plain → Type 0
@@ -27717,55 +27722,6 @@ CountsFor x limit r =
   × (val r ≤ power 30)
   × (val limit ≤ val r)
   × (val x ≤ val r → Counts (val x) (val limit) (val r))
-abbrev pub Ramp : Plain-Ask → ℚ → Type 0
-Ramp q r =
-  let x =
-  (1 // 2) * (q.w * q.w - q.u * q.u) in
-  ((q.u ≤ q.w)
-  × (r ≡ x))
-  ⊎ ((q.w ≤ q.u)
-  × (r ≡ 𝟘 - x))
-abbrev pub Gap : ℚ → Plain-Ask → Bool → Type 0
-Gap n q up =
-  let ad =
-  q.a * q.d in
-  let least =
-  n * (half q + size ad) in
-  (r : ℚ) → Ramp q r → cond up (least < ad - r) (least < r - ad)
-abbrev pub Past : Plain-Ask → Bool → Type 0
-Past =
-  Gap (part 72)
-abbrev pub Backwards : Plain-Ask → Bool → Type 0
-Backwards q up =
-  (q.u ≡ q.w)
-  × cond up ((𝟘 < q.a * q.d)
-  × (q.u ≤ 𝟘)) ((q.a * q.d < 𝟘)
-  × (𝟘 ≤ q.u))
-abbrev pub Far : Plain-Ask → Bool → Type 0
-Far q up =
-  Gap ((15 // 16) * part 40) q up
-  ⊎ Backwards q up
-abbrev pub spread : (b c w : ℚ) → ℚ
-spread b c w =
-  w + size b + size c
-pub record Peaked (b c w v g P : ℚ) : Type 0 where pub w0 : 𝟘 ≤ w pub w_top : w ≤ (nat 1 + part 80) * v pub
-  b_top : size b ≤ v pub c_top : size c ≤ v pub b_up : b ≤ w pub c_up : c ≤ w pub long : (9 // 8) * part 42 *
-  spread b c w ≤ P - b - c pub line : size (P * w - (g + w * w)) ≤ part 97 * (w * (P - b - c) + nat 4 * (
-  spread b c w * spread b c w))
-pub record Plain-Shape (b c d w v a t : ℚ) : Type 0 where pub P : ℚ pub twice : ℚ pub peaked : Peaked b c w v (
-  (1 // 2) * (b * b + c * c) + a * d) P pub kind : (P ≡ w + w)
-  ⊎ (w ≡ v) pub low : part 202 ≤ w pub apart : ((c ≤ b)
-  × (b * b + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d))
-  ⊎ (((b ≤ c)
-  × (c * c + part 42 * (b * b + c * c) < (1 // 2) * (b * b + c * c) + a * d))
-  ⊎ ((b ≡ c)
-  × (b ≤ 𝟘)
-  × (𝟘 < a * d))) pub time : size (a * t - (P - b - c)) ≤ (4 // 5) * part 98 * (P - b - c + spread b c w) pub
-  least : ((twice ≤ 𝟘)
-  ⊎ (twice * twice ≤ nat 4 * ((1 // 2) * (b * b + c * c) + a * d)))
-  ⊎ ((v * v ≤ (1 // 2) * (b * b + c * c) + a * d)
-  × (twice * v ≤ (1 // 2) * (b * b + c * c) + a * d + v * v)) pub half_of : w + w ≤ (nat 1 + part 30) * twice
-  pub close : P ≤ twice + part 57 * (P - b - c)
 abbrev pub Rated : Float → Type 0
 Rated a =
   IsFinite a
@@ -27933,51 +27889,8 @@ Plain-Wants x q =
   (x.mode ≡ 0)
   × (x.control ≡ 0)
   × Plain-Asks x.current x.target x.limits q
-pub record Plain-Row : Type 1 where pub known : Plain-Ask → ℚ pub over : Plain-Ask → ℚ → ℚ pub over-real :
-  Plain-Ask → ℝ → ℝ
-abbrev pub group-row : Plain-Row
-group-row =
-  record { known =
-  λ q. nat 8 * max (size q.u) (size q.w); over =
-  λ q w. nat 8 * max (size w) (max (size q.u) (size q.w)); over-real =
-  λ q w. C.◌*◌ (real (nat 8)) (C.max (C.abs w) (real (max (size q.u) (size q.w))));
-}
-abbrev pub Plain-Turns-by : (ℝ → Type 0) → Plain-Ask → (s x w : ℝ) → Type 1
-Plain-Turns-by In q s x w =
-  let u =
-  real q.u in
-  let e =
-  real q.w in
-  let a =
-  real q.a in
-  (t1 t2 t3 : ℝ)
-  × In w
-  × (C.◌*◌ a t1 ≡ C.abs (C.◌-◌ w u))
-  × (C.◌*◌ a t3 ≡ C.abs (C.◌-◌ w e))
-  × C.◌≤◌ C.𝟘 t2
-  × (C.◌+◌ (C.◌+◌ t1 t2) t3 ≡ s)
-  × (C.◌+◌ (C.◌*◌ (real (1 // 2)) (C.◌+◌ (C.◌*◌ (C.◌+◌ u w) t1) (C.◌*◌ (C.◌+◌ w e) t3))) (C.◌*◌ w t2) ≡ C.◌+◌ (
-  real q.d) x)
-abbrev pub Plain-Within-by : (ℝ → Type 0) → Plain-Row → Window → Plain-Ask → (θ : ℚ) → (s x : ℝ) → Type 1
-Plain-Within-by In R W q θ s x =
-  let row : ℝ → ℝ =
-  λ speeds. C.◌*◌ (C.◌*◌ (real (θ * part 53)) speeds) s in
-  C.◌≤◌ (C.abs x) (row (real (R.known q)))
-  ⊎ (((w : ℝ)
-  × Plain-Turns-by In q s x w
-  × C.◌≤◌ (C.abs x) (row (R.over-real q w)))
-  ⊎ In-place W (size q.d) θ x)
-abbrev pub Plain-Reaches-by : (ℝ → Type 0) → (up down : ℚ) → Plain-Row → Window → ℝ → Plain-Ask → Type 1
-Plain-Reaches-by In up down R W s q =
-  (x : ℝ)
-  × ChangesIn (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real down) (real up) (real q.a) s
-  × Plain-Within-by In R W q (3 // 4) s x
-abbrev pub Between : (up down : ℚ) → ℝ → Type 0
-Between up down w =
-  C.◌≤◌ (C.neg (real down)) w
-  × C.◌≤◌ w (real up)
-abbrev pub Plain-Drives-with : (Plain-Ask → (miss row : ℚ) → Type 0) → Float → Plain-Ask → plain_joint-Turn →
-  Type 1
+abbrev pub Plain-Drives-with : (Plain-Ask → (miss : ℚ) → Type 0) → Float → Plain-Ask → plain_joint-Turn → Type
+  1
 Plain-Drives-with Place t q m =
   let T =
   val t in
@@ -27991,7 +27904,7 @@ Plain-Drives-with Place t q m =
   × (q.a * t3 ≡ size (w - q.w))
   × (𝟘 ≤ t2)
   × (t1 + t2 + t3 ≡ T)
-  × Place q ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d) (part 53 * group-row.over q w * T)))
+  × Place q ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d)))
 abbrev pub Rounded-up : Pair → Float → Type 1
 Rounded-up x r =
   Is-late r
@@ -28041,19 +27954,6 @@ mirrored q =
 abbrev pub beyond : Plain-Ask → ℚ → ℚ
 beyond q r =
   nat 4 * (q.a * q.d) - nat 2 * (r * (q.u + q.w))
-abbrev pub three : ℚ
-three =
-  nat 3 * part 53
-abbrev pub Plain-Out : Plain-Row → Plain-Ask → (limit top low g : ℚ) → Type 0
-Plain-Out R q v m l g =
-  let r =
-  m - l in
-  let X =
-  beyond q r in
-  (nat 4 * (l * g) + (nat 1 + part 22) * three * (R.over q l * (r + g)) + part 450 ≤ X)
-  × ((free-way g m + three * (R.over q (m + (1 // 2) * g) * (r + g)) + part 450 ≤ X)
-  ⊎ ((nat 2 * (v - m) ≤ g)
-  × (held-way g m v + three * (R.over q v * (r + g)) + part 450 ≤ X)))
 
 == rattle/fast/specs/PlainSided.antt
 from Rattle.fast.specs.Clause use Counts, later, Limit

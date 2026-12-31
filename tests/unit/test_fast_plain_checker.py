@@ -19,7 +19,10 @@ class FastPlainChecker(unittest.TestCase):
         self.assertEqual(judged([self.rest], [Ramps(2 * half, half, half, 0.0, half)]), set())
         self.assertEqual(judged([request(1.0, 0.0, 0.0, 0.0, 2.0, 1.0)], [Ramps(2 * half, -half, half, 0.0, half)]), set())
         self.assertEqual(judged([request(0.0, 0.0, 8.0, 0.0, 2.0, 1.0)], [Ramps(6.0 - less, 2.0, 2.0, 2.0 - less, 2.0)]), set())
-        self.assertEqual(judged([self.rest], [Ramps(2.0, 1.0, 1.0, 0.0, 1.0)]), {"lasts"})
+        # The motion to the target itself is no more than a 2^-39th longer. One that is 2^-37 longer is too long.
+        self.assertEqual(judged([self.rest], [Ramps(2.0, 1.0, 1.0, 0.0, 1.0)]), set())
+        slow = 1 + 2.0**-37 - 2.0**-18
+        self.assertEqual(judged([self.rest], [Ramps(2.0 + 2.0**-36, slow, slow, 2.0**-17, slow)]), {"lasts"})
         self.assertEqual(judged([self.rest] * 2, [Ramps(2.0, 1.0, 1.0, 0.0, 1.0)] * 2), set())
         little = 1 - 2.0**-46
         self.assertIn("lands", judged([self.rest], [Ramps(2 * little, little, little, 0.0, little)]))
