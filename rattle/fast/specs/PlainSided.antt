@@ -1,8 +1,7 @@
 -- One joint without a jerk limit, with limits of its own for each direction. Where the limits are equal, this is PlainClause.antt.
 from Rattle.fast.specs.Clause use Counts, later, Limit
-from Rattle.fast.specs.Plain use Plain-Planned
 from Rattle.fast.specs.PlainClause use larger, lasted, None, Words
-from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan, plain_check-Ramps, plain_sided-Run, plain_sided-Shared, plain_sided-Sided, plain_sided-View
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan, plain_check-Ramps, plain_sided-Sided
 from Rattle.pairs.specs use part, size
 from Rattle.fast.specs.LeastTime.Contract use real
 use RattleFloats.Ieee as F
@@ -55,85 +54,17 @@ Sided-Asks start target limits q =
     × ((down : ℚ) × Below limits.v_min limits.v_max down × (neg q.w ≤ down) × Counts (neg q.u) down q.down)
     × (q.w ≤ val limits.v_max) × Counts q.u (val limits.v_max) q.up
 
--- The request seen from the other direction.
-abbrev pub Sided-turned : Bool → Sided-Ask → Sided-Ask
-Sided-turned false q = q
-Sided-turned true q = record { d = neg q.d; u = neg q.u; w = neg q.w; up = q.down; down = q.up; rise = q.fall; fall = q.rise }
-
 abbrev pub fastest : Sided-Ask → ℚ
 fastest q = larger (size q.u) (size q.w)
 
-abbrev pub highest : Sided-Ask → ℚ
-highest q = larger q.up q.down
-
 -- ---- The motion of the words: for t1 at one of the accelerations, for t2 at none and for t3 at the other.
 
-abbrev pub first-rate : Sided-Ask → Bool → ℚ
-first-rate q down = cond down (neg q.fall) q.rise
-
-abbrev pub last-rate : Sided-Ask → Bool → ℚ
-last-rate q down = cond down (neg q.rise) q.fall
-
-abbrev pub Sided-reached : Sided-Ask → Bool → plain_check-Ramps → ℚ
-Sided-reached q down r = q.u + first-rate q down * val r.t1
-
-abbrev pub Sided-ended : Sided-Ask → Bool → plain_check-Ramps → ℚ
-Sided-ended q down r = Sided-reached q down r - last-rate q down * val r.t3
-
-abbrev pub Sided-covered : Sided-Ask → Bool → plain_check-Ramps → ℚ
-Sided-covered q down r =
-    let p = Sided-reached q down r in
-    (1 // 2) * ((q.u + p) * val r.t1 + (p + Sided-ended q down r) * val r.t3) + p * val r.t2
-
--- It keeps the limits and ends at the target, up to the errors of the table: `Plain-Lands`, with the larger limit of the speed in the row for
--- the place.
-abbrev pub Sided-Lands-with : Sided-Ask → plain_check-Ramps → (peak end way time : ℚ) → Type 0
-Sided-Lands-with q r p e x t =
-    let keeps : ℚ → Type 0 = λ v. (neg ((nat 1 + part 51) * q.down) ≤ v) × (v ≤ (nat 1 + part 51) * q.up) in
-    Words r × (t ≤ nat 7000) × ((neg q.down ≤ val r.w) × (val r.w ≤ q.up)) × keeps p × keeps e
-    × (size (x - q.d) ≤ part 50 * (highest q * t))
-    × ((m : ℚ) → size q.u ≤ m → size p ≤ m → size q.w ≤ m
-       → (size (val r.w - p) ≤ part 51 * m) × (size (e - q.w) ≤ part 51 * m) × (size (x - q.d) ≤ part 49 * (m * t)))
-    × (size (t - val r.time) ≤ part 52 * val r.time)
-
-abbrev pub Sided-Lands : Sided-Ask → Bool → plain_check-Ramps → Type 0
-Sided-Lands q down r = Sided-Lands-with q r (Sided-reached q down r) (Sided-ended q down r) (Sided-covered q down r) (lasted r)
-
 -- ---- No motion is shorter
-
-abbrev pub Sided-Moves : Sided-Ask → (s x y : ℝ) → Type 1
-Sided-Moves q s x y = Moves (C.◌+◌ (real q.d) x) (real q.u) (C.◌+◌ (real q.w) y) (real q.down) (real q.up) (real q.rise) (real q.fall) s
-
--- A motion of the time s that misses the place by x and the speed by y ends within the share θ of the errors.
-abbrev pub Sided-Within : Sided-Ask → (θ : ℚ) → (s x y : ℝ) → Type 0
-Sided-Within q θ s x y =
-    C.◌≤◌ (C.abs y) (real (θ * (part 51 * fastest q)))
-    × C.◌≤◌ (C.abs x) (C.◌*◌ (real (θ * (part 49 * fastest q))) s) × C.◌≤◌ (C.abs x) (C.◌*◌ (real (θ * (part 50 * highest q))) s)
-
-abbrev pub Sided-NoLater : Sided-Ask → ℝ → Type 1
-Sided-NoLater q T = (x y s : ℝ) → Sided-Moves q s x y → Sided-Within q (3 // 4) s x y → C.◌≤◌ T (later s)
-
--- Every motion that ends near the target takes T.
-abbrev pub Sided-Cleared : Sided-Ask → ℚ → Type 1
-Sided-Cleared q T = (x y s : ℝ) → Sided-Moves q s x y → Sided-Within q (3 // 4) s x y → C.◌≤◌ (real T) s
-
-abbrev pub Sided-Right : Sided-Ask → Bool → plain_check-Ramps → Type 1
-Sided-Right q down r = Sided-Lands q down r × Sided-NoLater q (real (val r.time))
-
-abbrev pub Sided-Answers : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
-Sided-Answers start target limits r = (q : Sided-Ask) × Sided-Asks start target limits q × Sided-Right q r.down r.ramps × (r.rate ≡ limits.a_max)
 
 -- The limits down are not given, or are those up.
 abbrev pub Equal-limits : one_check-Limits → Type 0
 Equal-limits l =
     ((F.eq l.v_min (of_bits binary64 0) ≡ true) ⊎ (F.eq l.v_min (F.neg l.v_max) ≡ true)) × ((F.eq l.a_min (of_bits binary64 0) ≡ true) ⊎ (F.eq l.a_min (F.neg l.a_max) ≡ true))
-
--- Equal limits have the answer that the planner for them gives, with all that it promises.
-abbrev pub Sided-Planned : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
-Sided-Planned start target limits r =
-    (Equal-limits limits
-     × Plain-Planned start target (record { v_max = limits.v_max; a_max = limits.a_max; j_max = limits.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0; tolerance = limits.tolerance }) r)
-    ⊎ Sided-Answers start target limits r
 
 -- ---- The request as the program holds it
 
@@ -149,77 +80,10 @@ Sided-Sane p =
 
 -- ---- The steps of the test: speeds times the sum c of both accelerations, times times twice their product.
 
-abbrev pub both-rates : Sided-Ask → ℚ
-both-rates q = q.rise + q.fall
-
 abbrev pub area : Sided-Ask → ℚ
 area q = nat 2 * (q.rise * q.fall)
 
--- What the end may miss of the speed, and of the way for each second.
-abbrev pub Slack : Sided-Ask → (speed place : ℚ) → Type 0
-Slack q speed place =
-    (𝟘 ≤ speed) × (𝟘 ≤ place) × (nat 3 * part 53 * fastest q ≤ speed)
-    × ((nat 12 * part 53 * fastest q ≤ place) ⊎ (nat 6 * part 53 * highest q ≤ place))
-
--- The higher end and the time of the one ramp to it or from it.
-abbrev pub Sided-Ramp : Sided-Ask → (twice most ramp : ℚ) → Type 0
-Sided-Ramp q twice most ramp =
-    ((twice ≡ nat 2 * q.fall) × (most ≡ both-rates q * q.w) × (ramp ≡ twice * (q.w - q.u)))
-    ⊎ ((twice ≡ nat 2 * q.rise) × (most ≡ both-rates q * q.u) × (ramp ≡ twice * (q.u - q.w)))
-
-abbrev pub Sided-free : Sided-Ask → (speed place most ramp time : ℚ) → ℚ
-Sided-free q speed place most ramp time =
-    let c = both-rates q in
-    (time - ramp) * ((time - ramp) + nat 4 * most) + nat 4 * (c * place) * time + nat 4 * q.rise * speed * (time - nat 2 * q.fall * (q.w - q.u))
-    + nat 4 * ((c * speed) * (c * speed))
-
-abbrev pub Sided-held : Sided-Ask → (speed place most ramp time : ℚ) → ℚ
-Sided-held q speed place most ramp time =
-    let c = both-rates q in
-    let left = c * q.up - most in
-    nat 4 * ((time - ramp) * (c * q.up) - left * left) + nat 4 * (c * place) * time + nat 2 * (nat 4 * q.rise * speed) * (c * q.up - c * q.w)
-    + nat 4 * ((c * speed) * (c * speed))
-
-abbrev pub Sided-past : Sided-Ask → (ramp : ℚ) → ℚ
-Sided-past q ramp = let c = both-rates q in nat 4 * (area q * (c * q.d)) - nat 2 * ramp * (c * q.u + c * q.w)
-
-abbrev pub Sided-knee : Sided-Ask → (speed most ramp : ℚ) → ℚ
-Sided-knee q speed most ramp = ramp + nat 2 * (both-rates q * q.up - most) + nat 2 * q.rise * speed
-
--- The least time of a motion that comes to a speed of -place at least: a target ahead asks for that.
-abbrev pub Sided-turns : Sided-Ask → (speed place most ramp : ℚ) → ℚ
-Sided-turns q speed place most ramp = ramp - nat 2 * (most + (both-rates q * place + q.rise * speed))
-
--- What the test found at the time `whole`: it is before every motion's, or the inequality fails from a time on that all of them take.
-abbrev pub Sided-Tested : Sided-Ask → ℚ → Type 0
-Sided-Tested q whole =
-    (speed place twice most ramp : ℚ) × Slack q speed place × Sided-Ramp q twice most ramp
-    × let free = Sided-free q speed place most ramp in
-      let held = Sided-held q speed place most ramp in
-      let past = Sided-past q ramp in
-      (start : ℚ) × ((start ≡ 𝟘) ⊎ ((start ≡ ramp - twice * speed) ⊎ ((𝟘 < q.d) × (start ≡ Sided-turns q speed place most ramp))))
-      × ((whole ≤ start)
-       ⊎ ((free start < past)
-          × ((free whole < past) ⊎ ((free (Sided-knee q speed most ramp) < past) × (held whole < past)))))
-
 -- ---- What the parts of the test hold
-
-abbrev pub Sided-Run : Sided-Ask → Bool → plain_check-Ramps → plain_sided-Run → Type 0
-Sided-Run q down r x =
-    (x.peak ≡ Sided-reached q down r) × (x.end ≡ Sided-ended q down r) × (x.all ≡ lasted r) × (x.way ≡ Sided-covered q down r)
-
-abbrev pub Sided-Inside : Sided-Ask → ℚ → Type 0
-Sided-Inside q v = (neg ((nat 1 + part 51) * q.down) ≤ v) × (v ≤ (nat 1 + part 51) * q.up)
-
-abbrev pub Sided-View : Sided-Ask → plain_sided-View → Type 0
-Sided-View q v =
-    (v.d ≡ q.d) × (v.u ≡ q.u) × (v.w ≡ q.w) × (v.up ≡ q.up) × (v.rise ≡ q.rise) × (v.fall ≡ q.fall)
-    × (v.both ≡ both-rates q) × (v.area ≡ area q) × (v.top ≡ both-rates q * q.up) × (v.from ≡ both-rates q * q.u) × (v.to ≡ both-rates q * q.w)
-
-abbrev pub Sided-Shared : Sided-Ask → (speed place : ℚ) → plain_sided-Shared → Type 0
-Sided-Shared q speed place s =
-    let c = both-rates q in
-    (s.part ≡ nat 4 * (c * place)) × (s.turn ≡ nat 4 * q.rise * speed) × (s.square ≡ nat 4 * ((c * speed) * (c * speed)))
 
 -- The limit for the other direction: the given one, or `most` where that is 0.
 abbrev pub other-limit : (least most : Float) → Float

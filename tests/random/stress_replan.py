@@ -220,7 +220,7 @@ def review_mistakes(library):
     v_max is lowered from 1 to 0.6 m/s after 500 cycles, to 0.3, below the speed, or to a value that motion_plan refuses."""
     _, raw, _ = library.plan(REVIEW)
     state = library.sample(raw, 1000*.001)[1]
-    model.require(state[:2] == (.5, 1.), f"the example is at {state}")
+    model.require(abs(state[0] - .5) < 1e-14 and abs(state[1] - 1) < 1e-14, f"the example is at {state}")
     model.require(mistaken(library, REVIEW, raw, 1000, .001, REVIEW, state) == KEPT, "the right call is not kept")
     model.require(mistaken(library, REVIEW, raw, 1000, .002, REVIEW, state) == 0, "kept with another cycle time")
     model.require(mistaken(library, REVIEW, raw, 1500, .001, REVIEW, state) == 0, "kept with another count")

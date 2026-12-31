@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / "docs/lean-to-antt.md"
 CASES = {
     "With a jerk limit": ("PositionJerkGeneral1D", "closed_isLeast", ("Motion ", "NoLater ", "Answers ")),
-    "Without a jerk limit": ("PositionState1D", "fastest_isLeast", ("Plain-NoLater ", "Plain-Answers ")),
+    "Without a jerk limit": ("PositionState1D", "fastest_isLeast", ("Counted-by ", "Bow-Least ", "Bow-Told ")),
 }
 
 

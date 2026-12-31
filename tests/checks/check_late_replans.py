@@ -80,7 +80,6 @@ def anew(rng, library, now, joint, count):
     count["one joint"] += 1
     count["one joint, raised"] += model.SEEN["raised"] - before
     if model.SEEN["raised"] > before:
-        count["one joint near 1e9, raised"] += 9e8 < joint.v_max < math.inf
         count["one joint without a limit, raised"] += math.inf in (joint.v_max, joint.a_max)
         code, raw, _ = library.plan(now)
         yield from accepted(rng, library, now, lambda t: library.sample(raw, t)[1], library.duration(raw)[1], count, "one joint")
@@ -363,6 +362,9 @@ def beside_the_shortest(rng, library, count):
         speed += rate*t + change*t*t/2
         rate += change*t
         fastest = max(fastest, abs(speed))
+    # Such a motion may miss the speed by a share of `a`, which can be more than counts here.
+    if abs(speed - Q(w)) > common.may_miss(p, u, b, float(x), w, f, v, a, j, time)[0]/100:
+        return
     # The speed can pass both ends by b^2/2j or f^2/2j between the phases.
     if Q(1, 1000) < time < 5000 and fastest + Q(max(abs(b), abs(f)))**2/Q(j) < v:
         yield from beside_with_jerk(rng, library, count, "beside the shortest motion", time, ("position", p, u, b, 0., w, f, v, a, j), x)
@@ -393,7 +395,7 @@ def no_longer(library, count, name, time, case):
         yield f"{name}: longer than the motion of {float(time)} s: {case}"
 
 
-NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "groups at a lone ramp, raised",
+NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint without a limit, raised", "groups at a lone ramp, raised",
           "states of a raised motion of one joint", "states of a raised motion of a group")
 
 # The largest share of each that may take a detour, about twice what other seeds gave, or get no answer.

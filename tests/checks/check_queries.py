@@ -241,22 +241,16 @@ def resting(tr):
     return tr["row"] == 5 or tr["row"] == 4 and all(tr[name] % SIGN == 0 for name in ("v0", "a0", "vf", "af"))
 
 
-def gliding(tr):
-    """Whether the motion has one speed from its start to its end: the speed jumps, or a zero limit lets the joint only go on."""
-    return tr["row"] == 2 and tr["j"] == word(1.0) and tr["lim"] % SIGN == 0
-
-
 def near(tr, motion):
-    """Whether the phases end as near to the target position as their solver promises: from rest to rest by the distance, at one
-    speed by the rounding of the time, and otherwise by the motion's own speed. With a jerk limit that is a share of the speed limit, which no
-    word has: there the end always counts."""
+    """Whether the phases end as near to the target position as their solver promises: from rest to rest by the distance, and
+    otherwise by the motion's own speed. Of the rows 2 and 3 nothing is asked: what they may miss is a share of a limit that their words lack."""
+    if tr["row"] in (2, 3):
+        return True
     end, p, _, _ = ending(motion)
     pf = Q(number(tr["pf"]))
     if resting(tr):
         return abs(p - pf) <= Q(25, 2**53) * abs(pf - Q(number(tr["p0"]))) + (Q(1, 2**1034) if end > 0 else 0)
-    if gliding(tr):
-        return abs(p - pf) <= abs(Q(number(tr["v0"]))) * (end / 2**50 + Q(1, 2**1000))
-    return tr["row"] == 3 or abs(p - pf) <= {2: Q(4, 2**52), 4: Q(8, 2**52)}[tr["row"]] * peak(motion) * end
+    return abs(p - pf) <= Q(8, 2**52) * peak(motion) * end  # row 4
 
 
 def arrived(given, tr, motion, move):
@@ -275,54 +269,47 @@ def arrived(given, tr, motion, move):
         return miss <= Q(8, 2**52) * slow * end + Q(1, 2**1000)
     if row == 2:
         slow = max(peak(motion), abs(Q(vf)))
-        return miss <= Q(8, 2**52) * slow * end + Q(8, 2**1074) * (slow + Q(a) * (end + 1))
+        # Without a limit of the speed the planner takes a number for it that the motion does not reach. How far it is above that is only tested, here.
+        top = Q(v) if v < math.inf else 16 * (abs(Q(v0)) + abs(Q(vf)) + Q(a) * end) + Q(1, 10**6)
+        rounded = (abs(Q(p0)) + abs(Q(pf))) / 2**49 if v0 or vf else 0
+        return miss <= top * end / 2**48 + rounded * (1 + Q(1, 2**50)) + slow * end / 2**50 + Q(1, 2**900) * (1 + slow + Q(a))
     return miss <= common.may_miss(*given[1:], end)[1]  # row 3
 
 
 def direct_end(given, row, tr=None, motion=None):
-    """The displacement of the direct motion, or in row 3 of the one that ends a pause, a binary64 number, where the least time jumps and it may count instead of the
-    one asked for (`Counts` in rattle/motion/specs/Lib.antt), or None. The target lies past the direct motion's end in the
-    direction `way`, a rounding error of the two ends and a small part of the move away at most. In row 3 several such motions can end there:
+    """With a jerk limit, the displacement of the motion that ends a pause, a binary64 number, where the least time jumps and it may count instead of the
+    one asked for (`Counts` in rattle/motion/specs/Lib.antt), or None. The target lies past the direct motion's end by
+    a rounding error of the two ends and a small part of the move at most. Several such motions can end there:
     the one that this trajectory arrives at, if one is given."""
     _, p0, v0, a0, pf, vf, af, v, a, j = given
     move, b, c = Q(pf) - Q(p0), Q(v0), Q(vf)
-    if move == 0:
+    if move == 0 or row != 3:
         return None
-    if row == 3:
-        state = b, Q(a0), c, Q(af), Q(v), max(Q(a), abs(Q(a0))), Q(j)
-        room = common.nearby_room(move, abs(Q(p0)) + abs(Q(pf)))
-        ends = [e for e, _ in common.pjgeneral_beside((move, *state), room)]
-        return next((e for e in ends if tr is None or arrived(given, tr, motion, e)), None)
-    elif row == 2:
-        side = lambda e: common.ramp_side(e, b, c, Q(a))
-        way = -sign(b) if sign(b) == sign(c) == -side(move) else 0
-        beyond = lambda e: side(e) == way
-    else:
-        return None
-    found = common.beside_direct(move, way, beyond) if way else None
-    size = abs(Q(p0)) + abs(Q(pf))
-    return found[0] if found and abs(found[0] - move) <= common.nearby_room(move, size) else None
+    state = b, Q(a0), c, Q(af), Q(v), max(Q(a), abs(Q(a0))), Q(j)
+    room = common.nearby_room(move, abs(Q(p0)) + abs(Q(pf)))
+    ends = [e for e, _ in common.pjgeneral_beside((move, *state), room)]
+    return next((e for e in ends if tr is None or arrived(given, tr, motion, e)), None)
 
 
-def of_the_ends(given, row, end):
-    """How far the end of a motion in position control may be off the target's speed, beside a share of what the motion changes: spec/motion.md, chapter 11."""
-    if given[0] != "position" or row not in (2, 3):
+def of_the_ends(given, row, time):
+    """How far the end of a motion that takes `time` may be off the target's speed by the speeds at both ends: the table of spec/motion.md, chapter 11."""
+    control, _, v0, _, _, vf, af, _, a, _ = given
+    speeds = abs(Q(v0)) + abs(Q(vf))
+    if control == "position":
+        return common.may_miss(*given[1:], time)[0] if row == 3 else speeds / 2**50 if row == 2 else 0
+    if row != 1 or not af:  # with a zero limit, or without a jerk limit, other rows of the table say it
         return 0
-    return common.may_miss(*given[1:], end)[0] if row == 3 else (abs(Q(given[2])) + abs(Q(given[5]))) / 2**51
+    return speeds / 2**49 + (Q(a) * time / 2**48 * (1 + Q(1, 2**40)) if a < math.inf else 0)  # r, and k times the duration
 
 
 def lands(given, row, motion):
-    """Whether the motion ends as near to the target's position as the table of spec/motion.md allows next to its own size and next to a jump
-    together, and at the speed limit at most: then no shorter one is asked for, and the end is the target's."""
-    _, p0, v0, a0, pf, vf, af, v, _, _ = given
-    if row not in (2, 3) or not (v0 or a0 or vf or af):  # between two states at rest nothing jumps
+    """Whether the motion ends as near to the target's position as the table of spec/motion.md allows with a jerk limit: then no shorter one is asked for,
+    and the end is the target's."""
+    _, p0, v0, a0, pf, vf, af, *_ = given
+    if row != 3 or not (v0 or a0 or vf or af):  # between two states at rest nothing jumps
         return False
     end, p, _, _ = ending(motion)
-    if row == 3:
-        return abs(p - Q(pf)) <= common.may_miss(*given[1:], end)[1]
-    size, unit = 2 * max(peak(motion), abs(Q(vf))), Q(1, 2**50)
-    room = unit * size * end + common.nearby_room(Q(pf) - Q(p0), abs(Q(p0)) + abs(Q(pf)))
-    return abs(p - Q(pf)) <= (room if v == math.inf else min(room, 2 * unit * Q(v) * end))
+    return abs(p - Q(pf)) <= common.may_miss(*given[1:], end)[1]
 
 
 # ---- What `plan` may refuse, and which words it answers with.
@@ -400,7 +387,7 @@ def check_planned(given, tr, motion):
     # Where the exact target takes more than 7000 s, only the direct motion next to a jump may answer. Both may end within
     # the tolerance of both places, so the time tells them apart: the detour to the target is no answer at any length.
     if error == common.TOO_LONG and control == "position":
-        end, e = motion[-1][1], direct_end(given, row, tr, motion)
+        end, e = motion[-1][1], direct_end(given, row, tr, motion) if row == 3 else Q(pf) - Q(p0)
         require(e is not None and end < 7000 * (1 - Q(1, 2**40)) and arrived(given, tr, motion, e),
                 f"planned an input that asks for {error}")
     else:

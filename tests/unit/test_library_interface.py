@@ -629,7 +629,8 @@ class CInterface(unittest.TestCase):
         """The proofs take round to nearest. Under another mode every input is refused for that, also one that is wrong itself, and
         nothing is written. Afterwards it gets its usual answer."""
         c = ctypes.CDLL(None)
-        rng = random.Random(505)
+        # The checks have numbers of their own, so that the requests do not depend on the answers.
+        rng, checks = random.Random(505), random.Random(506)
         before = model.SEEN["rescued"]
         written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))
         for mode in (0x400, 0x800, 0xc00):
@@ -641,7 +642,7 @@ class CInterface(unittest.TestCase):
                     finally:
                         c.fesetround(0)
                     self.assertEqual((code, bytes(raw)), (9, written))
-                    model.check_case(self.library, case, rng)
+                    model.check_case(self.library, case, checks)
         model.few_rescued(model.SEEN["rescued"] - before, 600)
 
     @unittest.expectedFailure
@@ -1274,6 +1275,12 @@ class Wrapper(unittest.TestCase):
         for moved in (motion.plan((0, 0, 0), (1, 0, 0), 10, 1, math.inf), *motion.plan_joints([joint, joint])):
             times = (0, 1 - 1e-12, 1 + 1e-12, 2 - 1e-12, 2 + 1e-12)
             self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
+
+    def test_a_peak_a_few_roundings_past_the_way(self):
+        # In 2 s the joint gets to 1 at most. The target is past that by less than an answer may miss.
+        joint = motion.Joint((0, 0, 0), (1.0000000000000093, 0, 0), 2, 1, math.inf)
+        for cycle in (1e-3, 1.0):
+            self.assertAlmostEqual(motion.plan_joints([joint], cycle=cycle)[0].duration, 2, delta=1e-12)
 
     def test_the_acceleration_at_a_switch_of_a_velocity(self):
         # To the speed 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s.

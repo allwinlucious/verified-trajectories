@@ -1,110 +1,95 @@
 #![dialect(Rust)]
 
-use fast::one_check::{Limits, State};
+use fast::plain::{Joint, Plan};
 use fast::plain_check::Ramps;
 
 /// Arrives in no time.
 #[total]
-pub fn instant<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn instant<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.near → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.near specs.usual → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: 0.0, w: 0.0, t1: 0.0, t2: 0.0, t3: 0.0 }
+    Plan { ramps: Ramps { time: 0.0, w: 0.0, t1: 0.0, t2: 0.0, t3: 0.0 }, down: false, rate: 1.0 }
 }
 
 /// Always gives the answer to an old request: from rest to rest over a way of 1.
 #[total]
-pub fn stale<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn stale<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.far → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.far specs.usual → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: 2.0, w: 1.0, t1: 1.0, t2: 0.0, t3: 1.0 }
+    Plan { ramps: Ramps { time: 2.0, w: 1.0, t1: 1.0, t2: 0.0, t3: 1.0 }, down: false, rate: 1.0 }
+}
+
+/// Ends 9·2^-49 before the target, an eighth more than a joint with the speed limit 2 may miss in 2 s.
+#[total]
+pub fn careless<level l>(q: &Joint) -> Plan
+    where l >= 1, logic l
+    ensures refused { q.now ≡ specs.joint specs.rest specs.past specs.usual → ¬ (specs.promised q.now result) }
+{
+    Plan { ramps: Ramps { time: 2.0, w: 1.0, t1: 1.0, t2: 0.0, t3: 1.0 }, down: false, rate: 1.0 }
 }
 
 /// Goes to the speed of the target, wherever that ends.
 #[total]
-pub fn wayless<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn wayless<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.passing → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.passing specs.usual → ¬ (specs.promised q.now result) }
 {
-    let time = (target.v - start.v).abs() / limits.a_max;
-    Ramps { time, w: target.v, t1: time, t2: 0.0, t3: 0.0 }
+    Plan { ramps: Ramps { time: 1.0, w: 1.0, t1: 1.0, t2: 0.0, t3: 0.0 }, down: false, rate: 1.0 }
 }
 
 /// Arrives, but takes a quarter longer than it has to.
 #[total]
-pub fn slow<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn slow<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.near → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.near specs.usual → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: 2.5, w: 0.5, t1: 0.5, t2: 1.5, t3: 0.5 }
+    Plan { ramps: Ramps { time: 2.5, w: 0.5, t1: 0.5, t2: 1.5, t3: 0.5 }, down: false, rate: 1.0 }
 }
 
-/// Takes the fastest exact motion, five times as long as the ramp that ends 2^-52 beside the target.
+/// Takes the fastest motion to exactly the target, five times as long as the ramp that ends 2^-48 beside it.
 #[total]
-pub fn detour<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn detour<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.flying → target.now ≡ specs.beside → limits.now ≡ specs.faster → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.flying specs.beside specs.faster → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: 5.0, w: -1.0, t1: 2.0, t2: 0.0, t3: 3.0 }
-}
-
-/// Goes to exactly the target in 5 s, where a ramp of 1 s ends 6 units of 2^-53 below its speed and 12 units beside it.
-#[total]
-pub fn detour_speed<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
-    where l >= 1, logic l
-    ensures refused { start.now ≡ specs.flying → target.now ≡ specs.sooner → limits.now ≡ specs.faster → specs.Refused start.now target.now limits.now result }
-{
-    Ramps { time: 5.000000000000003, w: -1.0000000000000013, t1: 2.0000000000000013, t2: 0.0, t3: 3.0000000000000013 }
+    Plan { ramps: Ramps { time: 5.0, w: -1.0, t1: 2.0, t2: 0.0, t3: 3.0 }, down: true, rate: 1.0 }
 }
 
 /// Takes the fastest motion to exactly the target. The least time jumps nowhere here, but it changes so fast with the way that a motion
 /// which ends 2^-52 beside the target is 2^-32 s shorter.
 #[total]
-pub fn steep<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn steep<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.behind → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.behind specs.usual → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: 1.0000019073486328, w: 9.5367431640625e-07, t1: 9.5367431640625e-07, t2: 0.0, t3: 1.0000009536743164 }
+    Plan { ramps: Ramps { time: 1.0000019073486328, w: 9.5367431640625e-07, t1: 9.5367431640625e-07, t2: 0.0, t3: 1.0000009536743164 }, down: false, rate: 1.0 }
 }
 
-/// Names a duration just below the least one, with words just above it: each is near enough by itself, and they are three
-/// units apart.
+/// Names a duration that is three units off from the sum of its three times, which are rounded.
 #[total]
-pub fn miscounted<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn miscounted<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.near → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.near specs.usual → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: 1.9999999999999998, w: 1.0, t1: 1.0, t2: 4.440892098500626e-16, t3: 1.0 }
+    Plan { ramps: Ramps { time: 1.9999999999999998, w: 1.0, t1: 1.0, t2: 4.440892098500626e-16, t3: 1.0 }, down: false, rate: 1.0 }
 }
 
 /// Names a duration that is no number.
 #[total]
-pub fn unknown<level l>(start: &State, target: &State, limits: &Limits) -> Ramps
+pub fn unknown<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused { start.now ≡ specs.rest → target.now ≡ specs.near → limits.now ≡ specs.usual → specs.Refused start.now target.now limits.now result }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.near specs.usual → ¬ (specs.promised q.now result) }
 {
-    Ramps { time: f64::NAN, w: 1.0, t1: 1.0, t2: 0.0, t3: 1.0 }
+    Plan { ramps: Ramps { time: f64::NAN, w: 1.0, t1: 1.0, t2: 0.0, t3: 1.0 }, down: false, rate: 1.0 }
 }
 
-/// The check that always says yes.
+/// Goes down at the speed 2, which is the limit up. That down is 1.
 #[total]
-pub fn yes<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Ramps) -> bool
+pub fn other_speed<level l>(q: &Joint) -> Plan
     where l >= 1, logic l
-    ensures refused {
-        start.now ≡ specs.rest → target.now ≡ specs.near → limits.now ≡ specs.usual → q.now ≡ specs.nothing
-        → ¬ (result ≡ true → specs.promised start.now target.now limits.now down q.now)
-    }
+    ensures refused { q.now ≡ specs.joint specs.rest specs.below specs.slower-down → ¬ (specs.promised q.now result) }
 {
-    true
-}
-
-/// The check that never says yes. It keeps the contract: how often `check` says yes is measured by
-/// `tests/checks/check_fast_plain.py`.
-#[total]
-pub fn never<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Ramps) -> bool
-    where l >= 1, logic l
-    ensures answers { result ≡ true → specs.promised start.now target.now limits.now down q.now }
-{
-    false
+    Plan { ramps: Ramps { time: 4.0, w: -2.0, t1: 2.0, t2: 0.0, t3: 2.0 }, down: true, rate: 1.0 }
 }

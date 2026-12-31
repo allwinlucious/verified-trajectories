@@ -8,14 +8,10 @@ use fast::level::{Row, view};
 use fast::near::{self, span, summed};
 use fast::one_check::{self, LANDS, LASTS, Limits, State, bounded, turned};
 use fast::pace::SOON;
-use fast::plain::{EMPTY, Joint, MOST};
-use fast::plain_check::{self, LATEST, Ramps, lasting};
-use fast::plain_group_near::reach;
-use fast::plain_joint::{self, Turn};
-use fast::plain_near;
+use fast::plain::{Joint, MOST};
+use fast::search::reach;
 use fast::sided;
 use fast::waiting;
-use pairs::pair::exactly;
 
 /// Which clauses this answer breaks: 256 if the request is refused, 128 if the words are no numbers of a motion.
 pub fn one(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32 {
@@ -45,18 +41,6 @@ pub fn one_sided(start: &State, target: &State, limits: &Limits, down: bool, q: 
     let time = summed(&q);
     let late = if sided::unbeaten(&x, span(&x.wide, &v, time)) { 0 } else { LASTS };
     late | one_check::faults(&x.wide, &v, time, &q) | if sided::keeps(&x, &v, &q) { 0 } else { one_check::KEEPS }
-}
-
-/// Which clauses this answer breaks: 256 if the request is refused.
-pub fn plain(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
-    let Ok(p) = plain_check::accept(start, target, limits) else {
-        return 256;
-    };
-    if !(lasting(q.time) & (q.time < LATEST)) {
-        return plain_check::KEEPS;
-    }
-    let late = if plain_near::unbeaten(&p, q.time) { 0 } else { LASTS };
-    late | plain_check::faults(&p, exactly(q.time), q.w - p.v0 < p.vf - q.w, q)
 }
 
 /// Which clauses a joint of a group breaks.
@@ -102,26 +86,3 @@ pub fn group(joints: &[Joint], moves: &[Move]) -> u32 {
     all
 }
 
-/// All clauses that any joint of the group breaks: 256 if the request is refused.
-pub fn plain_group(joints: &[Joint], moves: &[Turn]) -> u32 {
-    let n = joints.len();
-    let mut p = [EMPTY; MOST];
-    if (n == 0) | (n > MOST) | (moves.len() != n) {
-        return 256;
-    }
-    for i in 0..n {
-        let q = &joints[i];
-        match plain_check::accept(&q.current, &q.target, &q.limits) {
-            Ok(x) if (q.mode == 0) & (q.control == 0) => p[i] = x,
-            _ => return 256,
-        }
-    }
-    let time = moves[0].time;
-    let (waits, mut own) = ([waiting::NONE; MOST], [moves[0]; MOST]);
-    let first = waiting::plain_group(joints, &waits[..n], &SOON, 7000.0, &mut own[..n]);
-    let mut all = if (time >= 0.0) & (time <= 7000.0) && matches!(first, Ok((first, _)) if reach(time) <= first) { 0 } else { LASTS };
-    for i in 0..n {
-        all = all | plain_joint::strays(&p[i], &moves[i]) | if moves[i].time == time { 0 } else { LASTS };
-    }
-    all
-}

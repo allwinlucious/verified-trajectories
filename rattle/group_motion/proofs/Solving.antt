@@ -5,7 +5,8 @@ from Rattle.group_motion.crate.proofs.Founds use set-at
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Paced use One-number, Leaning, Uneven, Jerky, Kind, Mixed-Wants, Smooth
+from Rattle.group_motion.crate.proofs.Common use endless-jerk
+from Rattle.fast.specs.Paced use One-number, Tolerant, Uneven, Jerky, Kind, Mixed-Wants
 from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
 from Rattle.fast.specs.Clause use Limit
 from Rattle.group_motion.crate.needs use quick-alone-returns-goal, quick-solved-loop-i-init-goal, quick-solved-loop-i-preserved-goal, quick-solved-returns-clause-held-goal
@@ -34,17 +35,16 @@ from std.Option use none-ne-some, some-injective
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 -- What starts and ends the motions, whatever kind the planner takes the joint for.
-start-in : (x : plain-Joint) (m : one_check-Limits) (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q
+start-in : (x : plain-Joint) (m : one_check-Limits) (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; near = x.near; }) q
     → (Ordinary x.current.v × (Limit m.j_max → Ordinary x.current.a)) × (Limit m.j_max ⊎ (m.j_max ≡ inf false))
 start-in x m q wants =
-    let ((V, _), more) = ordinary (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q wants in
+    let ((V, _), more) = ordinary (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; near = x.near; }) q wants in
     ((V, λ J. (more (no-inf m.j_max J.0)).2), jerk q wants)
   where
-    jerk : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.j_max ⊎ (m.j_max ≡ inf false)
+    jerk : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; near = x.near; }) q → Limit m.j_max ⊎ (m.j_max ≡ inf false)
     jerk (Jerky q) (_, wants, _) = inl wants.2.4
     jerk (Uneven q l) (_, _, _, asks, _) = inl asks.2.4
-    jerk (Smooth q) (none, _, _) = inr none
-    jerk (Leaning q) (none, _, _, _, _, _) = inr none
+    jerk (Tolerant _ _ _ _) (y, asks, _) = inr (endless-jerk (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; near = x.near; }) y asks)
 
 -- The limits of `wider` are those that the start needs, in one direction or in both.
 held : (x : plain-Joint) (m : one_check-Limits)
@@ -53,7 +53,7 @@ held : (x : plain-Joint) (m : one_check-Limits)
     → (IsFinite x.current.v → Limit m.v_max → x.limits.j_max ≡ inf false
        → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × (m.a_max ≡ x.limits.a_max))
     → (m.j_max ≡ x.limits.j_max) × (m.v_min ≡ x.limits.v_min) × (m.a_min ≡ x.limits.a_min) × (m.tolerance ≡ x.limits.tolerance)
-    → Readable (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) → Held false x.current x.limits m
+    → Readable (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; near = x.near; }) → Held false x.current x.limits m
 held x m raised free (j, v, a, n) read =
     let ((LV, LA, jerk), _, _, (V, _), ends) = read in
     elim jerk [
@@ -67,7 +67,7 @@ held x m raised free (j, v, a, n) read =
     ]
 
 abbrev with-limits : plain-Joint → one_check-Limits → plain-Joint
-with-limits e m = record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; }
+with-limits e m = record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; near = e.near; }
 
 held-sides : (x : plain-Joint) (m : one_check-Limits)
     → (Serves-both x.limits → Ordinary x.current.v → (Limit x.limits.j_max → Ordinary x.current.a) → IsFinite m.v_max × IsFinite m.v_min × IsFinite m.a_max × IsFinite m.a_min)
@@ -92,8 +92,8 @@ quick-solved-loop-i-preserved k =
       elim (set-at k.loop-i.joints i n _ y at-y) [
         | inl (n-is, y-is) ↦
           let e-is : e ≡ x = (before n x e at-x (ap (λ i. get_elem? k.loop-i.joints i) n-is ∙ k.element-joints.is)).1 (omega only (n-is)) in
-          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.if-apart.value; })) e-is
-             (refl, refl, refl, refl, λ read. elim k.if-apart.branch [
+          (λ _. subst (Held-as x) (sym y-is) (subst (λ x. Held-as x (record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = k.if-apart.value; near = e.near; })) e-is
+             (refl, refl, refl, refl, refl, λ read. elim k.if-apart.branch [
                 | inl w ↦ λ all.
                   let apart : two e.limits.v_min ≡ true = sym k.apart.ensures.value ∙ w.if-apart.is in
                   let asks = subst (λ m. Readable (with-limits e m)) w.value-is read in
@@ -124,7 +124,7 @@ quick-solved-returns-clause-held k = elim k.after-match-tried.branch [
       (ap length done,
        λ n x y at-x at-y.
          let same : x ≡ y = some-injective _ _ (sym at-x ∙ ap (λ xs. get_elem? xs n) (sym done) ∙ at-y) in
-         subst (Held-as x) same (refl, refl, refl, refl, λ _ all. as-it-is (two x.limits.v_min) x.current x.limits all))
+         subst (Held-as x) same (refl, refl, refl, refl, refl, λ _ all. as-it-is (two x.limits.v_min) x.current x.limits all))
   ]
   where
     as-it-is : (b : Bool) (s : one_check-State) (l : one_check-Limits) → (b ≡ true → All-limits l) → Held b s l l

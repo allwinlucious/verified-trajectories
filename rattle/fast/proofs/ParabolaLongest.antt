@@ -1,0 +1,75 @@
+-- Without a jerk limit, a group: the time of the joint that takes longest over its peak is the first one, if that joint has no shorter motion.
+from RattleGenerated.Prelude use ThisTarget
+mod ParabolaLongest ⦃this_target : ThisTarget⦄ where
+from Rattle.fast.crate.needs use
+    parabola_group-longest-leads-requires-goal, parabola_group-longest-returns-clause-lands-goal, parabola_group-longest-returns-clause-first-goal,
+    parabola_group-meet-returns-in-Some-clause-lands-goal
+from Rattle.fast.crate.proofs.ParabolaLands use some_same
+from Rattle.fast.crate.proofs.PlainGroup use subst2
+from Rattle.fast.specs.Parabola use missing, Bow-Comes, Bow-Drives, Counted-by, Tolerance
+from Rattle.fast.specs.ParabolaGroup use Each-fits, Each-lands, First-of
+from Rattle.fast.specs.Plain use Lasts, Sane, request
+from Rattle.fast.types use plain_joint-Turn, parabola_group-Arch
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.FloatOps use eq_iff
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, true, ⊤, ◌≡◌
+from RattleTriples.Tests use T
+from Prim.Native.Nat use ℕ
+from native.List use get_elem?
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+use reals.Field.CompleteField as C
+from reals.Dedekind.Real use ℝ_field
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌∙◌
+
+same_float : (a b : Float) → IsFinite a → IsFinite b → F.eq a b ≡ true → val a ≡ val b
+same_float a b A B is = (eq_iff a b A B).0 (subst T (sym is) tt)
+
+-- What the joint x comes with, if its limits are the same in both directions.
+comes : (all : List parabola_group-Arch) (out : List plain_joint-Turn) (t : Float) → Each-fits all → Each-lands all out t → (i : ℕ) (x : parabola_group-Arch) (m : plain_joint-Turn)
+    → get_elem? all i ≡ Some x → get_elem? out i ≡ Some m → F.eq x.up x.p.top ≡ true → F.eq x.down x.p.top ≡ true → Sane x.p × Tolerance x.p x.k × Bow-Comes x.p x.k t m.w
+comes all out t fit lands i x m x-is m-is up down =
+    let (S, K, (U, D)) = fit i x x-is in
+    let (_, L, W, drives) = lands i x m (at_bound all i x-is) x-is m-is in
+    (S, K, (L, W, subst2 (λ u d. Bow-Drives u d (missing x.k) (request x.p) (val t) (val m.w)) (same_float x.up x.p.top U.0 S.0.2 up) (same_float x.down x.p.top D.0 S.0.2 down) drives))
+
+pub parabola_group-longest-leads-requires {𝓁} : parabola_group-longest-leads-requires-goal {𝓁}
+parabola_group-longest-leads-requires k =
+    comes k.args.all.now k.borrow-lands.new k.loop-i.time k.requires.0 (k.lands.ensures.lands k.if-not-lands.is) k.loop-i.hard k.element-all.value k.element-out.value k.element-all.is k.element-out.is
+      k.if-up-top.is k.if-down-top.is
+
+pub parabola_group-longest-returns-clause-lands {𝓁} : parabola_group-longest-returns-clause-lands-goal {𝓁}
+parabola_group-longest-returns-clause-lands k t is = elim k.after-if-up-top.branch [
+  | inl way ↦
+      let all = k.args.all.now in
+      let lands = k.lands.ensures.lands k.if-not-lands.is in
+      let it = comes all k.borrow-lands.new k.loop-i.time k.requires.0 lands k.loop-i.hard k.element-all.value way.element-out.value k.element-all.is way.element-out.is way.if-up-top.is way.if-down-top.is in
+      subst2 (λ out t. Lasts t × Each-lands all out t) (sym k.end-out) (some_same _ t (sym way.value-is ∙ is)) (it.2.0, lands)
+  | inr way ↦ absurd (nothing _ (sym way.value-is ∙ is))
+]
+  where
+    nothing : (t : Float) → ◌≡◌ {A = Option Float} None (Some t) → ⊥
+    nothing t is = subst (λ (o : Option Float). elim o [ None ↦ ⊤ | Some _ ↦ ⊥ ]) is tt
+
+pub parabola_group-longest-returns-clause-first {𝓁} : parabola_group-longest-returns-clause-first-goal {𝓁}
+parabola_group-longest-returns-clause-first k t is = elim k.after-if-up-top.branch [
+  | inl way ↦
+      let all = k.args.all.now in
+      let x = k.element-all.value in
+      let (S, _, (U, D)) = k.requires.0 k.loop-i.hard x k.element-all.is in
+      subst (First-of all) (some_same _ t (sym way.value-is ∙ is))
+        (λ s _ counts. way.leads.ensures.first way.if-leads.is s
+          (subst2 (λ u d. Counted-by u d (missing x.k) (request x.p) s) (same_float x.up x.p.top U.0 S.0.2 way.if-up-top.is) (same_float x.down x.p.top D.0 S.0.2 way.if-down-top.is)
+            (counts k.loop-i.hard x k.element-all.is)))
+  | inr way ↦ absurd (nothing _ (sym way.value-is ∙ is))
+]
+  where
+    nothing : (t : Float) → ◌≡◌ {A = Option Float} None (Some t) → ⊥
+    nothing t is = subst (λ (o : Option Float). elim o [ None ↦ ⊤ | Some _ ↦ ⊥ ]) is tt
+
+pub parabola_group-meet-returns-in-Some-clause-lands {𝓁} : parabola_group-meet-returns-in-Some-clause-lands-goal {𝓁}
+parabola_group-meet-returns-in-Some-clause-lands k r is =
+    let all = k.args.all.now in
+    subst2 (λ out (r : Float × Bool). Each-lands all out r.0) (sym k.end-out) (some_same _ r is) (k.longest.ensures.lands _ k.in-Some.is).1

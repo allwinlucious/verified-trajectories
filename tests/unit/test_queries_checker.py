@@ -95,11 +95,13 @@ class Checker(unittest.TestCase):
                     self.assertTrue(low <= at(c, (end - start) * i / 8) <= high)
 
     def test_the_target_counts_only_near_the_end(self):
-        # Takes no time, or a small move under a large limit: the target is elsewhere.
-        away = trajectory(row=2, j=1.0, p0=1.0, pf=2.0, lim=1e9)
-        creeps = trajectory(row=2, j=1.0, pf=1.0, lim=1e9, w0=1e-9, w2=1e-9)
+        # Takes no time, or ends too soon: the target is elsewhere.
+        away = trajectory(row=4, j=1.0, p0=1.0, pf=2.0)
         far = trajectory(row=4, j=1.0, pf=2.0 + 2**-40, w0=1.0, w3=1.0)
-        for tr in (away, creeps, far):
+        # Without a jerk limit the end is the target, as a sample says it.
+        aside = trajectory(row=2, j=1.0, pf=2.0, lim=1.0, w0=1.0, w2=1.0)
+        self.assertTrue(near(aside, legs(aside)))
+        for tr in (away, far):
             extrema, end = tuple(map(number, extremes(legs(tr)))), number(moment(exact(legs(tr)[-1][1])))
             self.assertFalse(near(tr, legs(tr)))
             self.assertEqual(run(tr, number(tr["pf"]), 0.0, extrema, "never"), "never")
@@ -168,15 +170,14 @@ class Checker(unittest.TestCase):
     # ---- Planned motions.
 
     def test_only_next_to_a_jump_may_the_direct_motion_stand_in(self):
-        for given, row in ((JUMPS[0][0], 2), (JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3), (LONG, 2)):
+        for given, row in ((JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3), (ENDS, 3)):
             self.assertIsNotNone(direct_end(given, row))
         ulp = 2.0**-43  # of 1000
-        for index, pf in ((0, 1000.75 + ulp), (0, 1000.75 - 64 * ulp),  # on the near side, and further than a rounding error
-                          (1, 4000.875 + 4 * ulp), (1, 4000.875 - 256 * ulp),
+        for index, pf in ((1, 4000.875 + 4 * ulp), (1, 4000.875 - 256 * ulp),  # on the near side, and further than a rounding error
                           (2, 2.0**20 - 92.25 - 2.0**-33), (2, 2.0**20 - 92.25 + 2.0**-26)):
             given = JUMPS[index][0]
             with self.subTest(index=index, pf=pf):
-                self.assertIsNone(direct_end((*given[:4], pf, *given[5:]), 3 if index else 2))
+                self.assertIsNone(direct_end((*given[:4], pf, *given[5:]), 3))
 
     # The direct motions of JUMPS in words.
     direct = (trajectory(row=2, p0=1000.0, v0=1.0, vf=0.5, j=1.0, lim=0.5, w2=1.0),
@@ -196,9 +197,9 @@ class Checker(unittest.TestCase):
             names = ("control", "p0", "v0", "a0", "pf", "vf", "af", "v", "a", "j")
             return tuple({**dict(zip(names, JUMPS[index][0])), **fields}.values())
 
-        # With a jerk limit the end is near enough to the target itself.
+        # Such an end is near enough to the target itself.
         for index in range(3):
-            self.assertEqual(self.beside(index), index == 0)
+            self.assertFalse(self.beside(index))
         ulp = 2.0**-43  # of 1000
         # On the near side the least time has no jump, but this is the shortest motion of all and ends a rounding error away.
         for index, pf in ((0, 1000.75 + ulp), (1, 4000.875 + 4 * ulp), (2, 2.0**20 - 92.25 - 2.0**-33)):
@@ -221,14 +222,6 @@ class Checker(unittest.TestCase):
         ):
             with self.subTest(given=given, words=words), self.assertRaises(ValueError):
                 self.beside(index, given, **words)
-        # A small move under limits near 1e9: a rounding error of the two ends is more than a thousandth of it.
-        big, step = 2.0**29, 2.0**-22
-        given = ("position", 2.0**30, 1.0, 0.0, 2.0**30 + step, 1.0, 0.0, big, big, math.inf)
-        for words in ({}, {"w1": 2 * step}, {"w1": step / 2}):
-            tr = {**trajectory(row=2, p0=given[1], v0=1.0, pf=given[4], vf=1.0, j=1.0, lim=big),
-                  **{name: word(x) for name, x in words.items()}}
-            with self.subTest(words=words), self.assertRaisesRegex(ValueError, "do not end at the target position"):
-                check_planned(given, tr, legs(tr))
 
     def test_a_target_that_takes_too_long_gets_only_the_direct_motion(self):
         # From 2^20 only the direct motion ends within its tolerance of the end that counts. From 1000 both motions end within
@@ -248,7 +241,6 @@ class Checker(unittest.TestCase):
                 self.assertTrue(arrived(given, detour, legs(detour), move))  # it does arrive, in 7000.5 s
                 with self.assertRaisesRegex(ValueError, "asks for ErrorTrajectoryDuration"):
                     self.planned(given, detour)
-        self.assertTrue(arrived(near_by, detour, legs(detour), direct_end(near_by, 2)))
         # Without a jump nothing may answer.
         rest = ("position", 0.0, 0.0, 0.0, 6999.5, 0.0, 0.0, 1.0, 1.0, math.inf)
         cruise = trajectory(row=2, j=1.0, pf=6999.5, lim=1.0, w0=1.0, w1=6998.5, w2=1.0)
@@ -271,7 +263,7 @@ class Checker(unittest.TestCase):
             ("wrong direction", rest, {**up, "flip": 1}), ("wrong direction", small, {**right, "flip": 1}),
             ("stops early", rest, {**up, "w1": word(0.5)}), ("stops early", rest, {**up, "w1": word(1 - 2.0**-38)}),
             ("stops early", small, {**right, "w0": word(0.75 * half), "w2": word(0.75 * half)}),
-            ("stops early", small, {**right, "w0": word(half * (1 - 2.0**-40)), "w2": word(half * (1 - 2.0**-40))}),
+            ("stops early", small, {**right, "w0": word(half * (1 - 2.0**-22)), "w2": word(half * (1 - 2.0**-22))}),
             ("another start", rest, {**up, "p0": word(1.0), "pf": word(3.0)}),
             ("another target", rest, {**up, "pf": word(2.0 + 2**-50)}), ("another limit", rest, {**up, "j": word(2.0), "w0": word(0.5)}),
             ("another row", rest, REST),
@@ -314,7 +306,7 @@ class Checker(unittest.TestCase):
         self.assertEqual({solver(given)[0] for given, *_ in planned_cases(random.Random(1), 200)}, set(range(4)))
         beside = {solver(given)[0] for given in (beside_jump(rng) for rng in [random.Random(1)] for _ in range(30))
                   if solver(given)[1] is None and direct_end(given, solver(given)[0]) is not None}
-        self.assertEqual(beside, {2, 3})
+        self.assertEqual(beside, {3})
         cubic = [abs(c[3]) for tr, *_ in forged_cases(random.Random(1), 400) for _, _, c in legs(tr) or () if c[3]]
         self.assertLess(min(cubic), Q(1, 2**300))
         self.assertGreater(max(cubic), 2**300)

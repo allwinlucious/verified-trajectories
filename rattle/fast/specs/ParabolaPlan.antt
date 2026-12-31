@@ -1,0 +1,63 @@
+-- Without a jerk limit, with the tolerance as a number: what the planner of joints as they are asked promises.
+from RattleFloats.Ieee use Float, le, lt
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, Option, Some, cond, eqb, false, length, true, ◌≡◌
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Group use Is-time, Moves, Saves, Under-way, even
+from Rattle.fast.specs.Paced use
+    Jerky, Tolerant, Uneven, Arrives-on, Kind, Left-for, Answered-on, Mixed-Drives, Mixed-Reaches, Mixed-Wants, Together-on, NoLater-on, Raised-joint, Raised-on,
+    Raised-to, turned
+from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Least, Tolerance, missing
+from Rattle.fast.specs.ParabolaGroup use Arch-Accepted
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.ParabolaRamps use Bow-Words
+from Rattle.fast.specs.PlainSided use Equal-limits
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.types use pace-Pace, plain_joint-Turn, parabola-Near, parabola_group-Arch, plain-Joint, plain-Plan, plain_check-Plain
+from Rattle.pairs.specs use Pair, exact, part
+from native.List use get_elem?
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
+from reals.Rational.Rat use nat, 𝟘, ◌*◌, ◌+◌, ◌≤◌
+from std.Logic use Lift, ◌⊎◌
+
+-- ---- One joint
+
+abbrev pub Bow-Planned : plain-Joint → plain_joint-Turn → Type 1
+Bow-Planned x m =
+    (y : parabola_group-Arch) × Arch-Accepted x y × Is-time m.time
+    × Bow-Lands y.up y.down y.k (request y.p) m.time m × Bow-Least y.up y.down y.k (request y.p) m.time
+
+-- The same with its times rounded.
+abbrev pub Bow-Told : plain-Joint → plain-Plan → Type 1
+Bow-Told x r =
+    let m : plain_joint-Turn = record { time = r.ramps.time; w = r.ramps.w } in
+    (y : parabola_group-Arch) × Arch-Accepted x y × Is-time m.time
+    × Bow-Lands y.up y.down y.k (request y.p) m.time m × Bow-Least y.up y.down y.k (request y.p) m.time
+    × Bow-Words (val y.up) (val y.down) (missing y.k) (request y.p) r.down r.ramps × (r.rate ≡ x.limits.a_max)
+
+-- Both ends are in motion, and the answer is under limits raised by a hair.
+abbrev pub Bow-Raised : plain-Joint → plain-Plan → Type 1
+Bow-Raised x r =
+    (wide : plain-Joint) × Moves x.limits x.current.v x.current.a × Moves x.limits x.target.v x.target.a × Raised-joint x wide × Bow-Told wide r
+
+-- After 2 the answer is under raised limits and saves enough against the one under those given. After 3 it is, and none was found under those
+-- given. That there is none is not said.
+abbrev pub Bow-Answered : plain-Joint → (tries : ℕ) → plain-Plan → Type 1
+Bow-Answered x tries r =
+    cond (eqb tries 2) ((first : plain_joint-Turn) × Bow-Planned x first × Saves first.time r.ramps.time × Bow-Raised x r)
+      (cond (eqb tries 3) (Bow-Raised x r) (Bow-Told x r))
+
+-- ---- A group
+
+abbrev pub Bow-Group-on : pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → (t c : Float) → Type 1
+Bow-Group-on = Together-on Mixed-Wants (Mixed-Reaches table) (λ d q m. Mixed-Drives table d q (turned m))
+
+abbrev pub Bow-Group-Answers-on : pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → (tries : ℕ) → Type 1
+Bow-Group-Answers-on pace waits = Answered-on (Bow-Group-on pace waits) waits
+
+-- ---- What the steps promise each other
+
+abbrev pub Each-read : (raise : Bool) → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
+Each-read raise joints all n =
+    (i : ℕ) (x : plain-Joint) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y
+    → (x' : plain-Joint) × Raised-to raise x x' × Arch-Accepted x' y

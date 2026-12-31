@@ -2,10 +2,11 @@
 from Prim.Native.Nat use ◌^◌
 from Rattle.attack_late.specs use lifted, Low, Marked, Rests, Raising, Unjerked, up
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs use Planned as Row-Planned, Plain-Planned
+from Rattle.fast.specs use Planned as Row-Planned
+from Rattle.fast.specs.ParabolaPlan use Bow-Planned, Bow-Raised, Bow-Told
 from Rattle.fast.specs.Clause use Limit
-from Rattle.fast.specs.Group use lift, lift-jerk, Moves, TOP, Widened
-from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan
+from Rattle.fast.specs.Group use lift, lift-jerk, Moves, Saves, TOP, Widened
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan, plain_joint-Turn
 from Rattle.motion.specs use extended-at, frozen, infinity, value
 from Rattle.motion.specs.Answer use Found-at, Planned, Planned-even, ramping, Searched, special, without
 from Rattle.motion.specs.Apart use Sided
@@ -14,7 +15,7 @@ from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Words use strict, value-of_bits, value-to_bits, zero-word
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from native.Rat use total
-from Rattle.motion.specs.Seen use Plainly, Ramp-words, rate, Reads, Smooth, speed
+from Rattle.motion.specs.Seen use moving, Plainly, Ramp-words, rate, Reads, Smooth, speed
 from Rattle.motion.specs.Sides use matches, sided, sided-at
 from Rattle.motion.specs.Special use Opened, Ramped
 from Rattle.motion.types use Position, input-Control, input-Input, input-State, sample-Trajectory
@@ -113,7 +114,7 @@ shown i tr w fit word room
     goes x v a rv ra (inr (_, moves)) (_, inl a0) = moves (nothing r _ a a0 ra)
     goes x v a rv ra (inr (_, moves)) (_, inr (_, none)) = absurd (omega only (none, word, room))
     -- An answer under raised limits.
-    under : (raised : plain-Joint) → Moves m s.v s.a → Moves m e.v e.a → Widened (record { mode = 0; control = 0; current = s; target = e; limits = m; }) raised
+    under : (raised : plain-Joint) → Moves m s.v s.a → Moves m e.v e.a → Widened (record { mode = 0; control = 0; current = s; target = e; limits = m; near = record { apart = from_bits 0; rate = from_bits 0 }; }) raised
         → Row-Planned s e raised.limits q → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Raising i tr)
     under raised moves-s moves-e (inr (_, same)) quick = inl (given (subst (λ x. Row-Planned s e x.limits q) same quick))
     under raised moves-s moves-e (inl (_, _, up')) quick =
@@ -176,12 +177,8 @@ beyond k i tr some small mark fit fit' wide own =
 as-given : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → T (F.fits binary64 i.limits.a_max) → Bounded i.limits.a_max → val i.current.v ≡ Q0 → Plainly i tr
     → value tr.lim ≡ value (to_bits i.limits.a_max)
 as-given i tr at fit low rest
-    (u, r, c, d, s, e, l, q, _, ((c-d, _), c1), sees, limits, (m, _, holding, plan, _, (w0, w1, w2, w, _, _, _, same, _, words))) =
-    elim plan [
-      | inl (inl h) ↦ given h
-      | inl (inr (_, _, _, moves, _, _, _, _)) ↦ absurd (still moves)
-      | inr (_, _, moves, _, _, _) ↦ absurd (still moves)
-    ]
+    (u, r, c, d, s, e, l, k, q, _, ((c-d, _), c1), sees, _, limits, (m, _, holding, (tries, plan), _, (w0, w1, w2, w, _, _, _, same, _, words))) =
+    by (eqb tries 2) (eqb tries 3) plan
   where
     x : Float
     x = i.limits.a_max
@@ -198,8 +195,8 @@ as-given i tr at fit low rest
     some = λ none. strict 0 (to_bits x) (omega only (low)) (omega only (low)) (lin (none & x-is & zero-word) (reify atom) unfold follows in tt)
     size-0 : abs Q0 ≼ Q0
     size-0 = O.abs-≤ ℚ_algebra Q0 Q0 (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
-    given : Plain-Planned s e m q → value tr.lim ≡ value (to_bits x)
-    given (_, _, rate-is) =
+    given : q.rate ≡ m.a_max → value tr.lim ≡ value (to_bits x)
+    given rate-is =
         let l-is : val l.a_max ≡ c ⊠ val x = limits.3 ∙ ap (λ k. c ⊠ val (rate k i.limits)) at in
         let m-is : val m.a_max ≡ c ⊠ val x = elim holding [
             | inl is ↦ ap (λ l. val l.a_max) is ∙ l-is
@@ -210,6 +207,11 @@ as-given i tr at fit low rest
         let all : c ⊠ value w ≡ c ⊠ val x = same ∙ ap val rate-is ∙ m-is in
         let level : value w ≡ val x = lin (multiple d all & multiple (value w) c-d & multiple (val x) c-d) (reify atom) unfold follows in tt in
         ap value word-is ∙ level ∙ sym x-is
+    by : (b b' : Bool) → cond b ((first : plain_joint-Turn) × Bow-Planned (moving s e m k) first × Saves first.time q.ramps.time × Bow-Raised (moving s e m k) q)
+          (cond b' (Bow-Raised (moving s e m k) q) (Bow-Told (moving s e m k) q)) → value tr.lim ≡ value (to_bits x)
+    by true _ (_, _, _, (_, moves, _, _, _)) = absurd (still moves)
+    by false true (_, moves, _, _, _) = absurd (still moves)
+    by false false (_, _, _, _, _, _, rate-is) = given rate-is
 
 -- So a raise from rest is no answer, though an acceleration is given that is not read.
 pub unread : (i : input-Input) (tr : sample-Trajectory) → Unjerked i → val i.current.v ≡ Q0 → T (F.fits binary64 i.limits.a_max) → T (F.fits binary64 (lifted 1 i).limits.a_max)

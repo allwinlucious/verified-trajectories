@@ -16,7 +16,8 @@ from fractions import Fraction as F
 from pathlib import Path
 
 from check_fast import NO_ANSWER, Motion
-from check_fast_plain import MOST_REFUSED, Limits, Request, State
+from check_fast_group import Request
+from check_fast_plain import MOST_REFUSED, Limits, State
 from common import may_miss
 
 DRAWN = ("from rest to rest", "to rest", "no acceleration", "at a speed limit", "any states")

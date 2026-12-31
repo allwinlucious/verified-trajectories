@@ -278,6 +278,17 @@ def exact_state(case, plan, row, t):
     return advance(held, left, None, Q(0))
 
 
+def missed(row, case, T, counts):
+    """What the target of a joint may be missed by where the tolerance is a share of the limit, "by position, no jerk limit" and "by velocity, jerk limit"
+    of the table: k T + r, or None for another row."""
+    control, p0, v0, a0, pf, vf, af, *_ = case
+    if row == "position_state":
+        return counts*T/2**48 + ((abs(Q(p0)) + abs(Q(pf)))/2**49 if v0 or vf else 0)
+    if row == "velocity_state" and af:
+        return counts*T/2**48 + (abs(Q(v0)) + abs(Q(vf)))/2**49
+    return None
+
+
 def end_room(row, case, T, cap, top):
     """The table's bounds on how far the end is off the target: (a, v, p), None for no bound."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
@@ -285,9 +296,9 @@ def end_room(row, case, T, cap, top):
     if row == "velocity":
         return None, 2*e*abs(Q(vf) - Q(v0)) + ETA*Q(a), None
     if row == "velocity_state":
-        return 2*e*top, 4*e*top*T + 8*ETA*max(1, top), None
+        return 4*e*top, (missed(row, case, T, top) or 4*e*top*T) + 4*e*top*T + 8*ETA*max(1, top), None
     if row == "position_state":
-        return None, 2*e*cap, 4*e*cap*T + 8*ETA*max(1, cap)
+        return None, 4*e*cap, missed(row, case, T, cap) + 4*e*cap*T + 8*ETA*max(1, cap)
     return Q(0), *may_miss(p0, v0, a0, pf, vf, af, cap, a, j, T)
 
 
@@ -330,6 +341,10 @@ def check_time(row, case, T, cap, top, bounds):
     """An answer is not longer than the shortest motion that reaches the target exactly. It may be shorter, as it may end off the target."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     d, t = Q(pf) - Q(p0) if control == "position" else None, at_least(T)
+    if row == "position_state":  # the time in which the speed changes by half of what counts for each second
+        t -= cap/2**49/Q(a)
+    elif row == "velocity_state" and af:
+        t -= top/2**49/Q(j)
     if t <= 0:
         return
     if row == "velocity":
@@ -661,6 +676,9 @@ def open_verdict(case, code, raw, given=None):
     return status, row, plan, T
 
 
+STANDS = 4
+
+
 def own_room(row, case, raw, plan, T):
     """The table's bounds next to the size of the motion itself, (a, v, p) as for end_room: the only ones that say something where the limit is missing."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
@@ -673,7 +691,11 @@ def own_room(row, case, raw, plan, T):
     for length, start, jerk in plan:
         now += length*(jerk if start is None else start)
         size = max(size, abs(now))
-    near, far = 2*e*size + ETA*rate, 8*e*size*T + 8*ETA*(size + rate*(T + 1))
+    near, far = 4*e*size + ETA*rate, 8*e*size*T + 8*ETA*(size + rate*(T + 1))
+    # A share of the limit, or of what stands in for one that is missing: no more than STANDS times what the motion reaches.
+    counts = v if control == "position" else a
+    counts = max(Q(1, 10**6), STANDS*(abs(now) + size + rate*T)) if counts == INF else Q(counts)
+    far += missed(row, case, T, counts) or 0
     return (near, far, None) if control == "velocity" else (None, near, far)
 
 

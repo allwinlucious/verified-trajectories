@@ -28,7 +28,7 @@ What the planner promises of an answer ([its contract](../rattle/fast/specs/Clau
 
 - The motion keeps the limits at every instant, up to a `2⁻⁴³`th of the speed limit.
 - It ends at the target within [the table of tolerances](../spec/motion.md#11-all-tolerances).
-- No motion that ends [close enough to the target to count](../spec/motion.md#promise-the-least-time-on-the-target) is shorter by more than a `2⁻³⁸`th and `2⁻⁴⁰ s`.
+- No motion that ends [close enough to the target to count](../spec/motion.md#promise-the-least-time-on-the-target) is shorter by more than what is said there.
 - It takes at most 7000 s.
 
 It may also find no answer, and what it says then is no more than that. How rarely that happens is tested
@@ -37,10 +37,10 @@ It may also find no answer, and what it says then is no more than that. How rare
 With limits that differ by direction the planner promises the same, each limit in its own direction, for one joint ([contract](../rattle/fast/specs/Sided.antt)) and for joints in a
 group ([contract](../rattle/fast/specs/Paced.antt)). For one joint and with a jerk limit an error of the speed counts there by at most 16 times that of the smaller of the two speed limits.
 
-**Joints of a group without a jerk limit.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the greatest speed on its way and
-`T` the common time ([contract](../rattle/fast/specs/PlainGroup.antt), [why this much](math.md#next-to-a-tie-without-a-jerk-limit)).
-The speed at the end is that of the target exactly, and one joint alone may still miss up to twice as much. An example: a joint goes from rest to
-rest in 2 s and at most at 1 m/s. It may miss its target by about `1.8·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`.
+**Joints without a jerk limit.** By position each may miss its target by `2⁻⁴⁸·V·T`, where `V` is its speed limit and `T` the time, and one that starts or ends in motion by a
+rounding of the two positions on top ([contract](../rattle/fast/specs/Parabola.antt), [why](math.md#next-to-a-tie-without-a-jerk-limit)). It is a share of the *limit*, so also a
+slow joint may use it. The planner uses it up where that saves more than a `2⁻³⁹`th of the time, but this is not proved. The speed at the end is that of the target, but for the rounding of the phases. An example: a joint goes from rest to
+rest in 2 s and at most at 1 m/s. It may miss its target by about `7·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`.
 
 ## The statements
 

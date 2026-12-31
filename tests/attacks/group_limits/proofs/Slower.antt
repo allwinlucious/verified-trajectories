@@ -7,7 +7,10 @@ from Rattle.fast.specs.Clause use Close, Counts, later, table
 from Rattle.fast.specs.Group use Binary64, even, Is-time, lift-jerk, Widened
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use profileIn
-from Rattle.fast.specs.Paced use Jerky, Kind, Last-until, Leaning, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, Raised-joint, Smooth, Uneven
+from Rattle.fast.specs.Paced use Jerky, Kind, Last-until, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, Raised-joint, Tolerant, Uneven
+from Rattle.fast.specs.Parabola use missing, Tolerance
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from Rattle.fast.types use mixed-Either, pace-Pace, one_check-Limits, one_check-State, plain-Joint
 from Rattle.group_motion.specs use Together, Together-as
@@ -122,11 +125,9 @@ mod _ (d t a up down : ℚ) (d0 : 𝟘 ≼ d) (t0 : 𝟘 ≺ t) (fits-a : nat 4 
 
 -- ---- What a planned joint reaches in that time
 
-still-row : (t : ℚ) → 𝟘 ≼ t → C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size 𝟘) (size 𝟘)))) (real t))
-still-row t t0 =
-    let none = rat_nonneg ((3 // 4) ⊠ part 53) (unfold computes in tt) in
-    let row = rat_nonneg (nat 8 ⊠ max (size 𝟘) (size 𝟘)) (unfold computes in tt) in
-    let low = RL.lin (RL.◌✕◌ (RL.◌✕◌ none row) (rat_nonneg t t0)) (reify RL.atom) unfold RL.follows in tt in
+still-row : (t : ℚ) → 𝟘 ≼ t → (k e : ℚ) → 𝟘 ≼ k → 𝟘 ≼ e → C.◌≤◌ (C.abs C.𝟘) (C.◌+◌ (C.◌*◌ (real k) (real t)) (real e))
+still-row t t0 k e k0 e0 =
+    let low = RL.lin (RL.◌&◌ (RL.◌✕◌ (rat_nonneg k k0) (rat_nonneg t t0)) (rat_nonneg e e0)) (reify RL.atom) unfold RL.follows in tt in
     O.max-≤ ℝ_algebra C.𝟘 (C.neg C.𝟘) _ low (RL.lin low (reify RL.atom) unfold RL.follows in tt)
 
 -- The larger limit of a request is that of its joint, for a joint that starts at rest.
@@ -146,32 +147,31 @@ reach : (q : Kind) (x : plain-Joint) (t : ℚ) → Mixed-Wants x q → x.limits.
     → (let d = val x.target.p ⊟ val x.current.p in (𝟘 ≼ d) × (nat 4 ⊠ d ≼ t ⊠ t) × (nat 2 ⊠ d ≼ val x.limits.v_max ⊠ t)) → 𝟘 ≺ t → Mixed-Reaches table (real t) q
 reach (Jerky q) x t (jerk, _, _) none _ _ _ _ _ = absurd (jerk none)
 reach (Uneven q l) x t (jerk, _, _, _, _) none _ _ _ _ _ = absurd (jerk none)
-reach (Smooth q) x t (_, (_, _, asks), _) none u0 w0 a1 (d0, square, top) t0 =
-    let (_, ((_, low, _), _, _), _, _, (d-is, u-is, w-is, a-is), v) = asks in
-    let v0 = limit0 (val x.limits.v_max) low in
-    let v-is : q.v ≡ val x.limits.v_max = counted (size q.u) (val x.limits.v_max) q.v (size-none q.u (u-is ∙ u0)) v0 v in
-    let t2 : 𝟘 ≼ t ⊠ t = lin (t0 ✕ t0) (reify atom) unfold follows in tt in
-    let less : 𝟘 ≼ q.a ⊟ nat 1 = lin (a-is & a1) (reify atom) unfold follows in tt in
-    (C.𝟘,
-     subst (λ u. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real u) (real q.w) (real q.v) (real q.v) (real q.a) (real t)) (sym (u-is ∙ u0))
-       (subst (λ w. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real 𝟘) (real w) (real q.v) (real q.v) (real q.a) (real t)) (sym (w-is ∙ w0))
-         (path q.d t q.a q.v q.v (lin (d-is & d0) (reify atom) unfold follows in tt) t0 (lin (d-is & square & less ✕ t2) (reify atom) unfold follows in tt) (lin (d-is & top & multiple t v-is) (reify atom) unfold follows in tt) (lin (v-is & v0) (reify atom) unfold follows in tt))),
-     inl (subst (λ u. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size u) (size q.w)))) (real t))) (sym (u-is ∙ u0))
-       (subst (λ w. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size 𝟘) (size w)))) (real t))) (sym (w-is ∙ w0)) (still-row t (lin t0 (reify atom) unfold follows in tt)))))
-reach (Leaning q) x t (_, _, _, asks, _, _) none u0 w0 a1 (d0, square, top) t0 =
-    let (_, ((_, low, _), _, _, _), _, a-is, (d-is, u-is, w-is), (down, _, w-low, down-is), _, up) = asks in
-    let v0 = limit0 (val x.limits.v_max) low in
-    let v-is : q.up ≡ val x.limits.v_max = counted q.u (val x.limits.v_max) q.up (u-is ∙ u0) v0 up in
-    let down0 : 𝟘 ≼ down = lin (w-low & w-is & w0) (reify atom) unfold follows in tt in
-    let n-is : q.down ≡ down = counted (neg q.u) down q.down (lin (u-is & u0) (reify atom) unfold follows in tt) down0 down-is in
-    let t2 : 𝟘 ≼ t ⊠ t = lin (t0 ✕ t0) (reify atom) unfold follows in tt in
-    let less : 𝟘 ≼ q.rise ⊟ nat 1 = lin (a-is & a1) (reify atom) unfold follows in tt in
-    (C.𝟘,
-     subst (λ u. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real u) (real q.w) (real q.down) (real q.up) (real q.rise) (real t)) (sym (u-is ∙ u0))
-       (subst (λ w. ChangesIn (C.◌+◌ (real q.d) C.𝟘) (real 𝟘) (real w) (real q.down) (real q.up) (real q.rise) (real t)) (sym (w-is ∙ w0))
-         (path q.d t q.rise q.up q.down (lin (d-is & d0) (reify atom) unfold follows in tt) t0 (lin (d-is & square & less ✕ t2) (reify atom) unfold follows in tt) (lin (d-is & top & multiple t v-is) (reify atom) unfold follows in tt) (lin (n-is & down0) (reify atom) unfold follows in tt))),
-     inl (subst (λ u. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size u) (size q.w)))) (real t))) (sym (u-is ∙ u0))
-       (subst (λ w. C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (C.◌*◌ (real ((3 // 4) ⊠ part 53)) (real (nat 8 ⊠ max (size 𝟘) (size w)))) (real t))) (sym (w-is ∙ w0)) (still-row t (lin t0 (reify atom) unfold follows in tt)))))
+reach (Tolerant q up down l) x t (y, (_, _, (tolerant, _, _), asks), is) none u0 w0 a1 (d0, square, top) t0 = subst (Mixed-Reaches table (real t)) (sym is) (elim asks [
+    | inl (_, (((_, _, _, _), ((_, low, _), _, _), _, _, (d-is, u-is, w-is, a-is), v), _), up-is, down-is) ↦
+      let top-is : val y.p.top ≡ V = counted (size (request y.p).u) V (val y.p.top) (size-none _ (u-is ∙ u0)) (limit0 V low) v in
+      goes tolerant (lin (top-is & limit0 V low) (reify atom) unfold follows in tt) (d-is, u-is, w-is, a-is) (ap val up-is ∙ top-is) (lin (ap val down-is & top-is & limit0 V low) (reify atom) unfold follows in tt)
+    | inr (_, ((_, ((_, low, _), _, _, _), _, a-is, (d-is, u-is, w-is), (floor, _, w-low, down-is), _, up-is), sane, _)) ↦
+      let floor0 : 𝟘 ≼ floor = lin (w-low & w-is & w0) (reify atom) unfold follows in tt in
+      goes tolerant (lin (sane.2 & O.abs_nonneg ℚ_algebra (request y.p).u) (reify atom) unfold follows in tt) (d-is, u-is, w-is, a-is) (counted (request y.p).u V (val y.up) (u-is ∙ u0) (limit0 V low) up-is)
+        (lin (counted (neg (request y.p).u) floor (val y.down) (lin (u-is & u0) (reify atom) unfold follows in tt) floor0 down-is & floor0) (reify atom) unfold follows in tt)
+  ])
+  where
+    ask : Plain-Ask
+    ask = request y.p
+    V : ℚ
+    V = val x.limits.v_max
+    goes : Tolerance y.p y.k → 𝟘 ≼ val y.p.top → (ask.d ≡ val x.target.p ⊟ val x.current.p) × (ask.u ≡ val x.current.v) × (ask.w ≡ val x.target.v) × (ask.a ≡ val x.limits.a_max)
+        → val y.up ≡ V → 𝟘 ≼ val y.down → Mixed-Reaches table (real t) (Tolerant ask (val y.up) (val y.down) (missing y.k))
+    goes (_, rate-low, _, (_, apart-low, _)) top0 (d-is, u-is, w-is, a-is) v-is n0 =
+        let t2 : 𝟘 ≼ t ⊠ t = lin (t0 ✕ t0) (reify atom) unfold follows in tt in
+        let less : 𝟘 ≼ ask.a ⊟ nat 1 = lin (a-is & a1) (reify atom) unfold follows in tt in
+        let rate0 : 𝟘 ≼ val y.k.rate = lin (rate-low & top0) (reify atom) unfold follows in tt in
+        (C.𝟘,
+         subst (λ u. ChangesIn (C.◌+◌ (real ask.d) C.𝟘) (real u) (real ask.w) (real (val y.down)) (real (val y.up)) (real ask.a) (real t)) (sym (u-is ∙ u0))
+           (subst (λ w. ChangesIn (C.◌+◌ (real ask.d) C.𝟘) (real 𝟘) (real w) (real (val y.down)) (real (val y.up)) (real ask.a) (real t)) (sym (w-is ∙ w0))
+             (path ask.d t ask.a (val y.up) (val y.down) (lin (d-is & d0) (reify atom) unfold follows in tt) t0 (lin (d-is & square & less ✕ t2) (reify atom) unfold follows in tt) (lin (d-is & top & multiple t v-is) (reify atom) unfold follows in tt) n0)),
+         still-row t (lin t0 (reify atom) unfold follows in tt) _ _ (lin rate0 (reify atom) unfold follows in tt) (lin apart-low (reify atom) unfold follows in tt))
 
 -- ---- The times
 
@@ -287,7 +287,7 @@ way-near r X Y d r1 X-is Y-is way =
     ]
 
 good : (x : plain-Joint) (r t : ℚ) → nat 1 ≼ r → Sees true ask r t x → Good x r t
-good x r t r1 (_, _, (l, held, ((_, way, v0, e0, a0), (lj, _, _, la, stands)))) =
+good x r t r1 (_, _, (l, held, ((_, way, v0, e0, a0), _, (lj, _, _, la, stands)))) =
     let u0 = still r x.current.v v0 in
     let w0 = still r x.target.v e0 in
     let near = way-near r _ _ _ r1 (lin (multiple (r ⊠ r ⊠ nat 1) zero-is) (reify atom) unfold follows in tt) (lin (multiple (r ⊠ r ⊠ nat 1) one-is) (reify atom) unfold follows in tt) way in

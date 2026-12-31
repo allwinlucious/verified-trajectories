@@ -168,8 +168,8 @@ typedef struct {
  * rounding error away can need a detour. Such a loop calls motion_replan instead.
  *
  * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is compared with every motion that ends within
- * a share of what an end may miss, so a short motion that ends that near is not passed over for a detour. With a jerk limit in position control
- * it is a share of v_max, so give the speed limit that the joint has, or INFINITY for none, and no large number in place of one. From rest to
+ * half of what an end may miss, so a short motion that ends that near is not passed over for a detour. In position control
+ * it is a share of v_max, so give the speed limit that the joint has, or INFINITY for none, and no large number in place of one. With a jerk limit, from rest to
  * rest only a motion to exactly the target counts: "Promise: the least time, on the target" in spec/motion.md. The limits may be raised by a hair to save a detour.
  * What is proved and tested of this is in "What is missing" in docs/library.md. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
@@ -335,7 +335,8 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint
  * if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in motion_plan, but not on a line. Position control
  * without any limit is MOTION_UNBOUNDED in a group, also in the target state. A joint without a jerk limit in a group
- * may miss the position of its target by 8 * 2^-53 * s * T, where s is its greatest speed on the way and T the duration. MOTION_LIMIT_RANGE is
+ * may miss the position of its target by 2^-48 * v_max * T, by 2^-49 of how far both positions are from 0 if it starts or ends in motion,
+ * and by the rounding 8 * 2^-53 * s * T, where s is its greatest speed on the way and T the duration. MOTION_LIMIT_RANGE is
  * also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not need the time by
  * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there,
  * or if none of them has an acceleration or a jerk limit.
