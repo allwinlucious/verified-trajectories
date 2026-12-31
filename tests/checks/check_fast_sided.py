@@ -5,7 +5,7 @@
 
 Every answer is followed in fractions: it has to keep the four limits and to end within the errors of the table. Some requests are drawn at random.
 The others are drawn around a motion that is known and ends within three quarters of the errors: no answer may be longer than that one by more than a 2⁻³⁸th of its time and 2⁻⁴⁰ s, also where the fastest motion to
-the target itself is a detour. At most `MOST_REFUSED` of the requests of a kind may go without an answer. Equal limits, given by their direction or not,
+the target itself is a detour. A joint that goes on at its speed limit under a far larger one the other way ends exactly at its target. At most `MOST_REFUSED` of the requests of a kind may go without an answer. Equal limits, given by their direction or not,
 give the same bits.
 """
 import ctypes
@@ -165,6 +165,16 @@ def main():
         bad = said["no answer"] > MOST_REFUSED * count or any(n for word, n in said.items() if word != "no answer")
         failed |= bad
         print(f"{'FAIL' if bad else 'ok':5}{kind:20}{count} requests: {dict(said)}")
+
+    # The time at which the joint opens is guessed just before the end of the exact motion.
+    beside = 0
+    for s in (1, -1):
+        q = Request(0, State(1e5, s, 0.0), State(1e5 + s, s, 0.0), Limits(*((1.0, 1.0, 1.0, -1000.0, -1.0) if s == 1 else (1000.0, 1.0, 1.0, -1.0, -1.0))))
+        code, r = answer(q)
+        found = None if code else follow(q, phases(q, r))
+        beside += found is None or found[0] != (s, s, 0) or sum(t for t, _ in phases(q, r)) != 1
+    failed |= beside > 0
+    print(f"{'FAIL' if beside else 'ok':5}{'on at the limit':20}2 requests: {beside} not exactly at the target")
 
     other = 0
     for _ in range(count):
