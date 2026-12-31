@@ -178,12 +178,12 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `barred` | loop | 1 | the range | at most 8 openings | one `shut` and one `ahead`, in floats |
 | fast | `src/gaps.rt` | `easy` | recursion | 1 | none | 1: the method asks the function of the same name | one furthest motion in each direction, in floats |
 | fast | `src/gaps.rt` | `falls_short` | loop | 1 | the range | at most 24 steps back | three bounds of the way and one `back`, in floats |
-| fast | `src/gaps.rt` | `gains` | loop | 2 | the range | at most 40 and 12 | one or two furthest motions of a time, in floats |
 | fast | `src/gaps.rt` | `gap` | loop | 2 | the range | 2, twice | one compare |
 | fast | `src/gaps.rt` | `gap` | recursion | 1 | none | 1: the method asks the function of the same name | one `gap`, in floats |
 | fast | `src/gaps.rt` | `gets_there` | loop | 1 | the range | at most 100: each step but the first ones is one of Newton's rule or halves what is left | one furthest motion of a time, in floats |
 | fast | `src/gaps.rt` | `opening` | loop | 1 | the range | at most 64 steps | one `gap`, in floats |
 | fast | `src/gaps.rt` | `reasons` | loop | 1 | the range | at most 8 openings | one `gap`, in floats |
+| fast | `src/gaps.rt` | `regains` | loop | 2 | the range | at most 40 and 12 | one or two furthest motions of a time, in floats |
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats; in the first piece up to two more, at its ends |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
