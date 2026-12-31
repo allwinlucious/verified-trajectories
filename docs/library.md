@@ -333,7 +333,7 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
 - Times are rounded down. At the time of `first_time_at` the motion may not be there yet, but it is before the next double.
 - A motion ends near its target, up to rounding. `first_time_at` counts that end as being at the target, and `first_time_at_speed` as having the
   target speed; `extrema` does not add the target to its range. For [some kinds of motion](../spec/motion.md#promise-the-first-time-at-a-position) it is proved that the end counts, for others only tested. With a jerk limit
-  a joint in motion can end beside its target by [the rounding of the positions](../spec/motion.md#promise-the-least-time-on-the-target).
+  and no limit of 0 it always counts, however far the errors of the end let it be off.
 - **Where the speed jumps** (neither an acceleration nor a jerk limit) the motion has one speed from its start to its end. `extrema` and `first_time_at` are those of that line, `phases` is one phase with that
   speed, and `first_time_at_speed` finds that speed at the start and the target speed at the end, but never a speed that a jump passes over. That the end counts as the target is proved
   if the motion takes time. One that takes no time has only the speed that `sample` gives at `0`, and the target speed, alone or in a group.

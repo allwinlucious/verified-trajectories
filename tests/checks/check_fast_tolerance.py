@@ -4,7 +4,8 @@
 
 Each request is drawn around motions that are known, as in check_fast.py, and then each target is moved by at most half of the joint's tolerance.
 So the known motions still count: the answer has to last no longer than they do, and to end within the tolerance and the errors of the table. The kinds are those of
-check_fast.py, and moves from rest to rest. The tolerances go from a rounding of the way to many times the way.
+check_fast.py, and moves from rest to rest. In a part of them the limits differ by direction: one is as drawn, and the other larger, so
+that the known motions keep them too. That each direction keeps its own is checked by check_fast_sided.py. The tolerances go from a rounding of the way to many times the way.
 """
 import ctypes
 import math
@@ -14,11 +15,13 @@ from collections import Counter
 from fractions import Fraction as F
 
 import check_fast as fast
-from check_fast_group import Joint, Move, Planner, joint
+from check_fast_group import Joint, Planner, joint, mixed
 from parallel import each
 
 RESTING = "from rest to rest"
-ROWS = [(kind, n) for kind in ("at a tie", "at the speed limit", "tiny move", RESTING) for n in (1, 2, 7)] + [(kind, 1) for kind in fast.DRAWN]
+SIDED = ", limits by direction"
+KINDS = ("at a tie", "at the speed limit", "tiny move", RESTING)
+ROWS = [(kind + sides, n) for sides in ("", SIDED) for kind in KINDS for n in (1, 2, 7)] + [(kind, 1) for kind in fast.DRAWN]
 BLOCK = 25
 
 
@@ -57,16 +60,28 @@ def asked(rng, kind, n):
     return joints, tolerances, sum(length for length, _ in found[0][1])
 
 
-def judged(planner, joints, tolerances, time):
+def by_direction(rng, x):
+    """The joint with the larger limits of two directions, and the limits of its request: v_max, a_max, v_min and a_min."""
+    (v, w), (a, b) = ([size, size * rng.choice((1.25, 2.0, 4.0, rng.uniform(1, 3)))] for size in (x[6], x[7]))
+    (up, down), (rise, fall) = (rng.sample(pair, 2) for pair in ((v, w), (a, b)))
+    return (*x[:6], w, b, x[8]), (up, rise, -down, -fall)
+
+
+def judged(planner, joints, tolerances, time, sides=None):
     """A word on the answer, and its time."""
+    differ, sides = bool(sides), sides or [(*x[6:8], 0.0, 0.0) for x in joints]
     if len(joints) == 1:
-        (x,), q, r = joints, fast.one.Request(0, fast.one.State(*joints[0][:3]), fast.one.State(*joints[0][3:6]), fast.one.Limits(*joints[0][6:9], 0.0, 0.0, tolerances[0])), fast.Motion()
-        code, answers = planner.library.fast_plan(ctypes.byref(q), ctypes.byref(r)), [(q, r)]
+        (x,), ((up, rise, down, fall),) = joints, sides
+        limits = fast.one.Limits(up, rise, x[8], down, fall, tolerances[0])
+        q, r = fast.one.Request(0, fast.one.State(*x[:3]), fast.one.State(*x[3:6]), limits), fast.Motion()
+        plan = planner.library.fast_sided if differ else planner.library.fast_plan
+        code, answers = plan(ctypes.byref(q), ctypes.byref(r)), [(q, r)]
     else:
         given = (Joint * len(joints))(*map(joint, joints))
-        for x, tolerance in zip(given, tolerances):
+        for x, tolerance, side in zip(given, tolerances, sides):
             x.limits.tolerance = tolerance
-        code, found = planner.plan(given, True, raised=False)
+            x.limits.v_max, x.limits.a_max, x.limits.v_min, x.limits.a_min = side
+        code, found = mixed(planner, given)[:2] if differ else planner.plan(given, True, raised=False)
         answers = list(zip(given, found))
     if code:
         return "refused" if code == fast.NO_ANSWER else f"code {code}", None
@@ -79,11 +94,14 @@ def judged(planner, joints, tolerances, time):
 def block(name, path, kind, n, count):
     rng, planner, counts, worst = random.Random(name), Planner(path), Counter(), []
     for _ in range(count):
-        joints, tolerances, time = asked(rng, kind, n)
-        word, longest = judged(planner, joints, tolerances, time)
+        joints, tolerances, time = asked(rng, kind.removesuffix(SIDED), n)
+        sides = None
+        if kind.endswith(SIDED):
+            joints, sides = zip(*(by_direction(rng, x) for x in joints))
+        word, longest = judged(planner, joints, tolerances, time, sides)
         counts[word] += 1
         if word not in ("right", "shorter"):
-            worst.append((word, joints, tolerances, float(time), longest and float(longest)))
+            worst.append((word, joints, sides, tolerances, float(time), longest and float(longest)))
     return counts, worst[:1]
 
 
@@ -109,7 +127,7 @@ def main():
             worst += one
         bad = counts["right"] + counts["shorter"] < count
         failed += bad
-        print(f"{'FAIL' if bad else 'ok':5}{kind:34}{n:2} joint{'s' if n > 1 else ' '} {dict(counts)}", flush=True)
+        print(f"{'FAIL' if bad else 'ok':5}{kind:45}{n:2} joint{'s' if n > 1 else ' '} {dict(counts)}", flush=True)
         if worst:
             print("       ", worst[0])
     return bool(failed)

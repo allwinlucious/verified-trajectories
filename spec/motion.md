@@ -450,11 +450,14 @@ Without a jerk limit in velocity control, with a speed limit alone and with a ze
 right up to rounding.
 
 A joint that is in its target state already gets a motion of 0 s. By position with a jerk limit so does one in motion that has the acceleration of the target and is within `r` of
-its position and within `k` of its speed, alone and in a group.
+its position and within `k` of its speed, both less a billionth of them for the rounding of the comparison, alone and in a group. That it is
+0 s is tested. Within half of `r` and of `k` it is proved that the motion takes at most `2⁻⁴⁰ s`.
 
 - **Contract:** `motion plan: planned` (`Smooth` with a jerk limit in position control, `Plainly` without one, and for velocity under a
   jerk limit with `af ≠ 0`; `Ramped`, `Opened`), which say how the request and the answer of the planner belong together; `fast one::plan`
   (`Lands`, `Unbeaten`), `fast plain::plan` (`Plain-Lands`, `Plain-NoLater`).
+- **Tested, not proved:** `r` and `k` for a motion of less than about a microsecond that finds no answer in seconds. It is planned in smaller
+  units, where the contract lets the positions count from the start on and a large speed limit count as missing.
 - **Lean:** the least time itself, as in chapter 1.
 
 ### Promise: a change of the speed
@@ -525,14 +528,15 @@ target. So **it is never passed over for a detour**: the answer takes at most `2
 Take a joint without a jerk limit that goes from 1 to 2 m/s, with `v_max = 3` and `a_max = 1`, over a way that is `10⁻¹⁵ m` short of
 1.5 m. It gets a motion of 1 s. One that ends exactly on the target has to turn back first, and takes about 5 s.
 
-The errors of a motion grow with its time, but for the rounding `r`, so a motion of almost no time has almost none. Between two equal states in motion, a target a
-hair behind the start therefore keeps the long way, as in the example above.
+The errors of a motion grow with its time, but for the rounding `r` of the positions with a jerk limit, so a motion of almost no time has
+almost none. Between two equal states in motion, a target that is further behind the start than that therefore keeps the long way, as in the
+example above.
 
-What the rounding of far positions adds to the errors does not count here. Far from 0 it can be the larger part. Then the short motion
-may be the answer, and need not be.
+Without a jerk limit what the rounding of far positions adds to the errors does not count here. Far from 0 it can be the larger part. Then
+the short motion may be the answer, and need not be.
 
 - **Contract:** `fast one::plan` (`Unbeaten`, `Within`), `fast plain::plan` (`Plain-NoLater`, `Plain-Within`).
-- **Tested, not proved:** how rarely a detour is left where only the rounding of the positions would allow the short motion.
+- **Tested, not proved:** without a jerk limit, how rarely a detour is left where only the rounding of the positions would allow the short motion.
 
 ### Promise: a start next to a jump
 
@@ -1416,7 +1420,8 @@ motion's own greatest speed. So the answer for `pf` can be a time although `pf` 
 rounding.
 
 For a motion that takes time, and `after ≤ T`, the answer for `pf` is **proved** never to be "never" for a motion of
-`plan_axes`, for one at one speed without a jerk limit, and for every one with a jerk limit in position control that is not 0. There the end counts as `pf`
+`plan_axes`, for one at one speed without a jerk limit, and for every one with a jerk limit in position control where neither that nor
+the acceleration limit is 0. There the end counts as `pf`
 however far the errors of the end let it be off, as `sample` gives `pf` itself at the end. For the others it is tested.
 
 - **Contract:** `queries first_time_at: exact, replies, hits`; `queries motion_first_time_at: exact, replies, hits`;
