@@ -6,12 +6,12 @@
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use ◌≡◌
-from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, fast, free-way, held-way, request
+from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, free-way, held-way, request
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
-from Rattle.fast.types use parabola-Bow, parabola-Side, plain_check-Plain
-from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
+from Rattle.fast.types use parabola-Bow, plain_check-Plain
+from Rattle.pairs.specs use Once, Pair, exact, part, power, size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
@@ -36,10 +36,6 @@ Slips k slip = IsFinite slip × (𝟘 ≤ val slip) × (val slip + val slip ≤ 
 abbrev pub Bow-Shut : (up down k slip : Float) → Plain-Ask → (from to : Float) → Type 1
 Bow-Shut up down k slip q from to =
     (s : ℝ) → C.◌≤◌ (real (val from)) s → C.◌≤◌ s (real (val to)) → ¬ (Counted-by (val up) (val down) (val k) (val slip) q s)
-
--- Nor up to this one, whatever the limits of the speed are and however much its end may miss.
-abbrev pub Bow-Apart : (k : Float) → Plain-Ask → (to : Float) → Type 1
-Bow-Apart k q to = (up down slip : ℚ) (s : ℝ) → C.◌≤◌ s (real (val to)) → ¬ (Counted-by up down (val k) slip q s)
 
 -- The speed w is reached at the full acceleration in t1, held for t2, and left at the full acceleration in t3. The three times are not negative
 -- and add up to the time exactly. The place is missed by no more than k for each second.
@@ -67,17 +63,21 @@ Bow-Least up down k q t =
 
 -- ---- The steps
 
-abbrev pub Bow-Miss : Float → Type 0
-Bow-Miss m = IsFinite m × (part 72 ≤ val m) × (val m ≤ power 30)
+-- The sum of the speeds at the ends.
+abbrev pub Bow-Sum : plain_check-Plain → Float → Type 0
+Bow-Sum p e = Once (val p.v0 + val p.vf) e
 
--- What a time leaves beside the one ramp, with no more than f of rounding, and f is no less than the time.
-abbrev pub Bow-Left : Pair → Float → Type 0
-Bow-Left g f = Normal g × IsFinite f × (part 100 ≤ val f) × (val f ≤ power 46) × (size (exact g) ≤ nat 2 * val f)
+-- What h + l may be off from X, and that l is small. r is the ramp and V the limit of the speed.
+abbrev pub Bow-Close : (V X r h l : ℚ) → Type 0
+Bow-Close V X r h l =
+    (size (h + l - X) ≤ (part 53 + part 90) * size X + (part 51 + part 80) * (r * V) + part 980) × (size l ≤ part 48 * (size X + r * V) + part 980)
 
--- One direction, all as if its first ramp went up.
-abbrev pub Bow-Side : plain_check-Plain → parabola-Side → Type 0
-Bow-Side p c =
-    Normal c.past × (size (exact c.past) ≤ power 300) × (IsFinite c.top × (size (val c.top) ≤ fast p)) × (IsFinite c.limit × (val c.top ≤ val c.limit) × (𝟘 ≤ val c.limit) × (val c.limit ≤ val p.top))
+-- Four times how far the target is past the end of the one ramp, times the acceleration.
+abbrev pub Bow-Past : plain_check-Plain → Pair → Float → Float → Type 0
+Bow-Past p ramp h l =
+    let r = exact ramp in
+    (IsFinite h × (size (val h) ≤ power 300)) × (IsFinite l × (size (val l) ≤ power 300))
+    × Bow-Close (val p.top) (nat 4 * (val p.a * exact p.d) - nat 2 * (r * (val p.v0 + val p.vf))) r (val h) (val l)
 
 -- What a motion that counts covers more, at the time g beside the ramp r, if m is half of the tolerance.
 abbrev pub lost-by : (m r g : ℚ) → ℚ
@@ -88,31 +88,28 @@ lost-by m r g = m * (nat 4 * (r + g)) + part 450
 abbrev pub Bow-Short : (M v m r X g : ℚ) → Type 0
 Bow-Short M v m r X g = ((free-way g M + lost-by m r g ≤ X) × (free-way g M + lost-by m r g ≤ X + m * g)) ⊎ ((nat 2 * (v - M) ≤ g) × (held-way g M v + lost-by m r g ≤ X))
 
--- What is far enough from the way in pairs, for the numbers that these stand for.
-abbrev pub Bow-Behind : plain_check-Plain → parabola-Side → Float → Pair → Pair → Float → Type 0
-Bow-Behind p c m ramp left far =
-    let all = nat 4 * size (val p.a * exact p.d) + nat 4 * (exact ramp * fast p) in
-    (X g : ℚ) → size X ≤ all → size (exact c.past - X) ≤ part 97 * all + part 990
-    → size (exact left - g) ≤ part 96 * val far → (nat 1 - part 49) * (exact ramp + g) ≤ val far
-    → Bow-Short (val c.top) (val c.limit) (val m) (exact ramp) X g
+abbrev pub Bow-Sizes : (past rest top limit k ramp left low : Float) → Type 0
+Bow-Sizes past rest top limit k ramp left low =
+    (IsFinite past × (size (val past) ≤ power 300)) × (IsFinite rest × (size (val rest) ≤ power 300)) × (IsFinite top × (size (val top) ≤ power 30))
+    × (IsFinite limit × (size (val limit) ≤ power 30)) × (IsFinite k × (size (val k) ≤ power 30)) × (IsFinite ramp × (size (val ramp) ≤ power 40))
+    × (IsFinite left × (size (val left) ≤ power 50)) × (IsFinite low × (size (val low) ≤ power 50))
 
--- Both speeds lead away from the target by far more than what the miss and the ramp change.
-abbrev pub Bow-Away : parabola-Side → Float → Pair → Type 0
-Bow-Away c m ramp =
-    let l = neg (val c.top) in
-    (𝟘 ≤ val c.ahead) × ((val c.ahead ≡ 𝟘) → ⊥) × (part 200 ≤ l) × (nat 3 * exact ramp ≤ l) × (nat 8 * val m ≤ l)
+-- What the numbers h to w that `short` sees stand for: the time g beside the ramp r, and the way X to the target. V is the limit of the speed in
+-- both directions.
+abbrev pub Bow-Seen : (h l M v k R L w : ℚ) → (V X r g : ℚ) → Type 0
+Bow-Seen h l M v k R L w V X r g =
+    ((size M ≤ V) × (M ≤ v) × (𝟘 ≤ v) × (v ≤ V)) × ((nat 32 * part 53 * V ≤ k) × (k ≤ V) × (part 20 ≤ V) × (V ≤ power 30))
+    × ((𝟘 ≤ r) × (r ≤ nat 2 * V) × (size (R - r) ≤ part 53 * r)) × Bow-Close V X r h l
+    × ((size w ≤ part 52 * r) × (size (L + w - g) ≤ (part 53 + part 90) * size g + part 90 * r + part 1000))
+    × ((neg ((3 // 5) * k) ≤ g) × (neg (part 50 * size g) ≤ r + g))
 
--- No time that a test may ask about is longer.
-abbrev pub Bow-Brief : Float → Type 0
-Bow-Brief t = val t ≤ power 13
+abbrev pub Bow-Tells : (past rest top limit k ramp left low : Float) → Type 0
+Bow-Tells past rest top limit k ramp left low =
+    (V X r g : ℚ) → Bow-Seen (val past) (val rest) (val top) (val limit) (val k) (val ramp) (val left) (val low) V X r g → Bow-Short (val top) (val limit) ((1 // 2) * val k) r X g
 
-abbrev pub Bow-Far : plain_check-Plain → Float → Pair → Float → Type 0
-Bow-Far p t ramp r =
-    IsFinite r × (part 100 ≤ val r) × (val r ≤ power 46) × ((nat 1 - part 50) * (val p.a * val t) - part 1000 ≤ val r)
-    × ((nat 1 - part 50) * exact ramp ≤ val r)
-
-abbrev pub Bow-Lost : (m early time hair r : Float) → Type 0
-Bow-Lost m early time hair r = IsFinite r × ((nat 1 + part 41) * (val m * (nat 4 * val time + val early)) + (nat 1 - part 50) * val hair - part 900 ≤ val r)
+-- The ramps to the speed w and from it take no longer than W, by the acceleration.
+abbrev pub Bow-Holds : plain_check-Plain → Float → ℚ → Type 0
+Bow-Holds p w W = size (val w - val p.v0) + size (val w - val p.vf) ≤ W
 
 -- As `within` promises it.
 abbrev pub Bow-Arrives : plain_check-Plain → (up down k t w : Float) → Type 0
@@ -127,14 +124,3 @@ Bow-Ending p e q = Sane q × (q.top ≡ p.top) × (request q ≡ ended-at (reque
 -- The one ramp takes no less than the time t, but for a rounding and for what the speed at the end may miss.
 abbrev pub Bow-Soon : plain_check-Plain → (k t : Float) → Type 0
 Bow-Soon p k t = (nat 1 - part 50) * (val p.a * val t) ≤ size (val p.vf - val p.v0) + (1 // 2) * val k
-
--- By how much a time ends before the one ramp.
-abbrev pub Bow-Early : Float → Type 0
-Bow-Early e = IsFinite e × (𝟘 ≤ val e) × (val e ≤ power 49)
-
-abbrev pub Bow-Long : Float → Type 0
-Bow-Long f = IsFinite f × (part 147 ≤ val f) × (val f ≤ power 49)
-
--- The size of the higher speed and of the ramp.
-abbrev pub Bow-Speeds : parabola-Side → Pair → Type 0
-Bow-Speeds c ramp = IsFinite c.ahead × (IsFinite c.top × (size (val c.top) ≤ power 30)) × (Normal ramp × (𝟘 ≤ exact ramp) × (exact ramp ≤ power 32))
