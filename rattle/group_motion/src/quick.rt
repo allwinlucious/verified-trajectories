@@ -21,6 +21,7 @@ use fast::raise::{even, raised};
 use fast::why;
 use motion::checked::{self, Units, about, brief, fine, moves, brought, faint, given, given_sides, missed, most, over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
+use motion::plan::zero;
 use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
 use shared_motion::build::{HIGH, Row, add_level, blend, levelled};
@@ -29,6 +30,7 @@ use shared_motion::sample::{Shared, formed};
 use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
+ghost { from Rattle.motion.specs use zero? as motion_zero };
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.fast.specs.Clause use Limit };
@@ -185,6 +187,15 @@ fn left_out(input: &Input, unit: f64) -> f64 {
     4.0 * (b + f) / input.limits.j_max
 }
 
+// Whether the joint goes on after its end from the place that it reached: it has a tolerance.
+#[inline(always)]
+#[total]
+fn drifts(input: &Input) -> bool
+    ensures { result ≡ not (motion_zero (to_bits input.now.tolerance)) }
+{
+    !zero(input.tolerance.to_bits())
+}
+
 // The row of the planner is that of the motion where its numbers are the words: in seconds, for the time that the planner gave the joint, and with both ends
 // read in full.
 #[total]
@@ -201,7 +212,7 @@ fn smooth<level l>(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64, out
     let (s, e) = (&input.current, &input.target);
     let low = if m.mix < 1.0 { row(&m.low, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
     let high = if m.mix > 0.0 { row(&m.high, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
-    let motion = blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e));
+    let motion = blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e), drifts(input));
     if (unit == 1.0 && time.to_bits() == m.time.to_bits() && q.current.a == s.a && q.target.a == e.a) || formed(&motion) {
         out.push(motion);
         true

@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤,
     ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use
+from Rattle.motion.specs use zero?,
     value, Finite, Zero, Size, Scale, Timely, Wellformed, exact, length-of, one, infinity, over, six-jj, j-limit, v-limit, v-target,
     a-target, p-target, p-start, v-start, At-place, settles, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
     Lasts as LastsOwn, extended, frozen
@@ -563,15 +563,19 @@ Sides-shared i m =
     (Positive (a-sides i.limits) × Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1)
     × (i.control ≡ Position → Positive (v-sides i.limits) × Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1)
 
+-- After its end a joint of a group is at its target. With a tolerance it can go on from the place that it reached.
+abbrev pub Aimed-shared : input-Input → sample-Shared → Type 0
+Aimed-shared i m = (S.has-target m ≡ true) ⊎ (zero? (to_bits i.tolerance) ≡ false)
+
 -- What a motion in a group keeps, for the same request: the limits of `plan` from the first instant on, the speed limit until the end or as
--- long as nothing accelerates it, and its own target, which is held from the end on. Its speed jumps only without both other limits. Limits that differ by direction
+-- long as nothing accelerates it, and its own target, which is held from the end on (`Aimed-shared`). Its speed jumps only without both other limits. Limits that differ by direction
 -- hold each by itself, as for `plan`. While the motion lasts, the acceleration changes no faster than the jerk limit allows, with the room of `Always`.
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
     S.Formed m × Accelerates (Shared m) (a-room i)
     × (is-position i.control ≡ true
        → Speeds (Shared m) (v-room i) × (Q0 ≼ v-room i) × Size (v-target i) (v-room i)
-         × (S.has-target m ≡ true) × (value m.pf ≡ p-target i))
+         × Aimed-shared i m × (value m.pf ≡ p-target i))
     × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i)
     × (m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity))
     × (sided i ≡ true → Sides-shared i m)
