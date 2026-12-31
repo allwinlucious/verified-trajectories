@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take, but for a 2^-48th.
+//! Without a jerk limit, with the tolerance as a number: the first time that all joints of a group can take, but for a 2^-39th.
 //!
 //! No joint is shorter than its one ramp. From the longest of these on, each step leaves one blocked stretch of a joint for good, and there are
 //! two for a joint. Only a proved step is taken, so the stretches themselves are trusted for nothing.
@@ -110,6 +110,13 @@ impl Arch {
         }
     }
 
+    /// The time from which on it reaches the target itself, if that is soon after `time`.
+    #[inline(always)]
+    #[total]
+    pub fn arrives(&self, time: f64) -> f64 {
+        parabola::arrives(&self.p, &self.sums, self.up, self.down, time)
+    }
+
     /// A motion of this time.
     #[inline(always)]
     #[total]
@@ -146,8 +153,8 @@ impl<level l> Checks<l> for Arch where l >= 1 {
     }
 
     #[total]
-    fn comes(&self, _: f64) -> Option<Turn> {
-        None
+    fn comes(&self, time: f64) -> Option<Turn> {
+        self.lands(time)
     }
 
     #[total]
@@ -172,6 +179,9 @@ impl<level l> Checks<l> for Arch where l >= 1 {
         } else {
             self.opens(time)?.0
         };
+        // On to the target itself, if that takes hardly longer: the search leaves more than that out of its proof.
+        let later = self.arrives(to);
+        let to = if parabola::close(to, later) && self.lands(later).is_some() { later } else { to };
         Some((Reason { sign: 0.0, speed: false }, to))
     }
 
@@ -228,7 +238,25 @@ fn sweep<level l>(all: &[Arch], sure: f64, time: f64, near: bool) -> (f64, f64, 
     (sure, time, near)
 }
 
-/// A time that all joints can take, with their motions: no time at which all have a motion that counts is shorter by more than a 2^-48th.
+/// Whether all joints have a motion of this time. `out` has them then.
+#[inline(always)]
+#[total]
+fn lands<level l>(all: &[Arch], time: f64, out: &mut [Turn]) -> bool
+    where l >= 1, logic l
+    requires { specs.Each-fits all.now × (length out.old ≡ length all.now) }
+    ensures lands { result ≡ true → specs.Each-lands all.now out.new time }
+    ensures same { length out.new ≡ length out.old }
+{
+    for i in 0..all.len() {
+        let Some(m) = all[i].lands(time) else {
+            return false;
+        };
+        out[i] = m;
+    }
+    true
+}
+
+/// A time that all joints can take, with their motions: no time at which all have a motion that counts is shorter by more than a 2^-39th.
 /// And whether limits raised by a hair might let them come much sooner, which is a guess.
 /// None says nothing of the request, there is none above 8192 s, nor below 1e-60 s but for 0, and `out` may hold some motions then.
 #[total]
@@ -258,8 +286,13 @@ pub fn meet<level l>(all: &[Arch], out: &mut [Turn]) -> Option<(f64, bool)>
             }
         }
     }
+    // To the targets themselves, if that takes hardly longer.
+    let mut later = time;
     for i in 0..all.len() {
-        out[i] = all[i].lands(time)?;
+        later = all[i].arrives(later);
     }
-    Some((time, near))
+    if (sound(later) & (later >= 0.0) & (later <= 8192.0)) && later > time && parabola::close(time, later) && lands(all, later, out) {
+        return Some((later, near));
+    }
+    if lands(all, time, out) { Some((time, near)) } else { None }
 }

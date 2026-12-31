@@ -184,7 +184,7 @@ def beside_ramp(rng, least, most):
     peak = Fraction(v0) + pull*t1
     end = peak - pull*t3
     way = (Fraction(v0) + peak)*t1/2 + peak*t2 + (peak + end)*t3/2
-    row = Fraction(1, 2**49)*max(abs(Fraction(v0)), abs(Fraction(vf)), abs(peak))*(t1 + t2 + t3)
+    row = (Fraction(3*size)/2**48 + Fraction(8, 2**53)*max(abs(Fraction(v0)), abs(Fraction(vf)), abs(peak)))*(t1 + t2 + t3) + abs(Fraction(d))/2**49
     far = abs(way - Fraction(d))
     return ([] if far <= row else [f"{v0, vf, d, a} ends {float(far/row)} times the row off the target"]), rate != Fraction(a)
 

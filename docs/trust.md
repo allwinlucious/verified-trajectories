@@ -39,7 +39,7 @@ group ([contract](../rattle/fast/specs/Paced.antt)). For one joint and with a je
 
 **Joints without a jerk limit.** By position each may miss its target by `2⁻⁴⁸·V·T`, where `V` is its speed limit and `T` the time, and one that starts or ends in motion by a
 rounding of the two positions on top ([contract](../rattle/fast/specs/Parabola.antt), [why](math.md#next-to-a-tie-without-a-jerk-limit)). It is a share of the *limit*, so also a
-slow joint may use it, and a planned motion does use it up where that saves time. The speed at the end is that of the target, but for the rounding of the phases. An example: a joint goes from rest to
+slow joint may use it. The planner uses it up where that saves more than a `2⁻³⁹`th of the time, but this is not proved. The speed at the end is that of the target, but for the rounding of the phases. An example: a joint goes from rest to
 rest in 2 s and at most at 1 m/s. It may miss its target by about `7·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`.
 
 ## The statements

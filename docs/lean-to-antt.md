@@ -161,13 +161,13 @@ Counted-by up down k q s =
     × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real ((1 // 2) * k.1)))
 ```
 
-[rattle/fast/specs/Parabola.antt:62-65](../rattle/fast/specs/Parabola.antt#L62-L65)
+[rattle/fast/specs/Parabola.antt:66-69](../rattle/fast/specs/Parabola.antt#L66-L69)
 
 ```antt
 abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1
 Bow-Least up down k q t =
     (s : ℝ) → Counted-by (val up) (val down) (missing k) q s
-    → C.◌≤◌ (real ((nat 1 - part 50) * (q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real ((1 // 2) * val k.rate)))
+    → C.◌≤◌ (real ((nat 1 - part 39) * (q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real ((1 // 2) * val k.rate)))
 ```
 
 [rattle/fast/specs/ParabolaPlan.antt:31-36](../rattle/fast/specs/ParabolaPlan.antt#L31-L36)

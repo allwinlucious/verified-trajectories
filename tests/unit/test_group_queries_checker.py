@@ -354,10 +354,9 @@ class Runs(unittest.TestCase):
             self.assertEqual(len(missing({key: n for key, n in full.items() if gone not in key}, 100)), 1)
 
     def test_never_is_wrong_at_the_target_of_a_planned_motion(self):
-        # Row 2, from 1 on to 3/2 at the speed 1, which ends a quarter short of its target: only a jump would explain it.
+        # Row 2, from 1 on to 3/2 at the speed 1, which ends a quarter short of its target: without a jerk limit the end counts as the target.
         tr = dict.fromkeys(one.NAMES, 0) | {"row": 2, "j": one.word(1.0), "w1": one.word(0.25)}
         tr |= {"p0": one.word(1.0), "pf": one.word(1.5), "v0": one.word(1.0), "vf": one.word(1.0)}
-        self.assertFalse(one.near(tr, one.legs(tr)))
         self.assertTrue(owes(("position", 1.0, 1.0, 0.0, 1.5, 1.0, 0.0, 1.0, 1.0, float("inf")), tr, one.legs(tr)))
 
 

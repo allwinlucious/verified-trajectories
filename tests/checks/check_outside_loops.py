@@ -486,13 +486,15 @@ def main(count, seed):
     raised(rng, met, starts)
     lines(rng, met)
     require(met["lowered on a line of more than 32"] > 0, "no line of more than 32 joints")
+    # What a joint may miss saves most of these raises.
+    require(met["raised after a way back"] > 0, "no raise after a way back")
     turns(rng, met)
     for _ in range(count):
         one_joint(rng, met, starts)
         several_joints(rng, met, starts)
     print("checked:", ", ".join(f"{kind}: {n}" for kind, n in sorted(met.items())))
     for kind in ("no speed limit", "no acceleration limit", "with a way back", "whole cycles", "ended in its cycle", "moved to the end", "groups",
-                 "cycle time changed", "a minimum in the way back", "lowered on the way", "raised after a way back", "to the end",
+                 "cycle time changed", "a minimum in the way back", "lowered on the way", "to the end",
                  "no limit, in a group", "on a line", "lowered on a line",
                  "changed on the way back", "changed beside a joint without a jerk limit", "changed where the speed passes 0", "changed where the acceleration passes 0", "changed where the way passes 0"):
         require(met[kind] >= 20, f"too few cases: {kind}")

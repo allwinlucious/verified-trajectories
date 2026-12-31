@@ -899,6 +899,9 @@ stretch for good, so `2 n` steps are enough for `n` joints ([`parabola_group.rt`
 wrong root only makes it say no. They are computed for 0.735 of the tolerance. The proof that nothing counts needs half of it and that a motion lands the whole, so
 there is room on both sides for the roundings, and both tests are in plain floats, with the lower halves of the largest terms.
 
+The end of a blocked stretch is a time at which the tolerance is just used up. One step of Newton's method from there gives the time at which the target itself is reached. If that is
+later by no more than a `2⁻³⁹`th, the joints go there, and the tolerance is kept for the next time that they are asked. Else the target is next to a jump.
+
 **Why a share of the limit,** and not of the motion's own speed: with one number for the whole request the right side above is one parabola. With the greatest speed on
 the way in its place the tolerance changes with the motion that it is asked of, and two durations no longer say anything of those between.
 
