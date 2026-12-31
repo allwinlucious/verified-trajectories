@@ -214,7 +214,7 @@ def asked(call):
 def owes(given, tr, legs):
     """Whether "never" is wrong for the target of this planned motion, asked about from 0 on: always from rest to rest, and between
     moving states unless the least time jumps there, where `plan` may answer with a motion to a place beside it."""
-    if one.resting(tr) or one.gliding(tr) or one.near(tr, legs) or 0 in given[7:]:  # with a zero limit there is one motion at most, and no jump
+    if one.resting(tr) or one.near(tr, legs) or 0 in given[7:]:  # with a zero limit there is one motion at most, and no jump
         return True
     given = one.widened(given, tr)
     return one.direct_end(finite_limits(given), tr["row"]) is None and not one.lands(finite_limits(given), tr["row"], legs)
@@ -420,7 +420,7 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
             tally["no duration", "jumps" if before != final else "motions"] += 1
     else:
         tr, legs = check_own(given, raw, off)
-        name = "own, one speed" if one.gliding(tr) else f"own, row {tr['row']}"
+        name = f"own, row {tr['row']}"
         position = tr["row"] in (2, 3, 4, 5)
         target, final = (Q(one.number(tr["pf"])) if position else None), Q(one.number(tr["vf"]))
         before = Q(given[2])
@@ -618,7 +618,7 @@ PLANNED = [
     ("position", 0.0, 0.0, 0.0, 12250000.0, 0.0, 0.0, 1e8, 1.0, math.inf),
 ]
 # What N = 100 calls and single joints always have of each kind of motion and answer, at least.
-KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4")
+KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4")
 LIMITS = "a zero limit", "an infinite limit", "a raised limit", "a speed jump", "no duration", "a way back"
 ANSWERS = ("extrema", "phases", "jerk", "position: at", "position: never", "position: the end", "speed: at", "speed: never", "speed: the end")
 
@@ -724,7 +724,8 @@ def check(count, seed, program=None):
                 continue
             check_motion(rng, trajectory, given, tally)
             check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
-            require(trajectory.first_time_at(given[4], late) is None, "a fixed input next to a jump got the detour")
+            short = trajectory.first_time_at(given[4], late) is None if given[9] < math.inf else trajectory.duration <= abs(given[5] - given[2]) / given[8] * (1 + 1e-9)
+            require(short, "a fixed input next to a jump got the detour")
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"next to a jump: {type(error).__name__}: {error}: {given}")
     for given in UNPLANNED:

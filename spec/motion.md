@@ -175,7 +175,7 @@ and `A` for the speed and acceleration limits **that count**: `v_max` and `a_max
 
 A target gets no such room. The settled speed of the target is compared with `V`.
 
-- **Contract:** `motion plan: planned` (`Holding`); `fast one::plan`, `fast plain::plan` (`Counts`, `Settles`).
+- **Contract:** `motion plan: planned` (`Holding`); `fast one::plan` (`Counts`, `Settles`), `fast parabola_plan::plan` (`Arch-Accepted`).
 
 ### What is too small to count
 
@@ -423,21 +423,31 @@ left out here too. That a clause says so for every real time is
 
 Every returned motion ends within the errors of the rows *one joint* of [the table](#11-all-tolerances). The widest of them is that of a
 move with a jerk limit: `2⁻⁴³ ≈ 1.1·10⁻¹³` of the speed limit, times the duration for the position. That is 0.1 pm after a second at
-1 m/s, and 0.1 nm after 1000 s.
+1 m/s, and 0.1 nm after 1000 s. Without a jerk limit it is `2⁻⁴⁸`: 4 fm after a second at 1 m/s.
 
-With a jerk limit, and if the start or the target is in motion, the end may also be off by the rounding of the positions: by `2⁻⁴⁹` of
-`|p0| + |pf|`, and by at most `2⁻¹⁰` of the way. With `|p0| + |pf| = 1 m` that is 1.8 fm. In all the end is never off by more than `2⁻⁴³·V·T`.
+If the start or the target is in motion, the end may also be off by the rounding of the positions: by `2⁻⁴⁹` of `|p0| + |pf|`, and with a
+jerk limit by at most `2⁻¹⁰` of the way. With `|p0| + |pf| = 1 m` that is 1.8 fm. With a jerk limit the end is never off by more than `2⁻⁴³·V·T` in all.
 
 The duration is compared with **every** motion within the limits that count and that ends within three quarters of the *errors that count*.
 These are measured by what is known before the motion:
 
 - **By position with a jerk limit** by `o = |v0| + |vf| + (a0² + af²)/j_max`, or `V` if that is less: `2⁻⁴³` of it for the speed, and that
   times the duration for the position.
-- **By position without one** by the larger of `|v0|` and `|vf|`: `4u` of it for the speed, and `16u` of it, or `8u·V` if that is less, times
-  the duration for the position (`u = 2⁻⁵³`). **By velocity with a jerk limit** it is the same with the accelerations in place of the speeds.
+- **By velocity with a jerk limit, to a speed that is not held (`af ≠ 0`)** by the rule below, with accelerations in place of the speeds.
 
-The motions that end exactly on the target are among them, and from rest to rest only these count. The returned one takes at most `2⁻³⁸`
-of that time and `2⁻⁴⁰ s` longer: for a motion of 1 s that is 4.5 ps. A motion that ends between three quarters and the whole of these
+**By position without a jerk limit** a motion may miss the position by `k·T + r`: `k` is `2⁻⁴⁸` of the speed limit that counts, `r` is `2⁻⁴⁹` of
+`|p0| + |pf|`, and 0 between two states at rest. The speed at the end is the target's, exactly. Compared is every motion that ends at exactly the target's
+speed too and within **half** of that. The returned one takes at most `2⁻⁵⁰` of its own time longer, and `k/(2·a_max)`, the time in which the speed changes by half of `k`:
+2 fs at 1 m/s and 1 m/s². The rounding of the phases comes on top ([the table](#11-all-tolerances)).
+
+- **It may be used up on every move,** and not only where it saves a detour: the shortest motion that ends near enough is the answer.
+- **It is a share of the speed limit also for a slow motion.** Under `v_max = 1000 m/s` a joint that takes 100 s may miss 0.36 nm. So give the speed limit that
+  the joint has, and no large number in place of one: write `∞` for no limit.
+- **Asked again on its way, a joint goes on.** The state is rounded then, and the rest of the motion ends a hair beside the target. `r` has room for that, so the joint does
+  not turn back for it. Only in the last instant it can still have to: where the speed is a rounding step off the target's and less time is left than it takes to make that up.
+
+The motions that end exactly on the target are among them, and with a jerk limit only these count from rest to rest. With a jerk limit the returned one takes at most `2⁻³⁸`
+of that time and `2⁻⁴⁰ s` longer: for a motion of 1 s that is 4.5 ps. A motion that ends between that part and the whole of these
 errors may be the answer, and need not be. So the answer can be shorter than the least time to exactly the target, but only as far as the
 errors at the end allow. A shorter motion that is right only by the rounding of the positions, or whose end speed the target could not
 keep within its limits, need not be the answer either. For [a change of the speed](#promise-a-change-of-the-speed) more is promised, next
@@ -448,9 +458,9 @@ right up to rounding.
 
 A joint that is in its target state already gets a motion of 0 s.
 
-- **Contract:** `motion plan: planned` (`Smooth` with a jerk limit in position control, `Plainly` without one, and for velocity under a
+- **Contract:** `motion plan: planned` (`Smooth` with a jerk limit in position control, `Plainly` without one, with what it may miss in `May-miss`, and for velocity under a
   jerk limit with `af ≠ 0`; `Ramped`, `Opened`), which say how the request and the answer of the planner belong together; `fast one::plan`
-  (`Lands`, `Unbeaten`), `fast plain::plan` (`Plain-Lands`, `Plain-NoLater`).
+  (`Lands`, `Unbeaten`), `fast parabola_plan::plan` (`Bow-Answered`: `Bow-Lands`, `Bow-Least`, `Bow-Words`), `motion checked::missed` (`Missed`).
 - **Lean:** the least time itself, as in chapter 1.
 
 ### Promise: a change of the speed
@@ -484,7 +494,10 @@ A bound that is a share of a limit says little about a small move under a large 
 kinds whose bounds contain a limit, every error at the end is bounded by the motion's own size as well. These are the rows *next
 to its own size* of [the table](#11-all-tolerances).
 
-- **Contract:** `fast one::plan` (`Lands`: `Paced`), `fast plain::plan` (`Keeps-with`), `motion plan: least` (`Rests-own`).
+Without a jerk limit in position control there is no such row: a joint may stand still if its target is no further away than `k·T + r` above. That is nothing that a
+machine could do: 4 fm for each second at a speed limit of 1 m/s.
+
+- **Contract:** `fast one::plan` (`Lands`: `Paced`), `motion plan: least` (`Rests-own`).
 
 ### Promise: the target is held
 
@@ -512,19 +525,19 @@ motion is a long **detour**. The next two promises are about that.
 
 ### Promise: a target next to a jump
 
-A short motion that ends within three quarters of the errors that count (*the least time, on the target*) counts like one that ends on the
-target. So **it is never passed over for a detour**: the answer takes at most `2⁻³⁸` of its time and `2⁻⁴⁰ s` longer.
+A short motion that ends within the part of the errors that counts (*the least time, on the target*) counts like one that ends on the
+target. So **it is never passed over for a detour**: the answer takes at most as much longer as is said there.
 
 Take a joint without a jerk limit that goes from 1 to 2 m/s, with `v_max = 3` and `a_max = 1`, over a way that is `10⁻¹⁵ m` short of
 1.5 m. It gets a motion of 1 s. One that ends exactly on the target has to turn back first, and takes about 5 s.
 
-The errors of a motion grow with its time, so a motion of almost no time has almost none. Between two equal states in motion, a target a
+With a jerk limit the errors of a motion grow with its time, so a motion of almost no time has almost none. Between two equal states in motion, a target a
 hair behind the start therefore keeps the long way, as in the example above.
 
-What the rounding of far positions adds to the errors does not count here. Far from 0 it can be the larger part. Then the short motion
+With a jerk limit, what the rounding of far positions adds to the errors does not count here. Far from 0 it can be the larger part. Then the short motion
 may be the answer, and need not be.
 
-- **Contract:** `fast one::plan` (`Unbeaten`, `Within`), `fast plain::plan` (`Plain-NoLater`, `Plain-Within`).
+- **Contract:** `fast one::plan` (`Unbeaten`, `Within`), `fast parabola_plan::plan` (`Bow-Least`, `Counted-by`).
 - **Tested, not proved:** how rarely a detour is left where only the rounding of the positions would allow the short motion.
 
 ### Promise: a start next to a jump
@@ -788,6 +801,7 @@ line (next promise). The errors are these:
 - **By position with a jerk limit** they are the *errors that count* for one joint (chapter 3). So a joint counts in a group as it does
   alone. The reason: when it is asked again just before it arrives, the rest of its own motion ends a hair beside the target, because the
   start is rounded. If less counted in a group than alone, this rest would not count there, and the group would make a detour.
+- **By position without a jerk limit** they are `k·T + r` as for one joint, and half of them counts, not three quarters (chapter 3).
 - **Every other joint** has those of its row *a group* in [the table](#11-all-tolerances).
 - Of a joint with a jerk limit whose limits differ by direction only small errors count (chapter 9).
 
@@ -802,10 +816,6 @@ be early, when every joint arrives within the errors above without an exact moti
 because the least time can jump (chapter 3). Take a joint of a group that goes from 1 to 2 m/s, with `v_max = 3`, `a_max = 1` and
 `j_max = 4`, over a way that is `10⁻¹³ m` short of 1.875 m. It can get 1.25 s, where a motion that ends exactly on the target takes
 about 5.27 s.
-
-Without a jerk limit the row of the table has the greatest speed `s` of the joint on its way, which only the motion itself tells. A motion
-counts for this comparison by another one with the same end, duration and speeds at both ends, whose two ramps have the full
-acceleration: `s` is the speed between these ramps, or the greater speed at the ends if that is more.
 
 `TrajectoryDuration` means that no common duration up to 7000 s was found, among those that a minimum duration and whole cycles
 allow. As for one joint, one that exists can be missed.
@@ -1405,11 +1415,11 @@ number. "Never" is exact: the motion is at the position at no real time in that 
 **The target counts at the end.** In position control, if the phases end next to `pf` and not on it, and the motion is nowhere
 else at `pf`, the answer for `pf` is the end time. For a joint in a group this needs no condition. For one joint "next
 to" is bounded in the rows *`pf` counts as reached* of [the table](#11-all-tolerances), which are shares of the way or of the
-motion's own greatest speed. So the answer for `pf` can be a time although `pf` lies outside of what `extrema` returns, by a
+motion's own greatest speed, and without a jerk limit this needs no condition either. So the answer for `pf` can be a time although `pf` lies outside of what `extrema` returns, by a
 rounding.
 
 For a motion that takes time, and `after ≤ T`, the answer for `pf` is **proved** never to be "never" for a motion of
-`plan_axes`, and for one at one speed without a jerk limit. For the others it is
+`plan_axes`, and for one without a jerk limit. For the others it is
 tested. One kind fails: with a jerk limit, a joint in motion can end a rounding error of the positions away from its target, and the answer can
 then be "never".
 
@@ -1697,10 +1707,9 @@ has the bound.
 | **One joint**, every motion of `plan` within the limits as given | `10⁻¹²` | `10⁻¹²` | – | – | – | – |
 | every motion of `plan`, and every commanded state | `2·10⁻¹²` | `2·10⁻¹²` | – | – | – | – |
 | by velocity, no jerk limit | 0 | – | `2u·T* + η` | – | `2u·Δv + η·a_max` | – |
-| by velocity, jerk limit | `4u` of `A`; if `af = 0`: 0 | – | `ε`; if `af = 0`: 0, never longer | `4u·A` | `8u·A·T` | – |
-| the same, next to its own size | – | – | – | `4u·s` | `16u·s·T` | – |
-| by position, no jerk limit | 0 | `4u` of `V` | `ε` | – | `4u·V` | `8u·V·T` |
-| the same, next to its own size | – | – | – | – | `4u·s` | `16u·s·T` |
+| by velocity, jerk limit | `8u` of `A`; if `af = 0`: 0 | – | `8u·T + k/(2·j_max)` longer; if `af = 0`: 0, never longer | `8u·s` | `k·T + r + 8u·s·T` | – |
+| the same, if `af = 0` | – | – | – | `4u·s` | `16u·s·T` | – |
+| by position, no jerk limit | 0 | `8u` of `V` | `8u·T + k/(2·a_max)` longer; shorter as for `ε` | – | `8u·s` | `k·T + r + 8u·s·T` |
 | by position, jerk limit | 0 of `A` | `2⁻⁴³` of `V` | `ε` | 0 | `2⁻⁴³·V` | `2⁻⁴³·V·T` |
 | the same, next to its own size | – | – | – | 0 | `2⁻⁴³·q` | `2⁻⁴³·q·T`, and if the start or the target is in motion also `2⁻⁴⁹·(\|p0\| + \|pf\|)`, at most `2⁻¹⁰·\|d\|` |
 | with a speed limit alone | – | 0 of `V` | `2u·T* + η` | – | the speed jumps | `2u·D + η·V` |
@@ -1712,7 +1721,7 @@ has the bound.
 | **`plan_axes`** | `5u` | `5u` | the slowest joint as *by position, jerk limit*; the others `2⁻⁴⁰` of it | 0 | 0 | `24u·D + 2⁻¹⁰³⁴` |
 | **A group**, by position, jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | 0 | `2⁻⁴³·min(P·T + o, V)` | `2⁻⁴²·min(P·T + o, V)·T` |
 | a group, by velocity, jerk limit | `2·10⁻¹²` | – | `ε` | 0 | `8u·s·T` | – |
-| a group, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | – | 0 | `8u·s·T` |
+| a group, by position, no jerk limit | `2·10⁻¹²` | `2·10⁻¹²` | `ε` | – | 0 | `k·T + r` |
 | a group, by velocity, no jerk limit | `2·10⁻¹²` | – | one binary64 number | – | `g·T` | – |
 | a group, by position, limits per direction | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share | `ε` | 0 | `2⁻⁴³·min(P·T + o, V)` | `2⁻⁴²·min(P·T + o, V)·T` |
 | a group, by velocity, limits per direction | `2·10⁻¹²·W`, not a share | – | `ε` | 0 | `8u·s·T` | – |
@@ -1723,13 +1732,12 @@ has the bound.
 | the same, next to its own size | – | – | – | `12u·(\|a0\| + \|a₁\|) + 2η·j_max` | `75u·(\|v0\| + a0²/(2·j_max)) + 2η` | – |
 | the same, with a jerk limit and `a_max = ∞` | – | – | `ε` | `4u·(\|a0\| + \|a₁\| + 2·10⁻⁶)` | `8u·(\|a0\| + \|a₁\| + 2·10⁻⁶)·T` | – |
 | **`pf` counts as reached at the end**, for `first_time_at`: `plan_axes` | – | – | – | – | – | `25u·D + 2⁻¹⁰³⁴`; if `T = 0`, `25u·D` |
-| at one speed `v`, without a jerk limit and with `a_max` infinite or 0 | – | – | – | – | – | `\|v\|·(8u·T + 2⁻¹⁰⁰⁰)` |
-| otherwise, without a jerk limit | – | – | – | – | – | `8u·s·T` |
+| without a jerk limit | – | – | – | – | – | always |
 | with a jerk limit, and `a_max` or `j_max` 0 | – | – | – | – | – | `16u·s·T` |
 | otherwise, with a jerk limit | – | – | – | – | – | `2⁻⁴³·s·T` |
 | **Limits per direction** (chapter 9): every motion of `plan` and `stop`, and every commanded state | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share; a stop from any state: – | – | – | – | – |
 | one joint, by position | 0 | `2⁻⁴³·V`, not a share | `ε` | 0 | `2⁻⁴³·V` | `2⁻⁴³·V·T` |
-| one joint, by velocity | `4u·W`, not a share; if `af = 0`: 0 | – | `ε`; if `af = 0`: 0, never longer | `4u·W` | `8u·W·T` | – |
+| one joint, by velocity | `8u·W`, not a share; if `af = 0`: 0 | – | as with equal limits | `8u·s` | `k·T + r + 8u·s·T` | – |
 
 **The letters.** `u = 2⁻⁵³` and `η = 2⁻¹⁰⁷⁴`, `T` is the duration, `V` and `A` are the limits that count (chapter 2), `D = |pf −
 p0|` and `Δv = |vf − v0|`, exactly.
@@ -1741,6 +1749,10 @@ p0|` and `Δv = |vf − v0|`, exactly.
   than that. Example: at positions of about 1 m and speeds of 7 mm/s the largest miss seen was `8·10⁻¹⁵ m`. Under a very soft jerk limit `q`
   is large, since `a0²/j_max` is: from 0 m/s to 2 m/s over 2 m, with 1 m/s² at both ends and `j_max = 10⁻⁶ m/s³`, the motion ends `4·10⁻⁷ m/s`
   and `8·10⁻⁷ m` off, as it does under a speed limit of `10⁸ m/s`.
+- `k` is `2⁻⁴⁸·V`, and `r` is `2⁻⁴⁹·(|p0| + |pf|)`, up to its rounding, or 0 if `v0` and `vf` are 0. By velocity `k` is `2⁻⁴⁸` of `A`, or of `W`, and `r` is
+  `2⁻⁴⁹·(|v0| + |vf|)`, or 0 if `a0` and `af` are 0. Under limits raised by a hair the raised ones count.
+- By position without a jerk limit and without a speed limit `V` is a number that the library takes for it, above all speeds that this motion could reach in its time. That it is at most
+  `16·(|v0| + |vf| + a_max·T) + 10⁻⁶` is tested and not proved.
 - `s` is the largest speed of this motion where two of its phases meet and at the target; in velocity control the largest
   acceleration. For `first_time_at` and in a group it is the greatest speed of the motion, or
   by velocity the greatest acceleration.
