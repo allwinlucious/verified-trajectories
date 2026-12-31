@@ -135,10 +135,10 @@ class CycleCostChecker(unittest.TestCase):
 
     def test_counts_over_the_proved_bounds_fail(self):
         self.assertEqual(self.failures(rows(set_in("cycle", tried=300, limbs=259))), [])
-        self.assert_fails(rows(set_in("cycle", tried=601)), "601 words tried in one cycle")
+        self.assert_fails(rows(set_in("cycle", tried=301)), "301 words tried in one cycle")
         self.assert_fails(rows(set_in("after", limbs=260)), "an exact number of 260 limbs")
         self.assertEqual(self.failures(rows(set_in("group", tried=300, limbs=336))), [])
-        self.assert_fails(rows(set_in("group", tried=601)), "601 words tried in one cycle")
+        self.assert_fails(rows(set_in("group", tried=301)), "301 words tried in one cycle")
         self.assert_fails(rows(set_in("share", limbs=337)), "an exact number of 337 limbs")
 
     def test_steps_over_the_proved_bounds_fail(self):

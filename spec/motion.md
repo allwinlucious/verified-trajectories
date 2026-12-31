@@ -1635,7 +1635,7 @@ tried** in searches, and the length of the longest exact number, in **words** of
 A sample tries words only where floats do not decide the result: at most 100 for each of its three numbers. For a joint in a group too.
 
 In a cycle of a controller the column counts the searches for the state. It leaves out the one for the end of a motion with a way
-back in whole cycles, and up to two that round the jerk of a motion with a timing: at most 100 numbers each, proved, and their steps are
+back in whole cycles, and the one that rounds the jerk of a motion with a timing: at most 100 numbers each, proved, and their steps are
 in the first column.
 
 The rows of a `stop` count the work of `motion stop_counted`, also where that refuses the limits or the state. If it answers `InvalidInput`,

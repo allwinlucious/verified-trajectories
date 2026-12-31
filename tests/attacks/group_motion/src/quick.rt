@@ -153,8 +153,9 @@ fn misses(m: &Shared, from: f64, step: f64) -> u32 {
     count
 }
 
-// Whether every joint of the group misses at most 5 on the way and after the end, and is of one of the two kinds; `scaled` says whether some joint has a scale.
-fn few(members: &[Member], one: u32, two: u32, scaled: bool) -> bool {
+// Whether every joint of the group misses at most 5 on the way and after the end, at most `begun` of those 0.1 µs apart from the start on and at
+// most `around` of those 1 µs apart around the end, and is of one of the two kinds; `scaled` says whether some joint has a scale.
+fn few(members: &[Member], one: u32, two: u32, scaled: bool, begun: u32, around: u32) -> bool {
     let plan = match arrange(members, &at_once(members.len()), Pace::Fastest) {
         Ok(plan) => plan,
         Err(_) => return false,
@@ -169,6 +170,9 @@ fn few(members: &[Member], one: u32, two: u32, scaled: bool) -> bool {
             seen = true;
         }
         if misses(m, end / 2001.0, end / 1001.0) > 5 || misses(m, end + 0.001, 0.00371) > 5 {
+            return false;
+        }
+        if misses(m, 0.0000001, 0.0000001) > begun || misses(m, end - 0.0005, 0.000001) > around {
             return false;
         }
     }
@@ -187,20 +191,24 @@ fn member(control: Control, p: f64, v: f64, way: f64, to: f64, a_max: f64, j_max
     }
 }
 
+// A joint that arrives at rest has a speed so close to 0 just before the end that exact numbers find it: for the last 50 µs of these motions. A
+// speed that begins at 0 is that small too, and under velocity control nothing counts it by itself: for the first 100 µs.
 #[test]
 fn answers_alone() {
     let position = Control::Position;
     let velocity = Control::Velocity;
     let blend = [member(position, 0.1, 0.3, 1.7, 0.0, 1.3, 7.0, false), member(position, -0.3, 0.0, 0.9, 0.2, 1.3, 7.0, false)];
-    assert!(few(&blend, 0, 0, false));
+    assert!(few(&blend, 0, 0, false, 5, 60));
+    let low = [member(position, 0.0, 0.3, 1.7, 0.0, 1.3, 7.0, false), member(position, 0.0, 0.0, 0.9, 0.0, 1.3, 7.0, false)];
+    assert!(few(&low, 0, 0, false, 5, 60));
     let level = [member(velocity, 0.1, 0.3, 0.0, 0.9, 1.3, 7.0, false), member(velocity, -0.3, 0.0, 0.0, 0.7, 1.3, 7.0, false)];
-    assert!(few(&level, 1, 1, false));
+    assert!(few(&level, 1, 1, false, 1000, 5));
     let plain = [member(position, 0.1, 0.3, 1.7, 0.0, 1.3, NONE, false), member(position, -0.3, 0.0, 0.9, 0.2, 1.3, NONE, false)];
-    assert!(few(&plain, 2, 2, false));
+    assert!(few(&plain, 2, 2, false, 5, 5));
     let pull = [member(velocity, 0.1, 0.3, 0.0, 0.9, 1.3, NONE, false), member(velocity, -0.3, 0.0, 0.0, 0.7, 1.3, NONE, false)];
-    assert!(few(&pull, 3, 3, false));
+    assert!(few(&pull, 3, 3, false, 5, 5));
     let glide = [member(position, 0.1, 0.0, 1.7, 0.0, NONE, NONE, false), member(position, -0.3, 0.0, 0.9, 0.0, NONE, NONE, false)];
-    assert!(few(&glide, 4, 4, false));
+    assert!(few(&glide, 4, 4, false, 5, 5));
     let line = [member(position, 0.1, 0.0, 1.7, 0.0, 1.3, 7.0, true), member(position, -0.3, 0.0, 0.9, 0.0, 1.3, 7.0, true)];
-    assert!(few(&line, 0, 0, true));
+    assert!(few(&line, 0, 0, true, 5, 60));
 }

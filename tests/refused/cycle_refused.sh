@@ -200,9 +200,9 @@ refused "a row with a phase of negative length" "sample-fills-returns" src/sampl
 
 # ---- Counted from the end. The words are rounded, so a row does not end with just the speed that was asked for, and the walk back
 # passes the last ramp first, with the other sign.
-refused "the speed of the target taken for the speed that a row ends with" "quick-late" src/quick.rt \
+refused "the speed of the target taken for the speed that a row ends with" "quick-late-returns" src/quick.rt \
   "before(closing_speed(true, m.l0, word(m.l1), word(m.l2), word(m.l3), word(m.l4), b, f, until, v0, j), x.twice, push, long)" \
-  "before((two_prod(doubled(j), word(m.vf)), 1.0e-300), x.twice, push, long)"
+  "before((two_prod(doubled(j), word(m.vf)), closing_speed(true, m.l0, word(m.l1), word(m.l2), word(m.l3), word(m.l4), b, f, until, v0, j).1), x.twice, push, long)"
 refused "a row that ends with a speed without the hold that is left over" "quick-closing_speed-returns" src/quick.rt \
   "    if n == 1 {
         return told(x);" "    if n <= 1 {
@@ -262,7 +262,7 @@ refused "a counted cycle that reports 0 for everything" "clock-read-returns-clau
 change src/clock.rt "    (got.0, got.1, got.2, work)" "    (got.0, 0, 0, 15)" || failures=$((failures + 1))
 accepted "a counted cycle that reports 0 words, a length of 0 and 15 steps"
 # The exact numbers are read at the instant of the last cycle.
-refused "an exact rest of a cycle at the time that is not moved to the end" "clock-read-exact_at-got-requires-clause-unnamed-1" src/clock.rt \
+refused "an exact rest of a cycle at the time that is not moved to the end" "clock-read-returns" src/clock.rt \
   "place(&mut at, m, clock, cycle, whole, &mut work);" "place(&mut at, m, clock, cycle, false, &mut work);"
 # Three cycles are not two.
 refused "a sample one cycle early" "clock-reading-returns" src/clock.rt \

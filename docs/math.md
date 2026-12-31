@@ -1128,9 +1128,9 @@ small result of large ones, and for a speed that is a float exactly.
   leave of `j·T`. The last ramps, walked from the end, then take away what the row still gains, and only two small numbers are left to subtract. The two rows do not end with the same `E`:
   their words are rounded, and `E` is the speed that these words give, not the target. So it is computed and not taken from the request.
 - **Early** in such a motion no more of a phase is taken than the time that has passed. So the sizes are those of what has been added, and not those of
-  the whole row.
-- **On a hold at the speed limit** the speed is a sum of a few products of words, and none of them is of the time. This is asked first for a joint that
-  follows one row as it is, and for rows 3 and 4 of a motion of its own.
+  the whole row. Both are asked for what the walk has not told, in the first pass and in the second: a row whose ramps fill the whole time has a hold of
+  length 0, and only the second pass, which knows what is exact, tells that it is not negative.
+- **On a hold at the speed limit** of rows 3 and 4 of a motion of its own the speed is a sum of a few products of words, and none of them is of the time.
 
 The sums of products are held as three floats ([`triple.rt`](../rattle/pairs/src/triple.rt)), with one more for what is lost, about `2⁻¹⁵⁰` of the
 largest term: two would lose the digits that are left when the terms cancel. The proofs are in

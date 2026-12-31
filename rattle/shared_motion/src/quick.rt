@@ -28,7 +28,7 @@ use motion::round::toward_zero;
 use pairs::exact::{Pair, two_prod};
 use pairs::once::{by as product, divided, fused, opposite, plus as sum, size as magnitude};
 use pairs::pair::{above, below, exactly};
-use pairs::triple::{Triple, alone, quotient, told, with};
+use pairs::triple::{Triple, alone, told, with};
 use pairs::watched::{
     Watched, add, allowance, difference_of, doubled, float, half_times, multiply, negated, negative, over, plus, reach, sixth, size, sum_of, times,
 };
@@ -691,35 +691,6 @@ fn before(e: (Pair, f64), x: Watched, push: f64, long: f64) -> (Watched, f64)
     (v, fused(push, long, fused(e.1, 1.2379400392853803e27, magnitude(e.0.high))))
 }
 
-// The speed of a joint that follows one of the two rows as it is, held where its acceleration is 0: a sum of a few products, and none
-// of them is of the time.
-#[inline(never)]
-#[total]
-fn cruising(m: &Shared, x: Found) -> Option<u64>
-    ghost s: { ℚ }
-    requires { Plain m.now × Rows_fill m.now.kind m.now × (𝟘 ≺ s) × (s ≺ entire m.now) }
-    requires found { Owns m.now x (owned m.now (referred m.now s)) × Shows m.now x.turn (swerve m.now s) }
-    ensures { Each result λ w. (v : ℚ) → value m.now.den ⊠ (value m.now.j ⊠ v) ≡ (owned m.now (referred m.now s)).1 → specs.Toward w (nat 1) v }
-{
-    let down = m.weight == 0;
-    let (n, p, h, code) = if down { (m.l0, m.l1, m.l3, x.turn.up) } else { (m.h0, m.h1, m.h3, x.turn.down) };
-    if m.kind != 0 || m.num != ONE || m.den != ONE || !(down || m.weight == ONE) || n != 1 || code != 0
-        || !(x.a.sure && x.a.at.high == 0.0 && x.a.at.low == 0.0)
-    {
-        return None;
-    }
-    let v = word(m.rv);
-    let b = word(m.ra);
-    let p = word(p);
-    if p == 0.0 && b == 0.0 {
-        return toward_zero(exactly(v), 0.0);
-    }
-    let unit = doubled(word(m.j));
-    let pp = twice(down, p);
-    let (at, off) = quotient(with(with(with(with(alone(0.0), unit, v), pp, p), pp, word(h)), aimed(!down, b), b), unit);
-    toward_zero(at, off)
-}
-
 // The state of a joint of two rows that has gone little of a long way.
 #[inline(never)]
 #[total]
@@ -732,7 +703,7 @@ fn early(m: &Shared, t: Pair) -> Option<Found>
         return None;
     }
     let b = word(m.ra);
-    let (all, unsure) = whole(m, false);
+    let (all, unsure) = whole(m, true);
     let s = times(Watched { at: t, sure: false }, word(m.j));
     let u = enough(s.at)?;
     let x = along(&low(m, all, unsure)?, false, b, s, u, unsure)?;
@@ -758,7 +729,7 @@ fn late(m: &Shared, t: Pair) -> Option<Found>
     let v0 = word(m.rv);
     let b = word(m.ra);
     let f = word(m.raf);
-    let (all, unsure) = whole(m, false);
+    let (all, unsure) = whole(m, true);
     let s = times(left, j);
     let u = enough(s.at)?;
     let x = along(&low(m, all, unsure)?, true, f, s, u, unsure)?;
@@ -807,14 +778,20 @@ fn steps(m: &Shared, t: Pair, span: f64, sure: bool) -> Option<Moment>
     let mut p = rounded(plus(x.way, p0), reach(p0, x.far, 1.0));
     let mut v = rounded(x.v, x.fast);
     let mut a = rounded(x.a, x.push);
-    if !sure && v.is_none() {
-        v = cruising(m, x);
+    if p.is_none() || v.is_none() || a.is_none() {
+        if let Some(y) = early(m, t) {
+            if p.is_none() {
+                p = rounded(plus(y.way, p0), reach(p0, y.far, 1.0));
+            }
+            if v.is_none() {
+                v = rounded(y.v, y.fast);
+            }
+            if a.is_none() {
+                a = rounded(y.a, y.push);
+            }
+        }
     }
-    if !sure && p.is_none() {
-        let y = early(m, t)?;
-        p = rounded(plus(y.way, p0), reach(p0, y.far, 1.0));
-    }
-    if !sure && p.is_some() && (v.is_none() || a.is_none()) {
+    if p.is_some() && (v.is_none() || a.is_none()) {
         let y = late(m, t)?;
         if v.is_none() {
             v = rounded(y.v, y.fast);
