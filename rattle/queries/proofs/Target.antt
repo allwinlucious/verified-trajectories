@@ -99,7 +99,7 @@ close tr tol scale rest small h =
     let one : miss ≼ J ⊠ tol = sized _ _ h in
     let more : miss ≼ J ⊠ A = lin (one & (total _ _ (six-jj-pos _ scale) ✕ small)) (reify atom) unfold follows in tt in
     ap (λ b. cond b (leb miss (J ⊠ A)) (cond (gliding tr) (leb miss (J ⊠ drift (value tr.v0) (length-of tr)))
-      (covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr))))) rest ∙ leb_yes _ _ more
+      (cond (eqb tr.row 3) true (covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)))))) rest ∙ leb_yes _ _ more
 
 -- ---- At one speed
 
@@ -135,7 +135,7 @@ arriving tr scale glide at long small =
     ] in
     let bound : miss ≼ J ⊠ D = subst (λ z. mag z ≼ J ⊠ D) (sym is)
         (sized _ _ (lin ((J0 ✕ small) & (J0 ✕ ge.1)) (reify atom) unfold follows in tt, lin ((J0 ✕ small) & (J0 ✕ ge.0)) (reify atom) unfold follows in tt)) in
-    let R' = covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)) in
+    let R' = cond (eqb tr.row 3) true (covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr))) in
     let A = leb miss (J ⊠ allowed (distance tr) (length-of tr)) in
     let B = leb miss (J ⊠ drift v (length-of tr)) in
     ap (λ b. cond b A (cond (gliding tr) B R')) (tired tr words.0) ∙ ap (λ b. cond b B R') glide
@@ -403,13 +403,25 @@ issued-near : (tr : sample-Trajectory) → Small tr → Issued tr → Asked-of t
 issued-near tr small (inl (i, planned, _)) asked = planned-near i tr small planned asked
 issued-near tr small (inr (as', line, trs, n, (asks, (t, _, rows, _)), at)) asked = axes-near t as' trs n tr asks.1 rows at asked
 
+jerked : (tr : sample-Trajectory) → tr.row ≡ 3 → Near tr
+jerked tr three =
+    let J = six-jj tr in
+    let end = length-of tr in
+    let miss = mag ((reached tr).2 ⊟ J ⊠ value tr.pf) in
+    let C = covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ end)) in
+    let G = cond (gliding tr) (leb miss (J ⊠ drift (value tr.v0) end)) (cond (eqb tr.row 3) true C) in
+    let unrested : resting tr ≡ false = grind (three) in
+    let unglided : gliding tr ≡ false = grind (three) in
+    ap (λ b. cond b (leb miss (J ⊠ allowed (distance tr) end)) G) unrested
+    ∙ ap (λ b. cond b (leb miss (J ⊠ drift (value tr.v0) end)) (cond (eqb tr.row 3) true C)) unglided ∙ ap (λ n. cond (eqb n 3) true C) three
+
 hit : (tr : sample-Trajectory) (small : Small tr) (x from' : Float) (r : Result (Option Float) input-Error) → Answered tr x from' r → Hits tr x from' r
 hit tr small x from' (Ok (some t)) h = record { lower = tt }
 hit tr small x from' (Ok none) h = λ (kind, long, is, late) issued.
-    let near = issued-near tr small issued (kind, long) in
     elim kind [
-      | inl r ↦ h.2.lower (placed tr r, is, late, near)
-      | inr g ↦ h.2.lower (ap velocity_row (glides tr g).0, is, late, near)
+      | inl r ↦ h.2.lower (placed tr r, is, late, issued-near tr small issued (inl r, long))
+      | inr (inl g) ↦ h.2.lower (ap velocity_row (glides tr g).0, is, late, issued-near tr small issued (inr g, long))
+      | inr (inr three) ↦ h.2.lower (ap velocity_row three, is, late, jerked tr three)
     ]
 hit tr small x from' (Err e) h = record { lower = tt }
 

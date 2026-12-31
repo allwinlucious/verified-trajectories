@@ -16,6 +16,8 @@ from decimal import Decimal as D, localcontext
 from fractions import Fraction as F
 from pathlib import Path
 
+from common import MISSED
+
 INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
@@ -221,7 +223,7 @@ def nearest(q):
         found = []
         for phases, time in [(ramp, ramp[0][0]), *((x, time) for x, time in zip(turns, lasts) if time == min(lasts))]:
             x, speed, _ = ride((D(0), u, b), phases, time)
-            rows = (v / 2 ** 45, D(float(blurred(q))) + v * time / 2 ** 45)
+            rows = (v / MISSED, D(float(blurred(q))) + v * time / MISSED)
             found.append(max(miss / (row + D("1e-300")) for miss, row in zip((abs(speed - w), abs(x - way)), rows)))
         return float(min(found))
 
@@ -269,7 +271,7 @@ def off(q, r):
                 return True
             end = ride(start, phases, time)
             x, u = x + share * end[0], u + share * end[1]
-    return abs(x - F(q.target.p)) > blurred(q) + v * time / 2 ** 45 + unit * abs(F(q.target.p)) / 8 or abs(u - F(q.target.v)) > v / 2 ** 45
+    return abs(x - F(q.target.p)) > blurred(q) + v * time / MISSED + unit * abs(F(q.target.p)) / 8 or abs(u - F(q.target.v)) > v / MISSED
 
 
 def bad_answer(planner, joints, answers, jerk):

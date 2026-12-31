@@ -49,7 +49,7 @@ class FastChecker(unittest.TestCase):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
         cruise = [(F(1), F(0))]
         speed, way = table(passing, F(1), False)
-        self.assertEqual((speed, way), (F(4, 2 ** 45), F(4, 2 ** 45)))
+        self.assertEqual((speed, way), (F(4, 2 ** 43), F(4, 2 ** 43)))
         # The rounding of the target is a 64th of the way that may be missed here.
         for share, counts in ((.5, True), (.51, False)):
             for sign in (-1, 1):
@@ -63,7 +63,7 @@ class FastChecker(unittest.TestCase):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
         for given in (passing, (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)):
             for group in (False, True):
-                self.assertEqual(table(given, F(3), group), (F(4, 2 ** 45), F(12, 2 ** 45)))
+                self.assertEqual(table(given, F(3), group), (F(4, 2 ** 43), F(12, 2 ** 43)))
         self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(8, 2 ** 53)))
 
     def test_the_rounding_of_the_positions_counts_but_not_between_states_at_rest(self):

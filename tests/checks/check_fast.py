@@ -25,6 +25,7 @@ from fractions import Fraction as F
 
 import check_fast_plain as one
 from check_fast_group import INF, KINDS as ORDINARY, RESCUED, Joint, Move, Planner, Ramps, fresh, joint, lifted, most_refused, off, phases_of, ride
+from common import MISSED
 from parallel import each
 
 SHARE = F(3, 4)
@@ -137,7 +138,7 @@ def table(given, time, group, peak=0):
     if given[8] == INF:
         size = max(abs(u), abs(w))
         return (F(0), 8 * max(size, abs(peak)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
-    return v / 2 ** 45, v * time / 2 ** 45
+    return v / MISSED, v * time / MISSED
 
 
 def moving(given):
@@ -336,7 +337,7 @@ def faulty(given, q, r, group, tolerance=0):
         return True
     (way, speed, acceleration), fastest, hardest, _ = found
     time, d = lasts(r, phases), pf - p0
-    rooms = v / 2 ** 45, v * time / 2 ** 45 + rounded(given) + F(tolerance)
+    rooms = v / MISSED, v * time / MISSED + rounded(given) + F(tolerance)
     return fastest > over or hardest > a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
 
 

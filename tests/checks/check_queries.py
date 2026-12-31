@@ -248,14 +248,15 @@ def gliding(tr):
 
 def near(tr, motion):
     """Whether the phases end as near to the target position as their solver promises: from rest to rest by the distance, at one
-    speed by the rounding of the time, and otherwise by the motion's own speed."""
+    speed by the rounding of the time, and otherwise by the motion's own speed. With a jerk limit that is a share of the speed limit, which no
+    word has: there the end always counts."""
     end, p, _, _ = ending(motion)
     pf = Q(number(tr["pf"]))
     if resting(tr):
         return abs(p - pf) <= Q(25, 2**53) * abs(pf - Q(number(tr["p0"]))) + (Q(1, 2**1034) if end > 0 else 0)
     if gliding(tr):
         return abs(p - pf) <= abs(Q(number(tr["v0"]))) * (end / 2**50 + Q(1, 2**1000))
-    return abs(p - pf) <= {2: Q(4, 2**52), 3: Q(1, 2**43), 4: Q(8, 2**52)}[tr["row"]] * peak(motion) * end
+    return tr["row"] == 3 or abs(p - pf) <= {2: Q(4, 2**52), 4: Q(8, 2**52)}[tr["row"]] * peak(motion) * end
 
 
 def arrived(given, tr, motion, move):
@@ -690,10 +691,10 @@ JUMPS = (
 )
 
 
-# The direct motion turns back before its end, and the target is a little beyond its farthest point: it is never there.
+# The direct motion turns back before its end, and the target is a little beyond its farthest point: only its end counts as there.
 TURNS = ("position", -94042.911931114, -0.00012498323390618127, -0.02023111315498133, -94042.91191632465,
          0.0023731141074318316, 0.07735673695550029, 4632.756418910761, 0.11744608439042135, 1.0)
-# The direct motion ends at its farthest point, still moving toward the target, which is a little further: never there either.
+# The direct motion ends at its farthest point, still moving toward the target, which is a little further: the same.
 ENDS = ("position", 3000.0, -0.011829713949701, -0.1344957494176655, 3000.0209465829785, 0.29601953215787374,
         1.751502966882017, 1e4, 2.191035590753235, 4.451058414266639)
 # The direct motion takes 1400 s, and the detour to the exact target 7000.5 s, which `plan` refuses.

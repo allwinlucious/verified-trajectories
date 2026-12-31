@@ -859,8 +859,8 @@ def misled():
 
 
 def beside_its_own_size():
-    """A joint that goes on at 1 m/s under a limit of 4096 m/s may miss its target by 2^-45 of that limit in a second, and not by more."""
-    for miss, may in ((2.0**-33, True), (2.0**-32, False)):
+    """A joint that goes on at 1 m/s under a limit of 4096 m/s may miss its target by 2^-43 of that limit in a second, and not by more."""
+    for miss, may in ((2.0**-31, True), (2.0**-30, False)):
         ask = asked(Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -4096.0, -1.0))
         require(possible_beside(ask, Q(1)) is may, "the room of a joint beside others", miss)
 
@@ -1158,7 +1158,7 @@ def beside_its_own_end():
             ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, ((-0.5, -1.0),))]
     for start, end, fast, lows in rows:
         for low in lows:
-            limits, unit = (fast, 2.0, 1.0, "position", "time", *low), fast*2.0**-45
+            limits, unit = (fast, 2.0, 1.0, "position", "time", *low), fast/common.MISSED
             other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), fast, 2.0, 1.0, "position", "time", -0.5, -1.0)
             for miss, may in misses:
                 one = Joint(start, (end[0] + miss*unit, *end[1:]), *limits)

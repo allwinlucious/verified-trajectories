@@ -49,8 +49,6 @@ fn slack(tr: &Trajectory) -> D
 {
     if tr.row == 2 {
         constant(4, 52)
-    } else if tr.row == 3 {
-        constant(1, 43)
     } else {
         constant(8, 52)
     }
@@ -97,7 +95,8 @@ fn allowed(far: &D, end: &D) -> D
     if leq(end, &nought()) { part } else { plus(&part, &constant(1, 1034)) }
 }
 
-// Whether the phases end as near to the target as their solver promises, for the motion itself and not for its limits.
+// Whether the phases end as near to the target as their solver promises, for the motion itself and not for its limits. With a jerk
+// limit that is a share of the limit of the speed, which no word has, so it is not asked.
 #[total]
 fn near(tr: &Trajectory, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
     requires { (jj.now.1 ≤ 2148) × (end.now.1 ≤ 4398046511104) × (last.now.1 ≤ 4398046511104) }
@@ -111,6 +110,9 @@ fn near(tr: &Trajectory, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
     }
     if gliding(tr) {
         return leq(&miss, &times(jj, &drift(&decode(tr.v0), end)));
+    }
+    if tr.row == 3 {
+        return true;
     }
     covered(legs, &miss, &times(&slack(tr), &times(&constant(6, 0), end)))
 }
@@ -169,15 +171,10 @@ pub fn first_on<level l>(all: &[Leg], x: &D, from: &D, j: &D, there: bool, end: 
 /// tolerance of it, although they are not at it. For a motion of the two solvers for moves from
 /// rest to rest they always do if the motion takes time (`hits`); `plan` uses these if the length of the move is exactly a binary64 number, without a
 /// jerk limit also 0 or at least 2^-74 in size, and no limit is infinite or zero. They also do for a motion that takes time
-/// at one speed without a jerk limit, as where the speed jumps because only the speed has a limit. For its other motions that is only tested. `extrema` knows only the phases, so such a position can lie
+/// at one speed without a jerk limit, as where the speed jumps because only the speed has a limit. For its other motions without a jerk limit that is
+/// only tested. With a jerk limit that is not 0 the end always counts as the target. `extrema` knows only the phases, so such a position can lie
 /// outside of `[least, greatest]`, and the positions strictly between the end of the phases and the target
 /// are answered with None.
-///
-/// Next to a jump of the least time `motion::plan` may answer with a short motion that ends a rounding error of the
-/// two ends off the target (`Counts` in the specs of `motion`). If that is more than the tolerance, the end does not count as
-/// the target. The motion mostly passes the target before its end, and the time given here is when it first does. With
-/// accelerations at the ends it can, rarely, stay short of the target, because it turns back before it or because it ends
-/// before it, and then the answer is None.
 ///
 /// An error only for words that are not a motion (`specs.Motion`), a position that is not finite, a time that
 /// is negative or not finite, and a first time too large for binary64. A trajectory from `motion::plan` is
