@@ -3,6 +3,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod ParabolaJoint ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.needs use
+    parabola-nearer-two_sum-one-requires-goal, parabola-nearer-plus-requires-goal, parabola-nearer-two_sum-two-requires-goal,
+    parabola-nearer-returns-clause-nearer-goal, parabola-shut-by-requires-goal, parabola-shut-fused-more-requires-goal,
+    parabola-shut-nearer-past-requires-goal, parabola-shut-nearer-past-else-upward-requires-goal
+from Rattle.fast.crate.needs use
     parabola-shut-short-requires-goal, parabola-shut-short-then-short-requires-goal, parabola-shut-short-else-upward-requires-goal,
     parabola-shut-short-then-short-2-requires-goal, parabola-shut-returns-clause-shut-goal, parabola-shut-returns-clause-lasts-goal,
     parabola-shut-fused-last-requires-goal, parabola-shut-fused-start-requires-goal, parabola-shut-plus-requires-goal, parabola-shut-remote-past-requires-goal, parabola-shut-two_sum-ramp-requires-goal,
@@ -24,11 +28,11 @@ from Rattle.fast.crate.proofs.PlainCourse use fast_top, size_neg, turned
 from Rattle.fast.crate.proofs.PlainRight use Ranked, ramp_of, ranked, under_thousand
 from Rattle.fast.crate.proofs.PlainShut use same_size, split
 from Rattle.fast.crate.proofs.PlainSide use bounds, grown, times
-from Rattle.fast.specs.Parabola use Bow-Lasting, Bow-Close, Bow-Past, Bow-Seen, Bow-Short, Bow-Shut, Bow-Sizes, Bow-Tells, Slips, Tolerance
+from Rattle.fast.specs.Parabola use Bow-Lasting, Bow-Close, Bow-Past, Bow-Seen, Bow-Short, Bow-Shut, Bow-Sizes, Bow-Tells, Slips, Tolerance, Bow-Closer, Bow-Nearer, Bow-Takes, missing
 from Rattle.fast.specs.Plain use Lasts, Plain-Ramped, Sane, Sizes, fast, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.types use plain_check-Plain
+from Rattle.fast.types use plain_check-Plain, parabola-Near
 from Rattle.pairs.specs use HasProduct, IsProduct, IsSum, Lossless, Normal, Once, OneOf, Pair, Rounds, Upto, Within, exact, part, power, product, size, total, twice
 use Rattle.pairs.specs as S
 use RattleFloats.Ieee as F
@@ -611,13 +615,20 @@ subst2 : {A B : Type 0} (P : A → B → Type 0) {a a' : A} {b b' : B} → a ≡
 subst2 P {a = a} {b' = b'} p q it = subst (λ z. P z b') p (subst (P a) q it)
 
 -- One direction, with what the program holds of it: h + l for the way X past the ramp, the higher speed M and the limit v.
-record Faced (p : plain_check-Plain) (up down k σ r h l M v : ℚ) : Type 1 where
-  way : Way up down k σ (request p) ((1 // 2) * k) v M r
+record Faced (p : plain_check-Plain) (up down : ℚ) (k : ℚ × ℚ) (σ r h l M v : ℚ) : Type 1 where
+  way : Way up down k σ (request p) ((1 // 2) * k.0) v M r
   accel : way.q.a ≡ val p.a
   sides : (size M ≤ val p.top) × (M ≤ v) × (𝟘 ≤ v) × (v ≤ val p.top)
-  close : Bow-Close (val p.top) (far up down k σ (request p) ((1 // 2) * k) v M r way) r h l
+  goal : ℚ
+  under : goal ≤ far up down k σ (request p) ((1 // 2) * k.0) v M r way
+  close : Bow-Closer (val p.top) goal r h l
 
-mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Tolerance p k) (Z : Slips k slip) (fits : Leaning-Fits p up down) {l h rh rl : Float} {r : Pair} (W : Framed p l h r rh rl) where
+-- A target that is farther is out of reach, too.
+farther : {M v m r X Y g : ℚ} → X ≤ Y → Bow-Short M v m r X g → Bow-Short M v m r Y g
+farther more (inl (free, early)) = inl (lin (more & free) (reify atom) unfold follows in tt, lin (more & early) (reify atom) unfold follows in tt)
+farther more (inr (wide, held)) = inr (wide, lin (more & held) (reify atom) unfold follows in tt)
+
+mod _ (p : plain_check-Plain) (S : Sane p) {up down : Float} {k : parabola-Near} {slip : Float} (K : Tolerance p k) (Z : Slips k.rate slip) (fits : Leaning-Fits p up down) {l h rh rl : Float} {r : Pair} (W : Framed p l h r rh rl) where
   abbrev σ : ℚ
   σ = val slip
 
@@ -627,13 +638,13 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
   a0 : 𝟘 < val p.a
   a0 = lin S.1.1.0 (reify atom) unfold follows in tt
 
-  k0 : 𝟘 ≤ val k
+  k0 : 𝟘 ≤ val k.rate
   k0 = lin (K.1 & V0) (reify atom) unfold follows in tt
 
-  half0 : 𝟘 ≤ (1 // 2) * val k
+  half0 : 𝟘 ≤ (1 // 2) * val k.rate
   half0 = lin k0 (reify atom) unfold follows in tt
 
-  σ1 : σ ≤ (1 // 2) * val k
+  σ1 : σ ≤ (1 // 2) * val k.rate
   σ1 = lin Z.2 (reify atom) unfold follows in tt
 
   high_top : size (val h) ≤ val p.top
@@ -642,44 +653,63 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
   low_top : size (val l) ≤ val p.top
   low_top = lin (W.order.low.1 & fast_top p S) (reify atom) unfold follows in tt
 
-  forwards : {x y : Float} → Bow-Past p r x y → Faced p (val up) (val down) (val k) σ (exact r) (val x) (val y) (val h) (val up)
-  forwards (_, _, close) =
+  -- What the target is nearer in the terms of the test, and that the float m covers it.
+  abbrev t : ℚ
+  t = nat 2 * (val p.a * val k.apart)
+
+  t0 : 𝟘 ≤ t
+  t0 = lin ((let it : 𝟘 ≤ val p.a = lin a0 (reify atom) unfold follows in tt in it) ✕ K.3.1) (reify atom) unfold follows in tt
+
+  rV : 𝟘 ≤ exact r * val p.top
+  rV = lin (W.ramp.1 ✕ V0) (reify atom) unfold follows in tt
+
+  forwards : {x y m x' y' : Float} → Bow-Past p r x y → t ≤ (nat 1 - part 48) * val m → Bow-Nearer x y m x' y' → Faced p (val up) (val down) (missing k) σ (exact r) (val x') (val y') (val h) (val up)
+  forwards (_, _, close) covers (_, _, moved) =
+      let X = nat 4 * (val p.a * exact p.d) - nat 2 * (exact r * (val p.v0 + val p.vf)) in
+      let (Y, under, close) = moved (val p.top) X (exact r) t rV close t0 covers in
       let f = fits.0 in
       let sides : Sides (val p.v0) (val p.vf) (val h) (exact r) = elim (split W.order) [
         | inl (is, l_is) ↦ inl (is, W.is ∙ lin (is & l_is) (reify atom) unfold follows in tt)
         | inr (is, l_is) ↦ inr (is, W.is ∙ lin (is & l_is) (reify atom) unfold follows in tt)
       ] in
       record {
-        way = ahead (val up) (val down) (val k) σ (request p) ((1 // 2) * val k) (val h) (exact r) refl a0 half0 f.3 σ1 sides W.ramp.1 f.1 f.2;
+        way = ahead (val up) (val down) (missing k) σ (request p) ((1 // 2) * val k.rate) (val h) (exact r) refl a0 half0 f.3 σ1 sides W.ramp.1 f.1 f.2;
         accel = refl;
         sides = (high_top, elim (split W.order) [ inl (is, _) ↦ lin (is & f.2) (reify atom) unfold follows in tt | inr (is, _) ↦ lin (is & f.1) (reify atom) unfold follows in tt ], f.3, f.4);
+        goal = Y;
+        under = lin under (reify atom) unfold follows in tt;
         close = close;
       }
 
-  backwards : {x y x' y' l' : Float} → Bow-Past p r x y → val x' ≡ neg (val x) → val y' ≡ neg (val y) → val l' ≡ neg (val l) → Faced p (val up) (val down) (val k) σ (exact r) (val x') (val y') (val l') (val down)
-  backwards {x} {y} {x'} {y'} {l'} (_, _, (near, small)) x_is y_is l_is =
+  backwards : {x y m x' y' x'' y'' l' : Float} → Bow-Past p r x y → t ≤ (nat 1 - part 48) * val m → Bow-Nearer x' y' m x'' y'' → val x' ≡ neg (val x) → val y' ≡ neg (val y) → val l' ≡ neg (val l) → Faced p (val up) (val down) (missing k) σ (exact r) (val x'') (val y'') (val l') (val down)
+  backwards {x} {y} {x' = x'} {y' = y'} {l' = l'} (_, _, (near, small)) covers (_, _, moved) x_is y_is l_is =
       let f = fits.1 in
       let X = nat 4 * (val p.a * exact p.d) - nat 2 * (exact r * (val p.v0 + val p.vf)) in
       let X' = nat 4 * (val p.a * (𝟘 - exact p.d)) - nat 2 * (exact r * ((𝟘 - val p.v0) + (𝟘 - val p.vf))) in
       let X_is : X' ≡ neg X = ring (reify atom) unfold alike in tt in
       let X1 : size X' ≡ size X = ap size X_is ∙ size_neg X in
+      let turned_close : Bow-Close (val p.top) X' (exact r) (val x') (val y') =
+        (lin (same_size (val x' + val y' - X') (val x + val y - X) (lin (x_is & y_is & X_is) (reify atom) unfold follows in tt) & X1 & near) (reify atom) unfold follows in tt,
+         lin (same_size _ _ y_is & X1 & small) (reify atom) unfold follows in tt) in
+      let (Y, under, close) = moved (val p.top) X' (exact r) t rV turned_close t0 covers in
       let sides : Sides (𝟘 - val p.v0) (𝟘 - val p.vf) (val l') (exact r) = elim (split W.order) [
         | inl (is, it) ↦ inr (lin (l_is & it) (reify atom) unfold follows in tt, W.is ∙ lin (is & it) (reify atom) unfold follows in tt)
         | inr (is, it) ↦ inl (lin (l_is & it) (reify atom) unfold follows in tt, W.is ∙ lin (is & it) (reify atom) unfold follows in tt)
       ] in
       record {
-        way = back (val up) (val down) (val k) σ (request p) ((1 // 2) * val k) (val l') (exact r) refl a0 half0 f.3 σ1 sides W.ramp.1 f.1 f.2;
+        way = back (val up) (val down) (missing k) σ (request p) ((1 // 2) * val k.rate) (val l') (exact r) refl a0 half0 f.3 σ1 sides W.ramp.1 f.1 f.2;
         accel = refl;
         sides = (lin (same_size _ _ l_is & low_top) (reify atom) unfold follows in tt,
           elim (split W.order) [ inl (_, it) ↦ lin (l_is & it & f.1) (reify atom) unfold follows in tt | inr (_, it) ↦ lin (l_is & it & f.2) (reify atom) unfold follows in tt ], f.3, f.4);
-        close = (lin (same_size (val x' + val y' - X') (val x + val y - X) (lin (x_is & y_is & X_is) (reify atom) unfold follows in tt) & X1 & near) (reify atom) unfold follows in tt,
-          lin (same_size _ _ y_is & X1 & small) (reify atom) unfold follows in tt);
+        goal = Y;
+        under = lin under (reify atom) unfold follows in tt;
+        close = close;
       }
 
   -- What the floats stand for, and with it what the test tells.
-  told : {x y M v L w : Float} (F : Faced p (val up) (val down) (val k) σ (exact r) (val x) (val y) (val M) (val v)) {g : ℚ} → Look (val k) (exact r) (val L) (val w) g → Bow-Tells x y M v k rh L w
-      → Bow-Short (val M) (val v) ((1 // 2) * val k) (exact r) (far _ _ _ _ _ _ _ _ _ F.way) g
-  told F {g} e tells = tells (val p.top) _ (exact r) g (F.sides, (K.1, K.2, S.1.0.0, S.1.0.1), (W.ramp.1, W.twice_top, lin (W.floats.near & plain _ W.ramp.1) (reify atom) unfold follows in tt), F.close, (e.off, e.near), (e.low, e.whole))
+  told : {x y M v L w : Float} (F : Faced p (val up) (val down) (missing k) σ (exact r) (val x) (val y) (val M) (val v)) {g : ℚ} → Look (val k.rate) (exact r) (val L) (val w) g → Bow-Tells x y M v k.rate rh L w
+      → Bow-Short (val M) (val v) ((1 // 2) * val k.rate) (exact r) (far _ _ _ _ _ _ _ _ _ F.way) g
+  told F {g} e tells = farther F.under (tells (val p.top) F.goal (exact r) g (F.sides, (K.1, K.2, S.1.0.0, S.1.0.1), (W.ramp.1, W.twice_top, lin (W.floats.near & plain _ W.ramp.1) (reify atom) unfold follows in tt), F.close, (e.off, e.near), (e.low, e.whole)))
 
   ramp_low : val (F.neg rl) ≡ neg (val rl)
   ramp_low = (turned W.floats.low.0 W.floats.low.1).1
@@ -689,9 +719,9 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
   beside {t} {L} T near = subst (λ z. size (val L - (val p.a * val t + z)) ≤ u * size (val p.a * val t + z)) (turned W.floats.high.0 W.floats.high.1).1 (near T.whole).1
 
   -- The two floats that a look can have for the time.
-  look : {t L : Float} → Timed p t → (Lossless p.a t → Once (total p.a t (F.neg rh)) L) → (neg σ ≤ val L) ⊎ (neg σ ≤ val p.a * val t - exact r) → Look (val k) (exact r) (val L) (val (F.neg rl)) (val p.a * val t - exact r)
+  look : {t L : Float} → Timed p t → (Lossless p.a t → Once (total p.a t (F.neg rh)) L) → (neg σ ≤ val L) ⊎ (neg σ ≤ val p.a * val t - exact r) → Look (val k.rate) (exact r) (val L) (val (F.neg rl)) (val p.a * val t - exact r)
   look {t} {L} T near above =
-      at_time (val p.top) (val k) σ (exact r) (val rh) (val rl) (val p.a * val t) (val L) (val (F.neg rl)) W.ramp.1 W.twice_top K.1 S.1.0.0 Z.2 W.floats.is W.floats.small T.nonneg (beside T near) ramp_low above
+      at_time (val p.top) (val k.rate) σ (exact r) (val rh) (val rl) (val p.a * val t) (val L) (val (F.neg rl)) W.ramp.1 W.twice_top K.1 S.1.0.0 Z.2 W.floats.is W.floats.small T.nonneg (beside T near) ramp_low above
 
   L_top : {t L : Float} → Timed p t → (Lossless p.a t → Once (total p.a t (F.neg rh)) L) → Top (power 50) L
   L_top {t} {L} T near =
@@ -702,22 +732,22 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
   w_top : Top (power 50) (F.neg rl)
   w_top = let (N, top) = negated (part_low W.floats W.size_top) W.floats.low.1 in (N, lin top (reify atom) unfold follows in tt)
 
-  up_sizes : {x y L w : Float} → Bow-Past p r x y → Top (power 50) L → Top (power 50) w → Bow-Sizes x y h up k rh L w
-  up_sizes P L w =
+  up_sizes : {x y L w : Float} → Top (power 300) x → Top (power 300) y → Top (power 50) L → Top (power 50) w → Bow-Sizes x y h up k.rate rh L w
+  up_sizes X Y L w =
       let f = fits.0 in
-      (P.0, P.1, (W.order.high.0, lin (high_top & S.1.0.1) (reify atom) unfold follows in tt), (f.0, lin (plain (val up) f.3 & f.4 & S.1.0.1) (reify atom) unfold follows in tt), (K.0, lin (plain (val k) k0 & K.2 & S.1.0.1) (reify atom) unfold follows in tt),
+      (X, Y, (W.order.high.0, lin (high_top & S.1.0.1) (reify atom) unfold follows in tt), (f.0, lin (plain (val up) f.3 & f.4 & S.1.0.1) (reify atom) unfold follows in tt), (K.0, lin (plain (val k.rate) k0 & K.2 & S.1.0.1) (reify atom) unfold follows in tt),
         (W.floats.high.0, lin (part_high W.floats W.size_top).1 (reify atom) unfold follows in tt), L, w)
 
-  down_sizes : {x y L w : Float} → Word x → Word y → Bow-Past p r x y → Top (power 50) L → Top (power 50) w → Word l → Bow-Sizes (F.neg x) (F.neg y) (F.neg l) down k rh L w
-  down_sizes X Y P L w word =
+  down_sizes : {x y L w : Float} → Top (power 300) x → Top (power 300) y → Top (power 50) L → Top (power 50) w → Word l → Bow-Sizes x y (F.neg l) down k.rate rh L w
+  down_sizes X Y L w word =
       let f = fits.1 in
-      (negated P.0 X, negated P.1 Y, negated (W.order.low.0, lin (low_top & S.1.0.1) (reify atom) unfold follows in tt) word, (f.0, lin (plain (val down) f.3 & f.4 & S.1.0.1) (reify atom) unfold follows in tt),
-        (K.0, lin (plain (val k) k0 & K.2 & S.1.0.1) (reify atom) unfold follows in tt), (W.floats.high.0, lin (part_high W.floats W.size_top).1 (reify atom) unfold follows in tt), L, w)
+      (X, Y, negated (W.order.low.0, lin (low_top & S.1.0.1) (reify atom) unfold follows in tt) word, (f.0, lin (plain (val down) f.3 & f.4 & S.1.0.1) (reify atom) unfold follows in tt),
+        (K.0, lin (plain (val k.rate) k0 & K.2 & S.1.0.1) (reify atom) unfold follows in tt), (W.floats.high.0, lin (part_high W.floats W.size_top).1 (reify atom) unfold follows in tt), L, w)
 
   -- The first look: at the time, or as early as a motion that counts can end.
   record First (t Y w : Float) : Type 0 where
     g : ℚ
-    seen : Look (val k) (exact r) (val Y) (val w) g
+    seen : Look (val k.rate) (exact r) (val Y) (val w) g
     is : (g ≤ val p.a * val t - exact r) ⊎ (g ≤ neg σ)
     left_top : Top (power 50) Y
     low_top : Top (power 50) w
@@ -734,7 +764,7 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
           })
         | inr (under, Y_is, w_is) ↦ subst2 (First t) (sym Y_is) (sym w_is) (record {
             g = neg σ;
-            seen = at_slip (val k) σ (exact r) (val rh) (val p.a * val t) (val L) (val (F.neg slip)) (val (bits 0)) W.ramp.1 Z.2 Z.1 (lin (W.floats.near & plain _ W.ramp.1) (reify atom) unfold follows in tt) T.nonneg (beside T near)
+            seen = at_slip (val k.rate) σ (exact r) (val rh) (val p.a * val t) (val L) (val (F.neg slip)) (val (bits 0)) W.ramp.1 Z.2 Z.1 (lin (W.floats.near & plain _ W.ramp.1) (reify atom) unfold follows in tt) T.nonneg (beside T near)
               (lin (not_less _ _ NZ (near T.whole).0 under & z_is) (reify atom) unfold follows in tt) z_is no;
             is = inr (lin tt (reify atom) unfold follows in tt);
             left_top = (NZ, lin (ap size z_is & size_neg σ & plain σ Z.1 & σ1 & K.2 & S.1.0.1) (reify atom) unfold follows in tt);
@@ -742,8 +772,8 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
           })
       ]
 
-  shut_between : {x y M v from to last Y w : Float} → Faced p (val up) (val down) (val k) σ (exact r) (val x) (val y) (val M) (val v) → Timed p to → (Lossless p.a to → Once (total p.a to (F.neg rh)) last) → First from Y w
-      → Bow-Tells x y M v k rh last (F.neg rl) → Bow-Tells x y M v k rh Y w → Bow-Shut up down k slip (request p) from to
+  shut_between : {x y M v from to last Y w : Float} → Faced p (val up) (val down) (missing k) σ (exact r) (val x) (val y) (val M) (val v) → Timed p to → (Lossless p.a to → Once (total p.a to (F.neg rh)) last) → First from Y w
+      → Bow-Tells x y M v k.rate rh last (F.neg rl) → Bow-Tells x y M v k.rate rh Y w → Bow-Shut up down k slip (request p) from to
   shut_between {from = from} {to} F T near first last_tells first_tells s later sooner counted =
       let same : (t : ℚ) → val p.a * t - exact r ≡ F.way.q.a * t - exact r = λ t. lin (multiple t F.accel) (reify atom) unfold follows in tt in
       let g = val p.a * val to - exact r in
@@ -754,6 +784,148 @@ mod _ (p : plain_check-Plain) (S : Sane p) {up down k slip : Float} (K : Toleran
               (subst (Bow-Short _ _ _ _ _) (same (val to)) (told F (look T near (inr over)) last_tells)) s later sooner counted
       ]
 
+-- ---- A nearer target
+
+-- c is what doubles the acceleration, with a little more.
+abbrev twice_is : Float
+twice_is = bits 4611686018427387927
+
+abbrev tiny : Float
+tiny = bits 2811557277646183863
+
+twice_more : nat 2 + (14 // 10) * part 47 ≤ val twice_is
+twice_more = unfold val computes in tt
+
+twice_top : Top (nat 3) twice_is
+twice_top = (tt, unfold val computes in tt)
+
+tiny_more : part 399 ≤ val tiny
+tiny_more = unfold val computes in tt
+
+tiny_top : Top (nat 1) tiny
+tiny_top = (tt, unfold val computes in tt)
+
+-- M is h - m as the sum of two, P what the second of them and l come to, and Z the sum: the target X nearer by t, or a nearer one.
+moved_by : (V X r t h l m xh xl P Z yl : ℚ) → 𝟘 ≤ r * V → Bow-Close V X r h l → 𝟘 ≤ t → t ≤ (nat 1 - part 48) * m → xh + xl ≡ h - m → size xl ≤ u * size (h - m) → size (P - (xl + l)) ≤ u * size (xl + l)
+    → Z ≡ xh + P → size yl ≤ u * size Z → (Y : ℚ) × (Y ≤ X - t) × (size (Z - Y) ≤ (part 53 + part 89) * size Y + (part 51 + part 79) * (r * V) + part 979) × (size yl ≤ part 48 * (size Y + r * V) + part 979)
+moved_by V X r t h l m xh xl P Z yl rV (near, small) t0 covers one xl1 pn z_is yl1 =
+    let Y = X - t in
+    let e = P - (xl + l) in
+    let m0 : 𝟘 ≤ m = lin (t0 & covers) (reify atom) unfold follows in tt in
+    let is : Z ≡ h - m + l + e = lin (z_is & one) (reify atom) unfold follows in tt in
+    let far : size X ≤ size Y + t = both _ _ (lin (sizes Y & t0) (reify atom) unfold follows in tt) (lin (sizes Y & t0) (reify atom) unfold follows in tt) in
+    let hs : size h ≤ size (h + l - X) + size X + size l = let facts = sizes (h + l - X) & sizes X & sizes l in both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+    let ms : size (h - m) ≤ size h + m = let facts = sizes h & m0 in both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+    let es : size e ≤ u * (size xl + size l) = lin (pn & triangle xl l) (reify atom) unfold follows in tt in
+    let above : Z - Y ≤ (part 53 + part 89) * size Y + (part 51 + part 79) * (r * V) + part 979 =
+      lin (is & sizes (h + l - X) & near & far & covers & sizes e & es & xl1 & ms & hs & small & m0 & rV & t0 & sizes Y & sizes X & sizes l) (reify atom) unfold follows in tt in
+    let room : 𝟘 ≤ (part 53 + part 89) * size Y + (part 51 + part 79) * (r * V) + part 979 = lin (sizes Y & rV) (reify atom) unfold follows in tt in
+    elim (≤_dec Y Z) [
+      | inl over ↦
+          let off : size (Z - Y) ≤ (part 53 + part 89) * size Y + (part 51 + part 79) * (r * V) + part 979 = both _ _ above (lin (over & room) (reify atom) unfold follows in tt) in
+          let whole : size Z ≤ size (Z - Y) + size Y = let facts = sizes (Z - Y) & sizes Y in both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+          (Y, lin tt (reify atom) unfold follows in tt, off, lin (yl1 & whole & off & sizes Y & rV) (reify atom) unfold follows in tt)
+      | inr under ↦
+          let none : size (Z - Z) ≡ 𝟘 = ap size (let it : Z - Z ≡ 𝟘 = lin tt (reify atom) unfold follows in tt in it) ∙ plain 𝟘 (lin tt (reify atom) unfold follows in tt) in
+          (Z, lin under (reify atom) unfold follows in tt, lin (none & sizes Z & rV) (reify atom) unfold follows in tt, lin (yl1 & sizes Z & rV) (reify atom) unfold follows in tt)
+    ]
+
+twice_whole : (p : plain_check-Plain) → Sane p → Lossless twice_is p.a
+twice_whole p S =
+    let c0 : 𝟘 ≤ val twice_is - nat 2 = lin twice_more (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ val p.a = lin S.1.1.0 (reify atom) unfold follows in tt in
+    let ca = c0 ✕ a0 in
+    inr (lin (ca & S.1.1.0 & plain (val twice_is * val p.a) (lin (ca & a0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+scaled_top : (p : plain_check-Plain) → Sane p → {b : Float} → IsFinite b × (size (val b - val twice_is * val p.a) ≤ u * size (val twice_is * val p.a)) → Top (power 100) b
+scaled_top p S {b} (B, bn) =
+    let one = times (val twice_is) (val p.a) (nat 3) (power 30) twice_top.1 (lin (plain (val p.a) (lin S.1.1.0 (reify atom) unfold follows in tt) & S.1.1.1) (reify atom) unfold follows in tt) in
+    (B, lin (grown _ _ _ bn & one) (reify atom) unfold follows in tt)
+
+-- What the target is made nearer by, from its two roundings.
+more_is : (p : plain_check-Plain) → Sane p → {k : parabola-Near} → Tolerance p k → {b m : Float} → IsFinite b × (size (val b - val twice_is * val p.a) ≤ u * size (val twice_is * val p.a)) → Rounds (total b k.apart tiny) m
+    → (IsFinite m × (𝟘 ≤ val m) × (val m ≤ power 298)) × (nat 2 * (val p.a * val k.apart) ≤ (nat 1 - part 48) * val m)
+more_is p S {k} K {b} {m} (B, bn) (M, mn) =
+    let a0 : 𝟘 ≤ val p.a = lin S.1.1.0 (reify atom) unfold follows in tt in
+    let E0 : 𝟘 ≤ val k.apart = K.3.1 in
+    let c0 : 𝟘 ≤ val twice_is - nat 2 - (14 // 10) * part 47 = lin twice_more (reify atom) unfold follows in tt in
+    let ca = c0 ✕ a0 in
+    let ca0 : 𝟘 ≤ val twice_is * val p.a = lin (ca & a0) (reify atom) unfold follows in tt in
+    let b0 : 𝟘 ≤ val b - (nat 2 + (13 // 10) * part 47) * val p.a = lin (bn & sizes (val b - val twice_is * val p.a) & plain _ ca0 & ca & a0) (reify atom) unfold follows in tt in
+    let bE = b0 ✕ E0 in
+    let F0 : 𝟘 ≤ val p.a * val k.apart = lin (a0 ✕ E0) (reify atom) unfold follows in tt in
+    let sum0 : 𝟘 ≤ val b * val k.apart + val tiny = lin (bE & F0 & tiny_more) (reify atom) unfold follows in tt in
+    let low : nat 2 * (val p.a * val k.apart) ≤ (nat 1 - part 48) * val m = lin (mn & sizes (val m - (val b * val k.apart + val tiny)) & plain _ sum0 & bE & F0 & tiny_more) (reify atom) unfold follows in tt in
+    let high = fused_top {b = power 30} {c = nat 1} (scaled_top p S (B, bn)) (K.3.0, lin (plain _ E0 & K.3.2) (reify atom) unfold follows in tt) tiny_top (M, mn) in
+    ((M, lin (low & F0) (reify atom) unfold follows in tt, lin (high.1 & sizes (val m)) (reify atom) unfold follows in tt), low)
+
+-- The two sums that make a target nearer.
+taken : {h l m : Float} → Bow-Takes h l m → Word m → Top (power 298) (F.neg m) × (val (F.neg m) ≡ neg (val m))
+taken (_, _, (M, m0, m1)) word = (negated (M, lin (plain _ m0 & m1) (reify atom) unfold follows in tt) word, (turned M word).1)
+
+one_tops : {h l m xh xl : Float} {one : Pair} → Bow-Takes h l m → Word m → IsSum h (F.neg m) one → Open one xh xl → (exact one ≡ val h - val m) × Top ((5 // 2) * power 298) xh × Top (power 250) xl
+one_tops {h} {l} {m} {one = one} ((H, h1), L, M) word sum O =
+    let (N, is) = taken {h = h} {l = l} {m = m} ((H, h1), L, M) word in
+    let e : exact one ≡ val h - val m = lin (sum.1 & is) (reify atom) unfold follows in tt in
+    let e1 : size (exact one) ≤ nat 2 * power 298 = let facts = e & sizes (val h) & h1 & M.1 & M.2 in both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+    (e, (O.high.0, lin (grown _ _ _ O.near & e1) (reify atom) unfold follows in tt), (O.low.0, lin (O.small & e1) (reify atom) unfold follows in tt))
+
+pub parabola-nearer-two_sum-one-requires {𝓁} : parabola-nearer-two_sum-one-requires-goal {𝓁}
+parabola-nearer-two_sum-one-requires k =
+    (bounded k.requires.0 (lin tt (reify atom) unfold follows in tt), bounded (taken {h = k.args.past} {l = k.args.rest} k.requires k.ranges.more.0).0 (lin tt (reify atom) unfold follows in tt))
+
+pub parabola-nearer-plus-requires {𝓁} : parabola-nearer-plus-requires-goal {𝓁}
+parabola-nearer-plus-requires k =
+    let O = parts _ _ _ k.fields_of-one.is k.ranges-fields_of-one.one-high.0 k.ranges-fields_of-one.one-low.0 k.two_sum-one.ensures.sum.0 in
+    let (_, _, low) = one_tops k.requires k.ranges.more.0 k.two_sum-one.ensures.sum O in
+    (bounded low (lin tt (reify atom) unfold follows in tt), bounded k.requires.1 (lin tt (reify atom) unfold follows in tt))
+
+pub parabola-nearer-two_sum-two-requires {𝓁} : parabola-nearer-two_sum-two-requires-goal {𝓁}
+parabola-nearer-two_sum-two-requires k =
+    let O = parts _ _ _ k.fields_of-one.is k.ranges-fields_of-one.one-high.0 k.ranges-fields_of-one.one-low.0 k.two_sum-one.ensures.sum.0 in
+    let (_, high, low) = one_tops k.requires k.ranges.more.0 k.two_sum-one.ensures.sum O in
+    (bounded high (lin tt (reify atom) unfold follows in tt), bounded (summed low k.requires.1 k.plus.ensures.near) (lin tt (reify atom) unfold follows in tt))
+
+pub parabola-nearer-returns-clause-nearer {𝓁} : parabola-nearer-returns-clause-nearer-goal {𝓁}
+parabola-nearer-returns-clause-nearer k =
+    let O = parts _ _ _ k.fields_of-one.is k.ranges-fields_of-one.one-high.0 k.ranges-fields_of-one.one-low.0 k.two_sum-one.ensures.sum.0 in
+    let (one, high, low) = one_tops k.requires k.ranges.more.0 k.two_sum-one.ensures.sum O in
+    let sum = k.plus.ensures.near in
+    let s1 = summed low k.requires.1 sum in
+    let T = parts _ _ _ k.fields_of-two.is k.ranges-fields_of-two.two-high.0 k.ranges-fields_of-two.two-low.0 k.two_sum-two.ensures.sum.0 in
+    let two = k.two_sum-two.ensures.sum.1 in
+    let xh = val k.fields_of-one.high in
+    let P = val k.plus.result in
+    let rough : size P ≤ (11 // 10) * power 298 = lin (grown _ _ _ sum.1 & triangle (val k.fields_of-one.low) (val k.args.rest) & low.1 & k.requires.1.1 & sizes (val k.fields_of-one.low) & sizes (val k.args.rest)) (reify atom) unfold follows in tt in
+    let whole : size (exact k.two_sum-two.result) ≤ (37 // 10) * power 298 = let facts = two & sizes xh & sizes P & high.1 & rough in both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+    ((T.high.0, lin (grown _ _ _ T.near & whole) (reify atom) unfold follows in tt), (T.low.0, lin (T.small & whole) (reify atom) unfold follows in tt),
+     λ V X r t rV close t0 covers.
+       let (Y, under, off, small) = moved_by V X r t (val k.args.past) (val k.args.rest) (val k.args.more) xh (val k.fields_of-one.low) P (exact k.two_sum-two.result) (val k.fields_of-two.low) rV close t0 covers
+         (lin (O.is & one) (reify atom) unfold follows in tt) (subst (λ e. size (val k.fields_of-one.low) ≤ u * size e) one O.small) sum.1 two T.small in
+       (Y, under, (subst (λ z. size (z - Y) ≤ (part 53 + part 89) * size Y + (part 51 + part 79) * (r * V) + part 979) T.is off, small)))
+
+pub parabola-shut-by-requires {𝓁} : parabola-shut-by-requires-goal {𝓁}
+parabola-shut-by-requires k =
+    let S = k.requires.unnamed-1.0 in
+    has {b = power 30} twice_top (S.0.3, lin (plain (val k.args.p.now.a) (lin S.1.1.0 (reify atom) unfold follows in tt) & S.1.1.1) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+
+pub parabola-shut-fused-more-requires {𝓁} : parabola-shut-fused-more-requires-goal {𝓁}
+parabola-shut-fused-more-requires k =
+    let (S, K, _) = k.requires.unnamed-1 in
+    (has {b = power 30} (scaled_top k.args.p.now S (k.by.ensures.near (twice_whole k.args.p.now S))) (K.3.0, lin (plain _ K.3.1 & K.3.2) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt), bounded tiny_top (lin tt (reify atom) unfold follows in tt))
+
+pub parabola-shut-nearer-past-requires {𝓁} : parabola-shut-nearer-past-requires-goal {𝓁}
+parabola-shut-nearer-past-requires k =
+    let (S, K, _) = k.requires.unnamed-1 in
+    let past = k.remote-past.ensures.past in
+    (past.0, past.1, (more_is k.args.p.now S K (k.by.ensures.near (twice_whole k.args.p.now S)) k.fused-more.ensures.close).0)
+
+pub parabola-shut-nearer-past-else-upward-requires {𝓁} : parabola-shut-nearer-past-else-upward-requires-goal {𝓁}
+parabola-shut-nearer-past-else-upward-requires k =
+    let (S, K, _) = k.requires.unnamed-1 in
+    let past = k.remote-past.ensures.past in
+    (negated past.0 k.remote-past.range-field-0.0, negated past.1 k.remote-past.range-field-1.0, (more_is k.args.p.now S K (k.by.ensures.near (twice_whole k.args.p.now S)) k.fused-more.ensures.close).0)
+
 pub parabola-shut-short-requires {𝓁} : parabola-shut-short-requires-goal {𝓁}
 parabola-shut-short-requires k =
     let p = k.args.p.now in
@@ -761,7 +933,7 @@ parabola-shut-short-requires k =
     let (from, to) = guarded p S k.args.from k.args.to (k.brief.ensures.brief k.if-not-brief.is) (k.brief-2.ensures.brief k.if-not-brief-2.is) in
     let W = framed p S k.smaller.result k.larger.result k.smaller.ensures.one k.smaller.ensures.least k.larger.ensures.one k.larger.ensures.most k.smaller.range.0 k.two_sum-ramp.ensures.sum k.fields_of-ramp.is k.ranges-fields_of-ramp.ramp-high.0
       k.ranges-fields_of-ramp.ramp-low.0 in
-    up_sizes p S K Z k.requires.fits W k.remote-past.ensures.past (L_top p S K Z k.requires.fits W to k.fused-last.ensures.near) (w_top p S K Z k.requires.fits W)
+    up_sizes p S K Z k.requires.fits W k.nearer-past.ensures.nearer.0 k.nearer-past.ensures.nearer.1 (L_top p S K Z k.requires.fits W to k.fused-last.ensures.near) (w_top p S K Z k.requires.fits W)
 
 pub parabola-shut-short-then-short-requires {𝓁} : parabola-shut-short-then-short-requires-goal {𝓁}
 parabola-shut-short-then-short-requires k =
@@ -774,7 +946,7 @@ parabola-shut-short-then-short-requires k =
       | inl way ↦ inl (way.if-start-slip.is, way.value-field-0-is, way.value-field-1-is)
       | inr way ↦ inr (way.if-start-slip.is, way.value-field-0-is, way.value-field-1-is)
     ]) in
-    up_sizes p S K Z k.requires.fits W k.remote-past.ensures.past first.left_top first.low_top
+    up_sizes p S K Z k.requires.fits W k.nearer-past.ensures.nearer.0 k.nearer-past.ensures.nearer.1 first.left_top first.low_top
 
 pub parabola-shut-short-else-upward-requires {𝓁} : parabola-shut-short-else-upward-requires-goal {𝓁}
 parabola-shut-short-else-upward-requires k =
@@ -783,7 +955,7 @@ parabola-shut-short-else-upward-requires k =
     let (from, to) = guarded p S k.args.from k.args.to (k.brief.ensures.brief k.if-not-brief.is) (k.brief-2.ensures.brief k.if-not-brief-2.is) in
     let W = framed p S k.smaller.result k.larger.result k.smaller.ensures.one k.smaller.ensures.least k.larger.ensures.one k.larger.ensures.most k.smaller.range.0 k.two_sum-ramp.ensures.sum k.fields_of-ramp.is k.ranges-fields_of-ramp.ramp-high.0
       k.ranges-fields_of-ramp.ramp-low.0 in
-    down_sizes p S K Z k.requires.fits W k.remote-past.range-field-0.0 k.remote-past.range-field-1.0 k.remote-past.ensures.past (L_top p S K Z k.requires.fits W to k.fused-last.ensures.near) (w_top p S K Z k.requires.fits W) k.smaller.range.0
+    down_sizes p S K Z k.requires.fits W k.nearer-past-else-upward.ensures.nearer.0 k.nearer-past-else-upward.ensures.nearer.1 (L_top p S K Z k.requires.fits W to k.fused-last.ensures.near) (w_top p S K Z k.requires.fits W) k.smaller.range.0
 
 pub parabola-shut-short-then-short-2-requires {𝓁} : parabola-shut-short-then-short-2-requires-goal {𝓁}
 parabola-shut-short-then-short-2-requires k =
@@ -796,7 +968,7 @@ parabola-shut-short-then-short-2-requires k =
       | inl way ↦ inl (way.if-start-slip.is, way.value-field-0-is, way.value-field-1-is)
       | inr way ↦ inr (way.if-start-slip.is, way.value-field-0-is, way.value-field-1-is)
     ]) in
-    down_sizes p S K Z k.requires.fits W k.remote-past.range-field-0.0 k.remote-past.range-field-1.0 k.remote-past.ensures.past first.left_top first.low_top k.smaller.range.0
+    down_sizes p S K Z k.requires.fits W k.nearer-past-else-upward.ensures.nearer.0 k.nearer-past-else-upward.ensures.nearer.1 first.left_top first.low_top k.smaller.range.0
 
 pub parabola-shut-returns-clause-shut {𝓁} : parabola-shut-returns-clause-shut-goal {𝓁}
 parabola-shut-returns-clause-shut k ok =
@@ -809,16 +981,17 @@ parabola-shut-returns-clause-shut k ok =
       | inl way ↦ inl (way.if-start-slip.is, way.value-field-0-is, way.value-field-1-is)
       | inr way ↦ inr (way.if-start-slip.is, way.value-field-0-is, way.value-field-1-is)
     ]) in
+    let covers = (more_is p S K (k.by.ensures.near (twice_whole p S)) k.fused-more.ensures.close).1 in
     elim k.if-upward.branch [
       | inl way ↦ elim way.after-if-short.branch [
         | inr off ↦ absurd (false≢true (sym (way.value-is ∙ off.value-is) ∙ ok))
-        | inl on ↦ shut_between p S K Z k.requires.fits W (forwards p S K Z k.requires.fits W k.remote-past.ensures.past) to k.fused-last.ensures.near first (way.short.ensures.short on.if-short.is) (on.short-then-short.ensures.short on.if-short-then-short.is)
+        | inl on ↦ shut_between p S K Z k.requires.fits W (forwards p S K Z k.requires.fits W k.remote-past.ensures.past covers way.nearer-past.ensures.nearer) to k.fused-last.ensures.near first (way.short.ensures.short on.if-short.is) (on.short-then-short.ensures.short on.if-short-then-short.is)
       ]
       | inr way ↦ elim way.after-if-short-else-upward.branch [
         | inr off ↦ absurd (false≢true (sym (way.value-is ∙ off.value-is) ∙ ok))
         | inl on ↦
             let past = k.remote-past.ensures.past in
-            let F = backwards p S K Z k.requires.fits W past (turned past.0.0 k.remote-past.range-field-0.0).1 (turned past.1.0 k.remote-past.range-field-1.0).1 (turned W.order.low.0 k.smaller.range.0).1 in
+            let F = backwards p S K Z k.requires.fits W past covers way.nearer-past-else-upward.ensures.nearer (turned past.0.0 k.remote-past.range-field-0.0).1 (turned past.1.0 k.remote-past.range-field-1.0).1 (turned W.order.low.0 k.smaller.range.0).1 in
             shut_between p S K Z k.requires.fits W F to k.fused-last.ensures.near first (way.short-else-upward.ensures.short on.if-short-else-upward.is) (on.short-then-short-2.ensures.short on.if-short-then-short-2.is)
       ]
     ]

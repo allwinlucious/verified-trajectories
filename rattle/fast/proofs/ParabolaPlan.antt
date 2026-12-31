@@ -2,6 +2,7 @@
 from RattleGenerated.Prelude use [], ◌∷◌, ThisTarget
 mod ParabolaPlan ⦃this_target : ThisTarget⦄ where
 
+from Rattle.fast.crate.needs use parabola_plan-allowed-returns-clause-allowed-goal
 from Rattle.fast.crate.needs use
     parabola_plan-alone-returns-then-fair-clause-answers-goal, parabola_plan-winding-shortest-m-requires-goal, parabola_plan-plan-returns-clause-answers-goal,
     parabola_plan-plan_all-returns-clause-answers-goal, parabola_plan-plan_all-returns-clause-declines-goal, parabola_plan-plan_all-returns-then-better-clause-answers-goal,
@@ -25,13 +26,13 @@ from Rattle.fast.specs.Group use All-finite, Binary64, Is-time, Moves, Saves, To
 from Rattle.fast.specs.Lemmas.Raised use Both-told, raised-told
 from Rattle.fast.specs.Paced use
     Answered-on, Asks-tolerant, Held-each, Jerky, Kind, Last-until, Left-for, Mixed-Drives, Mixed-Reaches, Mixed-under, On-pace, Raised-joint, Raised-to, Tolerant, bowed
-from Rattle.fast.specs.Parabola use Tolerance
+from Rattle.fast.specs.Parabola use Apart, Tolerance, missing
 from Rattle.fast.specs.ParabolaGroup use Arch-Counts, Arch-Fits, Arch-Lands, Each-counts
 from Rattle.fast.specs.ParabolaPlan use Arch-Accepted, Asked-as, Bow-Answered, Bow-Group-Answers-on, Bow-Group-on, Bow-Planned, Bow-Raised, Each-read, Ends-as, Room-for, Slid-to
 from Rattle.fast.specs.Plain use Sane, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.types use Plain, pace-Pace, parabola-Bow, parabola_group-Arch, plain-Joint, plain_check-Plain
+from Rattle.fast.types use Plain, pace-Pace, parabola-Bow, parabola-Near, parabola_group-Arch, plain-Joint, plain_check-Plain
 from Rattle.pairs.specs use Pair, exact, part, power, size
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_take, has_some
 from native.List use get_elem?, length-take_of_le, replicate, set
@@ -66,7 +67,7 @@ units_is = unfold val computes in refl
 pub parabola_plan-tolerance-by-least-requires {𝓁} : parabola_plan-tolerance-by-least-requires-goal {𝓁}
 unfolding units
 parabola_plan-tolerance-by-least-requires k =
-    let S = k.requires in
+    let S = k.requires.0 in
     let V0 : 𝟘 ≤ val k.args.p.now.top × (val k.args.p.now.top ≤ power 30) = (lin S.1.0.0 (reify atom) unfold follows in tt, S.1.0.1) in
     (tt, S.0.2, subst (λ c. size (c * val k.args.p.now.top) ≤ power 1000) (sym units_is)
       (lin (plain ((2251799813685311 // 633825300114114700748351602688) * val k.args.p.now.top) (lin V0 (reify atom) unfold follows in tt) & V0) (reify atom) unfold follows in tt))
@@ -89,8 +90,8 @@ pub parabola_plan-tolerance-returns-clause-rate {𝓁} : parabola_plan-tolerance
 unfolding units
 parabola_plan-tolerance-returns-clause-rate k =
     let p = k.args.p.now in
-    let S = k.requires in
-    let P : Float → Type 0 = Room-for k.args.asked p in
+    let (S, E) = k.requires in
+    let P : Float → Type 0 = λ r. Room-for k.args.asked p (record { apart = k.args.asked.apart; rate = r }) in
     let V = S.0.2 in
     let V0 = S.1.0.0 in
     let (L, near) = k.by-least.ensures.close in
@@ -100,22 +101,58 @@ parabola_plan-tolerance-returns-clause-rate k =
     let around = plain ((2251799813685311 // 633825300114114700748351602688) * v) (lin V0 (reify atom) unfold follows in tt) in
     let low : nat 32 * part 53 * v ≤ l = lin (close & around & sizes (l - (2251799813685311 // 633825300114114700748351602688) * v) & V0) (reify atom) unfold follows in tt in
     let high : l ≤ (nat 1 + part 40) * (nat 32 * part 53 * v) = lin (close & around & sizes (l - (2251799813685311 // 633825300114114700748351602688) * v) & V0) (reify atom) unfold follows in tt in
-    let least : (F.lt k.by-least.result k.args.asked ≡ false) → P k.by-least.result = λ no_more. ((L, low, lin (high & V0) (reify atom) unfold follows in tt), inr (inr (high, no_more))) in
-    elim k.if-not-asked-least.branch [
-      | inl way ↦ subst P (sym way.value-is) (least way.if-not-asked-least.is)
-      | inr way ↦ subst P (sym way.value-is) (elim way.if-asked-top.branch [
-          | inl it ↦ subst P (sym it.value-is) ((V, lin V0 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt), inr (inl (refl, it.if-asked-top.is)))
-          | inr it ↦ let A = between_them k.by-least.result p.top k.args.asked V way.if-not-asked-least.is it.if-asked-top.is in
-              subst P (sym it.value-is) ((A, lin (low & less k.by-least.result k.args.asked L A way.if-not-asked-least.is) (reify atom) unfold follows in tt, not_most p.top k.args.asked V A it.if-asked-top.is), inl refl)
+    let least : (F.lt k.by-least.result k.args.asked.rate ≡ false) → P k.by-least.result = λ no_more. ((L, low, lin (high & V0) (reify atom) unfold follows in tt, E), refl, inr (inr (high, no_more))) in
+    elim k.if-not-rate-least.branch [
+      | inl way ↦ subst P (sym way.rate-is) (least way.if-not-rate-least.is)
+      | inr way ↦ subst P (sym way.rate-is) (elim way.if-rate-top.branch [
+          | inl it ↦ subst P (sym it.rate-is) ((V, lin V0 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, E), refl, inr (inl (refl, it.if-rate-top.is)))
+          | inr it ↦ let A = between_them k.by-least.result p.top k.args.asked.rate V way.if-not-rate-least.is it.if-rate-top.is in
+              subst P (sym it.rate-is) ((A, lin (low & less k.by-least.result k.args.asked.rate L A way.if-not-rate-least.is) (reify atom) unfold follows in tt, not_most p.top k.args.asked.rate V A it.if-rate-top.is, E), refl, inl refl)
         ])
     ]
 
+-- What lies between two finite floats is finite.
+inside_them : (lo hi x : Float) → IsFinite lo → IsFinite hi → F.le lo x ≡ true → F.le x hi ≡ true → IsFinite x
+inside_them lo hi (fin _ _ _) _ _ _ _ = tt
+inside_them (inf _) _ (inf false) E _ _ _ = absurd E
+inside_them (nan _ _ _) _ (inf false) E _ _ _ = absurd E
+inside_them (fin _ _ _) (inf _) (inf false) _ E _ _ = absurd E
+inside_them (fin _ _ _) (nan _ _ _) (inf false) _ E _ _ = absurd E
+inside_them (fin _ _ _) (fin _ _ _) (inf false) _ _ _ high = absurd (false≢true high)
+inside_them (inf _) _ (inf true) E _ _ _ = absurd E
+inside_them (nan _ _ _) _ (inf true) E _ _ _ = absurd E
+inside_them (fin _ _ _) (inf _) (inf true) _ E _ _ = absurd E
+inside_them (fin _ _ _) (nan _ _ _) (inf true) _ E _ _ = absurd E
+inside_them (fin _ _ _) (fin _ _ _) (inf true) _ _ low _ = absurd (false≢true low)
+inside_them (inf _) _ (nan _ _ _) E _ _ _ = absurd E
+inside_them (nan _ _ _) _ (nan _ _ _) E _ _ _ = absurd E
+inside_them (fin _ _ _) (inf _) (nan _ _ _) _ E _ _ = absurd E
+inside_them (fin _ _ _) (nan _ _ _) (nan _ _ _) _ E _ _ = absurd E
+inside_them (fin _ _ _) (fin _ _ _) (nan _ _ _) _ _ low _ = absurd (false≢true low)
+
+farthest : Float
+farthest = bits 4741671816366391296
+
+zero_is : val (bits 0) ≡ 𝟘
+zero_is = unfold val computes in refl
+
+farthest_is : val farthest ≤ power 30
+unfolding farthest
+farthest_is = unfold val computes in tt
+
+pub parabola_plan-allowed-returns-clause-allowed {𝓁} : parabola_plan-allowed-returns-clause-allowed-goal {𝓁}
+unfolding farthest
+parabola_plan-allowed-returns-clause-allowed k ok =
+    let e = k.args.apart in
+    let E = inside_them (bits 0) farthest e tt tt k.if-not-apart-ge0.is ok in
+    (E, subst (λ z. z ≤ val e) zero_is (most (bits 0) e tt E k.if-not-apart-ge0.is), lin (most e farthest E tt ok & farthest_is) (reify atom) unfold follows in tt)
+
 -- ---- One joint
 
-pub fits : (asked : Float) (x : plain-Joint) (y : parabola_group-Arch) → Arch-Accepted asked x y → Arch-Fits y
-fits asked x y (_, _, (K, _), inl (_, (_, S), up, down)) =
+pub fits : (asked : parabola-Near) (x : plain-Joint) (y : parabola_group-Arch) → Arch-Accepted asked x y → Arch-Fits y
+fits asked x y (_, _, (K, _, _), inl (_, (_, S), up, down)) =
     (S, K, subst2 (λ u d. Leaning-Fits y.p u d) (sym up) (sym down) (evenly y.p S))
-fits asked x y (_, _, (K, _), inr (_, (_, S, F_))) = (S, K, F_)
+fits asked x y (_, _, (K, _, _), inr (_, (_, S, F_))) = (S, K, F_)
 
 still_fits : (raise : Bool) (x y : parabola_group-Arch) → Slid-to raise x y → Arch-Fits x → Arch-Fits y
 still_fits false x y is good = subst Arch-Fits (sym is) good
@@ -123,7 +160,7 @@ still_fits true x y (inl is) good = subst Arch-Fits (sym is) good
 still_fits true x y (inr (up, down, rate, ((S, K, F_), _, _))) _ =
     (S, subst (Tolerance y.p) (sym rate) K, subst2 (Leaning-Fits y.p) (sym up) (sym down) F_)
 
-told : (asked : Float) (x : plain-Joint) (y : parabola_group-Arch) → Arch-Accepted asked x y → Both-told x
+told : (asked : parabola-Near) (x : plain-Joint) (y : parabola_group-Arch) → Arch-Accepted asked x y → Both-told x
 told asked x y (_, _, _, inl (_, (((_, v, _, w), (_, _, free), (_, _, f), _, _, _), _), _, _)) = ((v, λ jerk. absurd (jerk free)), (w, λ _. f.0))
 told asked x y (_, _, _, inr (_, (asks, _, _))) =
     let (_, v, _, w) = asks.0 in
@@ -191,9 +228,9 @@ parabola_plan-together-loop-i-preserved k =
     let raise = k.args.raise in
     let slide = k.args.slide in
     let at = k.loop-i.i in
-    let Stands : ℕ → parabola_group-Arch → Type 0 = λ i y. (x : plain-Joint) (a : Float) → get_elem? k.args.joints.now i ≡ Some x → get_elem? k.args.asked.now i ≡ Some a
+    let Stands : ℕ → parabola_group-Arch → Type 0 = λ i y. (x : plain-Joint) (a : parabola-Near) → get_elem? k.args.joints.now i ≡ Some x → get_elem? k.args.asked.now i ≡ Some a
         → (x' : plain-Joint) × (z : parabola_group-Arch) × Raised-to raise x x' × Arch-Accepted a x' z × Slid-to slide z y in
-    let read_ : (x : plain-Joint) (a : Float) → get_elem? k.args.joints.now at ≡ Some x → get_elem? k.args.asked.now at ≡ Some a
+    let read_ : (x : plain-Joint) (a : parabola-Near) → get_elem? k.args.joints.now at ≡ Some x → get_elem? k.args.asked.now at ≡ Some a
         → (x' : plain-Joint) × Raised-to raise x x' × Arch-Accepted a x' k.if-raise.x = λ x a x-is a-is. elim k.if-raise.branch [
       | inl way ↦
           let wide = way.in_ok-ok_or.field-0 in
@@ -216,17 +253,17 @@ parabola_plan-together-loop-i-preserved k =
 
 kind : Option parabola_group-Arch → Kind
 kind None = Jerky nothing
-kind (Some y) = Tolerant (request y.p) (val y.up) (val y.down) (val y.k)
+kind (Some y) = Tolerant (request y.p) (val y.up) (val y.down) (missing y.k)
 
 pub ask : List parabola_group-Arch → ℕ → Kind
 ask near i = kind (get_elem? near i)
 
-asks_at : (near : List parabola_group-Arch) (i : ℕ) (y : parabola_group-Arch) → get_elem? near i ≡ Some y → ask near i ≡ Tolerant (request y.p) (val y.up) (val y.down) (val y.k)
+asks_at : (near : List parabola_group-Arch) (i : ℕ) (y : parabola_group-Arch) → get_elem? near i ≡ Some y → ask near i ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k)
 unfolding ask kind
 asks_at near i y is = ap kind is
 
 -- The part of the list that was read, and the joints that it was read from.
-mod _ (raise slide : Bool) (asked : List Float) (joints : List plain-Joint) (all near : List parabola_group-Arch) (n m : ℕ) (n-is : n ≡ length joints) (end : n ≤ℕ m) (a-is : length asked ≡ n)
+mod _ (raise slide : Bool) (asked : List parabola-Near) (joints : List plain-Joint) (all near : List parabola_group-Arch) (n m : ℕ) (n-is : n ≡ length joints) (end : n ≤ℕ m) (a-is : length asked ≡ n)
     (near-is : near ≡ take n all) (room : n ≤ℕ length all) (held : Each-read raise slide asked joints all m) where
 
   pub near_long : length near ≡ n
@@ -234,7 +271,7 @@ mod _ (raise slide : Bool) (asked : List Float) (joints : List plain-Joint) (all
 
   Fits : ℕ → plain-Joint → Type 0
   Fits i x' = ((x : plain-Joint) → get_elem? joints i ≡ Some x → Raised-to raise x x')
-      × ((a : Float) (y : parabola_group-Arch) → get_elem? asked i ≡ Some a → get_elem? near i ≡ Some y → (z : parabola_group-Arch) × Arch-Accepted a x' z × Slid-to slide z y)
+      × ((a : parabola-Near) (y : parabola_group-Arch) → get_elem? asked i ≡ Some a → get_elem? near i ≡ Some y → (z : parabola_group-Arch) × Arch-Accepted a x' z × Slid-to slide z y)
 
   fit : (i : ℕ) → i <ℕ length joints → (x' : plain-Joint) × Fits i x'
   unfolding Fits
@@ -419,7 +456,7 @@ parabola_plan-together-returns-clause-group k r is =
 -- ---- The answer
 
 -- Where nothing is raised, the joints are those given.
-as_given : (asked : List Float) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float)
+as_given : (asked : List parabola-Near) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float)
     → Mixed-under false (λ wide. Bow-Group-on false asked pace waits wide out t c) joints → Bow-Group-on false asked pace waits joints out t c
 as_given asked pace waits joints out t c (wide, size, given, (some, a, w, o, time, on, (q, asks, driven, ends, last))) =
     (subst (λ n. 0 <ℕ n) size some, a ∙ size, w ∙ size, o ∙ size, time, on,
@@ -428,7 +465,7 @@ as_given asked pace waits joints out t c (wide, size, given, (some, a, w, o, tim
         asks i x k (y-is ∙ ap Some (given i x y x-is y-is)) k-is), driven, ends,
       λ s j s-time s-on all. last s j s-time s-on (λ i below. all i (omega only (below, size)))))
 
-told_all : (raise : Bool) (asked : List Float) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float) → Bow-Group-on raise asked pace waits joints out t c → All-finite joints
+told_all : (raise : Bool) (asked : List parabola-Near) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float) → Bow-Group-on raise asked pace waits joints out t c → All-finite joints
 told_all raise asked pace waits joints out t c (_, a, _, _, _, _, (q, asks, _, _, _)) i x is =
     let (k, k-is) = has_some asked i (let at = at_bound joints i is in omega only (at, a)) in
     let (z, _, good, _, _) = asks i x k is k-is in

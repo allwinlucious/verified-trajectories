@@ -6,27 +6,27 @@ from Rattle.fast.specs.Clause use table
 from Rattle.fast.specs.Group use Is-time, Moves, Saves, Under-way, even
 from Rattle.fast.specs.Paced use
     Jerky, Leaning, Smooth, Tolerant, Uneven, Arrives-on, Kind, Leaning-Accepted, Left-for, Mixed-Drives, Mixed-Reaches, NoLater-on, Raised-joint, Raised-on, Raised-to, bowed
-from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Least, Tolerance
+from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Least, Tolerance, missing
 from Rattle.fast.specs.ParabolaGroup use Arch-Slid
 from Rattle.fast.specs.Plain use Plain-Accepted, request
 from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.types use pace-Pace, parabola-Bow, parabola_group-Arch, plain-Joint, plain_check-Plain
+from Rattle.fast.types use pace-Pace, parabola-Bow, parabola-Near, parabola_group-Arch, plain-Joint, plain_check-Plain
 from Rattle.pairs.specs use Pair, exact, part
 from native.List use get_elem?
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
 from reals.Rational.Rat use nat, 𝟘, ◌*◌, ◌+◌, ◌≤◌
 from std.Logic use Lift, ◌⊎◌
 
--- The tolerance k that counts where `asked` is asked for: that, or the limit of the speed where it is no less than this, or 32 units of 2⁻⁵³ of the
+-- The tolerance k that counts where `asked` is asked for: the distance is that, and the rate too, or the limit of the speed where it is no less than this, or 32 units of 2⁻⁵³ of the
 -- limit, but for a rounding, where it is no more than those.
-abbrev pub Room-for : Float → plain_check-Plain → Float → Type 0
+abbrev pub Room-for : parabola-Near → plain_check-Plain → parabola-Near → Type 0
 Room-for asked p k =
-    Tolerance p k
-    × ((k ≡ asked) ⊎ (((k ≡ p.top) × (le p.top asked ≡ true)) ⊎ ((val k ≤ (nat 1 + part 40) * (nat 32 * part 53 * val p.top)) × (lt k asked ≡ false))))
+    Tolerance p k × (k.apart ≡ asked.apart)
+    × ((k.rate ≡ asked.rate) ⊎ (((k.rate ≡ p.top) × (le p.top asked.rate ≡ true)) ⊎ ((val k.rate ≤ (nat 1 + part 40) * (nat 32 * part 53 * val p.top)) × (lt k.rate asked.rate ≡ false))))
 
 -- The joint x as a request, with the limits that count for its start.
-abbrev pub Arch-Accepted : Float → plain-Joint → parabola_group-Arch → Type 0
+abbrev pub Arch-Accepted : parabola-Near → plain-Joint → parabola_group-Arch → Type 0
 Arch-Accepted asked x y =
     (x.mode ≡ 0) × (x.control ≡ 0) × Room-for asked y.p y.k
     × ((Equal-limits x.limits × Plain-Accepted x.current x.target (even x).limits y.p × (y.up ≡ y.p.top) × (y.down ≡ y.p.top))
@@ -34,19 +34,19 @@ Arch-Accepted asked x y =
 
 -- ---- One joint
 
-abbrev pub Bow-Planned : Float → plain-Joint → parabola-Bow → Type 1
+abbrev pub Bow-Planned : parabola-Near → plain-Joint → parabola-Bow → Type 1
 Bow-Planned asked x m =
     (y : parabola_group-Arch) × Arch-Accepted asked x y × Is-time m.time
     × Bow-Lands y.up y.down y.k (request y.p) m.time m × Bow-Least y.up y.down y.k (request y.p) m.time
 
 -- Both ends are in motion, and the answer is under limits raised by a hair.
-abbrev pub Bow-Raised : Float → plain-Joint → parabola-Bow → Type 1
+abbrev pub Bow-Raised : parabola-Near → plain-Joint → parabola-Bow → Type 1
 Bow-Raised asked x m =
     (wide : plain-Joint) × Moves x.limits x.current.v x.current.a × Moves x.limits x.target.v x.target.a × Raised-joint x wide × Bow-Planned asked wide m
 
 -- After 2 the answer is under raised limits and saves enough against the one under those given. After 3 it is, and none was found under those
 -- given. That there is none is not said.
-abbrev pub Bow-Answered : Float → plain-Joint → (tries : ℕ) → parabola-Bow → Type 1
+abbrev pub Bow-Answered : parabola-Near → plain-Joint → (tries : ℕ) → parabola-Bow → Type 1
 Bow-Answered asked x tries m =
     cond (eqb tries 2) ((first : parabola-Bow) × Bow-Planned asked x first × Saves first.time m.time × Bow-Raised asked x m)
       (cond (eqb tries 3) (Bow-Raised asked x m) (Bow-Planned asked x m))
@@ -59,10 +59,10 @@ Slid-to true x y = Arch-Slid x y
 Slid-to false x y = y ≡ x
 
 -- Each joint with its tolerance is the request q i.
-abbrev pub Asked-as : Bool → List Float → List plain-Joint → (ℕ → Kind) → Type 0
+abbrev pub Asked-as : Bool → List parabola-Near → List plain-Joint → (ℕ → Kind) → Type 0
 Asked-as raise asked joints q =
-    (i : ℕ) (x : plain-Joint) (k : Float) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k
-    → (z y : parabola_group-Arch) × Arch-Accepted k x z × Slid-to raise z y × (q i ≡ Tolerant (request y.p) (val y.up) (val y.down) (val y.k))
+    (i : ℕ) (x : plain-Joint) (k : parabola-Near) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k
+    → (z y : parabola_group-Arch) × Arch-Accepted k x z × Slid-to raise z y × (q i ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k))
 
 -- The speed at the end of the motion m is that of the request.
 abbrev pub Ends-as : Kind → parabola-Bow → Type 0
@@ -74,7 +74,7 @@ Ends-as (Leaning q) m = ⊥
 
 -- As `Together-on`, and each motion ends as its request says. `slide`: each joint may also end at a speed next to its target's, and that is the
 -- request that other motions are measured against.
-abbrev pub Bow-Group-on : Bool → List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → (t c : Float) → Type 1
+abbrev pub Bow-Group-on : Bool → List parabola-Near → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → (t c : Float) → Type 1
 Bow-Group-on slide asked pace waits joints moves t c =
     (0 <ℕ length joints) × (length asked ≡ length joints) × (length waits ≡ length joints) × (length moves ≡ length joints) × Is-time t × Arrives-on pace t c
     × ((q : ℕ → Kind) × Asked-as slide asked joints q
@@ -84,7 +84,7 @@ Bow-Group-on slide asked pace waits joints moves t c =
 
 -- As `Answered-on`. Only after 2 may a joint end at another speed than its target's: that answer is shorter than one that is proved to be the
 -- first at the very speeds.
-abbrev pub Bow-Group-Answers-on : List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → Float → (tries : ℕ) → Type 1
+abbrev pub Bow-Group-Answers-on : List parabola-Near → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → Float → (tries : ℕ) → Type 1
 Bow-Group-Answers-on asked pace waits joints moves c tries =
     cond (eqb tries 2)
       (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘)
@@ -98,9 +98,9 @@ Bow-Group-Answers-on asked pace waits joints moves c tries =
 
 -- ---- What the steps promise each other
 
-abbrev pub Each-read : (raise slide : Bool) → List Float → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
+abbrev pub Each-read : (raise slide : Bool) → List parabola-Near → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
 Each-read raise slide asked joints all n =
-    (i : ℕ) (x : plain-Joint) (k : Float) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → get_elem? all i ≡ Some y
+    (i : ℕ) (x : plain-Joint) (k : parabola-Near) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → get_elem? all i ≡ Some y
     → (x' : plain-Joint) × (z : parabola_group-Arch) × Raised-to raise x x' × Arch-Accepted k x' z × Slid-to slide z y
 
 -- The motions are the same but for the speeds at their ends.

@@ -18,6 +18,14 @@ use crate::plain_near::joined;
 /// How much of k the roots aim at. `shut` needs 0.6 of it and `within` 0.87, with the room for their rounding.
 const AIM: f64 = 0.735;
 
+/// What a motion may miss: the place by `rate` for each second and by `apart`, and the speed at its end by `rate`.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Near {
+    pub apart: f64,
+    pub rate: f64,
+}
+
 /// A ramp to the speed w at the full acceleration, w, and a ramp to the speed `end`, which is the target's but for ties.
 #[derive(Copy, Clone, Drop)]
 pub struct Bow {
@@ -81,12 +89,24 @@ fn short(past: f64, rest: f64, top: f64, limit: f64, k: f64, ramp: f64, left: f6
     sum(fused(-left, bend, past), fused(-low, sum(left, bend), rest)) >= lost
 }
 
+/// The way `past` and `rest` to the target, less by `more`.
+#[inline(always)]
+#[total]
+fn nearer(past: f64, rest: f64, more: f64) -> (f64, f64)
+    requires { specs.Bow-Takes past rest more }
+    ensures nearer { specs.Bow-Nearer past rest more result.0 result.1 }
+{
+    let one = two_sum(past, -more);
+    let two = two_sum(one.high, sum(one.low, rest));
+    (two.high, two.low)
+}
+
 /// Whether no motion that counts takes a time from `from` to `to`, if its end misses the speed by no more than `slip`.
 #[inline(always)]
 #[total]
-pub fn shut<level l>(p: &Plain, up: f64, down: f64, k: f64, slip: f64, from: f64, to: f64) -> bool
+pub fn shut<level l>(p: &Plain, up: f64, down: f64, k: Near, slip: f64, from: f64, to: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Sane p.now × specs.Tolerance p.now k × specs.Slips k slip }
+    requires { specs.Sane p.now × specs.Tolerance p.now k × specs.Slips k.rate slip }
     requires fits { specs.Leaning-Fits p.now up down }
     ensures lasts { result ≡ true → specs.Lasts from × specs.Lasts to }
     ensures shut { result ≡ true → specs.Bow-Shut up down k slip (specs.request p.now) from to }
@@ -104,10 +124,14 @@ pub fn shut<level l>(p: &Plain, up: f64, down: f64, k: f64, slip: f64, from: f64
     let start = fused(p.a, from, -ramp.high);
     // No motion that counts ends before the ramp by more than `slip`.
     let (first, tail) = if start > -slip { (start, -ramp.low) } else { (-slip, 0.0) };
+    // A motion that counts ends no farther from its place than half of the distance that it may miss, so the target is that much nearer.
+    let more = fused(by(2.00000000000001, p.a), k.apart, 1e-120);
     if upward(p, low, high, up, first, past) {
-        short(past, rest, high, up, k, ramp.high, last, -ramp.low) && short(past, rest, high, up, k, ramp.high, first, tail)
+        let (past, rest) = nearer(past, rest, more);
+        short(past, rest, high, up, k.rate, ramp.high, last, -ramp.low) && short(past, rest, high, up, k.rate, ramp.high, first, tail)
     } else {
-        short(-past, -rest, -low, down, k, ramp.high, last, -ramp.low) && short(-past, -rest, -low, down, k, ramp.high, first, tail)
+        let (past, rest) = nearer(-past, -rest, more);
+        short(past, rest, -low, down, k.rate, ramp.high, last, -ramp.low) && short(past, rest, -low, down, k.rate, ramp.high, first, tail)
     }
 }
 
@@ -161,7 +185,7 @@ pub fn outlasts(p: &Plain, time: f64) -> bool
 /// say no next to the bound or next to a peak.
 #[inline(always)]
 #[total]
-fn within(p: &Plain, up: f64, down: f64, k: f64, time: f64, w: f64) -> bool
+fn within(p: &Plain, up: f64, down: f64, k: Near, time: f64, w: f64) -> bool
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     requires fits { specs.Leaning-Fits p.now up down }
     ensures within { result ≡ true → specs.Bow-Arrives p.now up down k time w }
@@ -188,7 +212,7 @@ fn within(p: &Plain, up: f64, down: f64, k: f64, time: f64, w: f64) -> bool
     let rest = fused(-whole.low, w, p.ad.low);
     // Twice the miss. The rounding of these terms is no more than 8 units of 2^-53 of the limit, and that is a quarter of k.
     let miss = sum(fused(rise, one, fused(fall, two, double(held))), double(rest));
-    size(miss) <= by(by(1.74, k), whole.high)
+    size(miss) <= fused(by(1.74, k.rate), whole.high, by(by(1.74, p.a), k.apart))
 }
 
 /// The same request with another speed at the end.
@@ -258,9 +282,9 @@ pub fn level(p: &Plain, s: &Sums, up: f64, down: f64, time: f64) -> f64 {
 /// The times in which one direction is blocked: from the first to the second. `past` and `top` are as in `short`, but for the four.
 #[inline(always)]
 #[total]
-fn blocked(ramp: f64, each: f64, past: f64, top: f64, limit: f64, k: f64) -> (f64, f64) {
+fn blocked(ramp: f64, each: f64, past: f64, top: f64, limit: f64, k: f64, near: f64) -> (f64, f64) {
     let aim = AIM * k;
-    let (b, n) = (top + aim, past - aim * ramp);
+    let (b, n) = (top + aim, past - aim * ramp - near);
     let g = b * b + n;
     if !(g > 0.0) || (n <= 0.0 && b >= 0.0) {
         return (0.0, 0.0);
@@ -275,15 +299,16 @@ fn blocked(ramp: f64, each: f64, past: f64, top: f64, limit: f64, k: f64) -> (f6
 /// The times that each direction blocks.
 #[inline(always)]
 #[total]
-pub fn gaps(s: &Sums, up: f64, down: f64, k: f64) -> [(f64, f64); 2] {
-    [blocked(s.ramp, s.each, s.past, s.high, up, k), blocked(s.ramp, s.each, -s.past, -s.low, down, k)]
+pub fn gaps(p: &Plain, s: &Sums, up: f64, down: f64, k: Near) -> [(f64, f64); 2] {
+    let near = AIM * p.a * k.apart;
+    [blocked(s.ramp, s.each, s.past, s.high, up, k.rate, near), blocked(s.ramp, s.each, -s.past, -s.low, down, k.rate, near)]
 }
 
 /// The end `to` of a blocked time once more, from what is left of the way then: the tests have room for few roundings of it.
 /// `turn` is 1.0 upward and -1.0 downward.
 #[inline(always)]
 #[total]
-fn closer(p: &Plain, s: &Sums, turn: f64, top: f64, limit: f64, k: f64, to: f64) -> f64 {
+fn closer(p: &Plain, s: &Sums, turn: f64, top: f64, limit: f64, k: Near, to: f64) -> f64 {
     let (past, rest) = (turn * s.four.0, turn * s.four.1);
     let left = p.a.mul_add(to, -s.ramp);
     let twice = 2.0 * (limit - top);
@@ -295,14 +320,14 @@ fn closer(p: &Plain, s: &Sums, turn: f64, top: f64, limit: f64, k: f64, to: f64)
         ((-left).mul_add(bend, past), bend + left)
     };
     let all = s.ramp + left;
-    let more = (over + s.tail.mul_add(slope, rest) - 4.0 * AIM * k * all) / slope;
+    let more = (over + s.tail.mul_add(slope, rest) - 4.0 * AIM * (k.rate * all + p.a * k.apart)) / slope;
     if more.abs() < 4e-15 * all { to + more * s.each } else { to }
 }
 
 /// The end of the gap in which `time` is, or `time`.
 #[inline(always)]
 #[total]
-pub fn after(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down: f64, k: f64, time: f64) -> f64 {
+pub fn after(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down: f64, k: Near, time: f64) -> f64 {
     let (one, two) = (gaps[0], gaps[1]);
     let time = if time > one.0 && time < one.1 { closer(p, s, 1.0, s.high, up, k, one.1).max(time) } else { time };
     if time > two.0 && time < two.1 { closer(p, s, -1.0, -s.low, down, k, two.1).max(time) } else { time }
@@ -330,7 +355,7 @@ pub fn grazed(s: &Sums, gaps: &[(f64, f64); 2], time: f64) -> bool {
 /// there is none above 8192 s, nor below 1e-60 s but for 0.
 #[inline(always)]
 #[total]
-pub fn motion(p: &Plain, s: &Sums, up: f64, down: f64, k: f64, time: f64) -> Option<Bow>
+pub fn motion(p: &Plain, s: &Sums, up: f64, down: f64, k: Near, time: f64) -> Option<Bow>
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     requires fits { specs.Leaning-Fits p.now up down }
     ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) time m }
@@ -351,32 +376,33 @@ pub fn ramped(s: &Sums) -> f64 {
 /// may be anything.
 #[inline(always)]
 #[total]
-pub fn turns(s: &Sums, k: f64) -> bool {
-    (s.high < 0.0 && s.past > 0.0 || s.low > 0.0 && s.past < 0.0) && s.past.abs() < 4.0 * k * (s.high.abs() + s.low.abs())
+pub fn turns(p: &Plain, s: &Sums, k: Near) -> bool {
+    (s.high < 0.0 && s.past > 0.0 || s.low > 0.0 && s.past < 0.0)
+        && s.past.abs() < 4.0 * k.rate * (s.high.abs() + s.low.abs()) + p.a * k.apart
 }
 
 /// The same request with a speed at the end next to the target's, so that its one ramp is shorter: where that of the target goes past it by a hair,
 /// and the joint would have to turn for that.
 #[inline(never)]
 #[total]
-pub fn slid(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Plain>
+pub fn slid(p: &Plain, s: &Sums, up: f64, down: f64, k: Near) -> Option<Plain>
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     requires fits { specs.Leaning-Fits p.now up down }
     ensures slid { (q : _) → result ≡ Some q → specs.Bow-Slid p.now up down k q }
 {
-    if !turns(s, k) {
+    if !turns(p, s, k) {
         return None;
     }
     // The end of the ramp that is left out covers what the whole one is past the target. A few ulps more of it: a time is finer than a speed, so
     // the joint holds its speed for what is missing then.
     let (last, twice) = (p.vf.abs(), 2.0 * s.past.abs());
     let square = if last > p.v0.abs() { last * last - twice } else { last * last + twice };
-    let y = (twice / (last + square.max(0.0).sqrt()) + 8.9e-16 * last).min(0.75 * k).min(s.ramp);
+    let y = (twice / (last + square.max(0.0).sqrt()) + 8.9e-16 * last).min(0.75 * k.rate).min(s.ramp);
     let end = if p.vf > p.v0 { p.vf - y } else { p.vf + y };
     if !sized(end) {
         return None;
     }
-    if !((end <= up) & (-end <= down) & (size(minus(end, p.vf)) <= by(0.875, k))) {
+    if !((end <= up) & (-end <= down) & (size(minus(end, p.vf)) <= by(0.875, k.rate))) {
         return None;
     }
     Some(ending(p, end))
@@ -385,7 +411,7 @@ pub fn slid(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Plain>
 /// The motion of the one joint that ends so.
 #[inline(never)]
 #[total]
-fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
+fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: Near) -> Option<Bow>
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     requires fits { specs.Leaning-Fits p.now up down }
     ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) m.time m }
@@ -393,7 +419,7 @@ fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
 {
     let q = slid(p, s, up, down, k)?;
     let s = sums(&q);
-    let time = after(&q, &s, &gaps(&s, up, down, k), up, down, k, ramped(&s));
+    let time = after(&q, &s, &gaps(&q, &s, up, down, k), up, down, k, ramped(&s));
     let w = level(&q, &s, up, down, time);
     if within(&q, up, down, k, time, w) && soon(p, k, time) { Some(Bow { time, w, end: q.vf }) } else { None }
 }
@@ -401,20 +427,20 @@ fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
 /// Whether the one ramp takes no less than this, but for a rounding.
 #[inline(always)]
 #[total]
-fn soon(p: &Plain, k: f64, time: f64) -> bool
+fn soon(p: &Plain, k: Near, time: f64) -> bool
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     ensures soon { result ≡ true → specs.Bow-Soon p.now k time }
 {
     if !brief(time) {
         return false;
     }
-    by(p.a, time) <= sum(by(size(minus(p.vf, p.v0)), 1.0000000000000002), by(0.25, k))
+    by(p.a, time) <= sum(by(size(minus(p.vf, p.v0)), 1.0000000000000002), by(0.25, k.rate))
 }
 
 /// The shortest motion, but for the time in which the speed changes by k. None says nothing of the request;
 /// there is none above 8192 s, nor below 1e-60 s but for 0.
 #[total]
-pub fn least<level l>(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down: f64, k: f64) -> Option<Bow>
+pub fn least<level l>(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down: f64, k: Near) -> Option<Bow>
     where l >= 1, logic l
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     requires fits { specs.Leaning-Fits p.now up down }
@@ -430,7 +456,7 @@ pub fn least<level l>(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down
     if let Some(m) = slipped(p, s, up, down, k) {
         return Some(m);
     }
-    let slip = halve(k);
+    let slip = halve(k.rate);
     if !shut(p, up, down, k, slip, 0.0, one) || (two > one) && !shut(p, up, down, k, slip, one, two) {
         return None;
     }
@@ -441,22 +467,22 @@ pub fn least<level l>(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down
 /// then in the direction of what is left of the way. Also whether that began but a hair before the ramp ends.
 #[inline(always)]
 #[total]
-pub fn straight<level l>(p: &Plain, k: f64) -> Option<(Bow, bool)>
+pub fn straight<level l>(p: &Plain, k: Near) -> Option<(Bow, bool)>
     where l >= 1, logic l
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     ensures lands { (r : _) → result ≡ Some r → specs.Bow-Lands p.now.top p.now.top k (specs.request p.now) r.0.time r.0 }
     ensures least { (r : _) → result ≡ Some r → specs.Bow-Least p.now.top p.now.top k (specs.request p.now) r.0.time }
 {
     let s = sums(p);
-    if turns(&s, k) {
+    if turns(p, &s, k) {
         return None;
     }
     let (turn, top) = if s.past >= 0.0 { (1.0, s.high) } else { (-1.0, -s.low) };
-    let (from, to) = blocked(s.ramp, s.each, s.past.abs(), top, p.top, k);
+    let (from, to) = blocked(s.ramp, s.each, s.past.abs(), top, p.top, k.rate, AIM * p.a * k.apart);
     let first = ramped(&s);
     let shuts = first > from && first < to;
     let time = if shuts { closer(p, &s, turn, top, p.top, k, to).max(first) } else { first };
-    if !soon(p, k, time) && !shut(p, p.top, p.top, k, halve(k), 0.0, time) {
+    if !soon(p, k, time) && !shut(p, p.top, p.top, k, halve(k.rate), 0.0, time) {
         return None;
     }
     match motion(p, &s, p.top, p.top, k, time) {

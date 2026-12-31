@@ -5,7 +5,7 @@ mod ParabolaShut where
 from Rattle.fast.crate.proofs.ParabolaWay use Ends, Short, barred, enough
 from Rattle.fast.crate.proofs.PlainBeaten use Sides, agree, by, lift, minus, num, plus
 from Rattle.fast.crate.proofs.PlainShorter use four, two
-from Rattle.fast.specs.Parabola use Bow-Short, Counted-by
+from Rattle.fast.specs.Parabola use Bow-Short, Counted-by, nearer-by
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use mirrored
 from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use reflectIn
@@ -35,8 +35,9 @@ pub record Missed (κ σ S x y : ℝ) : Type 0 where
   pub faster : y * S ≤ x + κ * S
   pub slower : neg (y * S) ≤ x + κ * S
 
-missed : (κ σ S x y : ℝ) → 𝟘 ≤ S → abs y ≤ σ → abs x + abs y * S ≤ κ * S → Missed κ σ S x y
-missed κ σ S x y S0 slow all =
+-- δ is what it may miss of the place at once: it counts as a way that the target is nearer.
+missed : (κ σ S δ x y : ℝ) → 𝟘 ≤ S → abs y ≤ σ → abs x + abs y * S ≤ κ * S + δ → Missed κ σ S (x + δ) y
+missed κ σ S δ x y S0 slow all =
     let (low, high) = of_abs_le y σ slow in
     let (x_low, _) = of_abs_le x (abs x) (≤_refl (abs x)) in
     let (y_low, y_high) = of_abs_le y (abs y) (≤_refl (abs y)) in
@@ -111,7 +112,7 @@ mod _ (d u w v n a κ σ M r : ℚ) (a0 : Q.𝟘 ≺ a) (κ0 : Q.𝟘 ≼ κ) (v
 -- ---- What the contract says of the motion
 
 -- A motion that counts, seen from the other side.
-pub turned : (q : Plain-Ask) (up down k σ : ℚ) (s : ℝ) → Counted-by up down k σ q s → Counted-by down up k σ (mirrored q) s
+pub turned : (q : Plain-Ask) (up down : ℚ) (k : ℚ × ℚ) (σ : ℚ) (s : ℝ) → Counted-by up down k σ q s → Counted-by down up k σ (mirrored q) s
 turned q up down k σ s (x, y, path, slow, all) =
     let flip : (z : ℝ) → abs (neg z) ≡ abs z = O.abs-neg ℝ_algebra in
     (neg x, neg y,
@@ -120,12 +121,23 @@ turned q up down k σ s (x, y, path, slow, all) =
       subst (λ z. z ≤ real σ) (sym (flip y)) slow,
       lin (all & of_≡ (flip x) & multiple s (of_≡ (flip y))) (reify atom) unfold follows in tt)
 
--- One direction of a request: q is the request or the same from the other side, v the limit in this direction and n the other one. κ is half of k.
-pub record Way (up down k σ : ℚ) (request : Plain-Ask) (κ v M r : ℚ) : Type 1 where
+-- A motion that counts reaches the nearer target with what it may miss for each second.
+abbrev pub Goes : (v n κ σ : ℚ) → Plain-Ask → ℝ → Type 1
+Goes v n κ σ q s = (x y : ℝ) × ChangesIn (real q.d + x) (real q.u) (real q.w + y) (real n) (real v) (real q.a) s × Missed (real κ) (real σ) s x y
+
+pub goes : (q : Plain-Ask) (v n : ℚ) (k : ℚ × ℚ) (κ σ : ℚ) → (1 // 2) ⊠ k.0 ≡ κ → (s : ℝ) → Counted-by v n k σ q s → Goes v n κ σ (nearer-by ((1 // 2) ⊠ k.1) q) s
+goes q v n k κ σ half s (x, y, path, slow, all) =
+    let e = (1 // 2) ⊠ k.1 in
+    (x + real e, y,
+      subst (λ z. ChangesIn z (real q.u) (real q.w + y) (real n) (real v) (real q.a) s) (to_≡ (lin (of_≡ (rat-sub q.d e)) (reify atom) unfold follows in tt)) path,
+      missed (real κ) (real σ) s (real e) x y path.2 slow (subst (λ z. abs x + abs y * s ≤ real z * s + real e) half all))
+
+-- One direction of a request: q is the request or the same from the other side, nearer by half of the distance k.1, v the limit in this direction
+-- and n the other one. κ is half of the rate k.0.
+pub record Way (up down : ℚ) (k : ℚ × ℚ) (σ : ℚ) (request : Plain-Ask) (κ v M r : ℚ) : Type 1 where
   pub q : Plain-Ask
   pub n : ℚ
-  pub seen : (s : ℝ) → Counted-by up down k σ request s → Counted-by v n k σ q s
-  pub half : (1 // 2) ⊠ k ≡ κ
+  pub seen : (s : ℝ) → Counted-by up down k σ request s → Goes v n κ σ q s
   pub accel : Q.𝟘 ≺ q.a
   pub κ0 : Q.𝟘 ≼ κ
   pub v0 : Q.𝟘 ≼ v
@@ -135,32 +147,29 @@ pub record Way (up down k σ : ℚ) (request : Plain-Ask) (κ v M r : ℚ) : Typ
   pub start : q.u ≼ v
   pub end : q.w ≼ v
 
-abbrev pub ahead : (up down k σ : ℚ) (q : Plain-Ask) (κ M r : ℚ) → (1 // 2) ⊠ k ≡ κ → Q.𝟘 ≺ q.a → Q.𝟘 ≼ κ → Q.𝟘 ≼ up → σ ≼ κ → Sides q.u q.w M r → Q.𝟘 ≼ r → q.u ≼ up → q.w ≼ up → Way up down k σ q κ up M r
+abbrev pub ahead : (up down : ℚ) (k : ℚ × ℚ) (σ : ℚ) (q : Plain-Ask) (κ M r : ℚ) → (1 // 2) ⊠ k.0 ≡ κ → Q.𝟘 ≺ q.a → Q.𝟘 ≼ κ → Q.𝟘 ≼ up → σ ≼ κ → Sides q.u q.w M r → Q.𝟘 ≼ r → q.u ≼ up → q.w ≼ up → Way up down k σ q κ up M r
 ahead up down k σ q κ M r half a0 κ0 v0 σκ sides r0 start end =
-    record { q = q; n = down; seen = λ s it. it; half = half; accel = a0; κ0 = κ0; v0 = v0; σκ = σκ; sides = sides; r0 = r0; start = start; end = end }
+    record { q = nearer-by ((1 // 2) ⊠ k.1) q; n = down; seen = goes q up down k κ σ half; accel = a0; κ0 = κ0; v0 = v0; σκ = σκ; sides = sides; r0 = r0; start = start; end = end }
 
-abbrev pub back : (up down k σ : ℚ) (q : Plain-Ask) (κ M r : ℚ) → (1 // 2) ⊠ k ≡ κ → Q.𝟘 ≺ q.a → Q.𝟘 ≼ κ → Q.𝟘 ≼ down → σ ≼ κ → Sides (Q.𝟘 ⊟ q.u) (Q.𝟘 ⊟ q.w) M r → Q.𝟘 ≼ r → Q.𝟘 ⊟ q.u ≼ down → Q.𝟘 ⊟ q.w ≼ down
+abbrev pub back : (up down : ℚ) (k : ℚ × ℚ) (σ : ℚ) (q : Plain-Ask) (κ M r : ℚ) → (1 // 2) ⊠ k.0 ≡ κ → Q.𝟘 ≺ q.a → Q.𝟘 ≼ κ → Q.𝟘 ≼ down → σ ≼ κ → Sides (Q.𝟘 ⊟ q.u) (Q.𝟘 ⊟ q.w) M r → Q.𝟘 ≼ r → Q.𝟘 ⊟ q.u ≼ down → Q.𝟘 ⊟ q.w ≼ down
     → Way up down k σ q κ down M r
 back up down k σ q κ M r half a0 κ0 v0 σκ sides r0 start end =
-    record { q = mirrored q; n = up; seen = turned q up down k σ; half = half; accel = a0; κ0 = κ0; v0 = v0; σκ = σκ; sides = sides; r0 = r0; start = start; end = end }
+    record { q = nearer-by ((1 // 2) ⊠ k.1) (mirrored q); n = up; seen = λ s it. goes (mirrored q) down up k κ σ half s (turned q up down k σ s it); accel = a0; κ0 = κ0; v0 = v0; σκ = σκ; sides = sides; r0 = r0; start = start; end = end }
 
-mod _ (up down k σ : ℚ) (request : Plain-Ask) (κ v M r : ℚ) (way : Way up down k σ request κ v M r) where
+mod _ (up down : ℚ) (k : ℚ × ℚ) (σ : ℚ) (request : Plain-Ask) (κ v M r : ℚ) (way : Way up down k σ request κ v M r) where
   abbrev pub far : ℚ
   far = (nat 4 ⊠ (way.q.a ⊠ way.q.d)) ⊟ (nat 2 ⊠ (r ⊠ (way.q.u ⊞ way.q.w)))
-
-  misses : (s x y : ℝ) → 𝟘 ≤ s → abs y ≤ real σ → abs x + abs y * s ≤ real ((1 // 2) ⊠ k) * s → Missed (real κ) (real σ) s x y
-  misses s x y s0 slow all = missed (real κ) (real σ) s x y s0 slow (subst (λ z. abs x + abs y * s ≤ real z * s) way.half all)
 
   pub none : (from to : ℚ) → (o : ℚ) → (o ≼ way.q.a ⊠ from ⊟ r) ⊎ (o ≼ Q.neg σ) → Bow-Short M v κ r far o → Bow-Short M v κ r far (way.q.a ⊠ to ⊟ r)
       → (s : ℝ) → real from ≤ s → s ≤ real to → Counted-by up down k σ request s → ⊥
   none from to o o_is first last s later sooner counted =
-      let (x, y, path, slow, all) = way.seen s counted in
-      shut way.q.d way.q.u way.q.w v way.n way.q.a κ σ M r way.accel way.κ0 way.v0 way.σκ way.sides way.r0 way.start way.end s x y path (misses s x y path.2 slow all) from to later sooner o o_is first last
+      let (x, y, path, miss) = way.seen s counted in
+      shut way.q.d way.q.u way.q.w v way.n way.q.a κ σ M r way.accel way.κ0 way.v0 way.σκ way.sides way.r0 way.start way.end s x y path miss from to later sooner o o_is first last
 
   pub early : (s : ℝ) → Counted-by up down k σ request s → neg (real σ) ≤ real way.q.a * s - real r
   early s counted =
-      let (x, y, path, slow, all) = way.seen s counted in
-      no_sooner way.q.d way.q.u way.q.w v way.n way.q.a κ σ M r way.accel way.κ0 way.v0 way.σκ way.sides way.r0 way.start way.end s x y path (misses s x y path.2 slow all)
+      let (x, y, path, miss) = way.seen s counted in
+      no_sooner way.q.d way.q.u way.q.w v way.n way.q.a κ σ M r way.accel way.κ0 way.v0 way.σκ way.sides way.r0 way.start way.end s x y path miss
 
   -- Nor does one end before the one ramp can.
   pub before : (to : ℚ) → way.q.a ⊠ to ⊟ r ≺ Q.neg σ → (s : ℝ) → s ≤ real to → Counted-by up down k σ request s → ⊥

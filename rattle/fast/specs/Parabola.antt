@@ -1,5 +1,5 @@
--- Without a jerk limit, with the tolerance k as a number: what a motion may miss, when a joint is shut, and what the steps promise each other.
--- An answer may end k T away from its place after the time T. A motion counts, as one that an answer has to be measured against, if what it
+-- Without a jerk limit, with the tolerance k as numbers: what a motion may miss, when a joint is shut, and what the steps promise each other.
+-- An answer may end k.apart + k.rate T away from its place after the time T. A motion counts, as one that an answer has to be measured against, if what it
 -- misses of the place, with what its end misses of the speed for all of its time, is within half of that. So an answer that ends at its very
 -- speed can always be as short as those that count. What counts may still drift by half of k T, which is much in a long time, and the least time
 -- of one joint is measured against motions that end at another speed than a group's, which end at the target's.
@@ -11,7 +11,7 @@ from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
-from Rattle.fast.types use parabola-Bow, plain_check-Plain
+from Rattle.fast.types use parabola-Bow, parabola-Near, plain_check-Plain
 from Rattle.pairs.specs use Once, Pair, exact, part, power, size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -19,48 +19,60 @@ use reals.Field.CompleteField as C
 from reals.Rational.Rat use ℚ, 𝟘, nat, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from std.Logic use ◌⊎◌
 
--- From 32 units of 2⁻⁵³ of the limit on. More than the limit itself says nothing.
-abbrev pub Tolerance : plain_check-Plain → Float → Type 0
-Tolerance p k = IsFinite k × (nat 32 * part 53 * val p.top ≤ val k) × (val k ≤ val p.top)
+-- A distance that a motion may end from its place.
+abbrev pub Apart : Float → Type 0
+Apart e = IsFinite e × (𝟘 ≤ val e) × (val e ≤ power 30)
+
+-- The rate is from 32 units of 2⁻⁵³ of the limit on. More than the limit itself says nothing.
+abbrev pub Tolerance : plain_check-Plain → parabola-Near → Type 0
+Tolerance p k = IsFinite k.rate × (nat 32 * part 53 * val p.top ≤ val k.rate) × (val k.rate ≤ val p.top) × Apart k.apart
+
+-- The rate and the distance as numbers.
+abbrev pub missing : parabola-Near → ℚ × ℚ
+missing k = (val k.rate, val k.apart)
+
+-- The same request with a target that is nearer by the distance e.
+abbrev pub nearer-by : ℚ → Plain-Ask → Plain-Ask
+nearer-by e q = record { d = q.d - e; u = q.u; w = q.w; v = q.v; a = q.a }
 
 -- Within the time s the joint has a motion that counts, with a speed from -down to up.
 -- The speed at its end is missed by no more than slip.
-abbrev pub Counted-by : (up down k slip : ℚ) → Plain-Ask → ℝ → Type 1
+abbrev pub Counted-by : (up down : ℚ) → ℚ × ℚ → (slip : ℚ) → Plain-Ask → ℝ → Type 1
 Counted-by up down k slip q s =
     (x y : ℝ) × ChangesIn (C.◌+◌ (real q.d) x) (real q.u) (C.◌+◌ (real q.w) y) (real down) (real up) (real q.a) s
-    × C.◌≤◌ (C.abs y) (real slip) × C.◌≤◌ (C.◌+◌ (C.abs x) (C.◌*◌ (C.abs y) s)) (C.◌*◌ (real ((1 // 2) * k)) s)
+    × C.◌≤◌ (C.abs y) (real slip) × C.◌≤◌ (C.◌+◌ (C.abs x) (C.◌*◌ (C.abs y) s)) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real ((1 // 2) * k.1)))
 
 abbrev pub Slips : (k slip : Float) → Type 0
 Slips k slip = IsFinite slip × (𝟘 ≤ val slip) × (val slip + val slip ≤ val k)
 
 -- No motion that counts takes a time between these two.
-abbrev pub Bow-Shut : (up down k slip : Float) → Plain-Ask → (from to : Float) → Type 1
+abbrev pub Bow-Shut : (up down : Float) → parabola-Near → (slip : Float) → Plain-Ask → (from to : Float) → Type 1
 Bow-Shut up down k slip q from to =
-    (s : ℝ) → C.◌≤◌ (real (val from)) s → C.◌≤◌ s (real (val to)) → ¬ (Counted-by (val up) (val down) (val k) (val slip) q s)
+    (s : ℝ) → C.◌≤◌ (real (val from)) s → C.◌≤◌ s (real (val to)) → ¬ (Counted-by (val up) (val down) (missing k) (val slip) q s)
 
 -- The speed w is reached at the full acceleration in t1, held for t2, and left at the full acceleration in t3. The three times are not negative
--- and add up to the time exactly. The place is missed by no more than k for each second.
-abbrev pub Bow-Drives : (up down k : ℚ) → Plain-Ask → (time w : ℚ) → Type 0
+-- and add up to the time exactly. The place is missed by no more than k.0 for each second and k.1.
+abbrev pub Bow-Drives : (up down : ℚ) → ℚ × ℚ → Plain-Ask → (time w : ℚ) → Type 0
 Bow-Drives up down k q T w =
     (neg down ≤ w) × (w ≤ up)
     × ((t1 t2 t3 : ℚ) × (q.a * t1 ≡ size (w - q.u)) × (q.a * t3 ≡ size (w - q.w)) × (𝟘 ≤ t2) × (t1 + t2 + t3 ≡ T)
-       × (size ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d) ≤ k * T))
+       × (size ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d) ≤ k.0 * T + k.1))
 
 -- The same request with the speed e at the end.
 abbrev pub ended-at : Plain-Ask → ℚ → Plain-Ask
 ended-at q e = record { d = q.d; u = q.u; w = e; v = q.v; a = q.a }
 
-abbrev pub Bow-Lands : (up down k : Float) → Plain-Ask → Float → parabola-Bow → Type 0
+abbrev pub Bow-Lands : (up down : Float) → parabola-Near → Plain-Ask → Float → parabola-Bow → Type 0
 Bow-Lands up down k q t m =
-    (m.time ≡ t) × Lasts t × (IsFinite m.w × IsFinite m.end) × (neg (val down) ≤ val m.end) × (val m.end ≤ val up) × (size (val m.end - q.w) ≤ val k)
-    × Bow-Drives (val up) (val down) (val k) (ended-at q (val m.end)) (val t) (val m.w)
+    (m.time ≡ t) × Lasts t × (IsFinite m.w × IsFinite m.end) × (neg (val down) ≤ val m.end) × (val m.end ≤ val up) × (size (val m.end - q.w) ≤ val k.rate)
+    × Bow-Drives (val up) (val down) (missing k) (ended-at q (val m.end)) (val t) (val m.w)
 
 -- No motion that counts is shorter than the time t, but for what the speed at its end may save, and a rounding. That is the time in which the
--- speed changes by k: next to a ramp that is as short, t may be many times as long.
-abbrev pub Bow-Least : (up down k : Float) → Plain-Ask → Float → Type 1
+-- speed changes by k.rate: next to a ramp that is as short, t may be many times as long.
+abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1
 Bow-Least up down k q t =
-    (s : ℝ) → Counted-by (val up) (val down) (val k) ((1 // 2) * val k) q s
-    → C.◌≤◌ (real ((nat 1 - part 50) * (q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real (val k)))
+    (s : ℝ) → Counted-by (val up) (val down) (missing k) ((1 // 2) * val k.rate) q s
+    → C.◌≤◌ (real ((nat 1 - part 50) * (q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real (val k.rate)))
 
 -- ---- The steps
 
@@ -74,10 +86,25 @@ Bow-Close V X r h l =
     (size (h + l - X) ≤ (part 53 + part 90) * size X + (part 51 + part 80) * (r * V) + part 980) × (size l ≤ part 48 * (size X + r * V) + part 980)
 
 -- Four times how far the target is past the end of the one ramp, times the acceleration.
+-- The same with a little more room.
+abbrev pub Bow-Closer : (V X r h l : ℚ) → Type 0
+Bow-Closer V X r h l =
+    (size (h + l - X) ≤ (part 53 + part 89) * size X + (part 51 + part 79) * (r * V) + part 979) × (size l ≤ part 48 * (size X + r * V) + part 979)
+
+abbrev pub Bow-Takes : (h l m : Float) → Type 0
+Bow-Takes h l m = (IsFinite h × (size (val h) ≤ power 298)) × (IsFinite l × (size (val l) ≤ power 298)) × (IsFinite m × (𝟘 ≤ val m) × (val m ≤ power 298))
+
+-- h' + l' is no more than X - t but for what Bow-Closer allows, if h + l is X and m is t with a little more.
+abbrev pub Bow-Nearer : (h l m h' l' : Float) → Type 0
+Bow-Nearer h l m h' l' =
+    (IsFinite h' × (size (val h') ≤ power 300)) × (IsFinite l' × (size (val l') ≤ power 300))
+    × ((V X r t : ℚ) → 𝟘 ≤ r * V → Bow-Close V X r (val h) (val l) → 𝟘 ≤ t → t ≤ (nat 1 - part 48) * val m
+       → (Y : ℚ) × (Y ≤ X - t) × Bow-Closer V Y r (val h') (val l'))
+
 abbrev pub Bow-Past : plain_check-Plain → Pair → Float → Float → Type 0
 Bow-Past p ramp h l =
     let r = exact ramp in
-    (IsFinite h × (size (val h) ≤ power 300)) × (IsFinite l × (size (val l) ≤ power 300))
+    (IsFinite h × (size (val h) ≤ power 298)) × (IsFinite l × (size (val l) ≤ power 298))
     × Bow-Close (val p.top) (nat 4 * (val p.a * exact p.d) - nat 2 * (r * (val p.v0 + val p.vf))) r (val h) (val l)
 
 -- What a motion that counts covers more, at the time g beside the ramp r, if m is half of the tolerance.
@@ -100,7 +127,7 @@ Bow-Sizes past rest top limit k ramp left low =
 abbrev pub Bow-Seen : (h l M v k R L w : ℚ) → (V X r g : ℚ) → Type 0
 Bow-Seen h l M v k R L w V X r g =
     ((size M ≤ V) × (M ≤ v) × (𝟘 ≤ v) × (v ≤ V)) × ((nat 32 * part 53 * V ≤ k) × (k ≤ V) × (part 20 ≤ V) × (V ≤ power 30))
-    × ((𝟘 ≤ r) × (r ≤ nat 2 * V) × (size (R - r) ≤ part 53 * r)) × Bow-Close V X r h l
+    × ((𝟘 ≤ r) × (r ≤ nat 2 * V) × (size (R - r) ≤ part 53 * r)) × Bow-Closer V X r h l
     × ((size w ≤ part 52 * r) × (size (L + w - g) ≤ (part 53 + part 90) * size g + part 90 * r + part 1000))
     × ((neg ((3 // 5) * k) ≤ g) × (neg (part 50 * size g) ≤ r + g))
 
@@ -121,8 +148,8 @@ abbrev pub Bow-Brief : plain_check-Plain → Float → Type 0
 Bow-Brief p t = val p.a * val t < size (val p.vf - val p.v0)
 
 -- As `within` promises it.
-abbrev pub Bow-Arrives : plain_check-Plain → (up down k t w : Float) → Type 0
-Bow-Arrives p up down k t w = Lasts t × Sizes w × Bow-Drives (val up) (val down) (val k) (request p) (val t) (val w)
+abbrev pub Bow-Arrives : plain_check-Plain → (up down : Float) → parabola-Near → (t w : Float) → Type 0
+Bow-Arrives p up down k t w = Lasts t × Sizes w × Bow-Drives (val up) (val down) (missing k) (request p) (val t) (val w)
 
 abbrev pub Bow-Slow : plain_check-Plain → Float → Type 0
 Bow-Slow p e = size (val e) ≤ val p.top
@@ -131,9 +158,9 @@ abbrev pub Bow-Ending : plain_check-Plain → Float → plain_check-Plain → Ty
 Bow-Ending p e q = Sane q × (q.top ≡ p.top) × (request q ≡ ended-at (request p) (val e))
 
 -- The request q is p with another speed at its end, which is missed by no more than k.
-abbrev pub Bow-Slid : plain_check-Plain → (up down k : Float) → plain_check-Plain → Type 0
-Bow-Slid p up down k q = (Sane q × Tolerance q k × Leaning-Fits q up down) × (request q ≡ ended-at (request p) (val q.vf)) × (size (val q.vf - val p.vf) ≤ val k)
+abbrev pub Bow-Slid : plain_check-Plain → (up down : Float) → parabola-Near → plain_check-Plain → Type 0
+Bow-Slid p up down k q = (Sane q × Tolerance q k × Leaning-Fits q up down) × (request q ≡ ended-at (request p) (val q.vf)) × (size (val q.vf - val p.vf) ≤ val k.rate)
 
 -- The one ramp takes no less than the time t, but for a rounding and for what the speed at the end may miss.
-abbrev pub Bow-Soon : plain_check-Plain → (k t : Float) → Type 0
-Bow-Soon p k t = (nat 1 - part 50) * (val p.a * val t) ≤ size (val p.vf - val p.v0) + (1 // 2) * val k
+abbrev pub Bow-Soon : plain_check-Plain → parabola-Near → (t : Float) → Type 0
+Bow-Soon p k t = (nat 1 - part 50) * (val p.a * val t) ≤ size (val p.vf - val p.v0) + (1 // 2) * val k.rate
