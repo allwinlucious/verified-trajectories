@@ -926,21 +926,32 @@ accelerations at the ends, `p` and `z` the two peaks, `E = p² − z²`, and tim
 In both cases there is one exception: if the larger peak reaches its limit while the other one is between 0.268 and 0.25 of it below 0, the way is
 convex for a moment, then concave again. So a piece of time that is tested ends there.
 
-A piece of time is shut if the function stays below the target on it: a convex part does if both of its ends do, a concave part if a tangent does. A motion that
-counts may miss by more the longer it takes, so the errors are those of the later end of the piece. A piece need not start where the last opening was found exactly. It
-starts a little before, and the reason before it is tested up to there.
+A piece of time is shut if the function stays below the target on it. For the speed the program asks that at both ends of the piece. For the way it uses a bound that is convex in the time, below.
+One pair of errors holds for a whole piece, of the speed and of the way for each second. It is what counts against an answer, which is the same at every time, and for the roundings a little more: 0.004 of that
+and at most 0.013 of what the acceleration in question allows an answer at one of the two ends, the one where that is more. It need not be the later one: the way that is left
+asks for a larger acceleration in a shorter time. A piece need not start where the last opening was found exactly. It starts a little before, and the reason before it is tested up to there.
 
-**How a piece is tested.** Fix the end speed `w` and a time `T`, and let the *row* of `T` be the motion that ends at `w` and gets furthest: up to `p`,
-held, down to `−z`, held, and up again. Its way is concave in `T`, then convex. So between two times it stays below a line if it does so at both and along
-the tangent at the first. From a time at which the row falls short the test goes on to where the tangent would reach the target, as Newton's rule does, and so on to the end of
-the piece. In floats the row of `w` itself is not known. The program takes one with peaks `q` and `y` of the same time that surely ends a little faster, by `s`:
+So a time that is not shut in one piece is walked from its last time to its first: what is shown for its end stays shown, and a shorter piece is easier to show.
+The bound of the way says how far back it gets, and the next piece ends there. A piece that shows nothing is made shorter, by its ratio if it is a wide one, and after one that is
+shown the next one is as wide as that and wider.
 
-- it gets no less far than the row of `w`;
-- its halves differ from those of that row by at most `2 g`, for each `g` with `s ≤ g (q + y)`, so what its rate may be off by is known: at most
-  `g (5 |q| + |y| + 2 g)`, counted twice like the way.
+**Any ramps give a bound of the way.** Let the time be `T = x + h + L + k + y` with five parts that are not below 0, `b` and `f` the accelerations at both ends, `a` and
+`n` the limits up and down, and a jerk of 1. In the first `x` the acceleration is at most what full jerk makes of `b`, and in the next `h` at most `a`. Seen from the end,
+the same holds for the last `y` and `k`. That bounds the speed after `x + h` and before `k + y`, by `w` and `z`, and the way covered in these parts. Between them the
+speed is a function with a slope that changes by no more than 1 for each unit of time, so it covers at most `L (w + z)/2 + L³/12`. The sum is a bound for *every* motion of the
+time, whatever the parts are, and with those of the furthest motion it is its way. So nothing has to be known of the parts that a program takes. If the end may be as fast as
+it likes, `y` and `k` are 0, and the acceleration only has to come back to `f`: then the bound is `L (w + L (f/2 + L/3))` for what follows the first two parts.
 
-This needs that one peak alone ends as fast as `w` at every time of the piece. Such a motion ends least fast where its peak is 0, and
-ever faster before and after. So a test at one end of the piece, on the right side of that, is enough.
+**At the limit `V` of the speed** the middle part is counted in three pieces: up to the limit in a time `g`, at it, and from it in a time `j`. The speed at the end of the first
+piece is at most `V`, so by the same rule the piece covers at most `g (w + V)/2 + g³/12`, and the last one at most `j (z + V)/2 + j³/12`. What is between them covers at most `V` in each unit
+of time. The sum is a bound for any `g` and `j` that are not below 0 and are together no longer than `L`.
+
+**From one time to an earlier one.** Keep `x` and `y`, and let `h`, `k` and `L` get no longer. Then the bound is a convex function of the time. With an end that is free it is one
+but for what the end bends it: at most half of `−f − 2L` times the square of the step, with the shorter `L`, where that is above 0. So if it is below 0 at the later time, and at the earlier
+one by more than that bend, it is below 0 at every time between. With an end that is given there is no bend, and below 0 at both is enough. At the limit of the speed `g` and `j` stay the same too, and
+the shorter `L` still has to hold both. The program
+goes back from the last time of a piece so: it takes the ramps of the furthest motion, shortens the longest of the holds and `L`, and asks for the bound at both times. In
+floats the bound is raised by what all its roundings are worth together, counted in the speeds between the parts.
 
 **Tested on numbers, not proved:** the three shapes, on millions of random pairs of end states. No joint had more than 2 gaps. The search needs neither for its answers,
 since the test of a piece decides, and it refuses where it does not get through.
@@ -951,8 +962,8 @@ seems to need longest is planned by itself, and each of the others is asked for 
 that one is planned next, three joints at most. If the joint that set the time may have a shorter motion after all, the search above decides.
 
 **Proved:** in AnTT that one joint is enough, in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt). For the search by openings: that no motion that counts takes
-a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.rt). A piece of time is in
-[`RowBeside`](../rattle/fast/proofs/RowBeside.antt), [`RowSpan`](../rattle/fast/proofs/RowSpan.antt) and [`RowStep`](../rattle/fast/proofs/RowStep.antt).
+a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.rt). The bound for any ramps is in
+[`AnyRamps`](../rattle/fast/lemmas/LeastTime/AnyRamps.antt), and the times between two in [`BetweenTimes`](../rattle/fast/lemmas/LeastTime/BetweenTimes.antt).
 
 ### Next to a tie, with a jerk limit
 

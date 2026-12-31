@@ -1,0 +1,129 @@
+-- How far a motion gets in a time, by any ramps and holds that fit into it, where the jerk limit is 1. From the start the acceleration can rise
+-- for x and is then no more than a, for h; seen from the end, backwards, it can fall for y and is then no less than -n, for k. Between them the speed
+-- plus s^2/2 is convex. Nothing is asked of the ramps: they need not reach a limit, nor meet.
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.fast.specs.Lemmas.LeastTime.Compete use integrate
+from Rattle.fast.specs.Lemmas.LeastTime.Phase use distance, speed
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use middle, reverse, reversed, rising
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_mono
+from std.Path use ap, ◌≡◌
+
+-- The speed after the ramp x and the hold h, from the speed u at the acceleration b, and the way of both.
+abbrev pub ramped : (u b x : ℝ) → ℝ
+ramped u b x = u + b * x + ½ * x * x
+
+abbrev pub climbs : (u b a x h : ℝ) → ℝ
+climbs u b a x h = distance u b 𝟙 x + ramped u b x * h + ½ * a * h * h
+
+mod _ (d u b w f V A t : ℝ) (path : Motion d u b w f V A 𝟙 t) (a : ℝ) (top : (s : ℝ) → 𝟘 ≤ s → s ≤ t → path.0 s ≤ a) where
+
+  holding : (s q : ℝ) → 𝟘 ≤ s → s ≤ q → q ≤ t → path.1 q ≤ path.1 s + a * (q - s)
+  holding s q lo sq hi =
+      let h = path.11 s q lo sq hi 𝟙 𝟘 a (λ y yl yh.
+        lin (top y (≤_trans _ _ _ lo yl) (≤_trans _ _ _ yh hi)) (reify atom) unfold follows in tt) in
+      lin h (reify atom) unfold follows in tt
+
+  pub start : (x h : ℝ) → 𝟘 ≤ x → 𝟘 ≤ h → x + h ≤ t
+      → (path.1 (x + h) ≤ ramped u b x + a * h) × (path.2 (x + h) - path.2 𝟘 ≤ climbs u b a x h)
+  start x h x0 h0 inside =
+      let one0 : 𝟘 ≤ 𝟙 {R = ℝ} = lin tt (reify atom) unfold follows in tt in
+      let xt : x ≤ t = lin (inside & h0) (reify atom) unfold follows in tt in
+      let e : (τ : ℝ) → 𝟘 + τ ≡ τ = λ τ. ring (reify atom) (unfold alike in tt) in
+      let rise = rising d u b w f V A t path in
+      let there = rise x x0 xt in
+      let after = holding x (x + h) x0 (lin h0 (reify atom) unfold follows in tt) inside in
+      let one = integrate path.1 path.2 t path.12 u b 𝟙 𝟙 𝟘 (lin tt (reify atom) unfold follows in tt) (≤_refl _) one0 (≤_refl _)
+        x x0 (rw (e x) xt) (λ τ lo hi. rw (e τ)
+          (lin (rise τ lo (≤_trans _ _ _ hi xt)) (reify atom) unfold follows in tt)) in
+      let more = integrate path.1 path.2 t path.12 (ramped u b x) a 𝟘 𝟙 x (lin tt (reify atom) unfold follows in tt) one0 one0 x0
+        h h0 inside (λ τ lo hi.
+          let s = holding x (x + τ) x0 (lin lo (reify atom) unfold follows in tt) (lin (hi & inside) (reify atom) unfold follows in tt) in
+          lin (s & there) (reify atom) unfold follows in tt) in
+      (lin (after & there) (reify atom) unfold follows in tt, lin ((rw (e x) at one) & more) (reify atom) unfold follows in tt)
+
+  -- Whatever its end is: after them the acceleration is no more than what still falls to f.
+  pub any_end : (x h L : ℝ) → 𝟘 ≤ x → 𝟘 ≤ h → 𝟘 ≤ L → x + h + L ≡ t
+      → d ≤ climbs u b a x h + (ramped u b x + a * h) * L + ½ * f * L * L + rat (1 // 3) * L * L * L
+  any_end x h L x0 h0 L0 whole =
+      let T1 = x + h in
+      let T0 : 𝟘 ≤ T1 = lin (x0 & h0) (reify atom) unfold follows in tt in
+      let one = start x h x0 h0 (lin (of_≡ whole & L0) (reify atom) unfold follows in tt) in
+      let slows : (τ : ℝ) → 𝟘 ≤ τ → τ ≤ L → path.1 (T1 + τ) ≤ speed (ramped u b x + a * h) (f + L) (neg 𝟙) τ = λ τ τ0 τL.
+            let far : T1 + τ ≤ t = lin (τL & of_≡ whole) (reify atom) unfold follows in tt in
+            let step = path.11 T1 (T1 + τ) T0 (lin τ0 (reify atom) unfold follows in tt) far 𝟙 (neg 𝟙) (f + t) (λ y yl yh.
+                  let l = path.10 y t (≤_trans _ _ _ T0 yl) (≤_trans _ _ _ yh far) (≤_refl _) in
+                  lin (l.0 & of_≡ path.5) (reify atom) unfold follows in tt) in
+            lin (step & one.0 & multiple τ (of_≡ whole)) (reify atom) unfold follows in tt in
+      let end = integrate path.1 path.2 t path.12 (ramped u b x + a * h) (f + L) (neg 𝟙) 𝟙 T1 (≤_refl _) (lin tt (reify atom) unfold follows in tt)
+            (lin tt (reify atom) unfold follows in tt) T0 L L0 (lin (of_≡ whole) (reify atom) unfold follows in tt) slows in
+      let there : path.2 (T1 + L) ≡ path.2 t = ap path.2 whole in
+      lin (end & one.1 & of_≡ there & of_≡ path.8) (reify atom) unfold follows in tt
+
+-- The same from the end, backwards.
+pub stop : (d u b w f V A t : ℝ) (path : Motion d u b w f V A 𝟙 t) (n : ℝ) → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → neg (path.0 s) ≤ n)
+    → (y k : ℝ) → 𝟘 ≤ y → 𝟘 ≤ k → y + k ≤ t
+    → (path.1 (t - (y + k)) ≤ ramped w (neg f) y + n * k) × (path.2 t - path.2 (t - (y + k)) ≤ climbs w (neg f) n y k)
+stop d u b w f V A t path n low y k y0 k0 inside =
+    let back = reversed d u b w f V A 𝟙 t path in
+    let both = start d w (neg f) u (neg b) V A t (reverse d u b w f V A 𝟙 t path) n
+          (λ s s0 st. lin (low (t - s) (lin st (reify atom) unfold follows in tt) (lin s0 (reify atom) unfold follows in tt) & of_≡ (back s).0) (reify atom) unfold follows in tt)
+          y k y0 k0 inside in
+    let end : t - 𝟘 ≡ t = ring (reify atom) (unfold alike in tt) in
+    let whole = ap (λ z. path.2 z) end in
+    (lin (both.0 & of_≡ (back (y + k)).1) (reify atom) unfold follows in tt,
+     lin (both.1 & of_≡ whole & of_≡ (back (y + k)).2 & of_≡ (back 𝟘).2) (reify atom) unfold follows in tt)
+
+-- A motion that ends no faster than w.
+pub any_ramps : (d u b w' f V A t : ℝ) (path : Motion d u b w' f V A 𝟙 t) (a n : ℝ)
+    → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → path.0 s ≤ a) → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → neg (path.0 s) ≤ n)
+    → (w : ℝ) → w' ≤ w → (x h y k L : ℝ) → 𝟘 ≤ x → 𝟘 ≤ h → 𝟘 ≤ y → 𝟘 ≤ k → 𝟘 ≤ L → x + h + (y + k) + L ≡ t
+    → d ≤ climbs u b a x h + climbs w (neg f) n y k + ½ * L * (ramped u b x + a * h + (ramped w (neg f) y + n * k)) + rat (1 // 12) * L * L * L
+any_ramps d u b w' f V A t path a n top low w ww x h y k L x0 h0 y0 k0 L0 whole =
+    let T1 = x + h in
+    let split : T1 + L ≡ t - (y + k) = to_≡ (lin (of_≡ whole) (reify atom) unfold follows in tt) in
+    let one = start d u b w' f V A t path a top x h x0 h0 (lin (of_≡ whole & y0 & k0 & L0) (reify atom) unfold follows in tt) in
+    let two = stop d u b w' f V A t path n low y k y0 k0 (lin (of_≡ whole & x0 & h0 & L0) (reify atom) unfold follows in tt) in
+    let mid = middle d u b w' f V A t path T1 L (lin (x0 & h0) (reify atom) unfold follows in tt) L0 (lin (of_≡ whole & y0 & k0) (reify atom) unfold follows in tt) in
+    let half : 𝟘 ≤ ½ * L = lin L0 (reify atom) unfold follows in tt in
+    let m1 = mul_mono ℝ_algebra _ _ (½ * L) half one.0 in
+    let m2 = mul_mono ℝ_algebra _ _ (½ * L) half two.0 in
+    let s : 𝟘 ≤ y + k + ½ * L = lin (y0 & k0 & half) (reify atom) unfold follows in tt in
+    lin (one.1 & two.1 & (rw split at mid) & m1 & m2 & ww ✕ s & of_≡ path.8) (reify atom) unfold follows in tt
+
+-- The same where the speed stays below V: up to it for g, from it for j, and at it between.
+pub any_level : (d u b w' f V' A t : ℝ) (path : Motion d u b w' f V' A 𝟙 t) (a n V : ℝ)
+    → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → path.0 s ≤ a) → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → neg (path.0 s) ≤ n) → ((s : ℝ) → 𝟘 ≤ s → s ≤ t → path.1 s ≤ V)
+    → (w : ℝ) → w' ≤ w → (x h y k g j m : ℝ) → 𝟘 ≤ x → 𝟘 ≤ h → 𝟘 ≤ y → 𝟘 ≤ k → 𝟘 ≤ g → 𝟘 ≤ j → 𝟘 ≤ m → x + h + (y + k) + (g + m + j) ≡ t
+    → d ≤ climbs u b a x h + climbs w (neg f) n y k + V * m + ½ * g * (ramped u b x + a * h + V) + rat (1 // 12) * g * g * g
+        + ½ * j * (V + (ramped w (neg f) y + n * k)) + rat (1 // 12) * j * j * j
+any_level d u b w' f V' A t path a n V top low fast w ww x h y k g j m x0 h0 y0 k0 g0 j0 m0 whole =
+    let T1 = x + h in
+    let T2 = T1 + g in
+    let T3 = T2 + m in
+    let split : T3 + j ≡ t - (y + k) = to_≡ (lin (of_≡ whole) (reify atom) unfold follows in tt) in
+    let T1' : 𝟘 ≤ T1 = lin (x0 & h0) (reify atom) unfold follows in tt in
+    let T2' : 𝟘 ≤ T2 = lin (T1' & g0) (reify atom) unfold follows in tt in
+    let T3' : 𝟘 ≤ T3 = lin (T2' & m0) (reify atom) unfold follows in tt in
+    let rest = y0 & k0 & j0 & of_≡ whole in
+    let T3t : T3 ≤ t = lin rest (reify atom) unfold follows in tt in
+    let T2t : T2 ≤ t = lin (rest & m0) (reify atom) unfold follows in tt in
+    let one = start d u b w' f V' A t path a top x h x0 h0 (lin (rest & m0 & g0) (reify atom) unfold follows in tt) in
+    let two = stop d u b w' f V' A t path n low y k y0 k0 (lin (rest & m0 & g0 & x0 & h0) (reify atom) unfold follows in tt) in
+    let up = middle d u b w' f V' A t path T1 g T1' g0 T2t in
+    let down = middle d u b w' f V' A t path T3 j T3' j0 (lin (of_≡ split & y0 & k0) (reify atom) unfold follows in tt) in
+    let one0 : 𝟘 ≤ 𝟙 {R = ℝ} = lin tt (reify atom) unfold follows in tt in
+    let level = integrate path.1 path.2 t path.12 V 𝟘 𝟘 𝟙 T2 (lin tt (reify atom) unfold follows in tt) one0 one0 T2' m m0 T3t (λ τ lo hi.
+          lin (fast (T2 + τ) (lin (T2' & lo) (reify atom) unfold follows in tt) (lin (hi & T3t) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) in
+    let s : 𝟘 ≤ y + k + ½ * j = lin (y0 & k0 & j0) (reify atom) unfold follows in tt in
+    let half : (z : ℝ) → 𝟘 ≤ z → 𝟘 ≤ ½ * z = λ z z0. lin z0 (reify atom) unfold follows in tt in
+    let m1 = mul_mono ℝ_algebra _ _ (½ * g) (half g g0) one.0 in
+    let m2 = mul_mono ℝ_algebra _ _ (½ * g) (half g g0) (fast T2 T2' T2t) in
+    let m3 = mul_mono ℝ_algebra _ _ (½ * j) (half j j0) (fast T3 T3' T3t) in
+    let m4 = mul_mono ℝ_algebra _ _ (½ * j) (half j j0) two.0 in
+    lin (one.1 & two.1 & up & level & (rw split at down) & m1 & m2 & m3 & m4 & ww ✕ s & of_≡ path.8) (reify atom) unfold follows in tt
