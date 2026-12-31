@@ -30,10 +30,10 @@ from Rattle.motion.specs.Lemmas.Facts use differ, which
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Lemmas.Floats use multiplied, plain, sizes
-from Rattle.motion.crate.proofs.Reaching use near-up, square-nonneg
+from Rattle.motion.crate.proofs.Reaching use greater, near-up, square-nonneg
 from Rattle.motion.specs.Seen use
     Allowed, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Rate-close, Rate-free, Reaches, share, Shrinks, Speed-close,
-    Speed-free, Stands-even, Tight, Top-squared, Turning-up, Under
+    Speed-free, Stands, Stands-even, Tight, Top-squared, Turning-up, Under
 from Rattle.pairs.specs use part, size
 from native.Rat use mul_nonneg, stable, total
 from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
@@ -414,9 +414,11 @@ abbrev Limits-by : input-Input → (r : ℚ) → one_check-State → one_check-S
 Limits-by i r s e t top cap own j =
     let given = i.limits in
     let free = Rate-free (val s.a) (val e.a) (val j) t given.v_max (r * r) in
+    let close = Rate-close (val s.a) (val e.a) (val j) t given.v_max (r * r) in
     (own ≡ given.j_max) × (val (of_bits binary64 0) ≡ 𝟘) × (val (of_bits binary64 0) ≡ 𝟘)
-    × Stands-even given.a_max r cap free
-    × Stands-even given.v_max (r * r) top (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
+    × Stands given.a_max r cap free close
+    × Stands given.v_max (r * r) top (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
+        (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) (val j) t (λ g. Limited given.a_max r g ⊎ close g))
 
 pub checked-sizing-returns {𝓁} : checked-sizing-returns-goal {𝓁}
 checked-sizing-returns known q is fits =
@@ -443,14 +445,18 @@ checked-sizing-returns known q is fits =
     let AV = (allowed-of _ _ _ SV) in
     let AA = (allowed-of _ _ _ SA) in
     let t = plan.time in
-    let T' = once (val t) time.1 (within-time t time).2 in
     let (cap-limit, cap-under) = known.instead-cap.ensures.value AA in
     let (top-limit, top-under) = known.instead-top.ensures.value AV in
     let T1 : Modest t = (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) in
     let N = known.climb-need-2.ensures.value B F' J' AV T1 in
     let N-modest = modest-bound _ _ _ _ _ _ B F' J' (time.1, lin time.2 (reify atom) unfold follows in tt) N in
+    let turned = known.turning-turn.ensures.value U B W F' J' in
     let inj : _ ≡ q = ok-injective _ _ _ refl is in
-    let still = ap (λ q. q.fits) inj ∙ fits in
+    let fits' = ap (λ q. q.fits) inj ∙ fits in
+    let (still, near) : (known.after-if-does.fits ≡ true) × (known.after-if-missing.near ≡ true) = elim known.after-if-fits.branch [
+        | inl w ↦ (w.if-fits.is, w.if-near.is)
+        | inr w ↦ absurd (false≢true (sym w.value-is ∙ fits'))
+      ] in
     let (cap-does, (g1, r1, taken1, R1, top-does)) : (known.does.result ≡ true) × ((g1 r1 : Float) × ((g1 ≡ known.climb-need-2.result) ⊎ ((g1 ≡ l.a_max) × IsFinite l.a_max))
               × Reaches s.v e.v g1 t r1 × Does l.v_max known.instead-top.result r1) =
           elim known.after-if-does.branch [
@@ -465,13 +471,44 @@ checked-sizing-returns known q is fits =
           ] in
     let b = s.a in
     let f = e.a in
-    let rates = evenly given.a_max r known.instead-cap.result (Rate-free (val b) (val f) (val l.j_max) (val t) given.v_max (r * r))
-          (rate b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t T' known.instead-cap.result known.climb-need-2.result cap-limit cap-under
-            (known.does.ensures.value cap-does cap-limit.0 N-modest.0) N (λ _. tt)) in
-    let speeds = evenly given.v_max (r * r) known.instead-top.result
-          (Speed-free (val s.v) (val e.v) (val t) (λ g. Limited given.a_max r g ⊎ Rate-free (val b) (val f) (val l.j_max) (val t) given.v_max (r * r) g))
-          (speed b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t T' s.v e.v U W given.v_max l.v_max SV
-            known.instead-top.result known.climb-need-2.result g1 r1 top-limit top-under top-does N taken1 R1 (λ _. tt)) in
+    let v = given.v_max in
+    let close = Rate-close (val b) (val f) (val l.j_max) (val t) v (r * r) in
+    let (t8, T', near-rate, near-speed) : (t8 : Float) × Eightfold (val t) (val t8) × (l.a_max ≡ inf false → (val known.instead-cap.result ≤ 1 // 1000000) ⊎ close (val known.instead-cap.result))
+              × (l.v_max ≡ inf false → (val known.instead-top.result ≤ 1 // 1000000)
+                   ⊎ Speed-close (val s.v) (val e.v) (val b) (val f) (val l.j_max) (val t) (λ g. Limited given.a_max r g ⊎ close g) (val known.instead-top.result)) =
+          elim known.after-if-missing.branch [
+            | inl w ↦
+              let (T8, T') = eightfold t w.mul-later.result known.ranges-value-field-0.q-time.0 (within-time t time) w.mul-later.ensures.value in
+              let T2 : (𝟘 ≤ val w.mul-later.result) × (val w.mul-later.result ≤ nat 60000) = (T8.1, lin (T'.3 & T'.1) (reify atom) unfold follows in tt) in
+              let H = w.climb-hard.ensures.value B F' J' AV T8 in
+              let H-modest = modest-bound _ _ _ _ _ _ B F' J' T2 H in
+              let g8 = w.least-then-missing.result in
+              let taken8 = taken _ _ g8 w.least-then-missing.ensures.value H.0 AA in
+              let G8 = taken-bound _ _ g8 H-modest AA taken8 in
+              let R8 = w.reach-then-missing.ensures.value U W G8.0 T8 in
+              let far = greater _ _ _ w.most-far.ensures.value in
+              let far-modest : Modest w.most-far.result = elim far [
+                  | inl e' ↦ subst Modest (sym e') (modest-turn _ _ _ _ _ _ U B W F' J' turned)
+                  | inr e' ↦ subst Modest (sym e') (modest-reach _ _ _ _ _ U W G8 T2 R8)
+                ] in
+              let (tight-a, tight-v) : (l.a_max ≡ inf false → Tight known.instead-cap.result w.climb-hard.result) × (l.v_max ≡ inf false → Tight known.instead-top.result w.most-far.result) =
+                    elim w.after-if-not-loose.branch [
+                      | inl y ↦ (λ none. w.loose.ensures.value y.if-not-loose.is none cap-limit.0 H-modest.0, λ none. y.loose-then-not-loose.ensures.value y.if-not-loose-then-not-loose.is none top-limit.0 far-modest)
+                      | inr y ↦ absurd (false≢true (sym y.near-is ∙ sym w.near-is ∙ near))
+                    ] in
+              (w.mul-later.result, T',
+               λ none. close-rate b f l.j_max l.v_max v (r * r) B F' J' SV given.a_max l.a_max r SA t w.mul-later.result T' known.instead-cap.result w.climb-hard.result cap-limit H (tight-a none),
+               λ none. speed-close b f l.j_max l.v_max v (r * r) B F' J' SV given.a_max l.a_max r SA t w.mul-later.result T' s.v e.v U W known.instead-top.result w.climb-hard.result g8 w.reach-then-missing.result
+                 known.turning-turn.result w.most-far.result top-limit H taken8 R8 turned far (tight-v none))
+            | inr w ↦ (t, once (val t) time.1 (within-time t time).2, λ none. absurd (known.missing.ensures.back w.if-missing.is (ap to_bits none)),
+                       λ none. absurd (w.missing-else-missing.ensures.back w.if-missing-else-missing.is (ap to_bits none)))
+          ] in
+    let rates =
+          (rate b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t8 T' known.instead-cap.result known.climb-need-2.result cap-limit cap-under
+            (known.does.ensures.value cap-does cap-limit.0 N-modest.0) N near-rate) in
+    let speeds =
+          (speed b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t8 T' s.v e.v U W given.v_max l.v_max SV
+            known.instead-top.result known.climb-need-2.result g1 r1 top-limit top-under top-does N taken1 R1 near-speed) in
     let limits : Limits-jerk i r s e (val t) (record { v_max = known.instead-top.result; a_max = known.instead-cap.result; j_max = l.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) =
           subst (λ j. Limits-by i r s e (val t) known.instead-top.result known.instead-cap.result l.j_max j) SJ (SJ, zero-is, zero-is, rates, speeds) in
     let rates' = finite-rates i known.requires.rules (differ _ _ asked.1) R.input-current-a.0 R.input-target-a.0 in

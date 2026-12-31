@@ -345,7 +345,7 @@ def beside_a_ramp(rng, library, count):
 
 
 def beside_the_shortest(rng, library, count):
-    """The same for the end of the shortest motion of all to a speed and an acceleration, with a jerk limit: that of velocity control."""
+    """`beside_a_ramp` for the end of the shortest motion of all to a speed and an acceleration, with a jerk limit: that of velocity control."""
     a, j, v = max(1., 10**rng.uniform(-1, 2)), 10**rng.uniform(-1, 3), rng.choice((10**rng.uniform(2, 8), 999999998., 999999999.5))
     s, p = 10**rng.uniform(-3, 1), rng.choice((0., rng.uniform(-1, 1)))
     u, b, f = rng.uniform(-1, 1)*s, rng.uniform(-1, 1)*a*10**rng.uniform(-3, 0), rng.uniform(-1, 1)*a*10**rng.uniform(-3, 0)
@@ -398,8 +398,7 @@ NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the 
 # The largest share of each that may take a detour, about twice what other seeds gave, or get no answer.
 LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, detour": .003,
           "seven joints, jerk limit, detour": .007, "seven joints, no jerk limit, detour": .015,
-          "beside a ramp, jerk limit, by the positions, detour": .03, "beside a ramp, no jerk limit, by the positions, detour": .3,
-          "beside the shortest motion, by the positions, detour": .03,
+          "beside a ramp, no jerk limit, by the positions, detour": .3,
           "one joint, jerk limit, no answer": .0001, "one joint, no jerk limit, no answer": .0001,
           "seven joints, jerk limit, no answer": .001, "seven joints, no jerk limit, no answer": .001,
           "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01, "groups at a lone ramp, detour": .01}

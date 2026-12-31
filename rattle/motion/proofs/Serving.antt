@@ -16,10 +16,10 @@ from Rattle.fast.specs.Lemmas.Floats use plain, sizes
 from Rattle.fast.types use one_check-State
 from Rattle.motion.crate.needs use
     checked-given-returns-goal, checked-reached-returns-clause-jerk-goal, checked-reached-returns-clause-plain-goal, checked-serves-returns-clause-jerk-goal,
-    checked-serves-returns-clause-plain-goal, checked-turning-returns-clause-plain-goal
+    checked-serves-returns-then-missing-clause-plain-goal, checked-serves-returns-then-missing-clause-jerk-goal, checked-serves-returns-clause-plain-goal, checked-turning-returns-clause-plain-goal
 from Rattle.motion.crate.proofs.Reaching use chosen, greater, not-inf
 from Rattle.motion.crate.proofs.Sizing use
-    allowed-of, close-rate, Eightfold, evenly, free-rate, low-of, once, Stands-by, modest-bound, modest-reach, modest-turn, near-to, not-both, past, speed-close, speed-free, taken, taken-bound, zero-is
+    allowed-of, close-rate, Eightfold, eightfold, evenly, free-rate, low-of, once, Stands-by, modest-bound, modest-reach, modest-turn, near-to, not-both, past, speed-close, speed-free, taken, taken-bound, zero-is
 from Rattle.motion.crate.proofs.Units use endless-is
 from Rattle.motion.specs use infinity
 from Rattle.motion.specs.Seen use Allowed, Does, If, Limited, Modest, Ordinary-ends, Rate-close, Rate-free, Reached-jerk, Reached-speed, Reaches, Shrinks, Speed-close, Speed-free, Stands, Stands-even, Tight
@@ -137,11 +137,6 @@ Both-stand full g gv ga r s e t v a j =
     × Stands gv (r * r) v (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g' ⊎ free g')))
         (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) (val j) t (λ g'. Limited g.a_max r g' ⊎ close g'))
 
-abbrev Both-even : Bool → input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → (v a j : Float) → Type 0
-Both-even full g r s e t v a j =
-    let free = Rate-free (val s.a) (val e.a) (val j) t g.v_max (r * r) in
-    Stands-even g.a_max r a (If full free) × Stands-even g.v_max (r * r) v (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g' ⊎ free g')))
-
 -- Without a limit of the acceleration the program takes the bound.
 same-bound : {a n g : Float} → a ≡ inf false → (g ≡ n) ⊎ ((g ≡ a) × IsFinite a) → g ≡ n
 same-bound none (inl is) = is
@@ -202,25 +197,31 @@ both-close g l lv la r s e t t8 v a SV SA gone-v gone-a J (U, W, B, E) T' LV LA 
     lost none = elim SV [ | inl (_, L, _) ↦ absurd (not-both l.v_max L.0 none) | inr h ↦ h ]
 
 pub checked-serves-returns-clause-jerk {𝓁} : checked-serves-returns-clause-jerk-goal {𝓁}
-checked-serves-returns-clause-jerk k r g (SV, SA, SJ) J ends time (v-is, a-is, j-is, v0, a0, LV, LA) =
+checked-serves-returns-clause-jerk k r g (SV, SA, SJ) J ends time (v-is, a-is, j-is, v0, a0, LV, LA) near =
     let s = k.args.start.now in
     let e = k.args.target.now in
     let l = k.args.l.now in
     let t = k.args.t in
     let T1 : Modest t = (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) in
-    let T' = once (val t) time.1 (lin time.2 (reify atom) unfold follows in tt) in
+    let T1' = once (val t) time.1 (lin time.2 (reify atom) unfold follows in tt) in
     let V = allowed-of _ _ _ SV in
     let A = allowed-of _ _ _ SA in
     let one = k.reached-a.ensures.jerk ends J V A T1 (lin time.2 (reify atom) unfold follows in tt) in
-    let does : k.after-if-does.value ≡ true → Does l.a_max k.args.used.now.a_max k.reached-a.result.0 × Does l.v_max k.args.used.now.v_max k.reached-a.result.1 = λ on.
+    let does : k.after-if-does.fits ≡ true → Does l.a_max k.args.used.now.a_max k.reached-a.result.0 × Does l.v_max k.args.used.now.v_max k.reached-a.result.1 = λ on.
           elim k.after-if-does.branch [
             | inl w ↦ (k.does.ensures.value w.if-does.is LA.0 one.4, w.does-then-does.ensures.value w.if-does-then-does.is LV.0 one.6.4)
-            | inr w ↦ absurd (false≢true (sym w.value-is ∙ on))
+            | inr w ↦ absurd (false≢true (sym w.fits-is ∙ on))
           ] in
-    let both = both-stand {Near-a = ⊤} {Near-v = ⊤} k.after-if-does.value g l g.v_max g.a_max l.v_max l.a_max r s e t _ _ SV SA SV SA (λ e. e) J ends T' v-is a-is LV LA k.reached-a.result one does (λ _. tt) (λ _. tt) in
-    let free = Rate-free (val s.a) (val e.a) (val l.j_max) (val t) g.v_max (r * r) in
-    let (rate, speed) = subst (Both-even k.after-if-does.value g r s e (val t) k.args.used.now.v_max k.args.used.now.a_max) SJ
-          (evenly _ _ _ (If k.after-if-does.value free) both.0, evenly _ _ _ (If k.after-if-does.value (Speed-free (val s.v) (val e.v) (val t) (λ g'. Limited g.a_max r g' ⊎ free g'))) both.1) in
+    let (T8, T') = eightfold t k.mul.result k.ranges.t.0 (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) k.mul.ensures.value in
+    let eight = k.reached-a-2.ensures.jerk ends J V A T8 (lin (T'.3 & T'.1) (reify atom) unfold follows in tt) in
+    let (tight-a, tight-v) : (l.a_max ≡ inf false → Tight k.args.used.now.a_max k.reached-a-2.result.0) × (l.v_max ≡ inf false → Tight k.args.used.now.v_max k.reached-a-2.result.1) =
+          elim k.after-if-not-loose.branch [
+            | inl y ↦ (λ none. k.loose.ensures.value y.if-not-loose.is none LA.0 eight.4, λ none. y.loose-then-not-loose.ensures.value y.if-not-loose-then-not-loose.is none LV.0 eight.6.4)
+            | inr y ↦ absurd (false≢true (sym y.value-is ∙ near))
+          ] in
+    let close = both-close g l l.v_max l.a_max r s e t k.mul.result _ _ SV SA (λ e. e) (λ e. e) J ends T' LV LA k.reached-a-2.result eight tight-a tight-v in
+    let both = both-stand k.after-if-does.fits g l g.v_max g.a_max l.v_max l.a_max r s e t _ _ SV SA SV SA (λ e. e) J ends T1' v-is a-is LV LA k.reached-a.result one does close.0 close.1 in
+    let (rate, speed) = subst (Both-stand k.after-if-does.fits g g.v_max g.a_max r s e (val t) k.args.used.now.v_max k.args.used.now.a_max) SJ both in
     (j-is ∙ SJ, v0, a0, rate, speed)
 
 -- Without a jerk limit, at this rate: the limit lv, for which y may stand, of motions that reach r1 in the time t.
@@ -263,8 +264,8 @@ speed-near y rate r8 v8 turn s e t t8 LV A T' (_, _, _, down) far turned tight =
     none-is : 𝟘 ≡ size 𝟘
     none-is = sym ((plain 𝟘) (lin tt (reify atom) unfold follows in tt))
 
-pub checked-serves-returns-clause-plain {𝓁} : checked-serves-returns-clause-plain-goal {𝓁}
-checked-serves-returns-clause-plain k r g (SV, SA, SJ) none A U W time (v-is, a-is, j-is, v0, a0, LV, LA) =
+pub checked-serves-returns-then-missing-clause-plain {𝓁} : checked-serves-returns-then-missing-clause-plain-goal {𝓁}
+checked-serves-returns-then-missing-clause-plain k r g (SV, SA, SJ) none A U W time (v-is, a-is, j-is, v0, a0, LV, LA) =
     let s = k.args.start.now in
     let e = k.args.target.now in
     let l = k.args.l.now in
@@ -272,11 +273,18 @@ checked-serves-returns-clause-plain k r g (SV, SA, SJ) none A U W time (v-is, a-
     let T1 : Modest t = (time.0, time.1, lin time.2 (reify atom) unfold follows in tt) in
     let (rate1, (_, _, (r1, R1, less, _, M1))) = k.reached-a.ensures.plain U W none A T1 (lin time.2 (reify atom) unfold follows in tt) in
     (j-is ∙ none, v0, a0, elim a-is [ | inl (_, is) ↦ ap val is | inr e ↦ absurd (not-both l.a_max A.0 e) ],
-     evenly _ _ _ (If k.after-if-does.value (Speed-free (val s.v) (val e.v) (val t) (λ g. g ≡ val l.a_max)))
-       (speed-stands {Near = ⊤} k.after-if-does.value g.v_max l.v_max k.args.used.now.v_max r l.a_max r1 k.reached-a.result.1 s e t SV v-is LV
+     evenly _ _ _ (If k.after-if-does.fits (Speed-free (val s.v) (val e.v) (val t) (λ g. g ≡ val l.a_max)))
+       (speed-stands {Near = ⊤} k.after-if-does.fits g.v_max l.v_max k.args.used.now.v_max r l.a_max r1 k.reached-a.result.1 s e t SV v-is LV
          (subst (λ g. Reaches s.v e.v g t r1) rate1 R1) less
          (λ on. elim k.after-if-does.branch [
            | inl w ↦ w.does-then-does.ensures.value w.if-does-then-does.is LV.0 M1
-           | inr w ↦ absurd (false≢true (sym w.value-is ∙ on))
+           | inr w ↦ absurd (false≢true (sym w.fits-is ∙ on))
          ])
          (λ _. tt)))
+
+-- The other returns are for requests that the clause is not about.
+pub checked-serves-returns-then-missing-clause-jerk {𝓁} : checked-serves-returns-then-missing-clause-jerk-goal {𝓁}
+checked-serves-returns-then-missing-clause-jerk k _ _ _ J _ _ _ _ = absurd (not-both k.args.l.now.j_max J.0 (endless-is _ k.ranges.l-j_max.0 (k.missing.ensures.value k.if-missing.is)))
+
+pub checked-serves-returns-clause-plain {𝓁} : checked-serves-returns-clause-plain-goal {𝓁}
+checked-serves-returns-clause-plain k _ _ _ none _ _ _ _ _ = absurd (k.missing.ensures.back k.if-missing.is (ap to_bits none))
