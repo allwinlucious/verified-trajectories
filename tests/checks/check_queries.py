@@ -275,12 +275,7 @@ def arrived(given, tr, motion, move):
     if row == 2:
         slow = max(peak(motion), abs(Q(vf)))
         return miss <= Q(8, 2**52) * slow * end + Q(8, 2**1074) * (slow + Q(a) * (end + 1))
-    # row 3
-    u = Q(1) / Q(j)
-    w0, w1, w2, w3 = (Q(number(tr[name])) for name in ("w0", "w1", "w2", "w3"))
-    pace = abs(Q(v0)) + abs(Q(vf)) + u * (
-        Q(a0) ** 2 + Q(af) ** 2 + w0 * (w0 + w2) + w1 * (w1 + w3) + 2 * Q(1, 2**1022) ** 2)
-    return miss <= Q(1, 2**43) * pace * (end + Q(1, 2**1022) * u)
+    return miss <= common.may_miss(*given[1:], end)[1]  # row 3
 
 
 def direct_end(given, row, tr=None, motion=None):
@@ -308,23 +303,23 @@ def direct_end(given, row, tr=None, motion=None):
     return found[0] if found and abs(found[0] - move) <= common.nearby_room(move, size) else None
 
 
-def of_the_ends(given, row):
-    """How far the end of a motion in position control may be off the target's speed by the speeds at both ends: spec/motion.md, chapter 11."""
-    return (abs(Q(given[2])) + abs(Q(given[5]))) * {2: Q(1, 2**51), 3: Q(1, 2**43)}.get(row, 0) if given[0] == "position" else 0
+def of_the_ends(given, row, end):
+    """How far the end of a motion in position control may be off the target's speed, beside a share of what the motion changes: spec/motion.md, chapter 11."""
+    if given[0] != "position" or row not in (2, 3):
+        return 0
+    return common.may_miss(*given[1:], end)[0] if row == 3 else (abs(Q(given[2])) + abs(Q(given[5]))) / 2**51
 
 
 def lands(given, row, motion):
     """Whether the motion ends as near to the target's position as the table of spec/motion.md allows next to its own size and next to a jump
     together, and at the speed limit at most: then no shorter one is asked for, and the end is the target's."""
-    _, p0, v0, a0, pf, vf, af, v, _, j = given
+    _, p0, v0, a0, pf, vf, af, v, _, _ = given
     if row not in (2, 3) or not (v0 or a0 or vf or af):  # between two states at rest nothing jumps
         return False
     end, p, _, _ = ending(motion)
-    changes = sum(abs(2 * c[2] * u + 3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
-    if row == 2:
-        size, unit = 2 * max(peak(motion), abs(Q(vf))), Q(1, 2**50)
-    else:
-        size, unit = abs(Q(v0)) + abs(Q(vf)) + 2 * (Q(a0)**2 + Q(af)**2) / Q(j) + changes, Q(1, 2**43)
+    if row == 3:
+        return abs(p - Q(pf)) <= common.may_miss(*given[1:], end)[1]
+    size, unit = 2 * max(peak(motion), abs(Q(vf))), Q(1, 2**50)
     room = unit * size * end + common.nearby_room(Q(pf) - Q(p0), abs(Q(p0)) + abs(Q(pf)))
     return abs(p - Q(pf)) <= (room if v == math.inf else min(room, 2 * unit * Q(v) * end))
 
@@ -428,7 +423,7 @@ def check_planned(given, tr, motion):
         require(abs(Q(pf) - Q(p0)) > abs(e) or meets(motion, Q(pf), Q(0), end), "the direct motion does not pass the target")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
-    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + of_the_ends(given, row), "the phases do not end at the target velocity")
+    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + of_the_ends(given, row, end), "the phases do not end at the target velocity")
     if j != math.inf:
         bent = sum(abs(6 * c[3]) * (stop - start) for start, stop, c in motion)
         require(abs(acceleration - Q(af)) <= bent * Q(1, 2**40), "the phases do not end at the target acceleration")
@@ -698,8 +693,8 @@ JUMPS = (
 # The direct motion turns back before its end, and the target is a little beyond its farthest point: it is never there.
 TURNS = ("position", -94042.911931114, -0.00012498323390618127, -0.02023111315498133, -94042.91191632465,
          0.0023731141074318316, 0.07735673695550029, 4632.756418910761, 0.11744608439042135, 1.0)
-# The direct motion ends at its farthest point, still moving toward the target, which is one word further: never there either.
-ENDS = ("position", 3000.0, -0.011829713949701, -0.1344957494176655, 3000.0209465827966, 0.29601953215787374,
+# The direct motion ends at its farthest point, still moving toward the target, which is a little further: never there either.
+ENDS = ("position", 3000.0, -0.011829713949701, -0.1344957494176655, 3000.0209465829785, 0.29601953215787374,
         1.751502966882017, 1e4, 2.191035590753235, 4.451058414266639)
 # The direct motion takes 1400 s, and the detour to the exact target 7000.5 s, which `plan` refuses.
 LONG = ("position", 2.0**20, 1.0, 0.0, 1049626.075, 0.5, 0.0, 512.0, 2.5 / 7000.5, math.inf)

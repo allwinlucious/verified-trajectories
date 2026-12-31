@@ -337,7 +337,7 @@ def check_own(given, raw, off=False):
     wide = one.widened((given[0], *given[1:4], *given[1:4], 0, 0, 0) if off else given, tr)  # a joint that is off stays as it is
     check_request(wide, {name: Q(one.number(tr[name])) for name in one.NAMES[2:]}, legs,
                   lambda: one.near(tr, legs) or beside(given, tr, legs) or one.lands(finite_limits(given), tr["row"], legs),
-                  spare=one.of_the_ends(wide, tr["row"]))
+                  spare=one.of_the_ends(finite_limits(wide), tr["row"], one.ending(legs)[0]))
     return tr, legs
 
 

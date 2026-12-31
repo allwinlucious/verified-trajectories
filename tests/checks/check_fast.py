@@ -3,8 +3,7 @@
     python3 tests/checks/check_fast.py build/fast_any_shared [short | REQUESTS] [SEED]
 
 Each request is drawn around a motion that is known, mostly next to a tie: where the shortest motion just misses the target, the fastest one that
-hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end within `SHARE` of the table.
-Only "restarted far away" counts a motion that needs the room for rounded positions: the statements promise nothing there, so only this test asks for it.
+hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end near enough to the target to count.
 Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and nothing beyond. In some requests the joints may arrive only from a time on, after whole
 cycles, or both: s is then a time that this allows, and answers under limits raised by a hair count too. One joint is
 asked once more with these limits, and how often only they have an answer is bounded for each kind but groups that may arrive at any time, which
@@ -128,20 +127,23 @@ def follow(given, phases):
 
 
 def table(given, time, group, peak=0):
-    """What the end of a motion may miss of the speed and of the way after the time, by sizes that are known before the motion. With a jerk limit it is
-    the same for a joint of a group. Without one the row of a group counts the greatest speed on the way, so that between the ramps too."""
+    """What the end of a motion may miss of the speed and of the way after the time, but for the rounding of the positions. With a jerk limit that is a share
+    of the speed limit. Without one the row of a group counts the greatest speed on the way, so that between the ramps too."""
     p0, u, b, pf, w, f, v, a = map(F, given[:8])
     if given[8] == INF:
         size = max(abs(u), abs(w))
         return (F(0), 8 * max(size, abs(peak)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
-    size = min(v, own(u, b, w, f, F(given[8])))
-    return size / 2 ** 43, size * time / 2 ** 43
+    return v / 2 ** 45, v * time / 2 ** 45
+
+
+def moving(given):
+    """Whether the joint starts or ends in motion. Between two states at rest only a motion to the target itself counts."""
+    return any((given[1], given[2], given[4], given[5]))
 
 
 def rounded(given):
-    """What an answer of one joint with a jerk limit may miss beside that, for the rounding of the positions. No short motion is promised for it."""
-    p0, u, b, pf, w, f = map(F, given[:6])
-    return min((abs(p0) + abs(pf)) / 2 ** 49, abs(pf - p0) / 2 ** 10) if u or b or w or f else F(0)
+    """What an answer with a jerk limit may miss of the way beside that, for the rounding of the positions."""
+    return (abs(F(given[0])) + abs(F(given[3]))) / 2 ** 49 if moving(given) else F(0)
 
 
 def full(given, phases):
@@ -185,20 +187,9 @@ def turn(given, phases):
     return min(low, high, key=abs) if low * high > 0 else F(0)
 
 
-def own(u, b, w, f, j):
-    """The speeds that a joint with a jerk limit has to do with, whatever its motion is."""
-    return abs(u) + abs(w) + (b * b + f * f) / j
-
-
-def row_of_group(u, b, w, f, v, a, j, d, time):
-    """The errors of an answer for a joint of a group with a jerk limit, counted from an acceleration that the motion needs and from its own speeds."""
-    most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2)) if time else F(0)
-    size = min(most * time + own(u, b, w, f, j), v)
-    return size / 2 ** 43, size * time / 2 ** 42
-
-
-def ends(given, phases, group, room=0):
-    """Whether the motion keeps the limits as given and ends at the target within the share of the table, and of that room for the way."""
+def ends(given, phases, group):
+    """Whether the motion keeps the limits as given and ends near enough to the target to count against an answer: within `SHARE` of the table, and with a
+    jerk limit within half of it, for the way and what the speed misses in the time together."""
     found = follow(given, phases)
     if found is None:
         return False
@@ -206,12 +197,17 @@ def ends(given, phases, group, room=0):
     v, a, j = given[6:]
     keeps = fastest <= v and hardest <= a and (rate <= j and acceleration == F(given[5]) if j < INF else rate <= a)
     time = sum(length for length, _ in phases)
-    rooms, miss = table(given, time, group), abs(way - F(given[3]) + F(given[0])) / SHARE
-    # With that room too no answer may miss the way by more than the speed limit's share, and what no answer may do is asked of none.
-    if not keeps or abs(speed - F(given[4])) > SHARE * rooms[0] or room and miss > F(v) * time / 2 ** 43:
+    rooms, off_way, off_speed = table(given, time, group), abs(way - F(given[3]) + F(given[0])), abs(speed - F(given[4]))
+    if not keeps:
         return False
+    if j < INF:
+        settles = abs(2 * F(j) * speed - acceleration * abs(acceleration)) <= 2 * F(j) * F(v)
+        return settles and (2 * off_speed <= rooms[0] and 2 * (off_way + off_speed * time) <= rooms[1] + rounded(given) if moving(given) else not off_speed and not off_way)
+    if off_speed > SHARE * rooms[0]:
+        return False
+    miss = off_way / SHARE
     # The row of a joint of a group without a jerk limit grows with its speed between the ramps.
-    return miss <= rooms[1] + room or group and j == INF and time > 0 and peaks(given, phases, (miss - room) * 2 ** 53 / (8 * time))
+    return miss <= rooms[1] or group and time > 0 and peaks(given, phases, miss * 2 ** 53 / (8 * time))
 
 
 def may_ask(given):
@@ -336,12 +332,7 @@ def faulty(given, q, r, group):
         return True
     (way, speed, acceleration), fastest, hardest, _ = found
     time, d = lasts(r, phases), pf - p0
-    if group:
-        rooms = row_of_group(u, b, w, f, v, a, j, d, time)
-    else:
-        p, z, h, k, _ = map(F, r.words[8:])
-        size = min(v, own(u, b, w, f, j) + (p * (p + h) + z * (z + k)) / j)
-        rooms = size / 2 ** 43, min(size * time / 2 ** 43 + rounded(given), v * time / 2 ** 43)
+    rooms = v / 2 ** 45, v * time / 2 ** 45 + rounded(given)
     return fastest > over or hardest > a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
 
 
@@ -627,7 +618,7 @@ def around(rng, kind, jerk, n):
     return [given for given, _ in found], sum(length for length, _ in found[0][1])
 
 
-def repaired(given, phases, longer, group, room=0):
+def repaired(given, phases, longer, group):
     """The phases changed so that they end at the acceleration of the target and take longer by so much, or None."""
     j = F(given[8])
     phases = [(F(0), rate) for rate in (j, F(0), -j)] + phases + [(F(0), rate) for rate in (j, F(0), -j)]
@@ -640,14 +631,14 @@ def repaired(given, phases, longer, group, room=0):
             more = (gap - longer * phases[k][1]) / (phases[i][1] - phases[k][1])
             found = list(phases)
             found[i], found[k] = (phases[i][0] + more, phases[i][1]), (phases[k][0] + longer - more, phases[k][1])
-            if ends(given, found, group, room):
+            if ends(given, found, group):
                 return found
     return None
 
 
 def restarted(planner, rng, jerk, n, far=False):
     """The request from a state on the way of an answer, rounded, and a time in which each joint has a motion, or None if none is known: near the end what is
-    left misses the target by more than the table, since the positions are rounded. Far from 0 it counts with the room for that too."""
+    left misses the target by more than the table, since the positions are rounded."""
     kind = rng.choice(ORDINARY[:-1])
     asked = [tuple(fresh(rng, kind, jerk, i == 0)) for i in range(n)]
     if far:
@@ -679,12 +670,11 @@ def restarted(planner, rng, jerk, n, far=False):
     longer = max(left / 2 ** 44 + F(x[7] / x[8] if jerk else x[6] / x[7]) / 2 ** 50 for x in now)
     time = left + longer
     for x, way in zip(now, rest):
-        room = rounded(x) if far else 0
         if jerk:
-            found = repaired(x, way, time - sum(length for length, _ in way), n > 1, room)
+            found = repaired(x, way, time - sum(length for length, _ in way), n > 1)
         else:
             found = mix_to(x, F(x[4]), time)
-        if found is None or not ends(x, found, n > 1, room):
+        if found is None or not ends(x, found, n > 1):
             return now, None
     return now, time
 
@@ -790,7 +780,9 @@ def reaches(x, time):
 
         way, v, a, t = abs(number(x[3]) - number(x[0])), number(x[6]), number(x[7]), number(time)
         j = number(x[8]) if x[8] < INF else None
-        left = number(SHARE * table(x, F(time), True)[0])
+        # With a jerk limit only a motion to the target itself counts between two states at rest.
+        share = SHARE if x[8] == INF else 0
+        left = number(share * table(x, F(time), True)[0])
         low, high = left, v
         if ramp(left) > t:
             return False
@@ -802,7 +794,7 @@ def reaches(x, time):
                 break
         first, last = ramp(low), ramp(low - left)
         far = low * first / 2 + (low + left) * last / 2 + low * (t - first - last)
-        return (far + number(SHARE * table(x, F(time), True, F(low))[1])) * slack >= way
+        return (far + number(share * table(x, F(time), True, F(low))[1])) * slack >= way
 
 
 def rest_time(asked):
@@ -991,9 +983,10 @@ def tops(planner):
             sys.exit(f"the known speed is another one: {what}")
         q = one.Request(0, one.State(*given[:3]), one.State(*given[3:6]), one.Limits(*given[6:], 0.0, 0.0))
         said = ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), float(time), float(time - F(float(time))))
-        good = said == (0 if right else 8)
+        # Two halves that are too far from each other also miss the speed of the target: only the limit is asked about here.
+        good = bool(said & 8) != right
         failed |= not good
-        print(f"{'ok' if good else 'FAIL':5}{what}: {'taken' if said == 0 else f'refused, {said}'}")
+        print(f"{'ok' if good else 'FAIL':5}{what}: {f'refused, {said}' if said & 8 else 'taken'}")
     return failed
 
 
@@ -1098,8 +1091,8 @@ def main():
     failed |= allowed_times(Planner(sys.argv[1]))
     failed |= timed(Planner(sys.argv[1]))
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
-    # The room for rounded positions is only in the row of one joint with a jerk limit.
-    rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]
+    # Without a jerk limit the table has no room for rounded positions.
+    rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk]
     rows += [(kind, True, 1) for kind in DRAWN]
     # Fewer of the kinds with a pace, which are many or slow to draw. A tiny move takes less than any cycle.
     rows += [((kind, pace), jerk, n) for jerk in (True, False, None) for kind in (*KINDS[:2], "tiny move", WAITING, LATER) for pace in PACES[:1 if kind == "tiny move" else 3]

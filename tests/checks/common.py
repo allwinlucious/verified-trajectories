@@ -89,6 +89,25 @@ def check_optimal(t, compare_to_optimum, underflow=ETA, eps=EPS):
             "duration outside the float optimality bound")
 
 
+def speed_counted(v0, a0, vf, af, v, a, j, time):
+    """The speed limit that the errors of an answer with a jerk limit are a share of. For a limit that is missing a number stands in, which is little more than
+    what motions of 8 times the time reach: this is the largest that it may be (`Close` in rattle/motion/specs/Seen.antt)."""
+    if v < math.inf:
+        return Q(v)
+    more, ends = 1 + Q(3, 10**6), (abs(Q(a0)), abs(Q(af)))
+    rate = more*(sum(ends) + 8*Q(j)*time)/2
+    rate = rate if a == math.inf else min(rate, Q(a))
+    speeds = abs(Q(v0)), abs(Q(vf))
+    return max(Q(1, 10**6), more*(sum(speeds) + 8*rate*time)/2, more*(max(speeds) + max(ends)**2/(2*Q(j))))
+
+
+def may_miss(p0, v0, a0, pf, vf, af, v, a, j, time):
+    """How far the end of an answer with a jerk limit may be off the target's speed and place: 2^-45 of the speed limit, for the place in each second, and
+    2^-49 of the positions, but nothing for them between two states at rest."""
+    share = speed_counted(v0, a0, vf, af, v, a, j, time)/2**45
+    return share, share*time + ((abs(Q(p0)) + abs(Q(pf)))/2**49 if v0 or a0 or vf or af else 0)
+
+
 def nearby_room(target, size):
     """How far the end of the direct motion may lie from the target: a rounding error of the two ends, whose sizes add up
     to `size` (|D| if only D is given), and a small part of the target itself. Never one of the limits or the time."""

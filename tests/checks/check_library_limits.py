@@ -40,6 +40,7 @@ import check_position_jerk_directional as position  # noqa: E402
 import check_reasons as rules  # noqa: E402
 import check_unlimited as layer  # noqa: E402
 import check_velocity_directional as velocity  # noqa: E402
+import common  # noqa: E402
 import motion  # noqa: E402
 import stress_library as model  # noqa: E402
 from motion import Joint  # noqa: E402
@@ -858,8 +859,8 @@ def misled():
 
 
 def beside_its_own_size():
-    """A joint that goes on at 1 m/s may miss its target by the row for that speed, and not by one for a limit of 4096 m/s."""
-    for miss, may in ((2.0**-42, True), (2.0**-30, False)):
+    """A joint that goes on at 1 m/s under a limit of 4096 m/s may miss its target by 2^-45 of that limit in a second, and not by more."""
+    for miss, may in ((2.0**-33, True), (2.0**-32, False)):
         ask = asked(Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -4096.0, -1.0))
         require(possible_beside(ask, Q(1)) is may, "the room of a joint beside others", miss)
 
@@ -1103,19 +1104,18 @@ def sooner(duration):
     return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
 
 
-def own_size(q, T):
-    """The speed that the table takes a share of, for a joint of a group: what the acceleration that its move needs gains in the time, beside its own speeds, and at most its limit."""
-    d, u, b, w, f, lo, hi, n, p, j = map(Q, q)
-    needs = min(max(p, -n), max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
-    return min(max(hi, -lo), needs*T + abs(u) + abs(w) + (b*b + f*f)/j)
+def missable(q, T, positions=0):
+    """How far the end may be off the target's speed and place, by the larger one of the two speed limits; `positions`: the sizes of both, added."""
+    d, u, b, w, f, lo, hi, n, p, j = q
+    return common.may_miss(positions, u, b, 0, w, f, max(hi, -lo), p, j, T)
 
 
 def possible_beside(ask, T):
     """Whether a joint of a group has a motion of just this time to the target, or to one that is off by the errors of the table."""
     kind, q = ask
     if kind == "sided":
-        size = own_size(q, T)
-        near = [(Q(q[0]) + x*size*T/2**42, *q[1:3], Q(q[3]) + y*size/2**43, *q[4:]) for x in (0, 1, -1) for y in (0, 1, -1)]
+        speed, place = missable(q, T)
+        near = [(Q(q[0]) + x*place, *q[1:3], Q(q[3]) + y*speed, *q[4:]) for x in (0, 1, -1) for y in (0, 1, -1)]
     else:
         size = max(map(abs, map(Q, q[4:6])))
         near = [(q[0], Q(q[1]) + y*size*T/2**50, *q[2:]) for y in (0, 1, -1)]
@@ -1136,15 +1136,10 @@ def own_end(one, got, T):
     whole, p, v, a = questions.one.ending(legs)
     require(whole == T and a == Q(one.target[2]), "its own motion ends at another time or acceleration", one, T, float(whole), float(a))
     if kind == "sided":
-        d, u, b, w, f, lo, hi, n, top, j = map(Q, q)
-        size, spare = own_size(q, T), 0
-        if not differs(one):
-            needs = min(top, max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
-            size, spare = min(hi, needs*T), (abs(u) + abs(w) + (b*b + f*f)/j)*T/2**50
-        room = min(size*T/2**42 + spare, max(hi, -lo)*T/2**42)
+        speed, place = missable(q, T, abs(Q(one.current[0])) + abs(Q(one.target[0])))
         # The way that a joint has to go is the difference of the positions, rounded once.
-        require(abs(p - Q(one.current[0]) - d) <= room, "its own motion ends beside the target", one, T, float(p), float(room))
-        room = size/2**43
+        require(abs(p - Q(one.current[0]) - Q(q[0])) <= place, "its own motion ends beside the target", one, T, float(p), float(place))
+        room = speed
     else:
         room = max(abs(2*c[2] + 6*c[3]*t) for start, end, c in legs for t in (0, end - start))*T/2**50
     require(abs(v - Q(one.target[1])) <= room, "its own motion ends at another speed", one, T, float(v), float(room))
@@ -1158,12 +1153,12 @@ def own_end(one, got, T):
 def beside_its_own_end():
     """A joint that goes on as it is and jumps to a target beside its end is refused from just past the row of the table on, though a motion within the eased limits
     gets there: beside another joint, with one limit that differs by direction or two, and also if its last sample is the target already."""
-    ask, unit = motion.plan_joints, 2.0**-43
-    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, (-2.0, -1.0), ((0, True), (1, True), (7, False), (-7, False))),
-            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, (-1.0,), ((0, True), (2, True), (3 + 44/2**10, False), (4, False), (-4, False)))]
+    ask = motion.plan_joints
+    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, (-2.0, -1.0), ((0, True), (1, True), (1.125, False), (-1.125, False))),
+            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, (-1.0,), ((0, True), (1, True), (1.125, False), (-1.125, False)))]
     for start, end, fast, lows, misses in rows:
         for low in lows:
-            limits = (fast, 2.0, 1.0, "position", "time", -0.5, low)
+            limits, unit = (fast, 2.0, 1.0, "position", "time", -0.5, low), fast*2.0**-45
             other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), *limits)
             for miss, may in misses:
                 one = Joint(start, (end[0] + miss*unit, *end[1:]), *limits)

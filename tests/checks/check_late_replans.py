@@ -40,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import check_joint_modes as modes
+import common
 import stress_direct
 import stress_library as model
 from check_joint_modes import motion
@@ -303,6 +304,14 @@ def reach(own, limit, p, end):
     return min(limit, own + min((abs(Q(p)) + abs(end))/2**49, abs(end - Q(p))/2**10))
 
 
+def beside_with_jerk(rng, library, count, name, time, case, end):
+    """A problem if the answer takes longer than the motion of this time to `end`, for a target beside it within half of what an answer may miss."""
+    room = Q(49, 100)*common.may_miss(*case[1:4], float(end), *case[5:], time)[1]
+    target = float(end + room*Q(rng.choice((1, -1, rng.uniform(-1, 1)))))
+    if abs(Q(target) - end) <= room*Q(101, 100):
+        yield from no_longer(library, count, name, time, (*case[:4], target, *case[5:]))
+
+
 def beside(library, count, name, time, case, miss, own, limit):
     """A problem if the answer takes longer than the motion that ends so far off the target, within 3/4 of the errors of its own size. Where only the
     rounding of the positions allows that end, a longer answer is counted."""
@@ -330,12 +339,9 @@ def beside_a_ramp(rng, library, count):
     a, j, b, f = max(a, 1.), 10**rng.uniform(-1, 2), rng.uniform(-1, 1), rng.uniform(-1, 1)
     time = abs(Q(f) - Q(b))/Q(j)
     w = float(Q(u) + (Q(b) + Q(f))/2*time)
-    end, unit = Q(p) + Q(u)*time + (2*Q(b) + Q(f))/6*time**2, (abs(Q(u)) + abs(Q(w)))*time/2**43
-    limit = Q(v)*time/2**43
-    far = MUST*rng.choice((min(unit, limit), reach(unit, limit, p, end)))
-    target = float(end + far*Q(rng.uniform(-1, 1)))
-    if time > Q(1, 1000) and top + 20 < v and abs(Q(target) - end) <= far:
-        yield from beside(library, count, "beside a ramp, jerk limit", time, ("position", p, u, b, target, w, f, v, a, j), abs(Q(target) - end), unit, limit)
+    end = Q(p) + Q(u)*time + (2*Q(b) + Q(f))/6*time**2
+    if time > Q(1, 1000) and top + 20 < v:
+        yield from beside_with_jerk(rng, library, count, "beside a ramp, jerk limit", time, ("position", p, u, b, 0., w, f, v, a, j), end)
 
 
 def beside_the_shortest(rng, library, count):
@@ -356,12 +362,9 @@ def beside_the_shortest(rng, library, count):
         speed += rate*t + change*t*t/2
         rate += change*t
         fastest = max(fastest, abs(speed))
-    own, limit = (abs(Q(u)) + abs(Q(w)))*time/2**43, Q(v)*time/2**43
-    far = MUST*rng.choice((min(own, limit), reach(own, limit, p, x)))
-    target = float(x + far*Q(rng.uniform(-1, 1)))
     # The speed can pass both ends by b^2/2j or f^2/2j between the phases.
-    if Q(1, 1000) < time < 5000 and fastest + Q(max(abs(b), abs(f)))**2/Q(j) < v and abs(Q(target) - x) <= far:
-        yield from beside(library, count, "beside the shortest motion", time, ("position", p, u, b, target, w, f, v, a, j), abs(Q(target) - x), own, limit)
+    if Q(1, 1000) < time < 5000 and fastest + Q(max(abs(b), abs(f)))**2/Q(j) < v:
+        yield from beside_with_jerk(rng, library, count, "beside the shortest motion", time, ("position", p, u, b, 0., w, f, v, a, j), x)
 
 
 def known(library, count):
