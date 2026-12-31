@@ -21,7 +21,7 @@ from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Asks-jerk, Sided-Fits, Si
 from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
 from Rattle.fast.types use
     group-Known, group_check-Move, gaps-Near, mixed-Either, mixed-Near, Jerk, Loose, Plain, Sided, sided_group-Near, With,
-    one_check-Limits, parabola-Near, parabola_group-Arch, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace, search-Guess, search-Step, sided-Sided
+    one_check-Limits, parabola_group-Arch, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace, search-Guess, search-Step, sided-Sided
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.fast.specs.LeastTime.Contract use real
 from reals.Dedekind use ℝ
@@ -78,20 +78,15 @@ abbrev pub NoLater-on : {Q : Type 0} → (ℝ → Q → Type 1) → pace-Pace �
 NoLater-on Reach pace waits n q T =
     (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → All-reach Reach waits n q s → T ≤ later (real (val s))
 
--- All arrive at t, after c cycles. Each answer lasts as long as the wait of its joint leaves until then. `Reads` says that q i is the request of the joint i.
-abbrev pub Together-by :
-    {Q M : Type 0} → (List plain-Joint → (ℕ → Q) → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M → Type 1)
-    → pace-Pace → List Pair → List plain-Joint → List M → (t c : Float) → Type 1
-Together-by {Q = Q} {M = M} Reads Reach Drives pace waits joints moves t c =
-    (0 <ℕ length joints) × (length waits ≡ length joints) × (length moves ≡ length joints) × Is-time t × Arrives-on pace t c
-    × ((q : ℕ → Q) × Reads joints q
-       × ((i : ℕ) (m : M) → get_elem? moves i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Drives d (q i) m)
-       × NoLater-on Reach pace waits (length joints) q (real (val t)))
-
+-- All arrive at t, after c cycles. Each answer lasts as long as the wait of its joint leaves until then.
 abbrev pub Together-on :
     {Q M : Type 0} → (plain-Joint → Q → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M → Type 1)
     → pace-Pace → List Pair → List plain-Joint → List M → (t c : Float) → Type 1
-Together-on Wants = Together-by (Read Wants)
+Together-on {Q = Q} {M = M} Wants Reach Drives pace waits joints moves t c =
+    (0 <ℕ length joints) × (length waits ≡ length joints) × (length moves ≡ length joints) × Is-time t × Arrives-on pace t c
+    × ((q : ℕ → Q) × Read Wants joints q
+       × ((i : ℕ) (m : M) → get_elem? moves i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Drives d (q i) m)
+       × NoLater-on Reach pace waits (length joints) q (real (val t)))
 
 -- One raise for all joints. One whose limits differ by direction keeps its own.
 abbrev pub Raised-joint : plain-Joint → plain-Joint → Type 0
@@ -161,18 +156,11 @@ pub data Kind : Type 0 where
 abbrev pub One-number : one_check-Limits → Type 0
 One-number l = Equal-limits l ⊎ ((val l.v_min ≡ Q.𝟘) × (val l.a_min ≡ Q.𝟘))
 
--- k is the tolerance that is asked for the joint, which counts without a jerk limit.
-abbrev pub Mixed-Wants : parabola-Near → plain-Joint → Kind → Type 0
-Mixed-Wants k x (Jerky q) = (¬ (x.limits.j_max ≡ inf false)) × Wants (even x) q × One-number x.limits
-Mixed-Wants k x (Smooth q) = ⊥
-Mixed-Wants k x (Uneven q l) = (¬ (x.limits.j_max ≡ inf false)) × (x.mode ≡ 0) × (x.control ≡ 0) × Sided-Asks-jerk x.current x.target x.limits q l × (¬ (Equal-limits x.limits))
-Mixed-Wants k x (Tolerant q up down l) = (y : parabola_group-Arch) × Arch-Accepted k x y × (Tolerant q up down l ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k))
-
--- Each joint with its tolerance is the request q i.
-abbrev pub Mixed-Read : List parabola-Near → List plain-Joint → (ℕ → Kind) → Type 0
-Mixed-Read asked joints q =
-    (length asked ≡ length joints)
-    × ((i : ℕ) (x : plain-Joint) (k : parabola-Near) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → Mixed-Wants k x (q i))
+abbrev pub Mixed-Wants : plain-Joint → Kind → Type 0
+Mixed-Wants x (Jerky q) = (¬ (x.limits.j_max ≡ inf false)) × Wants (even x) q × One-number x.limits
+Mixed-Wants x (Smooth q) = ⊥
+Mixed-Wants x (Uneven q l) = (¬ (x.limits.j_max ≡ inf false)) × (x.mode ≡ 0) × (x.control ≡ 0) × Sided-Asks-jerk x.current x.target x.limits q l × (¬ (Equal-limits x.limits))
+Mixed-Wants x (Tolerant q up down l) = (y : parabola_group-Arch) × Arch-Accepted x y × (Tolerant q up down l ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k))
 
 -- Both of the motions that the answer mixes keep the limits of each direction at every instant, the speed up to 2⁻⁴³ of the larger one. So the
 -- answer does too.
@@ -210,11 +198,11 @@ Mixed-Drives W t (Uneven q l) (Plain m) = Lift ⊥
 Mixed-Drives W t (Tolerant q up down k) (Jerk m) = Lift ⊥
 Mixed-Drives W t (Tolerant q up down k) (Plain m) = Lift (Tolerant-Drives q up down k t m)
 
-abbrev pub Mixed-on : Window → List parabola-Near → pace-Pace → List Pair → List plain-Joint → List mixed-Either → (t c : Float) → Type 1
-Mixed-on W asked = Together-by (Mixed-Read asked) (Mixed-Reaches W) (Mixed-Drives W)
+abbrev pub Mixed-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → (t c : Float) → Type 1
+Mixed-on W = Together-on Mixed-Wants (Mixed-Reaches W) (Mixed-Drives W)
 
-abbrev pub Mixed-Answers-on : Window → List parabola-Near → pace-Pace → List Pair → List plain-Joint → List mixed-Either → Float → ℕ → Type 1
-Mixed-Answers-on W asked pace waits = Answered-on (Mixed-on W asked pace waits) waits
+abbrev pub Mixed-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → Float → ℕ → Type 1
+Mixed-Answers-on W pace waits = Answered-on (Mixed-on W pace waits) waits
 
 -- ---- What the steps promise each other
 
@@ -314,10 +302,10 @@ Mixed-under raise Good joints =
     (wide : List plain-Joint) × (length wide ≡ length joints)
     × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? wide i ≡ Some y → Raised-to raise x y) × Good wide
 
-abbrev pub Each-either : Bool → List parabola-Near → List plain-Joint → List mixed-Near → ℕ → Type 0
-Each-either raise asked joints all n =
-    (i : ℕ) (x : plain-Joint) (k : parabola-Near) (y : mixed-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → get_elem? all i ≡ Some y
-    → (x' : plain-Joint) × (q : Kind) × Raised-to raise x x' × Mixed-Wants k x' q × Asks-either q y
+abbrev pub Each-either : Bool → List plain-Joint → List mixed-Near → ℕ → Type 0
+Each-either raise joints all n =
+    (i : ℕ) (x : plain-Joint) (y : mixed-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y
+    → (x' : plain-Joint) × (q : Kind) × Raised-to raise x x' × Mixed-Wants x' q × Asks-either q y
 
 -- The first joints of the list stand for requests of these joints.
 abbrev pub Each-near : List plain-Joint → List gaps-Near → ℕ → Type 0

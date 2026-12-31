@@ -54,33 +54,33 @@ fn allowed(apart: f64) -> bool
 /// The joint as a request, with the tolerance that it asks for.
 #[inline(always)]
 #[total]
-pub fn read(q: &Joint, asked: Near) -> Result<Arch, u32>
-    ensures read { (x : _) → result ≡ Ok x → specs.Arch-Accepted asked q.now x }
+pub fn read(q: &Joint) -> Result<Arch, u32>
+    ensures read { (x : _) → result ≡ Ok x → specs.Arch-Accepted q.now x }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     if (q.mode != 0) | (q.control != 0) {
         return Err(why::INPUT);
     }
-    if !allowed(asked.apart) {
+    if !allowed(q.near.apart) {
         return Err(why::INPUT);
     }
     if equal(&q.limits) {
         let p = plain_check::accept(&q.current, &q.target, &even(q).limits)?;
-        return Ok(Arch::new(&p, p.top, p.top, tolerance(&p, asked)));
+        return Ok(Arch::new(&p, p.top, p.top, tolerance(&p, q.near)));
     }
-    apart(q, asked)
+    apart(q)
 }
 
 /// The same for limits that differ by direction.
 #[inline(never)]
 #[total]
-fn apart(q: &Joint, asked: Near) -> Result<Arch, u32>
-    requires { (q.now.mode ≡ 0) × (q.now.control ≡ 0) × specs.Apart asked.apart × ¬ (specs.Equal-limits q.now.limits) }
-    ensures read { (x : _) → result ≡ Ok x → specs.Arch-Accepted asked q.now x }
+fn apart(q: &Joint) -> Result<Arch, u32>
+    requires { (q.now.mode ≡ 0) × (q.now.control ≡ 0) × specs.Apart q.now.near.apart × ¬ (specs.Equal-limits q.now.limits) }
+    ensures read { (x : _) → result ≡ Ok x → specs.Arch-Accepted q.now x }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let x = plain_group_sided::accept(&q.current, &q.target, &q.limits)?;
-    Ok(Arch::new(&x.p, x.up, x.down, tolerance(&x.p, asked)))
+    Ok(Arch::new(&x.p, x.up, x.down, tolerance(&x.p, q.near)))
 }
 
 /// The joint under limits raised by a hair, where they are the same in both directions.
@@ -98,34 +98,34 @@ fn widened<level l>(q: &Joint) -> Option<Joint>
 /// The motion of one joint. `near`: whether limits raised by a hair might make it much shorter, or find one.
 #[inline(always)]
 #[total]
-fn alone<level l>(q: &Joint, asked: Near, near: &mut bool) -> Result<Turn, u32>
+fn alone<level l>(q: &Joint, near: &mut bool) -> Result<Turn, u32>
     where l >= 1, logic l
-    ensures answers { (m : _) → result ≡ Ok m → specs.Bow-Planned asked q.now m }
+    ensures answers { (m : _) → result ≡ Ok m → specs.Bow-Planned q.now m }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     // The ordinary request first, with nothing that only others need.
-    if q.mode == 0 && q.control == 0 && allowed(asked.apart) && equal(&q.limits) {
+    if q.mode == 0 && q.control == 0 && allowed(q.near.apart) && equal(&q.limits) {
         let p = plain_check::accept(&q.current, &q.target, &even(q).limits)?;
-        if let Some((m, hair)) = parabola::straight(&p, tolerance(&p, asked)) {
+        if let Some((m, hair)) = parabola::straight(&p, tolerance(&p, q.near)) {
             if fair(m.time) {
                 *near = hair && moves(q, &q.current) && moves(q, &q.target);
                 return Ok(m);
             }
         }
     }
-    winding(q, asked, near)
+    winding(q, near)
 }
 
 /// The same for any request.
 #[inline(never)]
 #[total]
-fn winding<level l>(q: &Joint, asked: Near, near: &mut bool) -> Result<Turn, u32>
+fn winding<level l>(q: &Joint, near: &mut bool) -> Result<Turn, u32>
     where l >= 1, logic l
-    ensures answers { (m : _) → result ≡ Ok m → specs.Bow-Planned asked q.now m }
+    ensures answers { (m : _) → result ≡ Ok m → specs.Bow-Planned q.now m }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     *near = false;
-    let x = read(q, asked)?;
+    let x = read(q)?;
     let Some(m) = x.shortest() else {
         *near = true;
         return Err(why::CHECK);
@@ -141,21 +141,21 @@ fn winding<level l>(q: &Joint, asked: Near, near: &mut bool) -> Result<Turn, u32
 /// The motion of one joint, next to a jump under limits raised by a hair, if that is shorter by a 2^-10th or there is none under those given.
 /// `tries`: 0, or 2 if the answer is under raised limits, or 3 if it is and there was no other.
 #[total]
-pub fn plan<level l>(q: &Joint, asked: Near, tries: &mut u32) -> Result<Turn, u32>
+pub fn plan<level l>(q: &Joint, tries: &mut u32) -> Result<Turn, u32>
     where l >= 1, logic l
-    ensures answers { (m : _) → result ≡ Ok m → specs.Bow-Answered asked q.now tries.new m }
+    ensures answers { (m : _) → result ≡ Ok m → specs.Bow-Answered q.now tries.new m }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     *tries = 0;
     let mut near = false;
-    let first = alone(q, asked, &mut near);
+    let first = alone(q, &mut near);
     if !near || !moves(q, &q.current) || !moves(q, &q.target) {
         return first;
     }
     let Some(wide) = widened(q) else {
         return first;
     };
-    let Ok(quick) = alone(&wide, asked, &mut near) else {
+    let Ok(quick) = alone(&wide, &mut near) else {
         return first;
     };
     if let Ok(m) = first {
@@ -174,20 +174,20 @@ pub fn plan<level l>(q: &Joint, asked: Near, tries: &mut u32) -> Result<Turn, u3
 /// The first time up to `until` that all joints can take after their waits and that the pace allows, with its cycles. `raise`: under limits
 /// raised by a hair. `near`: whether those might let them come much sooner, or at all.
 #[total]
-fn together<level l>(joints: &[Joint], asked: &[Near], waits: &[Pair], pace: &Pace, until: f64, raise: bool, near: &mut bool, out: &mut [Turn]) -> Result<(f64, f64), u32>
+fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, raise: bool, near: &mut bool, out: &mut [Turn]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
-    ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Bow-Group-on asked.now pace.now waits.now wide out.new r.0 r.1) joints.now }
+    ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Bow-Group-on pace.now waits.now wide out.new r.0 r.1) joints.now }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
     ensures same { length out.new ≡ length out.old }
 {
     *near = false;
     let n = joints.len();
-    if !timed(waits, n) | (n == 0) | (n > MOST) | (asked.len() != n) | (out.len() != n) | !pace.fair() {
+    if !timed(waits, n) | (n == 0) | (n > MOST) | (out.len() != n) | !pace.fair() {
         return Err(why::INPUT);
     }
     let mut all = [Arch::NONE; MOST];
     for i in 0..n {
-        all[i] = if raise { read(&widened(&joints[i]).ok_or(why::INPUT)?, asked[i])? } else { read(&joints[i], asked[i])? };
+        all[i] = if raise { read(&widened(&joints[i]).ok_or(why::INPUT)?)? } else { read(&joints[i])? };
     }
     let all = &all[..n];
     if (pace.cycle == 0.0) && at_once(waits) {
@@ -210,22 +210,22 @@ fn together<level l>(joints: &[Joint], asked: &[Near], waits: &[Pair], pace: &Pa
 /// there is none under those given.
 /// `tries`: 0, or 2 if the answer is under raised limits, or 3 if it is and there was no other.
 #[total]
-pub fn plan_all<level l>(joints: &[Joint], asked: &[Near], waits: &[Pair], pace: &Pace, out: &mut [Turn], cycles: &mut f64, tries: &mut u32) -> u32
+pub fn plan_all<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Turn], cycles: &mut f64, tries: &mut u32) -> u32
     where l >= 1, logic l
-    ensures answers { result ≡ 0 → specs.Bow-Group-Answers-on asked.now pace.now waits.now joints.now out.new cycles.new tries.new }
+    ensures answers { result ≡ 0 → specs.Bow-Group-Answers-on pace.now waits.now joints.now out.new cycles.new tries.new }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
     *tries = 0;
     let n = joints.len();
     let mut near = false;
-    let first = together(joints, asked, waits, pace, 7000.0, false, &mut near, out);
+    let first = together(joints, waits, pace, 7000.0, false, &mut near, out);
     if near && (n <= MOST) && (out.len() == n) && at_once(waits) && under_way(joints) {
         let until = match first {
             Ok(r) => sooner(r.0),
             Err(_) => 7000.0,
         };
         let mut other = [Turn { time: 0.0, w: 0.0 }; MOST];
-        if let Ok((quick, k)) = together(joints, asked, waits, pace, until, true, &mut near, &mut other[..n]) {
+        if let Ok((quick, k)) = together(joints, waits, pace, until, true, &mut near, &mut other[..n]) {
             let better = match first {
                 Ok(r) => saves(r.0, quick),
                 Err(_) => true,

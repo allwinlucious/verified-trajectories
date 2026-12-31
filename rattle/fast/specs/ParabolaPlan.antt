@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use Bool, List, Option, Some, cond, eqb, false, len
 from Rattle.fast.specs.Clause use table
 from Rattle.fast.specs.Group use Is-time, Moves, Saves, Under-way, even
 from Rattle.fast.specs.Paced use
-    Jerky, Smooth, Tolerant, Uneven, Arrives-on, Kind, Left-for, Mixed-Drives, Mixed-Reaches, NoLater-on, Raised-joint, Raised-on, Raised-to, turned
+    Jerky, Smooth, Tolerant, Uneven, Arrives-on, Kind, Left-for, Answered-on, Mixed-Drives, Mixed-Reaches, Mixed-Wants, Together-on, NoLater-on, Raised-joint, Raised-on, Raised-to, turned
 from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Least, Tolerance, missing
 from Rattle.fast.specs.ParabolaGroup use Arch-Accepted
 from Rattle.fast.specs.Plain use request
@@ -20,55 +20,34 @@ from std.Logic use Lift, ◌⊎◌
 
 -- ---- One joint
 
-abbrev pub Bow-Planned : parabola-Near → plain-Joint → plain_joint-Turn → Type 1
-Bow-Planned asked x m =
-    (y : parabola_group-Arch) × Arch-Accepted asked x y × Is-time m.time
+abbrev pub Bow-Planned : plain-Joint → plain_joint-Turn → Type 1
+Bow-Planned x m =
+    (y : parabola_group-Arch) × Arch-Accepted x y × Is-time m.time
     × Bow-Lands y.up y.down y.k (request y.p) m.time m × Bow-Least y.up y.down y.k (request y.p) m.time
 
 -- Both ends are in motion, and the answer is under limits raised by a hair.
-abbrev pub Bow-Raised : parabola-Near → plain-Joint → plain_joint-Turn → Type 1
-Bow-Raised asked x m =
-    (wide : plain-Joint) × Moves x.limits x.current.v x.current.a × Moves x.limits x.target.v x.target.a × Raised-joint x wide × Bow-Planned asked wide m
+abbrev pub Bow-Raised : plain-Joint → plain_joint-Turn → Type 1
+Bow-Raised x m =
+    (wide : plain-Joint) × Moves x.limits x.current.v x.current.a × Moves x.limits x.target.v x.target.a × Raised-joint x wide × Bow-Planned wide m
 
 -- After 2 the answer is under raised limits and saves enough against the one under those given. After 3 it is, and none was found under those
 -- given. That there is none is not said.
-abbrev pub Bow-Answered : parabola-Near → plain-Joint → (tries : ℕ) → plain_joint-Turn → Type 1
-Bow-Answered asked x tries m =
-    cond (eqb tries 2) ((first : plain_joint-Turn) × Bow-Planned asked x first × Saves first.time m.time × Bow-Raised asked x m)
-      (cond (eqb tries 3) (Bow-Raised asked x m) (Bow-Planned asked x m))
+abbrev pub Bow-Answered : plain-Joint → (tries : ℕ) → plain_joint-Turn → Type 1
+Bow-Answered x tries m =
+    cond (eqb tries 2) ((first : plain_joint-Turn) × Bow-Planned x first × Saves first.time m.time × Bow-Raised x m)
+      (cond (eqb tries 3) (Bow-Raised x m) (Bow-Planned x m))
 
 -- ---- A group
 
--- Each joint with its tolerance is the request q i.
-abbrev pub Asked-as : List parabola-Near → List plain-Joint → (ℕ → Kind) → Type 0
-Asked-as asked joints q =
-    (i : ℕ) (x : plain-Joint) (k : parabola-Near) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k
-    → (y : parabola_group-Arch) × Arch-Accepted k x y × (q i ≡ Tolerant (request y.p) (val y.up) (val y.down) (missing y.k))
+abbrev pub Bow-Group-on : pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → (t c : Float) → Type 1
+Bow-Group-on = Together-on Mixed-Wants (Mixed-Reaches table) (λ d q m. Mixed-Drives table d q (turned m))
 
--- As `Together-on`, with a tolerance for each joint.
-abbrev pub Bow-Group-on : List parabola-Near → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → (t c : Float) → Type 1
-Bow-Group-on asked pace waits joints moves t c =
-    (0 <ℕ length joints) × (length asked ≡ length joints) × (length waits ≡ length joints) × (length moves ≡ length joints) × Is-time t × Arrives-on pace t c
-    × ((q : ℕ → Kind) × Asked-as asked joints q
-       × ((i : ℕ) (m : plain_joint-Turn) → get_elem? moves i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Mixed-Drives table d (q i) (turned m))
-       × NoLater-on (Mixed-Reaches table) pace waits (length joints) q (real (val t)))
-
--- As `Answered-on`.
-abbrev pub Bow-Group-Answers-on : List parabola-Near → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → (tries : ℕ) → Type 1
-Bow-Group-Answers-on asked pace waits joints moves c tries =
-    cond (eqb tries 2)
-      (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘)
-       × ((first : List plain_joint-Turn) × (t t' c' : Float) × (raised : List plain-Joint) × Bow-Group-on asked pace waits joints first t c' × Under-way joints
-          × (length raised ≡ length joints)
-          × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y)
-          × Bow-Group-on asked pace waits raised moves t' c × Saves t t'))
-      (cond (eqb tries 3)
-        (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘) × ((t : Float) × Raised-on (Bow-Group-on asked pace waits) joints moves t c))
-        ((t : Float) × Bow-Group-on asked pace waits joints moves t c))
+abbrev pub Bow-Group-Answers-on : pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → (tries : ℕ) → Type 1
+Bow-Group-Answers-on pace waits = Answered-on (Bow-Group-on pace waits) waits
 
 -- ---- What the steps promise each other
 
-abbrev pub Each-read : (raise : Bool) → List parabola-Near → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
-Each-read raise asked joints all n =
-    (i : ℕ) (x : plain-Joint) (k : parabola-Near) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → get_elem? all i ≡ Some y
-    → (x' : plain-Joint) × Raised-to raise x x' × Arch-Accepted k x' y
+abbrev pub Each-read : (raise : Bool) → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
+Each-read raise joints all n =
+    (i : ℕ) (x : plain-Joint) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y
+    → (x' : plain-Joint) × Raised-to raise x x' × Arch-Accepted x' y

@@ -7,7 +7,6 @@ use pairs::exact::Pair;
 use crate::gaps;
 use crate::group::{Known, asked as sums};
 use crate::group_check::{Move, NO_MOVE};
-use crate::parabola;
 use crate::parabola_group::Arch;
 use crate::parabola_plan::read;
 use crate::plain::{Joint, MOST};
@@ -148,13 +147,12 @@ impl<level l> Checks<l> for Near where l >= 1 {
     }
 }
 
-/// As `plan_waiting` of `group_all`, for at most 16 joints of both kinds, and without waits as `plan_paced`. `asked`: the tolerance of each joint,
-/// which counts for those without a jerk limit.
+/// As `plan_waiting` of `group_all`, for at most 16 joints of both kinds, and without waits as `plan_paced`.
 #[inline(never)]
 #[total]
-pub fn plan<level l>(joints: &[Joint], asked: &[parabola::Near], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64, tries: &mut u32) -> u32
+pub fn plan<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64, tries: &mut u32) -> u32
     where l >= 1, logic l
-    ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table asked.now pace.now waits.now joints.now out.new cycles.new tries.new }
+    ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new tries.new }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
     let n = joints.len();
@@ -162,17 +160,17 @@ pub fn plan<level l>(joints: &[Joint], asked: &[parabola::Near], waits: &[Pair],
         return why::INPUT;
     }
     let (mut all, mut other) = ([nobody(); MOST], [NOTHING; MOST]);
-    plan_many(joints, asked, waits, pace, &mut all[..n], &mut other[..n], out, cycles, tries)
+    plan_many(joints, waits, pace, &mut all[..n], &mut other[..n], out, cycles, tries)
 }
 
 /// The same for any number of joints, with one place for each in `all` and in `other`.
 #[inline(never)]
 #[total]
 pub fn plan_many<level l>(
-    joints: &[Joint], asked: &[parabola::Near], waits: &[Pair], pace: &Pace, all: &mut [Near], other: &mut [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,
+    joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], other: &mut [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,
 ) -> u32
     where l >= 1, logic l
-    ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table asked.now pace.now waits.now joints.now out.new cycles.new tries.new }
+    ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new tries.new }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
     *tries = 0;
@@ -180,11 +178,11 @@ pub fn plan_many<level l>(
         return why::INPUT;
     }
     let mut near = false;
-    let (slow, k) = match together(joints, asked, waits, pace, 7000.0, false, all, &mut near, out) {
+    let (slow, k) = match together(joints, waits, pace, 7000.0, false, all, &mut near, out) {
         Ok(found) => found,
         Err(code) => {
             if ((code == why::LONG) | (code == why::CHECK)) && at_once(waits) && under_way(joints) {
-                if let Ok((_, k)) = together(joints, asked, waits, pace, 7000.0, true, all, &mut near, out) {
+                if let Ok((_, k)) = together(joints, waits, pace, 7000.0, true, all, &mut near, out) {
                     *tries = 3;
                     *cycles = k;
                     return why::DONE;
@@ -200,7 +198,7 @@ pub fn plan_many<level l>(
         return why::DONE;
     }
     *tries = 1;
-    if let Ok((quick, k)) = together(joints, asked, waits, pace, until, true, all, &mut near, other) {
+    if let Ok((quick, k)) = together(joints, waits, pace, until, true, all, &mut near, other) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;
@@ -212,13 +210,13 @@ pub fn plan_many<level l>(
 
 /// `raise`: under limits raised by a hair.
 #[total]
-fn together<level l>(joints: &[Joint], asked: &[parabola::Near], waits: &[Pair], pace: &Pace, until: f64, raise: bool, all: &mut [Near], near: &mut bool, out: &mut [Either]) -> Result<(f64, f64), u32>
+fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, raise: bool, all: &mut [Near], near: &mut bool, out: &mut [Either]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
-    ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Mixed-on specs.table asked.now pace.now waits.now wide out.new r.0 r.1) joints.now }
+    ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Mixed-on specs.table pace.now waits.now wide out.new r.0 r.1) joints.now }
     ensures same { length out.new ≡ length out.old }
 {
     let n = joints.len();
-    if !timed(waits, n) | (n == 0) | (asked.len() != n) | (all.len() != n) | (out.len() != n) | !pace.fair() {
+    if !timed(waits, n) | (n == 0) | (all.len() != n) | (out.len() != n) | !pace.fair() {
         return Err(why::INPUT);
     }
     for i in 0..n {
@@ -226,7 +224,7 @@ fn together<level l>(joints: &[Joint], asked: &[parabola::Near], waits: &[Pair],
         let given = if same { even(&joints[i]) } else { joints[i] };
         let q = if raise && same { raised(&given).ok_or(why::INPUT)? } else { given };
         all[i] = if !(q.limits.j_max < f64::INFINITY) {
-            Near::Loose(read(&q, asked[i])?)
+            Near::Loose(read(&q)?)
         } else if same {
             Near::With(gaps::Near::new(&sums(&q)?))
         } else {
