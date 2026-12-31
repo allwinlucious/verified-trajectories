@@ -787,6 +787,8 @@ def directed(c):
     (p0, v0, a0), (pf, vf, af), j = c["current"], c["target"], c["j_max"]
     lo, hi, n, p = map(float, (-fast[1], fast[0], -hard[1], hard[0]))
     asks = ("sided", (Q(pf) - Q(p0), v0, a0, vf, af, lo, hi, n, p, j)) if placed else ("band", (v0, vf, a0, af, n, p, j))
+    if isinstance(got, motion.TrajectoryDuration) and placed and a0 == af == 0 and 0 < max(abs(v0), abs(vf)) <= 2.0**-43*max(hi, -lo):
+        return "refused between two speeds that count as 0"
     quickest(asks, got)
     if not isinstance(got, motion.Trajectory):
         return f"{c['control']} too long"
@@ -1503,6 +1505,8 @@ def directions(pool):
     needed = ["position", "velocity", "position too long", "velocity too long"] + [f"rule {n}" for n in range(rules.SPEED, rules.REACH + 1)
                                                                                  if n not in (rules.DISTANCE, rules.NOT_HELD)]
     wrong += [f"no input with differing limits is {kind}" for kind in needed if not seen[kind]]
+    if seen["refused between two speeds that count as 0"] > 4:
+        wrong.append(f"refused between two speeds that count as 0: {seen['refused between two speeds that count as 0']}")
     rng = random.Random(6)
     stopped, (cycles, rested) = directed_stops(1000, 7), directed_loops(rng, 40)
     same = written_out(random.Random(9), 20)

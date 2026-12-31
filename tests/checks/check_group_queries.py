@@ -407,10 +407,12 @@ def limit_on_line(plan, joints, i):
     own = joints[i].v_max
     if own < math.inf or joints[i].mode != "line" or not isinstance(plan[i], motion.GroupTrajectory) or plan[i]._raw.lead:
         return own
-    ratio = lambda k: abs(Q(shared_words(plan[k]._raw)["num"]) / Q(shared_words(plan[k]._raw)["den"]))
-    tops = [min(joint.v_max, -joint.v_min if joint.v_min else math.inf) for joint in joints]
-    line = [Q(tops[k]) / ratio(k) for k, joint in enumerate(joints) if joint.mode == "line" and tops[k] < math.inf and ratio(k)]
-    return ratio(i) * min(line) if line else own
+    ratio = lambda k: Q(shared_words(plan[k]._raw)["num"]) / Q(shared_words(plan[k]._raw)["den"])
+    on_line = [(joint, ratio(k)) for k, joint in enumerate(joints) if joint.mode == "line" and ratio(k)]
+    # A joint that goes against the line has its lower limit along it.
+    ways = [(joint.v_max, -joint.v_min if joint.v_min else joint.v_max, q) for joint, q in on_line]
+    tops = [min((Q(x) / abs(q) for up, low, q in ways for x in [up if (q > 0) == along else low] if x < math.inf), default=None) for along in (True, False)]
+    return own if None in tops else abs(ratio(i)) * max(tops)
 
 
 def check_motion(rng, trajectory, given, tally, off=False, along=False, top=None):

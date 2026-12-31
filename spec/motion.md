@@ -268,6 +268,7 @@ given and the least time is above 7000 s, it is always the answer. Where the lea
 
 For other requests it can also be the answer although a motion exists: the planner looks for one in floating point, checks what it finds, and
 gives nothing that does not pass. How rarely that happens is tested, with a fixed limit for each kind of request.
+One such kind: the joint starts or ends at a speed that is not 0 but below `2⁻⁴³` of its speed limit, as `10⁻⁹ m/s` under `10⁹ m/s`.
 
 From outside the limits, the way back and the rest have the bound of 7000 s each. In a group that waits for a way back, and for a joint
 with a timing (chapter 6), the two together have it. With a minimum duration or whole cycles (chapter 5) the error says that nothing was
@@ -450,15 +451,17 @@ Without a jerk limit in velocity control, with a speed limit alone and with a ze
 right up to rounding.
 
 A joint that is in its target state already gets a motion of 0 s. By position with a jerk limit so does one in motion that has the acceleration of the target and is within `r` of
-its position and within `k` of its speed, both less a billionth of them for the rounding of the comparison, alone and in a group. That it is
+its position and within `k` of its speed, both less at most two billionths of them for the rounding of the comparison, alone and in a group. That it is
 0 s is tested. Within half of `r` and of `k` it is proved that the motion takes at most `2⁻⁴⁰ s`.
 
 - **Contract:** `motion plan: planned` (`Smooth` with a jerk limit in position control, `Plainly` without one, and for velocity under a
   jerk limit with `af ≠ 0`; `Ramped`, `Opened`), which say how the request and the answer of the planner belong together; `fast one::plan`
   (`Lands`, `Unbeaten`), `fast plain::plan` (`Plain-Lands`, `Plain-NoLater`).
-- **Tested, not proved:** `r` and `k` for a motion of less than about a microsecond that finds no answer in seconds. It is planned in smaller
-  units, where the contract lets the positions count from the start on and a large speed limit count as missing. Where the limits differ by direction the
-  planner may there also take a lower speed limit than the given one: some requests whose limits are very far apart have an answer only so.
+- **Tested, not proved:** `r` and `k` for an answer of less than 7 ms from or to a state in motion. The contract lets it be planned in units of at most
+  `2⁻²⁰ s`, where the positions may count from the start on and a speed limit may count as missing if it is `10⁹` or more. The library does so only
+  where it finds no answer in seconds. No longer answer can come from such units, and that is proved.
+- **A lower speed limit.** Where the limits differ by direction, the planner may take a lower number for that of one direction, at least 48 times that of the
+  other one. The errors that count are measured by the smaller limit, so the same motions count, and that is proved too. Some requests whose limits are very far apart have an answer only so.
 - **Lean:** the least time itself, as in chapter 1.
 
 ### Promise: a change of the speed
@@ -1769,8 +1772,8 @@ p0|` and `Δv = |vf − v0|`, exactly.
 - In a group a way that is rounded (chapter 5, *no shorter common duration*) counts as rounded for the error of the position too. "One
   binary64 number" means that every common duration that is possible is larger than the binary64 number just before `T`.
 - Terms for underflow: every phase time and every peak of the acceleration may be off by `η` more.
-- A very short motion is planned in a unit of time below its duration, one in motion at an end only where it finds none in seconds, and one next
-  to 7000 s in units of 2 s. The numbers `10⁻⁶` and `10⁹` in the letters count in that unit.
+- A very short motion is planned in a unit of time below its duration, one in motion at an end only where it finds none in seconds
+  and then in one of at most `2⁻²⁰ s`, and one next to 7000 s in units of 2 s. The numbers `10⁻⁶` and `10⁹` in the letters count in that unit.
 - What is below `10⁻⁶⁰` and counts as 0 (chapter 2).
 - For a line, a number may also be off by what the reference does in `10⁻¹² s`, times the ratio.
 - The rows of a stop are for equal limits. Under limits per direction it has the last row, *one joint, by velocity*, for its end. An
