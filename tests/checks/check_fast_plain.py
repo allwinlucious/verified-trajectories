@@ -51,7 +51,7 @@ class State(ctypes.Structure):
 
 
 class Limits(ctypes.Structure):
-    _fields_ = [(n, ctypes.c_double) for n in ("v_max", "a_max", "j_max", "v_min", "a_min")]
+    _fields_ = [(n, ctypes.c_double) for n in ("v_max", "a_max", "j_max", "v_min", "a_min", "tolerance")]
 
 
 class Request(ctypes.Structure):

@@ -191,7 +191,7 @@ pub fn wider(start: &State, l: &Limits) -> Limits
         IsFinite start.now.v → Clause.Limit result.v_max → l.now.j_max ≡ inf false
             → Speed_raised (val l.now.v_max) (val start.now.v) (val start.now.a) l.now.j_max (val result.v_max) × (result.a_max ≡ l.now.a_max)
     }
-    ensures others { (result.j_max ≡ l.now.j_max) × (result.v_min ≡ l.now.v_min) × (result.a_min ≡ l.now.a_min) }
+    ensures others { (result.j_max ≡ l.now.j_max) × (result.v_min ≡ l.now.v_min) × (result.a_min ≡ l.now.a_min) × (result.tolerance ≡ l.now.tolerance) }
 {
     let speed = most(l.v_max, start.v.abs());
     if l.j_max.to_bits() == INFINITY {
@@ -307,12 +307,12 @@ pub fn about(start: &State, target: &State, l: &Given) -> f64 {
 #[total]
 pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits
     ensures { Allowed l.now.v_max → Allowed l.now.a_max → Instead l.now result }
-    ensures lower { (result.v_min ≡ from_bits 0) × (result.a_min ≡ from_bits 0) }
+    ensures lower { (result.v_min ≡ from_bits 0) × (result.a_min ≡ from_bits 0) × (result.tolerance ≡ from_bits 0) }
 {
     let (a, v) = reached(start, target, l, t);
     Limits {
         v_max: if missing(l.v_max) { instead(l.v_max, v) } else { l.v_max }, a_max: if missing(l.a_max) { instead(l.a_max, a) } else { l.a_max },
-        j_max: l.j_max, v_min: 0.0, a_min: 0.0,
+        j_max: l.j_max, v_min: 0.0, a_min: 0.0, tolerance: 0.0,
     }
 }
 
@@ -505,7 +505,7 @@ fn rested<level l>(input: &Input) -> Option<Trajectory>
     if missing(l.v_max) || missing(l.a_max) {
         return open(input, &from, &to);
     }
-    let limits = Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: 0.0, a_min: 0.0 };
+    let limits = Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: 0.0, a_min: 0.0, tolerance: 0.0 };
     let q = one::formula(&from, &to, &limits)?;
     Some(smooth(input, &q, 1.0))
 }
@@ -564,7 +564,7 @@ fn searched<level l>(input: &Input) -> Result<Trajectory, Error>
     }
     // With all limits given nothing has to stand in for one. And next to a jump of the least time the errors that they allow may save a detour.
     if !missing(v) && !missing(a) {
-        let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
+        let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0, tolerance: 0.0 };
         if let Ok(q) = smoothly(input, &start, &target, &limits) {
             return Ok(smooth(input, &q, 1.0));
         }
@@ -636,7 +636,7 @@ fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let need = climb(start.a, target.a, j, v, t / unit);
     let cap = instead(a, need);
     let top = instead(v, most(turn, reach(start.v, target.v, least(need, a), t / unit)));
-    let q = smoothly(input, &start, &target, &Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0 })?;
+    let q = smoothly(input, &start, &target, &Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
     let fits = does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time));
@@ -839,7 +839,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     let (start, target) = told(start, target, by);
     let (v, a) = (counted(over(over(v, by.length, 1), by.time, 1)), over(a, by.length, 1));
     if !missing(v) && target.v != 0.0 {
-        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }, by, work) {
+        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: 0.0 }, by, work) {
             return Ok(tr);
         }
     }
@@ -847,7 +847,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     let mut left: u32 = 2;
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
-        let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
+        let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: 0.0 };
         t = match ramps(input, &start, &target, &limits, by, work) {
             Ok((tr, time)) => {
                 if does(v, top, reach(start.v, target.v, a, time)) {
@@ -876,7 +876,7 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
-    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
+    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: 0.0 };
     if let Some(q) = plain::resting(&start, &target, &limits) {
         return Ok(ramped(input, &q, Units { time: 1.0, length: 1.0 }));
     }
@@ -969,6 +969,7 @@ pub fn given_sides(start: &State, target: &State, l: &Given, t: f64) -> Limits
     Limits {
         v_max: stands(l.v_max, v), a_max: stands(l.a_max, a), j_max: l.j_max,
         v_min: -stands(below(l.v_min, l.v_max), v), a_min: -stands(below(l.a_min, l.a_max), a),
+        tolerance: 0.0,
     }
 }
 
@@ -1044,6 +1045,7 @@ pub fn wider_sides(start: &State, l: &Limits) -> Limits
     Limits {
         v_max: lifted(start.v, start.a, l.v_max, l.j_max), a_max: most(l.a_max, start.a), j_max: l.j_max,
         v_min: -lifted(-start.v, -start.a, -l.v_min, l.j_max), a_min: -most(-l.a_min, -start.a),
+        tolerance: l.tolerance,
     }
 }
 
@@ -1082,7 +1084,7 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let need = climb(start.a, target.a, j, v, t / unit);
     let far = most(turn, reach(start.v, target.v, least(need, a), t / unit));
     let (up, down, rise, drop) = (instead(l.v_max, far), instead(low, far), instead(l.a_max, need), instead(fall, need));
-    let q = turned(&start, &target, &Limits { v_max: up, a_max: rise, j_max: j, v_min: -down, a_min: -drop })?;
+    let q = turned(&start, &target, &Limits { v_max: up, a_max: rise, j_max: j, v_min: -down, a_min: -drop, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
     let far = reach(start.v, target.v, least(need, a), time);
@@ -1120,7 +1122,7 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     let (start, target) = seen(input, 1.0);
     let quick = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &even);
     if quick.is_none() {
-        if let Ok(q) = turned(&start, &target, &Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: -low, a_min: -fall }) {
+        if let Ok(q) = turned(&start, &target, &Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: -low, a_min: -fall, tolerance: 0.0 }) {
             return Ok(smooth(input, &q, 1.0));
         }
     }
@@ -1200,7 +1202,7 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
     let l = &input.limits;
     let (up, low, a) = (speed_in(l.a_max, by), speed_in(below(l.a_min, l.a_max), by), over(l.j_max, by.length, 1));
     if !missing(up) && !missing(low) {
-        if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: -a }, by) {
+        if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: -a, tolerance: 0.0 }, by) {
             return Some(tr);
         }
     }
@@ -1209,7 +1211,7 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
     while left > 0 {
         let need = reach(start.v, target.v, a, t);
         let (top, bottom) = (instead(up, need), instead(low, need));
-        t = match ramps_sides(input, &start, &target, &Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: -bottom, a_min: -a }, by) {
+        t = match ramps_sides(input, &start, &target, &Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: -bottom, a_min: -a, tolerance: 0.0 }, by) {
             Ok((tr, time)) => {
                 let (near, far) = (reach(start.v, target.v, a, time), reach(start.v, target.v, a, 8.0 * time));
                 if does(up, top, near) && does(low, bottom, near) && !loose(up, top, far) && !loose(low, bottom, far) {
