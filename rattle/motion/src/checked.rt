@@ -5,7 +5,8 @@
 // replaced by a finite one that no motion as short as the answer can reach, and so is one that is far above that.
 
 use fast::parabola::Near;
-use fast::{one, plain, plain_sided, sided};
+use fast::{one, plain, sided};
+use fast::parabola_plan;
 use fast::one_check::{Limits, State};
 use fast::plain_check::Ramps;
 use fast::why;
@@ -680,12 +681,21 @@ pub struct Units {
     pub length: f64,
 }
 
+// The joint for the planner without a jerk limit.
+#[inline(always)]
+#[total]
+fn moving(start: &State, target: &State, limits: &Limits, near: Near) -> plain::Joint
+    ensures { result ≡ specs.moving start.now target.now limits.now near }
+{
+    plain::Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits, near }
+}
+
 // The words of the answer in the row of `sample::Trajectory` for this control.
 #[total]
 fn ramped<level l>(input: &Input, q: &plain::Plan, by: Units) -> Trajectory
     where l >= 1, logic l
     ensures {
-        (r : _) (k : ℕ) (s e : _) (l : _) → In_units by.time r → Halved by.length k → Plain_Planned_found s e l q.now ⊎ Sided_Planned s e l q.now
+        (r : _) (k : ℕ) → In_units by.time r → Halved by.length k → Sound q.now
             → Words_plain input.now (val by.time) (whole (2 ^ k)) q.now result
     }
 {
@@ -718,18 +728,19 @@ fn in_time(q: &Ramps, work: &mut u64) -> bool
 
 // The answer under limits with a speed limit, and its duration in units of `by`.
 #[total]
-fn ramps_in<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units, work: &mut u64) -> Result<(Trajectory, f64), u32>
+fn ramps_in<level l>(input: &Input, start: &State, target: &State, limits: &Limits, near: Near, by: Units, work: &mut u64) -> Result<(Trajectory, f64), u32>
     where l >= 1, logic l
+    requires { Even limits.now }
     ensures found {
         (r : _) (k : ℕ) (o : _) → In_units by.time r → Halved by.length k → result ≡ Ok o
-            → (q : _) × (o.1 ≡ q.ramps.time) × Plain_Planned_found start.now target.now limits.now q × (val by.time ⊠ lasted q.ramps ≼ 7000 // 1)
+            → (q : _) × (o.1 ≡ q.ramps.time) × Moves_as start.now target.now limits.now near q × (val by.time ⊠ lasted q.ramps ≼ 7000 // 1)
                 × Words_plain input.now (val by.time) (whole (2 ^ k)) q o.0
     }
     ensures steps { work.new ≤ work.old + 500 }
     ensures grows { work.old ≤ work.new }
 {
     let mut tries = 0;
-    let q = plain::plan_raised(start, target, limits, &mut tries)?;
+    let q = parabola_plan::plan(&moving(start, target, limits, near), &mut tries)?;
     if by.time > 1.0 && !in_time(&q.ramps, work) {
         return Err(why::LONG);
     }
@@ -737,20 +748,20 @@ fn ramps_in<level l>(input: &Input, start: &State, target: &State, limits: &Limi
 }
 
 #[total]
-fn ramps<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units, work: &mut u64) -> Result<(Trajectory, f64), u32>
+fn ramps<level l>(input: &Input, start: &State, target: &State, limits: &Limits, near: Near, by: Units, work: &mut u64) -> Result<(Trajectory, f64), u32>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     ensures found {
         (r : _) (k : ℕ) (o : _) → In_units by.time r → Halved by.length k → result ≡ Ok o
-            → (q : _) × (o.1 ≡ q.ramps.time) × Ramped_by input.now (val by.time) (whole (2 ^ k)) start.now target.now limits.now q o.0
+            → (q : _) × (o.1 ≡ q.ramps.time) × Ramped_by input.now (val by.time) (whole (2 ^ k)) start.now target.now limits.now near q o.0
     }
     ensures steps { work.new ≤ work.old + 1000 }
     ensures grows { work.old ≤ work.new }
 {
-    match ramps_in(input, start, target, limits, by, work) {
+    match ramps_in(input, start, target, limits, near, by, work) {
         Err(why::START) => {
             let more = wider(start, limits);
-            ramps_in(input, start, target, &more, by, work)
+            ramps_in(input, start, target, &more, near, by, work)
         }
         found => found,
     }
@@ -784,12 +795,14 @@ pub fn told(start: &State, target: &State, by: Units) -> (State, State)
 /// What a joint without a jerk limit may miss of its place in these units: the 2^-49th of how far both places are from 0, which their rounding takes
 /// up anyway. Nothing between two rests.
 #[total]
-pub fn missed(start: &State, target: &State, by: Units) -> Near {
+pub fn missed(start: &State, target: &State, by: Units) -> Near
+    ensures { (r : _) (k : ℕ) → In_units by.time r → Halved by.length k → Missed r (whole (2 ^ k)) start.now target.now result }
+{
     if (start.v == 0.0) & (target.v == 0.0) {
         return Near::NONE;
     }
     let apart = over(over(1.7763568394002505e-15 * (start.p.abs() + target.p.abs()), by.length, 1), by.time, 2);
-    Near { apart: if apart <= 1e9 { apart } else { 1e9 }, rate: 0.0 }
+    if apart <= 1e9 { Near { apart, rate: 0.0 } } else { Near::NONE }
 }
 
 // From `start` to `target` at the rate `a` and with a speed of at most `v`, which may be missing.
@@ -834,10 +847,11 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     ensures grows { work.old ≤ work.new }
 {
     let free = missing(v);
+    let near = missed(start, target, by);
     let (start, target) = told(start, target, by);
     let (v, a) = (counted(over(over(v, by.length, 1), by.time, 1)), over(a, by.length, 1));
     if !missing(v) && target.v != 0.0 {
-        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }, by, work) {
+        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }, near, by, work) {
             return Ok(tr);
         }
     }
@@ -846,7 +860,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
         let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
-        t = match ramps(input, &start, &target, &limits, by, work) {
+        t = match ramps(input, &start, &target, &limits, near, by, work) {
             Ok((tr, time)) => {
                 if does(v, top, reach(start.v, target.v, a, time)) {
                     return Ok(tr);
@@ -875,9 +889,6 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
     let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
-    if let Some(q) = plain::resting(&start, &target, &limits) {
-        return Ok(ramped(input, &q, Units { time: 1.0, length: 1.0 }));
-    }
     if let Some(motion) = readily(input, &start, &target, &limits) {
         return Ok(motion);
     }
@@ -888,16 +899,18 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 #[total]
 fn readily<level l>(input: &Input, start: &State, target: &State, limits: &Limits) -> Option<Trajectory>
     where l >= 1, logic l
+    requires { Even limits.now }
     ensures found {
-        (tr : _) → result ≡ Some tr → (q : _) × Plain_Planned_found start.now target.now limits.now q
+        (tr : _) → result ≡ Some tr → (k : _) × (q : _) × Missed (1 // 1) (1 // 1) start.now target.now k × Moves_as start.now target.now limits.now k q
             × Words_plain input.now (1 // 1) (1 // 1) q tr
     }
 {
     if missing(limits.v_max) || !((target.p - start.p).abs() + (start.v.abs() + target.v.abs()) >= 0.000000001) {
         return None;
     }
-    match plain::plan_raised(start, target, limits, &mut 0) {
-        Ok(q) => Some(ramped(input, &q, Units { time: 1.0, length: 1.0 })),
+    let by = Units { time: 1.0, length: 1.0 };
+    match parabola_plan::plan(&moving(start, target, limits, missed(start, target, by)), &mut 0) {
+        Ok(q) => Some(ramped(input, &q, by)),
         Err(_) => None,
     }
 }
@@ -1194,11 +1207,12 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
     }
     ensures { (tr : _) → result ≡ Some tr → Plainly_sides input.now tr }
 {
+    let near = missed(start, target, by);
     let (start, target) = told(start, target, by);
     let l = &input.limits;
     let (up, low, a) = (speed_in(l.a_max, by), speed_in(below(l.a_min, l.a_max), by), over(l.j_max, by.length, 1));
     if !missing(up) && !missing(low) {
-        if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: -a }, by) {
+        if let Ok((tr, _)) = ramps_sides(input, &start, &target, &Limits { v_max: up, a_max: a, j_max: f64::INFINITY, v_min: -low, a_min: -a }, near, by) {
             return Some(tr);
         }
     }
@@ -1207,7 +1221,7 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
     while left > 0 {
         let need = reach(start.v, target.v, a, t);
         let (top, bottom) = (instead(up, need), instead(low, need));
-        t = match ramps_sides(input, &start, &target, &Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: -bottom, a_min: -a }, by) {
+        t = match ramps_sides(input, &start, &target, &Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: -bottom, a_min: -a }, near, by) {
             Ok((tr, time)) => {
                 let (near, far) = (reach(start.v, target.v, a, time), reach(start.v, target.v, a, 8.0 * time));
                 if does(up, top, near) && does(low, bottom, near) && !loose(up, top, far) && !loose(low, bottom, far) {
@@ -1224,18 +1238,18 @@ fn slid_sides<level l>(input: &Input, start: &State, target: &State, by: Units) 
 
 // `ramps_in` for these limits, under those that the start needs where it is past them.
 #[total]
-fn ramps_sides<level l>(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32>
+fn ramps_sides<level l>(input: &Input, start: &State, target: &State, limits: &Limits, near: Near, by: Units) -> Result<(Trajectory, f64), u32>
     where l >= 1, logic l
     requires { Serves_both limits.now }
     requires still { IsFinite start.now.a }
     ensures found {
         (r : _) (k : ℕ) (o : _) → In_units by.time r → Halved by.length k → result ≡ Ok o
-            → (m : _) × (q : _) × (o.1 ≡ q.ramps.time) × Held_sides start.now limits.now m × Sided_Planned start.now target.now m q
+            → (m : _) × (q : _) × (o.1 ≡ q.ramps.time) × Held_sides start.now limits.now m × Bow_Told (specs.moving start.now target.now m near) q
                 × (val by.time ⊠ lasted q.ramps ≼ 7000 // 1) × Words_plain input.now (val by.time) (whole (2 ^ k)) q o.0
     }
 {
-    let q = match plain_sided::plan(start, target, limits) {
-        Err(why::START) => plain_sided::plan(start, target, &wider_sides(start, limits))?,
+    let q = match parabola_plan::once(&moving(start, target, limits, near)) {
+        Err(why::START) => parabola_plan::once(&moving(start, target, &wider_sides(start, limits), near))?,
         found => found?,
     };
     if by.time > 1.0 && !in_time(&q.ramps, &mut 0) {
