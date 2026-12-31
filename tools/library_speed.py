@@ -14,7 +14,7 @@ median over the runs with min and max, of the mean time per call.
     python3 tools/library_speed.py guard MAIN HERE [--slower-on-purpose]
 
 compares two versions of the library without Ruckig, for the job slower of .github/workflows/rattle.yml: each folder has libmotion.so and
-its include/. It prints a table and fails if HERE needs noticeably more instructions than MAIN, or far more time, or for one joint in motion
+its include/. It prints a table and fails if HERE needs noticeably more instructions than MAIN, or far more time, or for a plan of one joint
 more than MOST. Needs valgrind.
 """
 import argparse
@@ -201,6 +201,8 @@ TITLE = "### The library next to main's"
 # Instructions per plan of one joint in motion, whatever main needs. The planner in floating point answers nearly all of these moves, in 4,030 to 4,590
 # with a jerk limit and 1,080 without. With an exact solve beside each answer, also one whose result is thrown away, it is 59,000 and 9,000.
 MOST = {("plan", 1, start, limits): most for start in ("moving", "through") for limits, most in (("jerk", 5500), ("nojerk", 1500))}
+# And those per change of the speed of one joint, a little above what they need: one quotient, or two, from plain floats, and in motion with a jerk limit from pairs of them.
+MOST |= {("speed", 1, *kind): most for kind, most in ((("rest", "nojerk"), 450), (("rest", "jerk"), 540), (("moving", "nojerk"), 700), (("moving", "jerk"), 3000))}
 
 
 STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target too", "own": "in motion, each by itself", "short": "rest, first ms, cycle of 0.05 ms",
@@ -210,11 +212,11 @@ STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target t
 def guarded():
     """The kinds of calls that are compared, with the number of moves."""
     for joints in (1, 4, 7):
-        for what, cases, starts in (("plan", (500, 12), ("rest", "moving", "through")), ("sample", (500, 20), ("rest", "moving")),
+        for what, cases, starts in (("plan", (500, 12), ("rest", "moving", "through")), ("speed", (500, 0), ("rest", "moving")), ("sample", (500, 20), ("rest", "moving")),
                                     ("samples", (0, 20), ("rest", "moving", "own")),
                                     ("follow", (20, 2), ("rest", "short", "short-moving", "moving")), ("replan", (40, 3), ("rest", "moving"))):
             for start in starts:
-                if joints == 4 and not start.startswith("short") or joints == 1 and what == "samples":
+                if joints == 4 and not start.startswith("short") or joints == 1 and what == "samples" or joints > 1 and what == "speed":
                     continue
                 for limits in ("jerk", "nojerk"):
                     yield (what, joints, start, limits), cases[joints > 1] * (5 if what in ("follow", "replan") and start != "moving" else 1)
@@ -241,7 +243,7 @@ def verdict(faults, allowed):
     if not faults:
         return 1, "**Not compared:** no kinds of calls."
     if "over the limit" in faults:
-        return 1, "**Over the limit:** a plan of one joint in motion needs more instructions than `MOST` in `tools/library_speed.py` allows, with or without the label."
+        return 1, "**Over the limit:** a plan of one joint needs more instructions than `MOST` in `tools/library_speed.py` allows, with or without the label."
     slower = sum(f is not None for f in faults)
     if not slower:
         return 0, "**Not slower than main.**"
@@ -316,7 +318,7 @@ def guard(folders, allowed, rounds, seed):
             bits += f"; **refused calls: {main['refused']} on main, {here['refused']} here**"
         fast, now = min(main["ns"]), min(here["ns"])
         what, joints, start, limits = kind
-        name = {"plan": "plan", "sample": "sample", "samples": "sample of all joints in one call", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
+        name = {"plan": "plan", "speed": "plan by velocity", "sample": "sample", "samples": "sample of all joints in one call", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
         rows.append(f"| {name} | {joints} | {STARTS[start]} | "
                     f"{'yes' if limits == 'jerk' else 'no'} | {main['instructions']:,.0f} | {here['instructions']:,.0f} | "
                     f"{here['instructions'] / main['instructions'] - 1:+.2%} | {fast / 1e3:.3f} | {now / 1e3:.3f} | {now / fast - 1:+.1%} | "
