@@ -5,7 +5,7 @@
 Each request is drawn around motions that are known, as in check_fast.py, and then each target is moved by at most half of the joint's tolerance.
 So the known motions still count: the answer has to last no longer than they do, and to end within the tolerance and the errors of the table. The kinds are those of
 check_fast.py, and moves from rest to rest. In a part of them the limits differ by direction: one is as drawn, and the other larger, so
-that the known motions keep them too. That each direction keeps its own is checked by check_fast_sided.py. The tolerances go from a rounding of the way to many times the way.
+that the known motions keep them too, and a planner may refuse as many as check_fast_sided.py lets it. That each direction keeps its own is checked by check_fast_sided.py. The tolerances go from a rounding of the way to many times the way.
 """
 import ctypes
 import math
@@ -16,6 +16,7 @@ from fractions import Fraction as F
 
 import check_fast as fast
 from check_fast_group import Joint, Planner, joint, mixed
+from check_fast_plain import MOST_REFUSED
 from parallel import each
 
 RESTING = "from rest to rest"
@@ -125,7 +126,7 @@ def main():
             more, one = next(found)
             counts += more
             worst += one
-        bad = counts["right"] + counts["shorter"] < count
+        bad = counts["right"] + counts["shorter"] + (min(counts["refused"], MOST_REFUSED * count) if SIDED in kind else 0) < count
         failed += bad
         print(f"{'FAIL' if bad else 'ok':5}{kind:45}{n:2} joint{'s' if n > 1 else ' '} {dict(counts)}", flush=True)
         if worst:

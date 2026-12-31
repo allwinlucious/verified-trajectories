@@ -1741,7 +1741,9 @@ has the bound.
 **The letters.** `u = 2⁻⁵³` and `η = 2⁻¹⁰⁷⁴`, `T` is the duration, `V` and `A` are the limits that count (chapter 2), `D = |pf −
 p0|` and `Δv = |vf − v0|`, exactly.
 
-- `k` is `2⁻⁴³·V`, the share of the speed limit that the end may miss in position control with a jerk limit.
+- `k` is `2⁻⁴³·V`, the share of the speed limit that the end may miss in position control with a jerk limit. On a line `V` is that of the
+  line (chapter 5) times the joint's ratio, so never more than the joint's own, but a joint without a speed limit has one there if another joint
+  on the line does.
 - `r` is the rounding of the positions there: `2⁻⁴⁹·(|p0| + |pf|)`, and 0 if the start and the target are at rest.
 - Where `v_max` or `a_max` is missing there is no `V` or `A`, and a bound with it says nothing: that of the row *next to its own size* is left. Only `k` has a number
   in place of a missing `V`, which refuses no request: `10⁻⁶`, or at most a hair more than the larger of two speeds. The one is the greatest that a motion with the same speeds and accelerations at its ends

@@ -402,7 +402,18 @@ def check_jerk_limit(trajectory, joints, i, tally):
     tally["the jerk limit", "kept" if most <= joints[i].j_max else "raised"] += 1
 
 
-def check_motion(rng, trajectory, given, tally, off=False, along=False):
+def limit_on_line(plan, joints, i):
+    """The speed limit that the errors of joint i count by: its own, but on a line, where it has none, that of the line times its ratio."""
+    own = joints[i].v_max
+    if own < math.inf or joints[i].mode != "line" or not isinstance(plan[i], motion.GroupTrajectory) or plan[i]._raw.lead:
+        return own
+    ratio = lambda k: abs(Q(shared_words(plan[k]._raw)["num"]) / Q(shared_words(plan[k]._raw)["den"]))
+    tops = [min(joint.v_max, -joint.v_min if joint.v_min else math.inf) for joint in joints]
+    line = [Q(tops[k]) / ratio(k) for k, joint in enumerate(joints) if joint.mode == "line" and tops[k] < math.inf and ratio(k)]
+    return ratio(i) * min(line) if line else own
+
+
+def check_motion(rng, trajectory, given, tally, off=False, along=False, top=None):
     raw = trajectory._raw
     require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
     if raw.lead:
@@ -414,7 +425,7 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
             name = "one acceleration"
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
-        speed, place = common.may_miss(*given[1:], x["t"]) if given[0] == "position" and given[9] < math.inf else (0, 0)
+        speed, place = common.may_miss(*given[1:7], given[7] if top is None else top, *given[8:], x["t"]) if given[0] == "position" and given[9] < math.inf else (0, 0)
         check_request(given, x, legs, lambda: abs(one.ending(legs)[1] - x["pf"]) <= max(place, Q(1, 2**40) * one.peak(legs) * x["t"]),
                       x["num"] != x["den"], spare=speed)
         check_samples(rng, trajectory, legs)
@@ -672,7 +683,7 @@ def check(count, seed, program=None):
             continue
         for i, trajectory in enumerate(plan):
             try:
-                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned)
+                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned, limit_on_line(plan, joints, i))
                 check_jerk_limit(trajectory, joints, i, tally)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
