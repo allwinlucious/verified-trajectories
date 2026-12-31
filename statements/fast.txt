@@ -1063,14 +1063,12 @@ impl Pace {
 == rattle/fast/src/parabola.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_prod, two_sum };
-use pairs::once::{ by, fused, halve, larger, minus, opposite, plus as sum, size, smaller, times };
-use pairs::pair::{ above, add, before, below, exactly, subtract };
+use pairs::once::{ by, double, fused, halve, larger, minus, plus as sum, size, smaller, twofold };
+use pairs::pair::{ add, before };
 use crate::one_check::sound;
 use crate::plain_check::{ Plain, lasting };
-use crate::plain_joint::{ Left, fits, left };
-use crate::plain_near::{ added, beyond, course, hair, joined, product, scaled };
+use crate::plain_near::{ added, joined, product, scaled };
 #[derive(Copy, Clone, Drop)] pub struct Bow { pub time: f64, pub w: f64, pub end: f64, }
-#[derive(Copy, Clone, Drop)] pub struct Side { pub past: Pair, pub ahead: f64, pub top: f64, pub limit: f64, }
 #[inline(always)] #[total] pub fn shut<level l>(p: &Plain, up: f64, down: f64, k: f64, slip: f64, from: f64, to
   : f64) -> bool
   where l >= 1, logic l
@@ -1081,22 +1079,13 @@ use crate::plain_near::{ added, beyond, course, hair, joined, product, scaled };
   ensures lasts { result ≡ true → specs.Lasts from
   × specs.Lasts to }
   ensures shut { result ≡ true → specs.Bow-Shut up down k slip (specs.request p.now) from to }
-#[inline(never)] #[total] pub fn apart<level l>(p: &Plain, k: f64, to: f64) -> bool
-  where l >= 1, logic l
-  requires { specs.Sane p.now
-  × specs.Tolerance p.now k }
-  ensures apart { result ≡ true → specs.Lasts to
-  × specs.Bow-Apart k (specs.request p.now) to }
-#[inline(always)] #[total] pub fn within(p: &Plain, up: f64, down: f64, k: f64, time: f64, w: f64) -> bool
-  requires { specs.Sane p.now
-  × specs.Tolerance p.now k }
-  requires fits { specs.Leaning-Fits p.now up down }
-  ensures within { result ≡ true → specs.Bow-Arrives p.now up down k time w }
-#[derive(Copy, Clone, Drop)] struct Sums { low: f64, high: f64, ramp: f64, past: f64, }
-#[inline(always)] #[total] pub fn level(p: &Plain, up: f64, down: f64, time: f64) -> f64
-#[inline(always)] #[total] pub fn gaps(p: &Plain, up: f64, down: f64, k: f64) -> [(f64, f64); 2]
+#[derive(Copy, Clone, Drop)] pub struct Sums { pub low: f64, pub high: f64, pub ramp: f64, pub past: f64, pub
+  each: f64, }
+#[inline(always)] #[total] pub fn sums(p: &Plain) -> Sums
+#[inline(always)] #[total] pub fn level(p: &Plain, s: &Sums, up: f64, down: f64, time: f64) -> f64
+#[inline(always)] #[total] pub fn gaps(s: &Sums, up: f64, down: f64, k: f64) -> [(f64, f64); 2]
 #[inline(always)] #[total] pub fn after(gaps: &[(f64, f64); 2], time: f64) -> f64
-#[total] pub fn motion(p: &Plain, up: f64, down: f64, k: f64, time: f64) -> Option<Bow>
+#[total] pub fn motion(p: &Plain, s: &Sums, up: f64, down: f64, k: f64, time: f64) -> Option<Bow>
   requires { specs.Sane p.now
   × specs.Tolerance p.now k }
   requires fits { specs.Leaning-Fits p.now up down }
@@ -1114,9 +1103,10 @@ use crate::plain_near::{ added, beyond, course, hair, joined, product, scaled };
 #![dialect(Rust)]
 use pairs::once::{ by, larger, minus, size, smaller };
 use crate::one_check::sound;
-use crate::parabola::{ self, Bow };
+use crate::parabola::{ self, Bow, Sums };
 use crate::plain_check::Plain;
-#[derive(Copy, Clone, Drop)] pub struct Arch { p: Plain, up: f64, down: f64, k: f64, gaps: [(f64, f64); 2], }
+#[derive(Copy, Clone, Drop)] pub struct Arch { p: Plain, up: f64, down: f64, k: f64, sums: Sums, gaps: [(f64,
+  f64); 2], }
 impl Arch {
   #[inline(always)] #[total] pub fn new(p: &Plain, up: f64, down: f64, k: f64) -> Arch
     ensures same { (result.p ≡ p.now)
@@ -26504,9 +26494,9 @@ pub from Rattle.fast.specs.GroupGaps use both-ways, Arrives, Ends-near, over-cou
   Level-of, Over-level, At-level, Takes-up, Within-change, Past-gap, Usable, Turned-by, Fast-enough, Ends-over
   , gain-in, Ramp-below, End-over, Way-over
 pub mod Parabola
-pub from Rattle.fast.specs.Parabola use Bow-Apart, Bow-Arrives, Bow-Away, Bow-Behind, Bow-Brief, Bow-Drives,
-  Bow-Early, Bow-Ending, Bow-Far, Bow-Lands, Bow-Least, Bow-Left, Bow-Long, Bow-Lost, Bow-Miss, Bow-Short,
-  Bow-Shut, Bow-Side, Bow-Slow, Bow-Soon, Bow-Speeds, Counted-by, Slips, Tolerance, ended-at, lost-by
+pub from Rattle.fast.specs.Parabola use Bow-Arrives, Bow-Close, Bow-Drives, Bow-Ending, Bow-Holds, Bow-Lands,
+  Bow-Least, Bow-Past, Bow-Seen, Bow-Short, Bow-Shut, Bow-Sizes, Bow-Slow, Bow-Soon, Bow-Sum, Bow-Tells,
+  Counted-by, Slips, Tolerance, ended-at, lost-by
 pub mod ParabolaGroup
 pub from Rattle.fast.specs.ParabolaGroup use Arch-Counts, Arch-Fits, Arch-Lands, Arch-Least, Arch-Shut,
   Each-counts, Each-fits, Each-lands, Each-lands-until, First-of, Gone-by, None-before
@@ -28145,12 +28135,12 @@ Arrive-on S pace waits n q out t c =
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use ◌≡◌
-from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, fast, free-way, held-way, request
+from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, free-way, held-way, request
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
-from Rattle.fast.types use parabola-Bow, parabola-Side, plain_check-Plain
-from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
+from Rattle.fast.types use parabola-Bow, plain_check-Plain
+from Rattle.pairs.specs use Once, Pair, exact, part, power, size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
@@ -28176,9 +28166,6 @@ abbrev pub Bow-Shut : (up down k slip : Float) → Plain-Ask → (from to : Floa
 Bow-Shut up down k slip q from to =
   (s : ℝ) → C.◌≤◌ (real (val from)) s → C.◌≤◌ s (real (val to)) → ¬ (Counted-by (val up) (val down) (val k) (
   val slip) q s)
-abbrev pub Bow-Apart : (k : Float) → Plain-Ask → (to : Float) → Type 1
-Bow-Apart k q to =
-  (up down slip : ℚ) (s : ℝ) → C.◌≤◌ s (real (val to)) → ¬ (Counted-by up down (val k) slip q s)
 abbrev pub Bow-Drives : (up down k : ℚ) → Plain-Ask → (time w : ℚ) → Type 0
 Bow-Drives up down k q T w =
   (neg down ≤ w)
@@ -28211,28 +28198,23 @@ abbrev pub Bow-Least : (up down k : Float) → Plain-Ask → Float → Type 1
 Bow-Least up down k q t =
   (s : ℝ) → Counted-by (val up) (val down) (val k) ((1 // 2) * val k) q s → C.◌≤◌ (real ((nat 1 - part 50) * (
   q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real (val k)))
-abbrev pub Bow-Miss : Float → Type 0
-Bow-Miss m =
-  IsFinite m
-  × (part 72 ≤ val m)
-  × (val m ≤ power 30)
-abbrev pub Bow-Left : Pair → Float → Type 0
-Bow-Left g f =
-  Normal g
-  × IsFinite f
-  × (part 100 ≤ val f)
-  × (val f ≤ power 46)
-  × (size (exact g) ≤ nat 2 * val f)
-abbrev pub Bow-Side : plain_check-Plain → parabola-Side → Type 0
-Bow-Side p c =
-  Normal c.past
-  × (size (exact c.past) ≤ power 300)
-  × (IsFinite c.top
-  × (size (val c.top) ≤ fast p))
-  × (IsFinite c.limit
-  × (val c.top ≤ val c.limit)
-  × (𝟘 ≤ val c.limit)
-  × (val c.limit ≤ val p.top))
+abbrev pub Bow-Sum : plain_check-Plain → Float → Type 0
+Bow-Sum p e =
+  Once (val p.v0 + val p.vf) e
+abbrev pub Bow-Close : (V X r h l : ℚ) → Type 0
+Bow-Close V X r h l =
+  (size (h + l - X) ≤ (part 53 + part 90) * size X + (part 51 + part 80) * (r * V) + part 980)
+  × (size l ≤ part 48 * (size X + r * V) + part 980)
+abbrev pub Bow-Past : plain_check-Plain → Pair → Float → Float → Type 0
+Bow-Past p ramp h l =
+  let r =
+  exact ramp in
+  (IsFinite h
+  × (size (val h) ≤ power 300))
+  × (IsFinite l
+  × (size (val l) ≤ power 300))
+  × Bow-Close (val p.top) (nat 4 * (val p.a * exact p.d) - nat 2 * (r * (val p.v0 + val p.vf))) r (val h) (val
+  l)
 abbrev pub lost-by : (m r g : ℚ) → ℚ
 lost-by m r g =
   m * (nat 4 * (r + g)) + part 450
@@ -28242,37 +28224,49 @@ Bow-Short M v m r X g =
   × (free-way g M + lost-by m r g ≤ X + m * g))
   ⊎ ((nat 2 * (v - M) ≤ g)
   × (held-way g M v + lost-by m r g ≤ X))
-abbrev pub Bow-Behind : plain_check-Plain → parabola-Side → Float → Pair → Pair → Float → Type 0
-Bow-Behind p c m ramp left far =
-  let all =
-  nat 4 * size (val p.a * exact p.d) + nat 4 * (exact ramp * fast p) in
-  (X g : ℚ) → size X ≤ all → size (exact c.past - X) ≤ part 97 * all + part 990 → size (exact left - g) ≤ part
-  96 * val far → (nat 1 - part 49) * (exact ramp + g) ≤ val far → Bow-Short (val c.top) (val c.limit) (val m) (
-  exact ramp) X g
-abbrev pub Bow-Away : parabola-Side → Float → Pair → Type 0
-Bow-Away c m ramp =
-  let l =
-  neg (val c.top) in
-  (𝟘 ≤ val c.ahead)
-  × ((val c.ahead ≡ 𝟘) → ⊥)
-  × (part 200 ≤ l)
-  × (nat 3 * exact ramp ≤ l)
-  × (nat 8 * val m ≤ l)
-abbrev pub Bow-Brief : Float → Type 0
-Bow-Brief t =
-  val t ≤ power 13
-abbrev pub Bow-Far : plain_check-Plain → Float → Pair → Float → Type 0
-Bow-Far p t ramp r =
-  IsFinite r
-  × (part 100 ≤ val r)
-  × (val r ≤ power 46)
-  × ((nat 1 - part 50) * (val p.a * val t) - part 1000 ≤ val r)
-  × ((nat 1 - part 50) * exact ramp ≤ val r)
-abbrev pub Bow-Lost : (m early time hair r : Float) → Type 0
-Bow-Lost m early time hair r =
-  IsFinite r
-  × ((nat 1 + part 41) * (val m * (nat 4 * val time + val early)) + (nat 1 - part 50) * val hair - part 900 ≤
-  val r)
+abbrev pub Bow-Sizes : (past rest top limit k ramp left low : Float) → Type 0
+Bow-Sizes past rest top limit k ramp left low =
+  (IsFinite past
+  × (size (val past) ≤ power 300))
+  × (IsFinite rest
+  × (size (val rest) ≤ power 300))
+  × (IsFinite top
+  × (size (val top) ≤ power 30))
+  × (IsFinite limit
+  × (size (val limit) ≤ power 30))
+  × (IsFinite k
+  × (size (val k) ≤ power 30))
+  × (IsFinite ramp
+  × (size (val ramp) ≤ power 40))
+  × (IsFinite left
+  × (size (val left) ≤ power 50))
+  × (IsFinite low
+  × (size (val low) ≤ power 50))
+abbrev pub Bow-Seen : (h l M v k R L w : ℚ) → (V X r g : ℚ) → Type 0
+Bow-Seen h l M v k R L w V X r g =
+  ((size M ≤ V)
+  × (M ≤ v)
+  × (𝟘 ≤ v)
+  × (v ≤ V))
+  × ((nat 32 * part 53 * V ≤ k)
+  × (k ≤ V)
+  × (part 20 ≤ V)
+  × (V ≤ power 30))
+  × ((𝟘 ≤ r)
+  × (r ≤ nat 2 * V)
+  × (size (R - r) ≤ part 53 * r))
+  × Bow-Close V X r h l
+  × ((size w ≤ part 52 * r)
+  × (size (L + w - g) ≤ (part 53 + part 90) * size g + part 90 * r + part 1000))
+  × ((neg ((3 // 5) * k) ≤ g)
+  × (neg (part 50 * size g) ≤ r + g))
+abbrev pub Bow-Tells : (past rest top limit k ramp left low : Float) → Type 0
+Bow-Tells past rest top limit k ramp left low =
+  (V X r g : ℚ) → Bow-Seen (val past) (val rest) (val top) (val limit) (val k) (val ramp) (val left) (val low)
+  V X r g → Bow-Short (val top) (val limit) ((1 // 2) * val k) r X g
+abbrev pub Bow-Holds : plain_check-Plain → Float → ℚ → Type 0
+Bow-Holds p w W =
+  size (val w - val p.v0) + size (val w - val p.vf) ≤ W
 abbrev pub Bow-Arrives : plain_check-Plain → (up down k t w : Float) → Type 0
 Bow-Arrives p up down k t w =
   Lasts t
@@ -28289,24 +28283,6 @@ Bow-Ending p e q =
 abbrev pub Bow-Soon : plain_check-Plain → (k t : Float) → Type 0
 Bow-Soon p k t =
   (nat 1 - part 50) * (val p.a * val t) ≤ size (val p.vf - val p.v0) + (1 // 2) * val k
-abbrev pub Bow-Early : Float → Type 0
-Bow-Early e =
-  IsFinite e
-  × (𝟘 ≤ val e)
-  × (val e ≤ power 49)
-abbrev pub Bow-Long : Float → Type 0
-Bow-Long f =
-  IsFinite f
-  × (part 147 ≤ val f)
-  × (val f ≤ power 49)
-abbrev pub Bow-Speeds : parabola-Side → Pair → Type 0
-Bow-Speeds c ramp =
-  IsFinite c.ahead
-  × (IsFinite c.top
-  × (size (val c.top) ≤ power 30))
-  × (Normal ramp
-  × (𝟘 ≤ exact ramp)
-  × (exact ramp ≤ power 32))
 
 == rattle/fast/specs/ParabolaGroup.antt
 from RattleFloats.Ieee use Float
