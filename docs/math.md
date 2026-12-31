@@ -943,6 +943,10 @@ convex for a moment, then concave again. So a piece of time that is tested ends 
 A piece of time is shut if the function stays below the target on it. For the speed the program asks that at both ends of the piece. For the way it uses a bound that is convex in the time, below. A motion that counts may miss by more the longer it takes, so the errors are those of the
 later end of the piece. A piece need not start where the last opening was found exactly. It starts a little before, and the reason before it is tested up to there.
 
+So a time that is not shut in one piece is walked from its last time to its first: what is shown for its end stays shown, and before that the smaller errors of an earlier time count.
+The bound of the way says how far back it gets, and the next piece ends there. A piece that shows nothing is made shorter, by its ratio if it is a wide one, and after one that is
+shown the next one is as wide as that and wider.
+
 **Any ramps give a bound of the way.** Let the time be `T = x + h + L + k + y` with five parts that are not below 0, `b` and `f` the accelerations at both ends, `a` and
 `n` the limits up and down, and a jerk of 1. In the first `x` the acceleration is at most what full jerk makes of `b`, and in the next `h` at most `a`. Seen from the end,
 the same holds for the last `y` and `k`. That bounds the speed after `x + h` and before `k + y`, by `w` and `z`, and the way covered in these parts. Between them the
