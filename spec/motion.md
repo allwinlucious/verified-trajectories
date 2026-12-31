@@ -1203,7 +1203,7 @@ This is tested, not proved, as no proof covers the Python code.
 
 ### Promise: a stop within the limits
 
-If the state is within the limits of the stop (velocity, acceleration and settled speed, all limits finite), then `|a| ≤ a_max`
+If the state is within the limits of the stop (velocity, acceleration and settled speed, all limits finite and above 0), then `|a| ≤ a_max`
 and `|v| ≤ v_max` hold **exactly** at every instant and in every command, and the acceleration changes by no more than `j_max`
 allows.
 

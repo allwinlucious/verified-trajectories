@@ -959,6 +959,36 @@ def faults(planner, given, row):
     return ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), float(time), float(time - F(float(time))))
 
 
+# From rest or to rest at the speed limit 1 or next to it: what is asked, the row, its time, and whether the check has to say yes. The two halves of a row
+# give the speed between the peaks twice. The motion is run from its start, so the start's half has the speed that it really gets to, however the
+# check reads it: in the first two cases backwards in time.
+TOPS = [
+    ("the start's half past the limit, read backwards", (0, .5, 0, 10, 0, 0, 1, 1, 1),
+     (0.7071054129280907, 1.0, 2.7365197380945664e-06, 2.7284841053187846e-14, 7.939339828217326), F(11.353553390593273), False),
+    ("neither half past it, read backwards", (0, .5, 0, 10, 0, 0, 1, 1, 1), (0.7071067811865476, 1.0, 0, 0, 7.939339828220179), F(11.353553390593273), True),
+    ("only the target's half past it", (0, 0, 0, 10, .5, 0, 1, 1, 1),
+     (1.0, 0.7071054129280907, 2.7284841053187846e-14, 2.7365197380945664e-06, 7.939339828217326), F(11.353553390593273), True),
+    ("only the target's half past it, without a hold", (0, 0, 0, 2 + 3 * 2.0 ** -45, 0, 0, 1, 2, 1), (1.0, 1 + 2.0 ** -45, 0, 0, 0), 4 + F(1, 2 ** 44), True),
+]
+
+
+def tops(planner):
+    """Whether the check lets a motion pass its speed limit by more than the table has, or refuses one that does not."""
+    ask, failed = planner.library.fast_faults, False
+    ask.argtypes = ctypes.POINTER(one.Request), ctypes.POINTER(Motion), ctypes.c_double, ctypes.c_double
+    for what, given, row, time, right in TOPS:
+        p, h = F(row[0]), F(row[2])
+        # The table has 2^-43, and the check a quarter of it.
+        if (F(given[1]) + p * (p + h) <= F(given[6]) * (1 + F(1, 2 ** 45))) != right:
+            sys.exit(f"the known speed is another one: {what}")
+        q = one.Request(0, one.State(*given[:3]), one.State(*given[3:6]), one.Limits(*given[6:], 0.0, 0.0))
+        said = ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), float(time), float(time - F(float(time))))
+        good = said == (0 if right else 8)
+        failed |= not good
+        print(f"{'ok' if good else 'FAIL':5}{what}: {'taken' if said == 0 else f'refused, {said}'}")
+    return failed
+
+
 def spare(given, row):
     """What the row leaves of `LONGEST`, times the jerk limit."""
     p, z, h, k, c = map(F, row)
@@ -1056,6 +1086,7 @@ def main():
     if count < 1:
         sys.exit("REQUESTS has to be at least 1")
     failed = fixed(Planner(sys.argv[1]))
+    failed |= tops(Planner(sys.argv[1]))
     failed |= allowed_times(Planner(sys.argv[1]))
     failed |= timed(Planner(sys.argv[1]))
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)

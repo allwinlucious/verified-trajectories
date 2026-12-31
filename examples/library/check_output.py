@@ -1,7 +1,7 @@
 """Checks what an example prints: check_output.py move|loop|joints, then the lines of Python, C++ and Rust."""
 import sys
 
-MOVE = [1.4833333333333332, 0.2583333333333333, 0.9999999999999999, 0.0]   # as the README says
+MOVE = [1.4833333333333332, 0.2583333333333333, 1.0, 0.0]   # as the README says
 
 if len(sys.argv) != 5 or sys.argv[1] not in ("move", "loop", "joints"):
     sys.exit("expected move, loop or joints, and the lines of Python, C++ and Rust")

@@ -133,6 +133,8 @@ def exact_time(tally):
 
 
 def main(count, seed):
+    if count < 1:
+        sys.exit("the count has to be at least 1")
     rng, tally, failures = random.Random(seed), Counter(), []
     sessions = [lambda: exact_time(tally)] + [lambda: one_joint(rng, tally)] * count
     sessions += [lambda joints=joints: several_joints(rng, joints, tally) for joints in calls(rng, count)]

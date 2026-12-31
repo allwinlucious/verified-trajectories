@@ -409,6 +409,20 @@ class CInterface(unittest.TestCase):
             self.assertAlmostEqual(found, seconds, delta=1e-9)
             model.check_case(self.library, case, rng, 10)
 
+    def test_an_ordinary_request_keeps_the_limits_as_given(self):
+        """Limits may be raised by a hair where none was found under those given (chapter 3). Far from a jump that must not happen: the jerk of an answer
+        is then past the one that was given."""
+        rng = random.Random(11)
+        cases = [((0, 1, 0), (10, 1, 0), 2, 2, 2)]
+        for _ in range(1000):
+            v, a, j = rng.uniform(.5, 3), rng.uniform(.5, 5), rng.uniform(1, 50)
+            cases.append(((0, rng.uniform(-.9, .9) * v, 0), (rng.choice((-1, 1)) * rng.uniform(5, 50), rng.uniform(-.9, .9) * v, 0), v, a, j))
+        for current, target, v, a, j in cases:
+            joint = motion.Joint(current, target, v, a, j)
+            with self.subTest(joint=joint):
+                for found in (motion.plan(current, target, v, a, j), *motion.plan_joints([joint, joint])):
+                    self.assertLessEqual(max(abs(found.jerk(k * found.duration / 16)) for k in range(16)), j)
+
     def late(self, **limits):
         """A state sampled 0.42 s before the end of a motion. Under the limits as given the target takes 1.45 s from there."""
         word = lambda x: struct.unpack("d", struct.pack("Q", x))[0]
@@ -635,6 +649,7 @@ class CInterface(unittest.TestCase):
         """A thread's first call maps a stack of 8 MiB. Where that is refused, the process dies of SIGTRAP: the
         header has no code for it."""
         run = python("""import motion, resource
+motion._refuse_other_controller = lambda library: 0  # it would be the first call
 motion._library = motion._load()
 size = int(open('/proc/self/statm').read().split()[0])*4096 + 2**20
 resource.setrlimit(resource.RLIMIT_AS, (size, size))
@@ -1384,6 +1399,23 @@ print(motion.plan((0, 0, 0), (1, 0, 0), 1, 1).duration)
 """, MOTION_LIBRARY="/nowhere/libmotion.so", GOOD=str(FOUND))
         self.assertEqual(run.stdout.split(), ["True", "2.0"], run.stderr)
 
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_a_library_with_another_controller(self):
+        """A library that has every function, but a controller of another size, is refused before it can write past the end of one."""
+        names = {name for header in (ROOT/"include").glob("*.h") for name in re.findall(r"^uint32_t (motion_\w+)\(", header.read_text(), re.M)}
+        for size in (536, ctypes.sizeof(motion.controller._Controller) + 8):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as work:
+                source = Path(work)/"other.c"
+                source.write_text("#include <string.h>\n" + "".join(f"unsigned {name}(void) {{ return 0; }}\n" for name in sorted(names - {"motion_controller_init"}))
+                                  + f"unsigned motion_controller_init(void *c, double cycle) {{ memset(c, 0, {size}); return cycle > 0 ? 0 : 1; }}\n")
+                subprocess.run(["gcc", "-shared", "-fPIC", str(source), "-o", f"{work}/libmotion.so"], check=True)
+                run = python("""import motion
+try:
+    motion.Controller(0.001)
+except ImportError as error:
+    print(error)
+""", MOTION_LIBRARY=f"{work}/libmotion.so")
+                self.assertIn(f"its controller has {size} bytes", run.stdout, run.stderr)
 
 if __name__ == "__main__":
     unittest.main()
