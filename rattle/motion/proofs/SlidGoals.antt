@@ -11,15 +11,16 @@ from RattleFloats.Support.Numbers use pow_pos
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, eqb, false, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs.Lemmas.Raised use plain-under
-from Rattle.fast.specs use Plain-Planned, Plain-Planned-found
+from Rattle.fast.specs.Lemmas.Moving use Evenly-told, found-evenly
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs use Is-time
 from Rattle.fast.specs.Lemmas.Floats use plain, sizes
-from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan
+from Rattle.fast.types use one_check-Limits, one_check-State, parabola-Near, plain-Plan
+from Rattle.motion.crate.needs use checked-slid-ramps-requires-clause-even-goal, checked-slid-ramps-2-requires-clause-even-goal
 from Rattle.motion.crate.needs use checked-slid-returns-in-Ok-goal, checked-slid-returns-then-does-goal
 from Rattle.motion.crate.proofs.Places use is-exact
 from Rattle.motion.crate.proofs.Seen use no-more
+from Rattle.motion.specs.Lemmas.Levels use held-even
 from Rattle.motion.crate.proofs.Sizing use evenly, low-of, modest-reach, not-both, past, Stands-by, zero-is
 from Rattle.motion.crate.proofs.Units use below-big
 from Rattle.motion.crate.proofs.Wider use from-T, is-true
@@ -27,7 +28,7 @@ from Rattle.motion.specs use infinity
 from Rattle.motion.specs.Answer use Found-at, without
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Seen use
-    Reads, Way, Allowed, Asks-plain, counted, Does, Halved, In-units, Modest, Ordinary, place, Plainly, Ramped-by, rate, Reaches, scaled, Scales,
+    Even, May-miss, Missed, Missed-by, Moves-as, moving, Reads, Way, Allowed, Asks-plain, counted, Does, Halved, In-units, Modest, Ordinary, place, Plainly, Ramped-by, rate, Reaches, scaled, Scales,
     Sees-plain, Shrinks, speed, Speed-free, Stands-even, Told, top, Under, Unit
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sample-Trajectory
 from Rattle.pairs.specs use part, size
@@ -123,8 +124,8 @@ speed-limit r k time length v v1 v2 out units halved allowed first full1 second 
 abbrev pub Ends : one_check-State → one_check-State → plain-Plan → Type 0
 Ends s e q = IsFinite s.p × IsFinite e.p × Ordinary s.v × Ordinary e.v × Is-time q.ramps.time
 
-pub ends-in : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned s e l q → Ends s e q
-ends-in s e l q ((ask, asks, _), time, _) =
+pub ends-in : (s e : one_check-State) (m : one_check-Limits) (q : plain-Plan) → Evenly-told s e m q → Ends s e q
+ends-in s e l q (_, ask, asks, _, time, _) =
     let vm : val l.v_max ≤ nat 1000000000 = lin asks.1.0.2 (reify atom) unfold follows in tt in
     let start : size (val s.v) ≤ nat (2 ^ 31) = elim asks.5 [
         | inl (le, _) ↦ lin (le & vm & no-more ask.u & ap abs asks.4.1) (reify atom) unfold follows in tt
@@ -132,8 +133,8 @@ ends-in s e l q ((ask, asks, _), time, _) =
       ] in
     (asks.0.0, asks.0.2, (asks.0.1, start), (asks.0.3, lin (asks.3 & vm & no-more (val e.v)) (reify atom) unfold follows in tt), time)
 
-pub ends-of : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-found s e l q → Ends s e q
-ends-of s e l q found = let (m, planned) = plain-under s e l q found in ends-in s e m q planned
+pub ends-of : (s e : one_check-State) (l : one_check-Limits) (k : parabola-Near) (q : plain-Plan) → Even l → Moves-as s e l k q → Ends s e q
+ends-of s e l k q even (tries, found) = let (m, told, _, _) = found-evenly (moving s e l k) tries q even found in ends-in s e m q told
 
 -- What 1 is in the units, and the request seen in them.
 pub paces : (time : Float) (r : ℚ) → In-units time r → Unit (val time) r × (val time ≤ nat 2)
@@ -155,16 +156,20 @@ seen-so i a b s e v x r c (ap-is, bp-is, av-is, bv-is, _, _) (P, way, S, E, stil
     (P, subst₂ (λ x y. Way (r * r * c * val x) (r * r * c * val y) (val e.p - val s.p)) ap-is bp-is way,
      subst (λ x. Reads (r * c * val x) s.v) av-is S, subst (λ x. Reads (r * c * val x) e.v) bv-is E, still)
 
+pub missed-so : (i : input-Input) (a b : one_check-State) (v x : Float) (r c : ℚ) (miss : parabola-Near) → Asks-plain i a b v x → Missed r c a b miss → May-miss i r c miss
+missed-so i a b v x r c miss (p, q, u, w, _, _) =
+    subst (λ (z : Float × Float × Float × Float). Missed-by r c z.0 z.1 z.2 z.3 miss) (λ n. (p n, q n, u n, w n))
+
 -- The answer, for a speed limit that stands for the given one.
-plainly : (i : input-Input) (a b s e : one_check-State) (v x : Float) (time length top cap : Float) (r : ℚ) (k : ℕ) (q : plain-Plan) (tr : sample-Trajectory)
+plainly : (i : input-Input) (a b s e : one_check-State) (v x : Float) (time length top cap : Float) (r : ℚ) (k : ℕ) (miss : parabola-Near) (q : plain-Plan) (tr : sample-Trajectory)
     → Asks-plain i a b v x → In-units time r → Halved length k → Told r (nat (2 ^ k)) a b s e → val cap ≡ nat (2 ^ k) * val x
     → Stands-even v (r * nat (2 ^ k)) top (Speed-free (val s.v) (val e.v) (val q.ramps.time) (λ g. g ≡ val cap))
-    → Ramped-by i (val time) (nat (2 ^ k)) s e (record { v_max = top; a_max = cap; j_max = inf false; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) q tr
-    → Plainly i tr
-plainly i a b s e v x time length top cap r k q tr asks units halved told cap-is stands ramped =
+    → Ramped-by i (val time) (nat (2 ^ k)) s e (record { v_max = top; a_max = cap; j_max = inf false; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) miss q tr
+    → Missed r (nat (2 ^ k)) a b miss → Plainly i tr
+plainly i a b s e v x time length top cap r k miss q tr asks units halved told cap-is stands ramped small =
     let c = nat (2 ^ k) in
     let (_, _, _, _, v-is, x-is) = asks in
-    (val time, r, c, val length, s, e, _, q, paces time r units, lengths length k halved, seen-so i a b s e v x r c asks told,
+    (val time, r, c, val length, s, e, _, miss, q, paces time r units, lengths length k halved, seen-so i a b s e v x r c asks told, missed-so i a b v x r c miss asks small,
      (refl, zero-is, zero-is, cap-is ∙ ap (λ x. c * val x) x-is,
       subst₂ (λ v g'. Stands-even v (r * c) top (Speed-free (val s.v) (val e.v) (val q.ramps.time) (λ g. g ≡ g')))
         v-is (cap-is ∙ ap (λ x. c * val x) x-is) stands),
@@ -227,16 +232,16 @@ checked-slid-returns-in-Ok known =
           known.over.ensures.value known.over.ensures.full known.over-2.ensures.value known.over-2.ensures.full known.over-2.ensures.half known.counted.ensures.value some in
     let (cap-is, _, _) = rate-limit k known.args.a known.args.by.length known.over-3.result halved A small known.over-3.ensures.value known.over-3.ensures.full in
     let (q, _, ramped) = known.ramps.ensures.found r k known.in-Ok.field-0 units halved known.in-Ok.is in
-    let (_, _, _, planned, _, _) = ramped in
-    let (_, Q, U, W, _) = ends-of _ _ _ q planned in
+    let (m, _, holds, planned, _, _) = ramped in
+    let (_, Q, U, W, _) = ends-of known.told-start.result.0 known.told-start.result.1 m known.missed-near.result q (held-even i known.told-start.result.0 (record { v_max = known.counted.result; a_max = known.over-3.result; j_max = inf false; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) m holds (zero-is, zero-is)) planned in
     let told = known.told-start.ensures.value r k units halved Q U.0 W.0 in
     let speeds : (IsFinite known.args.v × (val known.counted.result ≡ r * nat (2 ^ k) * val known.args.v)) ⊎ _ = elim SV [
         | inl (G, _, e) ↦ inl (G, e)
         | inr (e, _) ↦ absurd (known.missing.ensures.back known.if-not-missing.is (ap to_bits e))
       ] in
     (known.requires.rules, found i known.in-Ok.field-0.0 endless'
-      (plainly i known.args.start.now known.args.target.now _ _ known.args.v known.args.a known.args.by.time known.args.by.length known.counted.result known.over-3.result r k q
-        known.in-Ok.field-0.0 asks units halved told cap-is speeds ramped))
+      (plainly i known.args.start.now known.args.target.now _ _ known.args.v known.args.a known.args.by.time known.args.by.length known.counted.result known.over-3.result r k known.missed-near.result q
+        known.in-Ok.field-0.0 asks units halved told cap-is speeds ramped (known.missed-near.ensures.value r k units halved)))
 
 pub checked-slid-returns-then-does {𝓁} : checked-slid-returns-then-does-goal {𝓁}
 checked-slid-returns-then-does known =
@@ -247,8 +252,8 @@ checked-slid-returns-then-does known =
           known.over.ensures.value known.over.ensures.full known.over-2.ensures.value known.over-2.ensures.full known.over-2.ensures.half known.counted.ensures.value some in
     let (cap-is, cap-modest, cap-most) = rate-limit k known.args.a known.args.by.length known.over-3.result halved A small known.over-3.ensures.value known.over-3.ensures.full in
     let (q, time-is, ramped) = known.ramps-2.ensures.found r k known.in-Ok-ramps.field-0 units halved known.in-Ok-ramps.is in
-    let (_, _, _, planned, _, _) = ramped in
-    let (_, Q, U, W, time') = ends-of _ _ _ q planned in
+    let (m, _, holds, planned, _, _) = ramped in
+    let (_, Q, U, W, time') = ends-of known.told-start.result.0 known.told-start.result.1 m known.missed-near.result q (held-even i known.told-start.result.0 (record { v_max = known.instead-top.result; a_max = known.over-3.result; j_max = inf false; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) m holds (zero-is, zero-is)) planned in
     let told = known.told-start.ensures.value r k units halved Q U.0 W.0 in
     let t = known.in-Ok-ramps.field-0.1 in
     let time : Is-time t = subst Is-time (sym time-is) time' in
@@ -261,7 +266,13 @@ checked-slid-returns-then-does known =
           (stands {Near = ⊤} (r * nat (2 ^ k)) known.args.v known.counted.result known.instead-top.result known.over-3.result _ _ t _ SV top-limit under R1
             (known.does.ensures.value known.if-does.is top-limit.0 M1) (λ _. tt)) in
     (known.requires.rules, found i known.in-Ok-ramps.field-0.0 endless'
-      (plainly i known.args.start.now known.args.target.now _ _ known.args.v known.args.a known.args.by.time known.args.by.length known.instead-top.result known.over-3.result r k q
+      (plainly i known.args.start.now known.args.target.now _ _ known.args.v known.args.a known.args.by.time known.args.by.length known.instead-top.result known.over-3.result r k known.missed-near.result q
         known.in-Ok-ramps.field-0.0 asks units halved told cap-is
         (subst (λ t. Stands-even known.args.v (r * nat (2 ^ k)) known.instead-top.result
-           (Speed-free (val known.told-start.result.0.v) (val known.told-start.result.1.v) (val t) (λ g. g ≡ val known.over-3.result))) time-is speeds) ramped))
+           (Speed-free (val known.told-start.result.0.v) (val known.told-start.result.1.v) (val t) (λ g. g ≡ val known.over-3.result))) time-is speeds) ramped (known.missed-near.ensures.value r k units halved)))
+
+pub checked-slid-ramps-requires-clause-even {𝓁} : checked-slid-ramps-requires-clause-even-goal {𝓁}
+checked-slid-ramps-requires-clause-even _ = (zero-is, zero-is)
+
+pub checked-slid-ramps-2-requires-clause-even {𝓁} : checked-slid-ramps-2-requires-clause-even-goal {𝓁}
+checked-slid-ramps-2-requires-clause-even _ = (zero-is, zero-is)
