@@ -860,6 +860,28 @@ struct Ramps {
     j: f64,
 }
 
+impl Ramps {
+    #[inline(always)]
+    #[total]
+    fn long(&self) -> f64 {
+        self.x + self.h + self.y + self.k + self.g + self.j
+    }
+
+    #[inline(always)]
+    #[total]
+    fn by(&self, share: f64) -> Ramps {
+        Ramps { x: self.x * share, h: self.h * share, y: self.y * share, k: self.k * share, g: self.g * share, j: self.j * share }
+    }
+}
+
+/// The ramps up to the limit of the speed and from it.
+#[inline(always)]
+#[total]
+fn level_ramps(o: &Frame, top: f64, end: f64) -> Ramps {
+    let ((p, h), (z, k)) = (change_by(max(top + 0.5 * (o.change + o.b * o.b), 0.0), o.up), change_by(max(top - 0.5 * o.change - end + 0.5 * o.f * o.f, 0.0), o.down));
+    Ramps { x: max(p - o.b, 0.0), h, y: max(z + o.f, 0.0), k, g: p, j: z }
+}
+
 /// Four times the way of a ramp and its hold, and twice the speeds after each of them, from twice the speed `v`: the time of each by the mean of the
 /// speeds at its ends, by Simpson's rule for the ramp.
 #[inline(always)]
@@ -884,11 +906,13 @@ fn met(one: f64, two: f64, w: f64, y: f64, z: f64, end: f64, l: f64) -> (f64, f6
     (one + two + l * ((w + z) + 0.3333333333333333 * (l * l)), 2.0 * y.abs() + 1.42 * z.abs() + 3.0 * end)
 }
 
-/// The same where the speed between them is at its limit, which is `top` above the mean of both ends.
+/// The same where the speed between them is at its limit, `top` above the mean of both ends, but for a time `g` up to it and `j` from it.
 #[inline(always)]
 #[total]
 fn held(one: f64, two: f64, w: f64, y: f64, z: f64, top: f64, end: f64, g: f64, j: f64, l: f64) -> (f64, f64) {
-    (one + two + g * ((w + 2.0 * top) + 0.3333333333333333 * (g * g)) + j * ((z + 2.0 * top) + 0.3333333333333333 * (j * j)) + l * (4.0 * top), 2.0 * y.abs() + 1.42 * z.abs() + 3.0 * end + 2.0 * top.abs())
+    let twice = 2.0 * top;
+    let lost = g * ((twice - w) - 0.3333333333333333 * (g * g)) + j * ((twice - z) - 0.3333333333333333 * (j * j));
+    ((one + two + l * (2.0 * twice)) - lost, 2.0 * y.abs() + 2.0 * z.abs() + 3.0 * end + 5.0 * top.abs() + (g * g + j * j))
 }
 
 /// The same for the first side and what follows it, whatever its end is: the acceleration still has to fall to f.
@@ -920,12 +944,15 @@ fn bound(q: &Seen, sign: f64, time: f64, r: &Ramps, end: f64, pace: f64, free: b
     ensures bound { specs.Bound-of q.now sign time r.now end pace free result.0 result.1 }
 {
     let o = frame(q, sign, time);
-    let l = ((o.span - (r.x + r.h)) - (r.y + r.k)) - (r.g + r.j);
+    let l = (o.span - (r.x + r.h)) - (r.y + r.k);
     // A free end has no ramp of its own.
     let last = if free { 0.0 } else { o.span };
-    let fits = (r.x >= 0.0) & (r.x <= o.span) & (r.h >= 0.0) & (r.h <= o.span) & (r.y >= 0.0) & (r.y <= last) & (r.k >= 0.0) & (r.k <= last) & (r.g >= 0.0) & (r.j >= 0.0);
+    let fits = (r.x >= 0.0) & (r.x <= o.span) & (r.h >= 0.0) & (r.h <= o.span) & (r.y >= 0.0) & (r.y <= last) & (r.k >= 0.0) & (r.k <= last);
     // So there is time for the ramps, and at least half of this is left, whatever the roundings of it are.
-    if !(fits & (l >= 1e-13 * o.span) & (!level | (o.mean == 0.0))) {
+    if !(fits & (l >= 1e-13 * o.span)) {
+        return (1e300, l);
+    }
+    if level & !((o.mean == 0.0) & (r.g >= 0.0) & (r.j >= 0.0) & (r.g + r.j <= l)) {
         return (1e300, l);
     }
     let (one, u, w) = side(-o.change, o.b, o.up, r.x, r.h);
@@ -935,7 +962,7 @@ fn bound(q: &Seen, sign: f64, time: f64, r: &Ramps, end: f64, pace: f64, free: b
         let (two, y, z) = side(o.change + once::double(end), -o.f, o.down, r.y, r.k);
         if level { held(one, two, w, y, z, if sign > 0.0 { q.above } else { q.under }, end, r.g, r.j, l) } else { met(one, two, w, y, z, end, l) }
     };
-    let size = more + weighed(&o, u, w, l, r.x, r.y);
+    let size = more + weighed(&o, u, w, if level { 0.0 } else { l }, r.x, r.y);
     let far = once::double(facing(sign, left(q, time)));
     // The roundings, counted at their worst, are less than this.
     ((way - far) + (8.66e-16 * (o.span * size) + 2.4e-16 * far.abs() + 4.0 * (pace * o.span) + TINY), l)
@@ -1044,31 +1071,28 @@ fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to:
             let z = 0.5 * sum - o.b;
             if z > o.down { (o.b, 0.0, o.down, 2.0 * (z - o.down)) } else { (o.b, 0.0, z, 0.0) }
         };
-        // Past the limit of the speed: up to it, and from it.
-        let level = !free & (o.mean == 0.0) & (p > 0.0) & (z > 0.0) & (p * (p + h) - 0.5 * (c + o.b * o.b) > top);
-        let (p, h, z, k) = if level {
-            let ((p, h), (z, k)) = (change_by(max(top + 0.5 * (c + o.b * o.b), 0.0), o.up), change_by(max(top - 0.5 * c - end + 0.5 * o.f * o.f, 0.0), o.down));
-            (p, h, z, k)
-        } else {
-            (p, h, z, k)
-        };
-        let (x, y) = (max(p - o.b, 0.0), if free { 0.0 } else { max(z + o.f, 0.0) });
-        // It has to fit into the time.
-        let (g, j) = if level { (p, z) } else { (0.0, 0.0) };
-        let all = x + y + h + k + g + j;
+        let near = Ramps { x: max(p - o.b, 0.0), h, y: if free { 0.0 } else { max(z + o.f, 0.0) }, k, g: 0.0, j: 0.0 };
+        // Past the limit of the speed: up to it, and from it. Next to nothing at the limit is no time to go back by: there the ramps of the
+        // furthest motion are enough.
+        let past = !free & (o.mean == 0.0) & (p > 0.0) & (z > 0.0) & (p * (p + h) - 0.5 * (c + o.b * o.b) > top);
+        let at = if past { level_ramps(&o, top, end) } else { near };
+        let level = past & ((last == to) | (span - at.long() > 0.01 * (at.g + at.j)));
+        let r = if level { at } else { near };
+        // They have to fit into the time.
+        let all = r.long();
         if (last < to) & (from < last) {
             // Far from the opening shorter ramps are enough, that fit into all of the times.
             let start = from * q.jerk;
             let room = start * ROOM;
             let fit = if all > room { room / all } else { 1.0 };
-            let r = Ramps { x: x * fit, h: h * fit, y: y * fit, k: k * fit, g: g * fit, j: j * fit };
+            let r = r.by(fit);
             if joined(q, sign, end, pace, free, level, from, r.h, r.k, last, &r, bound(q, sign, last, &r, end, pace, free, level)) {
                 return true;
             }
         }
         let room = span * ROOM;
         let fit = if all > room { room / all } else { 1.0 };
-        let r = Ramps { x: x * fit, h: h * fit, y: y * fit, k: k * fit, g: g * fit, j: j * fit };
+        let r = r.by(fit);
         let at = bound(q, sign, last, &r, end, pace, free, level);
         let over = at.0;
         if !(over < 0.0) {
@@ -1078,13 +1102,13 @@ fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to:
             return true;
         }
         // How fast it falls towards the start, and how that changes.
-        let l = at.1;
+        let l = (at.1 - r.g) - r.j;
         let u = (o.b + o.b + r.x) * r.x + 2.0 * (o.up * r.h) - c;
         let rate = if level { 2.0 * top + own + pace + pace } else if free { u + 2.0 * l * (o.f + l) + own + pace + pace } else { 0.5 * (u + c + end + end + (r.y - o.f - o.f) * r.y + 2.0 * (o.down * r.k) + l * l) + own + pace + pace };
         let (most, bend, part, other) = longest(&o, &r, l, free, level);
         let root = (rate * rate - 2.0 * bend * over).sqrt();
         let step = if rate > 0.0 { if bend > 0.0 { 0.45 * (rate + root) / bend } else { most } } else { -0.9 * over / (root - rate) };
-        let Some(next) = back(q, sign, end, pace, free, level, from, last, &r, at, part, other, min(step, most)) else {
+        let Some(next) = back(q, sign, end, pace, free, level, from, last, &r, at, part, other, min(step, if level { 0.999 * most } else { most })) else {
             return false;
         };
         // A time from next to nothing on can take many steps, but each of them is a good part of what is left.
