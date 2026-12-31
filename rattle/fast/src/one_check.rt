@@ -184,10 +184,10 @@ fn rests(start: &State, target: &State) -> bool
     (start.v == 0.0) & (start.a == 0.0) & (target.v == 0.0) & (target.a == 0.0)
 }
 
-/// The request as sums of two doubles that lose nothing, or why it is not for this check.
+/// `accept` without a look at whether the joint is there: the request as sums of two doubles that lose nothing, or why it is not for this check.
 #[inline(always)]
 #[total]
-pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Result<Sums, u32>
+fn summed(start: &State, target: &State, limits: &Limits, once: bool) -> Result<Sums, u32>
     ensures asked { (s : _) → result ≡ Ok s → specs.Accepted start.now target.now limits.now once s }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
@@ -232,7 +232,38 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let moving = ((v0 != 0.0) | (a0 != 0.0)) & ((vf != 0.0) | (af != 0.0));
     let placed = if rests(start, target) { 0.0 } else { 3.552713678800501e-15 * (start.p.abs() + target.p.abs()) }; // 2^-48
     let once = (placed + 2.0 * limits.tolerance) * square.high;
-    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, once })
+    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, once, here: false })
+}
+
+/// Whether the joint has the speed and the acceleration of the target, and no more way to it than the end may miss: then it is there already. The way
+/// is compared with the tolerance itself where the doubles have it exactly, and else with a hair less than what may be missed.
+#[inline(always)]
+#[total]
+fn there(start: &State, target: &State, limits: &Limits, s: &Sums, once: bool) -> bool
+    requires { specs.Accepted start.now target.now limits.now once s.now }
+    ensures there { result ≡ true → specs.There start.now target.now limits.now once }
+{
+    if !((target.v == start.v) & (target.a == start.a) & (start.p.abs() <= 6.696928794914171e299) & (target.p.abs() <= 6.696928794914171e299)) {
+        return false;
+    }
+    let near = if once {
+        (target.p - start.p).abs() <= limits.tolerance
+    } else {
+        let d = two_sum(target.p, -start.p);
+        (d.low == 0.0) & (d.high.abs() <= limits.tolerance)
+    };
+    near | (s.d2.high.abs() <= 0.9999999999 * s.once)
+}
+
+/// The request as sums of two doubles that lose nothing, or why it is not for this check.
+#[inline(always)]
+#[total]
+pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Result<Sums, u32>
+    ensures asked { (s : _) → result ≡ Ok s → specs.Accepted start.now target.now limits.now once s }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    let s = summed(start, target, limits, once)?;
+    Ok(Sums { here: there(start, target, limits, &s, once), ..s })
 }
 
 const NARROW: f64 = 5.684341886080802e-14; // 2^-44
