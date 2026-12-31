@@ -184,6 +184,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `gets_there` | loop | 1 | the range | at most 100: each step but the first ones is one of Newton's rule or halves what is left | one furthest motion of a time, in floats |
 | fast | `src/gaps.rt` | `opening` | loop | 1 | the range | at most 64 steps | one `gap`, in floats |
 | fast | `src/gaps.rt` | `peaked` | loop | 1 | the range | at most 16 steps of Newton's rule | one point of a curve with its tangent, in floats |
+| fast | `src/gaps.rt` | `reasons` | loop | 1 | the range | at most 8 openings | one `gap`, in floats |
 | fast | `src/gaps.rt` | `rowed` | loop | 1 | the range | at most 16 steps of Newton's rule | one point of a curve with its tangent, in floats |
 | fast | `src/gaps.rt` | `short` | loop | 2 | the range | 7 rounds, and 6 each | one point of a curve, in floats |
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats |

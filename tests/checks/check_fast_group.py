@@ -187,7 +187,7 @@ def along(q, r, t):
 
 
 def nearest(q):
-    """How many times the table's row for groups this joint's single ramp or its shortest motion of all misses the target, whichever ends nearer."""
+    """How many times the errors that count (chapter 3 of the spec) this joint's single ramp or its shortest motion of all misses the target, whichever ends nearer."""
     with localcontext() as context:
         context.prec = 60
         u, b, w, f, v, a, j = [D(x) for x in (q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_max, q.limits.a_max, q.limits.j_max)]
@@ -206,8 +206,8 @@ def nearest(q):
         found = []
         for phases, time in [(ramp, ramp[0][0]), *((x, time) for x, time in zip(turns, lasts) if time == min(lasts))]:
             x, speed, _ = ride((D(0), u, b), phases, time)
-            size = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * way - (u + w) * time) / time ** 2)) if time else D(0)
-            rows = (min(size * time, v) / 2 ** 43, min(size * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42))
+            size = min(v, abs(u) + abs(w) + (b * b + f * f) / j)
+            rows = (size / 2 ** 43, size * time / 2 ** 43)
             found.append(max(miss / (row + D("1e-300")) for miss, row in zip((abs(speed - w), abs(x - way)), rows)))
         return float(min(found))
 
