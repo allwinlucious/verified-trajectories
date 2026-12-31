@@ -1,0 +1,82 @@
+-- Requests at rest: what a proof about words that are next to nothing needs of them.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs use forwards
+from Rattle.fast.specs.Clause use Counts, rounding, Settles, settled, words
+from Rattle.fast.types use one_check-State
+from Rattle.fast.specs.LeastTime.Contract use signed as turn, phases, real, slack, total as total-of
+from Rattle.fast.specs.LeastTime.Motion use Follows, speed
+from Rattle.fast.specs.Lemmas.Floats use both, sizes
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Answer use Found-at, Planned, Planned-even, ramping, Searched, without
+from Rattle.motion.specs.Apart use Sided
+from Rattle.motion.specs.Lemmas.Aims use by-position
+from Rattle.motion.specs.Lemmas.Caps use agrees, under
+from Rattle.motion.specs.Lemmas.Landed use lands, summed, whole
+from Rattle.motion.specs.Lemmas.Moderate use Moderately, raised-moderate
+from Rattle.motion.specs.Seen use facing, From, Reads, Said, Said-peak, Smooth, Way
+from Rattle.motion.specs.Special use Opened, Ramped
+from Rattle.motion.types use input-Input, Position, sample-Trajectory
+from Rattle.pairs.specs use size
+use Rattle.ramps.specs
+from Rattle.ramps.specs use Rounding
+from Rattle.motion.specs.Lemmas.Words use value-to_bits, zero-word
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, multiple as rmultiple, of_≡ as rof, to_≡ as rto, ◌&◌ as ◌&r◌, ◌✕◌ as ◌✕r◌
+from RattleFloats.Ieee use binary64, fits as fits', Float
+from RattleTriples.Tests use T
+from Rattle.motion.specs.Lemmas.Levels use unit-pos
+from Rattle.motion.specs.Lemmas.Nearby use same
+from Rattle.motion.specs.Lemmas.Reals use radd, rmul, rsub
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, ◌&&◌, false, Lift, List, Ok, true, [], ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use mul-inv_of_pos, inv-pos, total, ≤_dec
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Field.CompleteField use rat
+from reals.Field.FieldLaws use rat-mul
+from reals.Rational.Rat use computes, inv, leb, neg, ℚ, 𝟘, nat, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+abbrev pub own-size : ℚ → ℚ
+own-size = Rattle.ramps.specs.size
+
+at-rest : (x : Float) → val x ≡ 𝟘 → leb (own-size (val x)) 𝟘 ≡ true
+at-rest x is = ap (λ y. leb (own-size y) 𝟘) is ∙ (unfold computes in refl)
+
+-- Between two states at rest it is nothing.
+pub still-rounding : (s e : one_check-State) → val s.v ≡ 𝟘 → val s.a ≡ 𝟘 → val e.v ≡ 𝟘 → val e.a ≡ 𝟘 → rounding s e ≡ 𝟘
+still-rounding s e u b w f =
+    ap (λ o. cond (o && (leb (own-size (val s.a)) 𝟘 && (leb (own-size (val e.v)) 𝟘 && leb (own-size (val e.a)) 𝟘))) 𝟘 Some') (at-rest s.v u)
+    ∙ ap (λ o. cond (o && (leb (own-size (val e.v)) 𝟘 && leb (own-size (val e.a)) 𝟘)) 𝟘 Some') (at-rest s.a b)
+    ∙ ap (λ o. cond (o && leb (own-size (val e.a)) 𝟘) 𝟘 Some') (at-rest e.v w) ∙ ap (λ o. cond o 𝟘 Some') (at-rest e.a f)
+  where
+    Some' : ℚ
+    Some' = 1 // (2 ^ 49) * (own-size (val s.p) + own-size (val e.p))
+
+-- The speed limit that counts for a start without an acceleration is that of the request, or the speed there, which is hardly more.
+pub slow : (u b j l c v : ℚ) → b ≡ 𝟘 → 𝟘 < j → 𝟘 < l → l ≤ nat 1000000000 → Counts (Rattle.ramps.specs.size u) l c → Settles u b j l c v → (𝟘 ≤ v) × (v ≤ nat 2000000000)
+slow u b j l c v b0 j0 l0 top counts settles =
+    let own = agrees u in
+    let U0 = O.abs_nonneg ℚ_algebra u in
+    let within : (size u ≤ c) × (c ≤ nat 2000000000) = elim counts [
+          | inl (low, is) ↦ (lin (low & is & own) (reify atom) unfold follows in tt, lin (is & top) (reify atom) unfold follows in tt)
+          | inr ((_, near), is) ↦ (lin (is & own) (reify atom) unfold follows in tt, lin (is & near & top) (reify atom) unfold follows in tt)
+        ] in
+    let c0 : 𝟘 ≤ c = lin (within.0 & U0) (reify atom) unfold follows in tt in
+    let inner = (2 // 1) * j * u + b * Rattle.ramps.specs.size b in
+    let up : 𝟘 ≤ c - u = lin (within.0 & sizes u) (reify atom) unfold follows in tt in
+    let down : 𝟘 ≤ c + u = lin (within.0 & sizes u) (reify atom) unfold follows in tt in
+    let none = multiple (Rattle.ramps.specs.size b) b0 in
+    let left : settled u b j ≤ (2 // 1) * j * c =
+          lin (agrees inner & both inner ((2 // 1) * j * c) (lin (none & total _ _ j0 ✕ up) (reify atom) unfold follows in tt) (lin (none & total _ _ j0 ✕ down) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    elim settles [
+      | inl (_, is) ↦ (lin (is & c0) (reify atom) unfold follows in tt, lin (is & within.1) (reify atom) unfold follows in tt)
+      | inr (past, _, _, _, _) ↦ absurd (past left)
+    ]

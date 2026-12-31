@@ -1,6 +1,7 @@
 -- The planner answers no request from rest to rest with a motion that does not begin: the contract measures what the end misses by the
 -- speeds of the motion itself, up to rounding.
 from Prim.Native.Nat use ◌^◌
+from Rattle.attack_motion.specs.Lemmas.Rest use slow, still-rounding
 from Rattle.attack_routes.crate.proofs.Still use stays
 from Rattle.attack_routes.specs use Asks, Binary64, Even, general-row, goal, part, position-row, short, velocity-row, wait, Waits
 from Rattle.motion.specs.Answer use Found-at, Planned as Planned', Planned-even, ramping, Searched, Sought, special, without
@@ -193,7 +194,7 @@ plain-refused i tr u0 w0 way idle
 -- ---- With a jerk limit
 
 abbrev Idle-jerk : sample-Trajectory → Type 0
-Idle-jerk tr = (value tr.w0 ≡ 𝟘) × (value tr.w1 ≡ 𝟘) × (value tr.w2 ≤ nat 1) × (value tr.w3 ≤ nat 1) × (value tr.w4 ≤ nat 1) × (tr.j ≡ one)
+Idle-jerk tr = (value tr.w0 ≡ 𝟘) × (value tr.w1 ≡ 𝟘) × (value tr.w2 ≤ 1 // (2 ^ 80)) × (value tr.w3 ≤ 1 // (2 ^ 80)) × (value tr.w4 ≤ 1 // (2 ^ 80)) × (tr.j ≡ one)
 
 pub one-is : value one ≡ nat 1
 one-is = //_same _ _ 1 1 omega omega refl
@@ -205,7 +206,7 @@ peak u r x b w one r0 none low (inr (_, _, small)) =
     lin (r0 ✕ small & multiple (val x) one & multiple r none & r0) (reify atom) unfold follows in tt
 
 pub smooth-refused : (i : input-Input) (tr : sample-Trajectory) → val i.current.v ≡ 𝟘 → val i.current.a ≡ 𝟘 → val i.target.v ≡ 𝟘 → val i.target.a ≡ 𝟘
-    → 1 // (2 ^ 60) ≤ val i.target.p - val i.current.p → Idle-jerk tr → Smooth i tr → ⊥
+    → 1 // (2 ^ 20) ≤ val i.target.p - val i.current.p → Idle-jerk tr → Smooth i tr → ⊥
 smooth-refused i tr u0 b0 w0 f0 way (k0, k1, k2, k3, k4, kj)
     (u, r, s, e, l, q, (unit, u1), (_, place-is, su, sw, sb, sf), _, (m, _, _, plan), (w0', w1', w2', w3', w4', P', Z', H', K', C', _, (fj, fits), holds)) =
     let (l, planned) = planned-under _ _ _ q plan in against l planned
@@ -231,20 +232,18 @@ smooth-refused i tr u0 b0 w0 f0 way (k0, k1, k2, k3, k4, kj)
     faced : (o : Bool) (x : ℚ) → x ≡ 𝟘 → facing o x ≡ 𝟘
     faced true x is = lin is (reify atom) unfold follows in tt
     faced false x is = is
-    m' : ℚ
-    m' = r * (1 // (2 ^ 1000))
     n' : ℚ
-    n' = r * nat 2
-    P1 : val row.p ≤ m'
+    n' = r * (1 // (2 ^ 79))
+    P1 : val row.p ≤ n'
     P1 = lin (peak u r row.p _ w0' unit.0 r0 (faced q.down _ b0) (lin (ap value holds.10 & k0) (reify atom) unfold follows in tt) P' & r0) (reify atom) unfold follows in tt
-    Z1 : val row.z ≤ m'
+    Z1 : val row.z ≤ n'
     Z1 = lin (peak u r row.z _ w1' unit.0 r0 (lin (faced q.down _ f0) (reify atom) unfold follows in tt) (lin (ap value holds.11 & k1) (reify atom) unfold follows in tt) Z' & r0) (reify atom) unfold follows in tt
     H1 : val row.h ≤ n'
-    H1 = lin (timed u r (nat 1) row.h (value w2') unit.0 r0 H' (lin (ap value holds.12 & k2) (reify atom) unfold follows in tt) & r0) (reify atom) unfold follows in tt
+    H1 = lin (timed u r (1 // (2 ^ 80)) row.h (value w2') unit.0 r0 H' (lin (ap value holds.12 & k2) (reify atom) unfold follows in tt) & r0) (reify atom) unfold follows in tt
     K1 : val row.k ≤ n'
-    K1 = lin (timed u r (nat 1) row.k (value w3') unit.0 r0 K' (lin (ap value holds.13 & k3) (reify atom) unfold follows in tt) & r0) (reify atom) unfold follows in tt
+    K1 = lin (timed u r (1 // (2 ^ 80)) row.k (value w3') unit.0 r0 K' (lin (ap value holds.13 & k3) (reify atom) unfold follows in tt) & r0) (reify atom) unfold follows in tt
     C1 : val row.c ≤ n'
-    C1 = lin (timed u r (nat 1) row.c (value w4') unit.0 r0 C' (lin (ap value holds.14 & k4) (reify atom) unfold follows in tt) & r0) (reify atom) unfold follows in tt
+    C1 = lin (timed u r (1 // (2 ^ 80)) row.c (value w4') unit.0 r0 C' (lin (ap value holds.14 & k4) (reify atom) unfold follows in tt) & r0) (reify atom) unfold follows in tt
     J : val q.jerk ≡ nat 1
     J =
         let is : to_bits q.jerk ≡ one = sym holds.8 ∙ kj in
@@ -263,20 +262,23 @@ smooth-refused i tr u0 b0 w0 f0 way (k0, k1, k2, k3, k4, kj)
         let short : total-of q.down (words row) (real ask.b) (real ask.f) ≤' real (nat (2 ^ 44)) =
           subst₂ (λ b f. total-of q.down (words row) (real b) (real f) ≤' real (nat (2 ^ 44))) (sym asks.11) (sym asks.13)
             (rlin ((of_abs_le _ _ near).0 &r rof (rat-mul (val q.time) (val l'.j_max)) &r rat_mono _ _ whole) (reify ratom) unfold rfollows in tt) in
-        let all = few ask _ (nat (2 ^ 44)) q.down (words row) pos (small _ b2) (small _ f2) right.0 short in
+        let all = few ask (nat (2 ^ 44)) q.down (words row) pos (small _ b2) (small _ f2) right.0 short in
         let vp = said row.p _ fits.0 all.0 (lin tt (reify atom) unfold follows in tt) in
         let vz = said row.z _ fits.1 all.1 (lin tt (reify atom) unfold follows in tt) in
         let vh = said row.h _ fits.2 all.2 (lin tt (reify atom) unfold follows in tt) in
         let vk = said row.k _ fits.3 all.3 (lin tt (reify atom) unfold follows in tt) in
         let vc = said row.c _ fits.4 all.4 (lin tt (reify atom) unfold follows in tt) in
-        let off = stays ask _ m' n' q.down (words row) (lin j-is (reify atom) unfold follows in tt)
+        let top = (slow ask.u ask.b ask.j (val l'.v_max) asks.16.0 ask.v b2 pos (lin asks.2.1 (reify atom) unfold follows in tt) (total _ _ asks.2.2) asks.16.1 asks.16.2).1 in
+        let none = still-rounding s e (nothing (r * r) _ s.v u0 su) b1 (nothing (r * r) _ e.v w0 sw) f1 in
+        let off = stays ask n' q.down (words row) (lin j-is (reify atom) unfold follows in tt) (lin top (reify atom) unfold follows in tt, asks.18 ∙ none)
               (asks.10 ∙ nothing (r * r) _ s.v u0 su, b2, asks.12 ∙ nothing (r * r) _ e.v w0 sw, f2) right
-              (lin (vp & P1) (reify atom) unfold follows in tt, lin (vz & Z1) (reify atom) unfold follows in tt, lin (vh & H1) (reify atom) unfold follows in tt, lin (vk & K1) (reify atom) unfold follows in tt, lin (vc & C1) (reify atom) unfold follows in tt)
-              (lin r1 (reify atom) unfold follows in tt) (lin r0 (reify atom) unfold follows in tt) in
-        let end : ask.d ≤ nat (2 ^ 50) * (m' * n' * n') =
-          rat_reflects _ _ (rlin ((of_abs_le _ _ off).1 &r rof (rat-mul (nat (2 ^ 50)) (m' * n' * n')) &r rmultiple (rat (nat (2 ^ 50))) (rof (rat-mul (m' * n') n'))
-              &r rmultiple (rat (nat (2 ^ 50)) *' real n') (rof (rat-mul m' n'))) (reify ratom) unfold rfollows in tt) in
-        lin (asks.9 & gap & R1 ✕ way & way & R1 & end) (reify atom) unfold follows in tt
+              (lin (vp & P1) (reify atom) unfold follows in tt, lin (vz & Z1) (reify atom) unfold follows in tt, lin (vh & H1) (reify atom) unfold follows in tt, lin (vk & K1) (reify atom) unfold follows in tt, lin (vc & C1) (reify atom) unfold follows in tt) in
+        let R4 : 𝟘 ≤ R - (1 // 4) * r = lin (r0 ✕ rr) (reify atom) unfold follows in tt in
+        let far' : 𝟘 ≤ val i.target.p - val i.current.p - 1 // (2 ^ 20) = lin way (reify atom) unfold follows in tt in
+        let end : ask.d ≤ nat (2 ^ 36) * n' =
+          rat_reflects _ _ (rlin ((of_abs_le _ _ off).1 &r rof (rat-mul (nat (2 ^ 36)) n')) (reify ratom) unfold rfollows in tt) in
+        let R0 : 𝟘 ≤ R = lin R1 (reify atom) unfold follows in tt in
+        lin (asks.9 & gap & R0 ✕ far' & R4 & r0 & r1 & end) (reify atom) unfold follows in tt
       where
         said : (x : Float) (m : ℚ) → T (F.fits binary64 x) → Size (value (to_bits x)) m → m ≤ nat (2 ^ 45) → value (to_bits x) ≡ val x
         said x m fit (lo, hi) small =
@@ -294,8 +296,8 @@ wait-is = //_same _ _ 944473296573929 (2 ^ 72) omega omega refl
 short-is : value short ≡ 1 // (2 ^ 20)
 short-is = //_same _ _ 1 (2 ^ 20) omega omega refl
 
-part-is : value part ≡ 1 // (2 ^ 5)
-part-is = //_same _ _ 1 (2 ^ 5) omega omega refl
+part-is : value part ≡ 1 // (2 ^ 80)
+part-is = //_same _ _ 1 (2 ^ 80) omega omega refl
 
 valued : (x : Float) (w : ℕ) (q : ℚ) → T (F.fits binary64 x) → to_bits x ≡ w → w % (2 ^ 63) <ℕ 9218868437227405312 → value w ≡ q → val x ≡ q
 valued x w q fit is small worth =
