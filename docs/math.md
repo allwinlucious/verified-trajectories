@@ -950,9 +950,14 @@ speed is a function with a slope that changes by no more than 1 for each unit of
 time, whatever the parts are, and with those of the furthest motion it is its way. So nothing has to be known of the parts that a program takes. If the end may be as fast as
 it likes, `y` and `k` are 0, and the acceleration only has to come back to `f`: then the bound is `L (w + L (f/2 + L/3))` for what follows the first two parts.
 
+**At the limit `V` of the speed** the middle part is counted in three pieces: up to the limit in a time `g`, at it, and from it in a time `j`. The speed at the end of the first
+piece is at most `V`, so by the same rule the piece covers at most `g (w + V)/2 + g³/12`, and the last one at most `j (z + V)/2 + j³/12`. What is between them covers at most `V` in each unit
+of time. The sum is a bound for any `g` and `j` that are not below 0 and are together no longer than `L`.
+
 **From one time to an earlier one.** Keep `x` and `y`, and let `h`, `k` and `L` get no longer. Then the bound is a convex function of the time. With an end that is free it is one
 but for what the end bends it: at most half of `−f − 2L` times the square of the step, with the shorter `L`, where that is above 0. So if it is below 0 at the later time, and at the earlier
-one by more than that bend, it is below 0 at every time between. With an end that is given there is no bend, and below 0 at both is enough. The program
+one by more than that bend, it is below 0 at every time between. With an end that is given there is no bend, and below 0 at both is enough. At the limit of the speed `g` and `j` stay the same too, and
+the shorter `L` still has to hold both. The program
 goes back from the last time of a piece so: it takes the ramps of the furthest motion, shortens the longest of the holds and `L`, and asks for the bound at both times. In
 floats the bound is raised by what all its roundings are worth together, counted in the speeds between the parts.
 
