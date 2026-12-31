@@ -34,7 +34,7 @@ from Rattle.attack_fast.specs.Lemmas.Table use keeps, no_miss, none_of
 from Rattle.fast.specs use Is-time, Moves, Under-way
 from Rattle.fast.specs.Clause use Ask, Asks, Counts, In-place, later, settled
 use Rattle.ramps.specs as R
-from Rattle.fast.specs.Group use Binary64, Drives-with, even, Lands, Reaches, Read, Wants, wide
+from Rattle.fast.specs.Group use Binary64, Drives, even, Reaches, Read, Wants, wide
 from Rattle.fast.specs.Paced use Answered-on, Plain-Place, Raised-joint, Together-on
 from Rattle.fast.specs.LeastTime.Motion use distance, Motion, Piece, speed
 from Rattle.fast.specs.Lemmas.LeastTime.Pieces use single
@@ -162,13 +162,13 @@ abbrev Plain-Good : List plain-Joint → List plain_joint-Turn → Float → Typ
 Plain-Good = Good Plain-Wants (Plain-Reaches table) (Plain-Drives-with (Plain-Place table))
 
 abbrev Jerk-Good : List plain-Joint → List group_check-Move → Float → Type 1
-Jerk-Good = Good Wants (Reaches table) (Drives-with (Lands table))
+Jerk-Good = Good Wants (Reaches table) Drives
 
 given-plain : (joints given' : List plain-Joint) (out : List plain_joint-Turn) → joints ≡ given' → promised joints out → Either-good Plain-Good given' out
 given-plain joints given' out is it = settle Plain-Wants (Plain-Reaches table) (Plain-Drives-with (Plain-Place table)) given' out (subst (λ j. promised j out) is it)
 
 given-jerk : (joints given' : List plain-Joint) (out : List group_check-Move) → joints ≡ given' → promised-jerk joints out → Either-good Jerk-Good given' out
-given-jerk joints given' out is it = settle Wants (Reaches table) (Drives-with (Lands table)) given' out (subst (λ j. promised-jerk j out) is it)
+given-jerk joints given' out is it = settle Wants (Reaches table) Drives given' out (subst (λ j. promised-jerk j out) is it)
 
 only : {M : Type 0} → (Fine : List plain-Joint → List M → Float → Type 1) (j j' p p' : Float) (out : List M) → Either-good Fine (to j p ∷ to j' p' ∷ []) out → (t : Float) × Fine (to j p ∷ to j' p' ∷ []) out t
 only Fine j j' p p' out it = elim it [ inl good ↦ good | inr (_, under, _, _, _) ↦ absurd (rests j j' p p' under) ]
@@ -707,8 +707,8 @@ begins true k t s u b rest rest' s0 st = inl (s0, st, refl, refl, refl)
 begins false k t s u b rest rest' s0 st = inl (s0, st, refl, refl, refl)
 
 -- The way of 2 is not done in no time.
-no_time : (q : Ask) → Wants (to one two) q → (t : Float) → val t ≡ 𝟘 → Drives-with (Lands table) t q (move zero) → ⊥
-no_time q (_, _, (_, _, _, _, _, _, _, _, _, d, u, b, _, _, j, _, _, _, _)) t t0 (_, _, _, _, (P, _, all)) =
+no_time : (q : Ask) → Wants (to one two) q → (t : Float) → val t ≡ 𝟘 → Drives t q (move zero) → ⊥
+no_time q (_, _, (_, _, _, _, _, _, _, _, _, d, u, b, _, _, j, _, _, _, r)) t t0 (_, _, _, _, all) =
     let s = real (val t) in
     let jerk = real q.j in
     let j1 = RR.of_≡ (ap real (j ∙ one_is)) in
@@ -720,16 +720,12 @@ no_time q (_, _, (_, _, _, _, _, _, _, _, _, d, u, b, _, _, j, _, _, _, _)) t t0
     let whole : real (val one) ≡ C.𝟙 = ap real one_is ∙ RR.to_≡ (RR.lin tt (reify RR.atom) unfold RR.follows in tt) in
     let run = all C.𝟙 (RR.to_≡ (RR.lin j1 (reify RR.atom) unfold RR.follows in tt)) in
     let state = inr (inl (whole, begins _ jerk _ s (real q.u) (real q.b) _ _ (RR.lin s0 (reify RR.atom) unfold RR.follows in tt) long)) in
-    let (_, (_, place)) = run.3 _ _ _ state in
+    let (_, (place, _)) = run.3 _ _ _ state in
     let stays : C.◌+◌ C.𝟘 (distance (real q.u) (real q.b) jerk s) ≡ C.𝟘 = rw (t0) (RR.to_≡ (RR.lin tt (reify RR.atom) unfold RR.follows in tt)) in
+    let still : q.r ≡ 𝟘 = r ∙ (unfold val computes in refl) in
+    let short : C.◌*◌ (real (part 45 * q.v)) s ≡ C.𝟘 = rw (t0) (RR.to_≡ (RR.lin tt (reify RR.atom) unfold RR.follows in tt)) in
     let far = RR.◌&◌ (RR.of_≡ stays) (RR.of_≡ (ap real d')) in
-    elim place [
-      | inl (_, top) ↦
-          let none : part 42 * (q.v * val t) ≡ 𝟘 = rw t0 (ring (reify atom) unfold alike in tt) in
-          RR.lin (RR.◌&◌ (of_abs_le _ _ top) (RR.◌&◌ far (RR.of_≡ (ap real none)))) (reify RR.atom) unfold RR.follows in tt
-      | inr (window, _) ↦
-          RR.lin (RR.◌&◌ (of_abs_le _ _ window) (RR.◌&◌ far (RR.of_≡ (rat-mul (nat 1) 𝟘)))) (reify RR.atom) unfold RR.follows in tt
-    ]
+    RR.lin (RR.◌&◌ (of_abs_le _ _ place) (RR.◌&◌ far (RR.◌&◌ (RR.of_≡ (ap real still)) (RR.of_≡ short)))) (reify RR.atom) unfold RR.follows in tt
 
 pub jerk-instant_jerk-returns-clause-refused {𝓁} : jerk-instant_jerk-returns-clause-refused-goal {𝓁}
 jerk-instant_jerk-returns-clause-refused k is it =
