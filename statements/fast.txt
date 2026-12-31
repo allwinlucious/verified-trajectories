@@ -15,17 +15,19 @@ deps = [
 
 == rattle/fast/src/clear.rt
 #![dialect(Rust)]
+use pairs::exact::Pair;
 use crate::level::{ Sums, View, peak };
 use crate::group_check::{ cruising, holding };
 use crate::one_check::{ Stretch, least_cruise, past, quiet };
 use crate::twice::{ max, min };
-#[inline(always)] #[total] pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, pace
-  : f64) -> bool
+#[inline(always)] #[total] pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>, time
+  : f64, speed: f64, pace: f64) -> bool
   where l >= 1, logic l
   requires { specs.Seen s.now v.now
   × specs.Asked time
   × specs.Misses-by speed
   × specs.Misses-by pace }
+  requires cruise { specs.Cruises s.now v.now cruise.now }
   ensures clear
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q
   v.now at.now → specs.Vacant-before q speed pace time }
@@ -604,6 +606,7 @@ pub const EDGE: f64 =
   ensures timed
     { (x : _) → result ≡ Some x → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v →
   specs.Located q v at.now → at.now.ends ≡ 0 → specs.Timed q v x.time }
+  ensures cruises { specs.Cruises s.now v (specs.cruise-of result) }
 #[inline(always)] #[total] pub fn summed(q: &Row) -> Pair
   requires { specs.Bounded q.now }
   ensures summed { specs.Within 300 result }
@@ -625,11 +628,12 @@ pub const EDGE: f64 =
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now →
   specs.Follows-any o q v.now time row.now }
 #[inline(always)] #[total] pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &View,
-  at: &Stretch, close: bool) -> bool
+  at: &Stretch, cruise: &Option<Pair>, close: bool) -> bool
   where l >= 1, logic l
   requires { specs.Seen s.now v.now
   × specs.Within 300 time
   × (at.now.why ≡ 0 → specs.Seen s.now seen.now) }
+  requires cruise { specs.Cruises s.now seen.now cruise.now }
   ensures right
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → (at.now.why ≡ 0
   → specs.Sees q seen.now
@@ -675,10 +679,12 @@ pub const COUNTS: f64 =
   requires { specs.Held s.now }
   ensures unbeaten
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Unbeaten-by q time }
-#[inline(always)] #[total] pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, time: f64) -> bool
+#[inline(always)] #[total] pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>
+  , time: f64) -> bool
   where l >= 1, logic l
   requires { specs.Held s.now
   × (at.now.why ≡ 0 → specs.Seen s.now v.now) }
+  requires cruise { specs.Cruises s.now v.now cruise.now }
   ensures unbeaten
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → (at.now.why ≡ 0 → specs.Sees q v.now
   × specs.Located q v.now at.now) → specs.Unbeaten-by q time }
@@ -690,9 +696,9 @@ use pairs::once::{ minus, smaller };
 use pairs::pair::{ above, subtract };
 use crate::level::{ Row, Sums, View, view };
 use crate::gaps::first;
-use crate::near::{ balanced, fastest, pulse, right_from, span, summed };
+use crate::near::{ Found, balanced, fastest, pulse, right_from, span, summed };
 use crate::one_answer::{ closer, guess, length, words };
-use crate::one_check::{ Limits, State, Stretch, accept, bounded, range, stretch, turned };
+use crate::one_check::{ CRUISE, Limits, State, Stretch, accept, bounded, range, stretch, turned };
 use crate::plain::Joint;
 use crate::raise;
 use crate::rest::{ rest, time };
@@ -858,6 +864,7 @@ const TINY: f64 =
     { (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now →
   specs.Ordered (specs.Side-of q v.now) → specs.Bounds (specs.Side-of q v.now) at.now → specs.Found q v.now
   at.now t }
+  ensures cruises { root.now.kind ≡ 3 → specs.Cruises s.now v.now result }
 #[inline(always)] #[total] pub fn ends<level l>(s: &Sums, v: &View, at: &Stretch) -> Option<Pair>
   where l >= 1, logic l
   requires { specs.Seen s.now v.now }
@@ -26051,9 +26058,9 @@ pub mod SpeedOnly
 pub from Rattle.fast.specs.Clause use Answers, Answers-land, Answers-timely, Answers-unbeaten, Declines, Finite
   , Limit, places, table
 pub from Rattle.fast.specs.Clear use Opens-at, Dips, Lasting-at
-pub from Rattle.fast.specs.One use Accepted, back-row, Beyond-by, Between, Clear-of, Enters, Exactly, Follows,
-  Found, Counted, Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened, Ordered, part, Passes,
-  Seen, Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet, Waits-first
+pub from Rattle.fast.specs.One use Accepted, back-row, Beyond-by, Between, Clear-of, cruise-of, Cruises, Enters
+  , Exactly, Follows, Found, Counted, Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened,
+  Ordered, part, Passes, Seen, Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet, Waits-first
 pub from Rattle.fast.specs.Steps use Ahead, Allowed, An-eighth, At-most, Blurred, Both-at, Both-long, Bounded,
   Bounds, Brief, Carried, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged,
   Falls, Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Gained, Halved, Held-at,
@@ -26377,10 +26384,10 @@ Planned-after start target limits tries p =
 from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use binary64, Float, sub
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, None, Option, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, Asks, Ends-near, Moving, places, Soonest, words
-from Rattle.fast.types use level-Exact, level-Row, level-Sums, level-View, one_check-Gap, one_check-Limits,
-  one_check-State, one_check-Stretch
+from Rattle.fast.types use level-Exact, level-Row, level-Sums, level-View, near-Found, one_check-Gap,
+  one_check-Limits, one_check-State, one_check-Stretch
 pub from Rattle.pairs.specs use Normal
 from Rattle.pairs.specs use exact, Pair
 from Rattle.fast.specs.LeastTime.Contract use longest, Paced, real, Safe, total
@@ -26824,6 +26831,15 @@ Found q v at t =
   × Rowed σ T p h z k c
   × Within at σ z k
   × (doubled σ p h z k c ≡ real σ.x)
+abbrev pub Cruises : level-Sums → level-View → Option Pair → Type 1
+Cruises s v c =
+  (t : Pair) → c ≡ Some t → (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v → Ordered (Side-of q v) → (at
+  : one_check-Stretch) → at.shut ≡ false → Found q v at t
+abbrev pub cruise-of : Option near-Found → Option Pair
+cruise-of None =
+  None
+cruise-of (Some x) =
+  cond (eqb x.root.kind 3) (Some x.time) None
 abbrev pub back-row : Bool → level-Row → level-Row
 back-row false r =
   r

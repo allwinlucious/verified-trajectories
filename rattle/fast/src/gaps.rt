@@ -515,6 +515,7 @@ pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
         return false;
     }
     let (mut at, mut next) = (from, to);
+    let mut missed = 0;
     for _ in 0..64 {
         let part = if x.speed { slow(s, q, x.sign, at, next) } else { short(s, q, x.sign, at, next) };
         if part && (next >= to) {
@@ -526,7 +527,11 @@ pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
         }
         let long = next - at;
         if part {
-            at = next;
+            (at, missed) = (next, 0);
+        } else if missed < 5 {
+            missed += 1;
+        } else {
+            return false;
         }
         next = min(
             at + if part {
@@ -1252,48 +1257,73 @@ pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64) -> bool
         return false;
     }
     // As much of the errors as counts, 0.85 of 0.9, and next to a tie as much as an answer may take.
-    (until <= 0.0) || barred(s, q, last, 0.85) || barred(s, q, last, 1.0)
+    (until <= 0.0) || match barred(s, q, last, 0.85) {
+        Some(known) => known,
+        None => match barred(s, q, last, 1.0) {
+            Some(known) => known,
+            None => false,
+        },
+    }
+}
+
+/// The reasons for which the joint is shut from `first` to `to`, one after the other, each with the next opening. None if it seems to be open for a
+/// while in between: then there is nothing to show.
+#[inline(always)]
+#[total]
+fn reasons(s: &Sums, q: &Seen, first: f64, to: f64) -> Option<[(Reason, f64); 8]>
+    requires { specs.Ready q.now }
+{
+    let mut found = [(Reason { sign: 0.0, speed: false }, f64::INFINITY); 8];
+    let mut time = first;
+    for i in 0..8 {
+        let (reason, opens) = gap(s, q, time)?;
+        found[i] = (reason, opens);
+        if !(opens < to) {
+            return Some(found);
+        }
+        time = opens;
+    }
+    None
 }
 
 /// Whether surely no motion of a time up to `to` ends near the target: from one opening of the joint to the next, each for its own reason. The openings
-/// are guesses, with the share `of` of the errors.
+/// are guesses, with the share `of` of the errors. `Some(false)` if the joint seems to be open before, None if that cannot be said.
 #[inline(never)]
 #[total]
-fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64) -> bool
+fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64) -> Option<bool>
     where l >= 1, logic l
     requires { specs.Standing s.now q.now × specs.Seconds to }
-    ensures barred { result ≡ true → specs.Barred s.now q.now specs.zero to }
+    ensures barred { result ≡ Some true → specs.Barred s.now q.now specs.zero to }
 {
     let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..*q };
     let first = shortest(s);
     if first > to {
-        return true;
+        return Some(true);
     }
     // A hair before it, since a motion may take a time between two floats.
     let mut from = if first > 1e-20 { by(first, LESS) } else { 0.0 };
-    let mut time = first;
-    for _ in 0..16 {
-        let Some((reason, opens)) = gap(s, &alone, time) else {
-            return false;
-        };
+    let Some(found) = reasons(s, &alone, first, to) else {
+        return Some(false);
+    };
+    for (reason, opens) in found {
         // The guess takes more of the errors than what counts here, so just before the end it may come too early.
         let end = if (opens >= 0.0) & (opens < by(0.999999999, to)) { opens } else { to };
         if shut(s, q, &reason, from, end) {
             if end >= to {
-                return true;
+                return Some(true);
             }
-            (from, time) = (end, end);
+            from = end;
             continue;
         }
         if !(opens < to) {
-            return false;
+            return None;
         }
         let Some(at) = ahead(s, q, &reason, from, opens, to) else {
-            return false;
+            return None;
         };
-        (from, time) = (at, opens);
+        from = at;
     }
-    false
+    None
 }
 
 /// The change of the acceleration alone, or what the change of the speed or the way take at the limits. From the change goes more than an end that

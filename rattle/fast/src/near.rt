@@ -327,6 +327,7 @@ pub fn fastest<level l>(s: &Sums, v: View, at: &Stretch) -> Option<Found>
         (x : _) → result ≡ Some x → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Located q v at.now → at.now.ends ≡ 0
         → specs.Timed q v x.time
     }
+    ensures cruises { specs.Cruises s.now v (specs.cruise-of result) }
 {
     if at.why != 0 {
         return None;
@@ -381,9 +382,10 @@ pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> bool
 /// The same for a request of which `at` is the stretch in the reading `seen`: far from every jump one look is enough.
 #[inline(always)]
 #[total]
-pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &View, at: &Stretch, close: bool) -> bool
+pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &View, at: &Stretch, cruise: &Option<Pair>, close: bool) -> bool
     where l >= 1, logic l
     requires { specs.Seen s.now v.now × specs.Within 300 time × (at.now.why ≡ 0 → specs.Seen s.now seen.now) }
+    requires cruise { specs.Cruises s.now seen.now cruise.now }
     ensures right {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
         → (at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now) → specs.Good o q v.now row.now
@@ -391,7 +393,7 @@ pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &Vie
     ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now }
 {
     let long = span(s, v, time);
-    faults(s, v, time, row, true) == 0 && (surely_from(s, seen, at, long) || unbeaten(s, long, close))
+    faults(s, v, time, row, true) == 0 && (surely_from(s, seen, at, cruise, long) || unbeaten(s, long, close))
 }
 
 /// Whether these words answer the request, `down` if their first peak is below 0.
@@ -551,9 +553,10 @@ pub fn unbeaten<level l>(s: &Sums, time: f64, close: bool) -> bool
 /// The same by one look at the stretch `at` of the request in the reading `v`.
 #[inline(always)]
 #[total]
-pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, time: f64) -> bool
+pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>, time: f64) -> bool
     where l >= 1, logic l
     requires { specs.Held s.now × (at.now.why ≡ 0 → specs.Seen s.now v.now) }
+    requires cruise { specs.Cruises s.now v.now cruise.now }
     ensures unbeaten {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now
         → (at.now.why ≡ 0 → specs.Sees q v.now × specs.Located q v.now at.now) → specs.Unbeaten-by q time
@@ -564,5 +567,5 @@ pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, time: f64) -> bool
     }
     let time = reach(s, time);
     let may = room(s, COUNTS);
-    (time > 0.0) && clear(s, v, at, time, may, may)
+    (time > 0.0) && clear(s, v, at, cruise, time, may, may)
 }

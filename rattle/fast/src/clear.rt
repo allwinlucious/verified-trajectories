@@ -5,6 +5,8 @@
 //! next to the target is reached as long as that one falls short by more than the errors of the place and of the speed make, both times T. Along
 //! the levels the furthest way falls first and then grows, so it is asked at the first level and at one that takes as long as the time in question.
 
+use pairs::exact::Pair;
+
 use crate::level::{Sums, View, peak};
 use crate::group_check::{cruising, holding};
 use crate::one_check::{Stretch, least_cruise, past, quiet};
@@ -89,13 +91,30 @@ fn lasting<level l>(s: &Sums, v: &View, all: f64) -> (f64, bool)
     (z, (p > 1e-100) & (2.0 * (p + z) + h - (lost + 1e-14 * s.mass / p) >= all))
 }
 
-/// Whether surely no motion that ends within `speed` of the target's speed and, for each second, within `pace` of its place is over before
-/// `time`. `v` and `at` are what `stretch` says of the request. All times the jerk limit.
+/// The time of the motion that cruises, if it is known already, and whether it is certain.
 #[inline(always)]
 #[total]
-pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, pace: f64) -> bool
+fn cruise_end<level l>(s: &Sums, v: &View, cruise: &Option<Pair>) -> (Pair, bool)
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    requires cruise { specs.Cruises s.now v.now cruise.now }
+    ensures found { result.1 ≡ true → specs.Cruises s.now v.now (Some result.0) }
+{
+    match cruise {
+        Some(time) => (*time, true),
+        None => least_cruise(s, v),
+    }
+}
+
+/// Whether surely no motion that ends within `speed` of the target's speed and, for each second, within `pace` of its place is over before
+/// `time`. `v` and `at` are what `stretch` says of the request, and `cruise` the time of the motion that
+/// cruises, where it is known. All times the jerk limit.
+#[inline(always)]
+#[total]
+pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>, time: f64, speed: f64, pace: f64) -> bool
     where l >= 1, logic l
     requires { specs.Seen s.now v.now × specs.Asked time × specs.Misses-by speed × specs.Misses-by pace }
+    requires cruise { specs.Cruises s.now v.now cruise.now }
     ensures clear {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q v.now at.now
         → specs.Vacant-before q speed pace time
@@ -126,7 +145,7 @@ pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, p
     let all = time + (v.b - v.f) + 2e-15 * (time + v.cap);
     if cruising(s, v, v.cap * all) {
         // Each second less is a way at the speed limit less.
-        let (end, sure) = least_cruise(s, v);
+        let (end, sure) = cruise_end(s, v, cruise);
         return sure & (2.0 * s.speed.high * (end.high - 1e-15 * (end.high + v.cap) - all) > wide);
     }
     // What `holding` takes off.
