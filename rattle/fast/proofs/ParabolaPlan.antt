@@ -5,7 +5,7 @@ mod ParabolaPlan ⦃this_target : ThisTarget⦄ where
 from Rattle.fast.crate.needs use
     parabola_plan-alone-shortest-m-requires-goal, parabola_plan-plan-returns-clause-answers-goal,
     parabola_plan-plan_all-returns-clause-answers-goal, parabola_plan-plan_all-returns-clause-declines-goal, parabola_plan-plan_all-returns-then-better-clause-answers-goal,
-    parabola_plan-together-loop-i-preserved-goal, parabola_plan-together-meet-2-requires-clause-held-goal, parabola_plan-together-meet-requires-goal,
+    parabola_plan-together-eased-all-requires-goal, parabola_plan-together-loop-i-preserved-goal, parabola_plan-together-meet-2-requires-clause-held-goal, parabola_plan-together-meet-requires-goal,
     parabola_plan-together-returns-clause-group-goal, parabola_plan-together-returns-then-fair-clause-group-goal,
     parabola_plan-tolerance-by-least-requires-goal, parabola_plan-tolerance-returns-clause-rate-goal
 from Rattle.fast.crate.proofs.GroupAll use nothing, ok_pair
@@ -27,7 +27,7 @@ from Rattle.fast.specs.Paced use
     Answered-on, Asks-tolerant, Held-each, Jerky, Kind, Last-until, Left-for, Mixed-Drives, Mixed-Reaches, Mixed-under, On-pace, Raised-joint, Raised-to, Tolerant, bowed
 from Rattle.fast.specs.Parabola use Tolerance
 from Rattle.fast.specs.ParabolaGroup use Arch-Counts, Arch-Fits, Arch-Lands, Each-counts
-from Rattle.fast.specs.ParabolaPlan use Arch-Accepted, Asked-as, Bow-Answered, Bow-Group-Answers-on, Bow-Group-on, Bow-Planned, Bow-Raised, Each-read, Room-for
+from Rattle.fast.specs.ParabolaPlan use Arch-Accepted, Asked-as, Bow-Answered, Bow-Group-Answers-on, Bow-Group-on, Bow-Planned, Bow-Raised, Each-read, Room-for, Slid-to
 from Rattle.fast.specs.Plain use Sane, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -108,6 +108,12 @@ fits asked x y (_, _, (K, _), inl (_, (_, S), up, down)) =
     (S, K, subst2 (λ u d. Leaning-Fits y.p u d) (sym up) (sym down) (evenly y.p S))
 fits asked x y (_, _, (K, _), inr (_, (_, S, F_))) = (S, K, F_)
 
+still_fits : (raise : Bool) (x y : parabola_group-Arch) → Slid-to raise x y → Arch-Fits x → Arch-Fits y
+still_fits false x y is good = subst Arch-Fits (sym is) good
+still_fits true x y (inl is) good = subst Arch-Fits (sym is) good
+still_fits true x y (inr (up, down, rate, ((S, K, F_), _, _))) _ =
+    (S, subst (Tolerance y.p) (sym rate) K, subst2 (Leaning-Fits y.p) (sym up) (sym down) F_)
+
 told : (asked : Float) (x : plain-Joint) (y : parabola_group-Arch) → Arch-Accepted asked x y → Both-told x
 told asked x y (_, _, _, inl (_, (((_, v, _, w), (_, _, free), (_, _, f), _, _, _), _), _, _)) = ((v, λ jerk. absurd (jerk free)), (w, λ _. f.0))
 told asked x y (_, _, _, inr (_, (asks, _, _))) =
@@ -130,23 +136,28 @@ parabola_plan-plan-returns-clause-answers k m is =
 
 -- ---- A group
 
+pub parabola_plan-together-eased-all-requires {𝓁} : parabola_plan-together-eased-all-requires-goal {𝓁}
+parabola_plan-together-eased-all-requires k = fits k.element-asked.value k.in_ok-ok_or.field-0 k.in_ok-read.field-0 (k.read.ensures.read _ k.in_ok-read.is)
+
 pub parabola_plan-together-loop-i-preserved {𝓁} : parabola_plan-together-loop-i-preserved-goal {𝓁}
 parabola_plan-together-loop-i-preserved k =
     let (sized, old) = k.loop-i.invariant in
     let raise = k.args.raise in
     let at = k.loop-i.i in
     let Stands : ℕ → parabola_group-Arch → Type 0 = λ i y. (x : plain-Joint) (a : Float) → get_elem? k.args.joints.now i ≡ Some x → get_elem? k.args.asked.now i ≡ Some a
-        → (x' : plain-Joint) × Raised-to raise x x' × Arch-Accepted a x' y in
+        → (x' : plain-Joint) × (z : parabola_group-Arch) × Raised-to raise x x' × Arch-Accepted a x' z × Slid-to raise z y in
     let it : Stands at k.if-raise.value = λ x a x-is a-is. elim k.if-raise.branch [
       | inl way ↦
           let wide = way.in_ok-ok_or.field-0 in
           let raised = way.widened.ensures.wide wide (raised_is _ _ _ (sym way.ok_or.ensures.value ∙ way.in_ok-ok_or.is)) in
-          (wide, subst2 (λ r x. Raised-to r x wide) (sym way.if-raise.is) (some-injective _ _ (sym way.element-joints.is ∙ x-is)) raised,
-            subst2 (λ a y. Arch-Accepted a wide y) (some-injective _ _ (sym way.element-asked.is ∙ a-is)) (sym way.value-is) (way.read-all.ensures.read _ way.in_ok-all.is))
+          (wide, way.in_ok-read.field-0, subst2 (λ r x. Raised-to r x wide) (sym way.if-raise.is) (some-injective _ _ (sym way.element-joints.is ∙ x-is)) raised,
+            subst (λ a. Arch-Accepted a wide way.in_ok-read.field-0) (some-injective _ _ (sym way.element-asked.is ∙ a-is)) (way.read.ensures.read _ way.in_ok-read.is),
+            subst2 (λ r y. Slid-to r way.in_ok-read.field-0 y) (sym way.if-raise.is) (sym way.value-is) way.eased-all.ensures.slid)
       | inr way ↦
-          (x, subst (λ r. Raised-to r x x) (sym way.if-raise.is) refl,
+          (x, k.if-raise.value, subst (λ r. Raised-to r x x) (sym way.if-raise.is) refl,
             subst2 (λ a y. Arch-Accepted a x y) (some-injective _ _ (sym way.element-asked.is ∙ a-is)) (sym way.value-is)
-              (subst (λ x. Arch-Accepted way.element-asked.value x way.in_ok-all-2.field-0) (some-injective _ _ (sym way.element-joints.is ∙ x-is)) (way.read-all-else-raise.ensures.read _ way.in_ok-all-2.is)))
+              (subst (λ x. Arch-Accepted way.element-asked.value x way.in_ok-all.field-0) (some-injective _ _ (sym way.element-joints.is ∙ x-is)) (way.read-all.ensures.read _ way.in_ok-all.is)),
+            subst (λ r. Slid-to r k.if-raise.value k.if-raise.value) (sym way.if-raise.is) refl)
     ] in
     let more = one_more Stands k.loop-i.all at k.if-raise.value (λ i y less y-is x a x-is a-is. old i x a y less x-is a-is y-is) it in
     (length_set k.loop-i.all at k.if-raise.value ∙ sized,
@@ -172,7 +183,7 @@ mod _ (raise : Bool) (asked : List Float) (joints : List plain-Joint) (all near 
 
   Fits : ℕ → plain-Joint → Type 0
   Fits i x' = ((x : plain-Joint) → get_elem? joints i ≡ Some x → Raised-to raise x x')
-      × ((a : Float) (y : parabola_group-Arch) → get_elem? asked i ≡ Some a → get_elem? near i ≡ Some y → Arch-Accepted a x' y)
+      × ((a : Float) (y : parabola_group-Arch) → get_elem? asked i ≡ Some a → get_elem? near i ≡ Some y → (z : parabola_group-Arch) × Arch-Accepted a x' z × Slid-to raise z y)
 
   fit : (i : ℕ) → i <ℕ length joints → (x' : plain-Joint) × Fits i x'
   unfolding Fits
@@ -181,9 +192,9 @@ mod _ (raise : Bool) (asked : List Float) (joints : List plain-Joint) (all near 
       let (y, y-is) = has_some near i (let long = near_long in omega only (less, n-is, long)) in
       let (a, at-is) = has_some asked i (omega only (less, n-is, a-is)) in
       let below : i <ℕ n = omega only (less, n-is) in
-      let (x', to, good) = held i x a y (omega only (below, end)) x-is at-is (sym (ap (λ xs. get_elem? xs i) near-is ∙ at_take all n i below) ∙ y-is) in
+      let (x', z', to, good, slid) = held i x a y (omega only (below, end)) x-is at-is (sym (ap (λ xs. get_elem? xs i) near-is ∙ at_take all n i below) ∙ y-is) in
       (x', ((λ z z-is. subst (λ z. Raised-to raise z x') (some-injective _ _ (sym x-is ∙ z-is)) to),
-        λ b z b-is z-is. subst2 (λ a y. Arch-Accepted a x' y) (some-injective _ _ (sym at-is ∙ b-is)) (some-injective _ _ (sym y-is ∙ z-is)) good))
+        λ b z b-is z-is. subst2 (λ a y. (z : parabola_group-Arch) × Arch-Accepted a x' z × Slid-to raise z y) (some-injective _ _ (sym at-is ∙ b-is)) (some-injective _ _ (sym y-is ∙ z-is)) (z', good, slid)))
 
   both : (ds : List plain-Joint) × (length ds ≡ length joints) × ((i : ℕ) (d : plain-Joint) → get_elem? ds i ≡ Some d → Fits i d)
   both = listed Fits (length joints) fit
@@ -199,12 +210,13 @@ mod _ (raise : Bool) (asked : List Float) (joints : List plain-Joint) (all near 
   unfolding wide Fits
   given i x y x-is y-is = (both.2 i y y-is).0 x x-is
 
-  pub asks : Asked-as asked wide (ask near)
+  pub asks : Asked-as raise asked wide (ask near)
   unfolding wide Fits
   asks i x a x-is at-is =
       let below : i <ℕ length joints = let at = at_bound both.0 i x-is in let same = both.1 in omega only (at, same) in
       let (y, y-is) = has_some near i (let long = near_long in omega only (below, n-is, long)) in
-      (y, (both.2 i x x-is).1 a y at-is y-is, asks_at near i y y-is)
+      let (z, good, slid) = (both.2 i x x-is).1 a y at-is y-is in
+      (z, y, good, slid, asks_at near i y y-is)
 
   pub near_fits : (i : ℕ) (y : parabola_group-Arch) → get_elem? near i ≡ Some y → Arch-Fits y
   unfolding Fits
@@ -212,7 +224,8 @@ mod _ (raise : Bool) (asked : List Float) (joints : List plain-Joint) (all near 
       let below : i <ℕ length joints = let at = at_bound near i y-is in let long = near_long in omega only (at, n-is, long) in
       let (a, at-is) = has_some asked i (omega only (below, n-is, a-is)) in
       let (x', good) = fit i below in
-      fits a x' y (good.1 a y at-is y-is)
+      let (z, accepted, slid) = good.1 a y at-is y-is in
+      still_fits raise z y slid (fits a x' z accepted)
 
   pub stands : Held-each Asks-tolerant (ask near) near
   stands i y y-is = (near_fits i y y-is, asks_at near i y y-is)
@@ -286,7 +299,7 @@ parabola_plan-together-returns-then-fair-clause-group k r is =
     let (L, _, C_, _) = k.fair.ensures.fair calm in
     let none_ : (i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘 = λ i w w-is. nowhere w (k.at_once.ensures.none k.if-at_once.is i w (at_bound waits i w-is) w-is) in
     let on : On-pace pace 0 t = inl ((none pace.cycle k.if-cycle-eq0.is).1, refl, T, most pace.least t L time.0 k.if-time-least.is) in
-    subst2 (λ out (r : Float × Float). Mixed-under raise (λ wide. Bow-Group-on asked pace waits wide out r.0 r.1) joints) (sym k.end-out) (ok_pair is)
+    subst2 (λ out (r : Float × Float). Mixed-under raise (λ wide. Bow-Group-on raise asked pace waits wide out r.0 r.1) joints) (sym k.end-out) (ok_pair is)
       (raised, size, given raise asked joints k.loop-i.all near n k.loop-i.i n-is end a slice.ensures.picks slice.ensures.fits held,
        (subst (λ n. 0 <ℕ n) same some, a ∙ same, w-long ∙ same, long ∙ same, time, (0, tt, no, on),
         (ask near, asks raise asked joints k.loop-i.all near n k.loop-i.i n-is end a slice.ensures.picks slice.ensures.fits held,
@@ -328,7 +341,7 @@ parabola_plan-together-returns-clause-group k r is =
       | inr way ↦ absurd (apart (sym is ∙ way.value-is))
     ] in
     let (time, on, driven, last) = k.meet-2.ensures.arrive r met (ask near) (stands raise asked joints k.loop-i.all near n k.loop-i.i n-is end a slice.ensures.picks slice.ensures.fits held) in
-    subst (λ out. Mixed-under raise (λ wide. Bow-Group-on asked k.args.pace.now k.args.waits.now wide out r.0 r.1) joints) (sym k.end-out)
+    subst (λ out. Mixed-under raise (λ wide. Bow-Group-on raise asked k.args.pace.now k.args.waits.now wide out r.0 r.1) joints) (sym k.end-out)
       (raised, size, given raise asked joints k.loop-i.all near n k.loop-i.i n-is end a slice.ensures.picks slice.ensures.fits held,
        (subst (λ n. 0 <ℕ n) same some, a ∙ same, k.timed.ensures.long yes ∙ same, long ∙ same, time, on,
         (ask near, asks raise asked joints k.loop-i.all near n k.loop-i.i n-is end a slice.ensures.picks slice.ensures.fits held,
@@ -339,7 +352,7 @@ parabola_plan-together-returns-clause-group k r is =
 
 -- Where nothing is raised, the joints are those given.
 as_given : (asked : List Float) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float)
-    → Mixed-under false (λ wide. Bow-Group-on asked pace waits wide out t c) joints → Bow-Group-on asked pace waits joints out t c
+    → Mixed-under false (λ wide. Bow-Group-on false asked pace waits wide out t c) joints → Bow-Group-on false asked pace waits joints out t c
 as_given asked pace waits joints out t c (wide, size, given, (some, a, w, o, time, on, (q, asks, driven, last))) =
     (subst (λ n. 0 <ℕ n) size some, a ∙ size, w ∙ size, o ∙ size, time, on,
      (q, (λ i x k x-is k-is.
@@ -347,11 +360,11 @@ as_given asked pace waits joints out t c (wide, size, given, (some, a, w, o, tim
         asks i x k (y-is ∙ ap Some (given i x y x-is y-is)) k-is), driven,
       λ s j s-time s-on all. last s j s-time s-on (λ i below. all i (omega only (below, size)))))
 
-told_all : (asked : List Float) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float) → Bow-Group-on asked pace waits joints out t c → All-finite joints
-told_all asked pace waits joints out t c (_, a, _, _, _, _, (q, asks, _, _)) i x is =
+told_all : (raise : Bool) (asked : List Float) (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List parabola-Bow) (t c : Float) → Bow-Group-on raise asked pace waits joints out t c → All-finite joints
+told_all raise asked pace waits joints out t c (_, a, _, _, _, _, (q, asks, _, _)) i x is =
     let (k, k-is) = has_some asked i (let at = at_bound joints i is in omega only (at, a)) in
-    let (y, good, _) = asks i x k is k-is in
-    told k x y good
+    let (z, _, good, _, _) = asks i x k is k-is in
+    told k x z good
 
 pub parabola_plan-plan_all-returns-then-better-clause-answers {𝓁} : parabola_plan-plan_all-returns-then-better-clause-answers-goal {𝓁}
 parabola_plan-plan_all-returns-then-better-clause-answers k _ =
@@ -363,7 +376,7 @@ parabola_plan-plan_all-returns-then-better-clause-answers k _ =
     let (raised, size, widened, good) = k.together.ensures.group quick k.in-Ok-together.is in
     let told_ : All-finite joints = λ i x x-is.
           let (y, y-is) = has_some raised i (let at = at_bound joints i x-is in omega only (at, size)) in
-          raised-told x y (widened i x y x-is y-is) (told_all asked pace waits raised k.borrow.new quick.0 quick.1 good i y y-is) in
+          raised-told x y (widened i x y x-is y-is) (told_all true asked pace waits raised k.borrow.new quick.0 quick.1 good i y y-is) in
     let under = k.under_way.ensures.way k.if-under_way.is told_ in
     let none_ : (i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘 = λ i w w-is. nowhere w (k.at_once.ensures.none k.if-at_once.is i w (at_bound waits i w-is) w-is) in
     let long : length k.borrow.new ≡ k.len-n.result = good.3 ∙ size ∙ sym k.len-n.ensures.value in

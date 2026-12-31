@@ -37,6 +37,29 @@ impl Arch {
         Arch { p: *p, up, down, k, sums, gaps: parabola::gaps(&sums, up, down, k) }
     }
 
+    /// The same joint, or if it is shut after its one ramp, and not after one to a speed next to the target's, the joint that ends at that speed.
+    #[inline(never)]
+    #[total]
+    pub fn eased(&self) -> Arch
+        requires { specs.Arch-Fits self.now }
+        ensures slid { specs.Arch-Slid self.now result }
+    {
+        let first = parabola::ramped(&self.sums);
+        if self.opens(first).is_none() {
+            return *self;
+        }
+        let Some(q) = parabola::slid(&self.p, &self.sums, self.up, self.down, self.k) else {
+            return *self;
+        };
+        let x = Arch::new(&q, self.up, self.down, self.k);
+        // It may open a hair after its shorter ramp, but no later than the whole one ends.
+        let soon = match x.opens(parabola::ramped(&x.sums)) {
+            Some((to, _)) => to <= first,
+            None => true,
+        };
+        if soon { x } else { *self }
+    }
+
     /// A time that no motion that counts is shorter than: that of the one ramp, less a rounding.
     #[inline(always)]
     #[total]

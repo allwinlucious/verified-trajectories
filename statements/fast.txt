@@ -1097,6 +1097,11 @@ impl Bow { pub const NONE: Bow =
   ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) time m }
   ensures ends { (m : _) → result ≡ Some m → m.end ≡ p.now.vf }
 #[inline(always)] #[total] pub fn ramped(s: &Sums) -> f64
+#[inline(never)] #[total] pub fn slid(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Plain>
+  requires { specs.Sane p.now
+  × specs.Tolerance p.now k }
+  requires fits { specs.Leaning-Fits p.now up down }
+  ensures slid { (q : _) → result ≡ Some q → specs.Bow-Slid p.now up down k q }
 #[total] pub fn least<level l>(p: &Plain, s: &Sums, gaps: &[(f64, f64); 2], up: f64, down: f64, k: f64) ->
   Option<Bow>
   where l >= 1, logic l
@@ -1125,6 +1130,9 @@ impl Arch {
     × (result.up ≡ up)
     × (result.down ≡ down)
     × (result.k ≡ k) }
+  #[inline(never)] #[total] pub fn eased(&self) -> Arch
+    requires { specs.Arch-Fits self.now }
+    ensures slid { specs.Arch-Slid self.now result }
   #[inline(always)] #[total] pub fn first<level l>(&self) -> f64
     where l >= 1, logic l
     requires { specs.Arch-Fits self.now }
@@ -26579,14 +26587,14 @@ pub from Rattle.fast.specs.GroupGaps use both-ways, Arrives, Ends-near, over-cou
   , gain-in, Ramp-below, End-over, Way-over
 pub mod Parabola
 pub from Rattle.fast.specs.Parabola use Bow-Arrives, Bow-Close, Bow-Drives, Bow-Ending, Bow-Holds, Bow-Lands,
-  Bow-Least, Bow-Past, Bow-Seen, Bow-Short, Bow-Shut, Bow-Sizes, Bow-Slow, Bow-Soon, Bow-Sum, Bow-Tells,
-  Counted-by, Slips, Tolerance, ended-at, lost-by
+  Bow-Least, Bow-Past, Bow-Seen, Bow-Short, Bow-Shut, Bow-Sizes, Bow-Slid, Bow-Slow, Bow-Soon, Bow-Sum,
+  Bow-Tells, Counted-by, Slips, Tolerance, ended-at, lost-by
 pub mod ParabolaGroup
 pub from Rattle.fast.specs.ParabolaGroup use Arch-Counts, Arch-Fits, Arch-Lands, Arch-Later, Arch-Least,
-  Arch-Shut, Each-counts, Each-fits, Each-lands, Each-lands-until, First-of, Gone-by, None-before
+  Arch-Shut, Arch-Slid, Each-counts, Each-fits, Each-lands, Each-lands-until, First-of, Gone-by, None-before
 pub mod ParabolaPlan
 pub from Rattle.fast.specs.ParabolaPlan use Arch-Accepted, Asked-as, Bow-Answered, Bow-Group-Answers-on,
-  Bow-Group-on, Bow-Planned, Bow-Raised, Each-read, Room-for
+  Bow-Group-on, Bow-Planned, Bow-Raised, Each-read, Room-for, Slid-to
 
 == rattle/fast/specs/Near.antt
 from Prim.Native.Nat use ◌^◌, ℕ
@@ -28256,6 +28264,7 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use ◌≡◌
 from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, free-way, held-way, request
 from Rattle.fast.specs.PlainClause use Plain-Ask
+from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from Rattle.fast.types use parabola-Bow, plain_check-Plain
@@ -28399,6 +28408,13 @@ Bow-Ending p e q =
   Sane q
   × (q.top ≡ p.top)
   × (request q ≡ ended-at (request p) (val e))
+abbrev pub Bow-Slid : plain_check-Plain → (up down k : Float) → plain_check-Plain → Type 0
+Bow-Slid p up down k q =
+  (Sane q
+  × Tolerance q k
+  × Leaning-Fits q up down)
+  × (request q ≡ ended-at (request p) (val q.vf))
+  × (size (val q.vf - val p.vf) ≤ val k)
 abbrev pub Bow-Soon : plain_check-Plain → (k t : Float) → Type 0
 Bow-Soon p k t =
   (nat 1 - part 50) * (val p.a * val t) ≤ size (val p.vf - val p.v0) + (1 // 2) * val k
@@ -28407,7 +28423,7 @@ Bow-Soon p k t =
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use val
 from RattleGenerated.Prelude use List, Some, length, ◌≡◌
-from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Shut, Counted-by, Tolerance
+from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Shut, Bow-Slid, Counted-by, Tolerance
 from Rattle.fast.specs.Plain use Lasts, Sane, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -28419,11 +28435,19 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
 from reals.Rational.Rat use 𝟘, nat, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
 abbrev pub Arch-Fits : parabola_group-Arch → Type 0
 Arch-Fits x =
   Sane x.p
   × Tolerance x.p x.k
   × Leaning-Fits x.p x.up x.down
+abbrev pub Arch-Slid : parabola_group-Arch → parabola_group-Arch → Type 0
+Arch-Slid x y =
+  (y ≡ x)
+  ⊎ ((y.up ≡ x.up)
+  × (y.down ≡ x.down)
+  × (y.k ≡ x.k)
+  × Bow-Slid x.p x.up x.down x.k y.p)
 abbrev pub Arch-Counts : parabola_group-Arch → ℝ → Type 1
 Arch-Counts x s =
   Counted-by (val x.up) (val x.down) (val x.k) 𝟘 (request x.p) s
@@ -28469,20 +28493,21 @@ Each-lands all out t =
 == rattle/fast/specs/ParabolaPlan.antt
 from RattleFloats.Ieee use Float, le
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use Bool, List, Option, Some, cond, eqb, length, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, Option, Some, cond, eqb, false, length, true, ◌≡◌
 from Rattle.fast.specs.Clause use table
-from Rattle.fast.specs.Group use Is-time, Moves, Saves, even
-from Rattle.fast.specs.Paced use Tolerant, Answered-on, Arrives-on, Kind, Leaning-Accepted, Left-for,
-  Mixed-Drives, Mixed-Reaches, NoLater-on, Raised-joint, Raised-to, bowed
+from Rattle.fast.specs.Group use Is-time, Moves, Saves, Under-way, even
+from Rattle.fast.specs.Paced use Tolerant, Arrives-on, Kind, Leaning-Accepted, Left-for, Mixed-Drives,
+  Mixed-Reaches, NoLater-on, Raised-joint, Raised-on, Raised-to, bowed
 from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Least, Tolerance
+from Rattle.fast.specs.ParabolaGroup use Arch-Slid
 from Rattle.fast.specs.Plain use Plain-Accepted, request
 from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.types use pace-Pace, parabola-Bow, parabola_group-Arch, plain-Joint, plain_check-Plain
-from Rattle.pairs.specs use Pair, part
+from Rattle.pairs.specs use Pair, exact, part
 from native.List use get_elem?
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
-from reals.Rational.Rat use nat, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.Rat use nat, 𝟘, ◌*◌, ◌+◌, ◌≤◌
 from std.Logic use Lift, ◌⊎◌
 abbrev pub Room-for : Float → plain_check-Plain → Float → Type 0
 Room-for asked p k =
@@ -28523,15 +28548,21 @@ Bow-Answered asked x tries m =
   × Bow-Planned asked x first
   × Saves first.time m.time
   × Bow-Raised asked x m) (cond (eqb tries 3) (Bow-Raised asked x m) (Bow-Planned asked x m))
-abbrev pub Asked-as : List Float → List plain-Joint → (ℕ → Kind) → Type 0
-Asked-as asked joints q =
-  (i : ℕ) (x : plain-Joint) (k : Float) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → (y :
+abbrev pub Slid-to : Bool → parabola_group-Arch → parabola_group-Arch → Type 0
+Slid-to true x y =
+  Arch-Slid x y
+Slid-to false x y =
+  y ≡ x
+abbrev pub Asked-as : Bool → List Float → List plain-Joint → (ℕ → Kind) → Type 0
+Asked-as raise asked joints q =
+  (i : ℕ) (x : plain-Joint) (k : Float) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → (z y :
   parabola_group-Arch)
-  × Arch-Accepted k x y
+  × Arch-Accepted k x z
+  × Slid-to raise z y
   × (q i ≡ Tolerant (request y.p) (val y.up) (val y.down) (val y.k))
-abbrev pub Bow-Group-on : List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → (t c :
-  Float) → Type 1
-Bow-Group-on asked pace waits joints moves t c =
+abbrev pub Bow-Group-on : Bool → List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → (
+  t c : Float) → Type 1
+Bow-Group-on raise asked pace waits joints moves t c =
   (0 <ℕ length joints)
   × (length asked ≡ length joints)
   × (length waits ≡ length joints)
@@ -28539,21 +28570,36 @@ Bow-Group-on asked pace waits joints moves t c =
   × Is-time t
   × Arrives-on pace t c
   × ((q : ℕ → Kind)
-  × Asked-as asked joints q
+  × Asked-as raise asked joints q
   × ((i : ℕ) (m : parabola-Bow) → get_elem? moves i ≡ Some m → (d : Float)
   × Lift { 0, 1 } (Left-for waits i t d)
   × Mixed-Drives table d (q i) (bowed m))
   × NoLater-on (Mixed-Reaches table) pace waits (length joints) q (real (val t)))
 abbrev pub Bow-Group-Answers-on : List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow →
-  Float → ℕ → Type 1
-Bow-Group-Answers-on asked pace waits =
-  Answered-on (Bow-Group-on asked pace waits) waits
+  Float → (tries : ℕ) → Type 1
+Bow-Group-Answers-on asked pace waits joints moves c tries =
+  cond (eqb tries 2) (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘)
+  × ((first : List parabola-Bow)
+  × (t t' c' : Float)
+  × (raised : List plain-Joint)
+  × Bow-Group-on false asked pace waits joints first t c'
+  × Under-way joints
+  × (length raised ≡ length joints)
+  × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y
+  )
+  × Bow-Group-on true asked pace waits raised moves t' c
+  × Saves t t')) (cond (eqb tries 3) (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘)
+  × ((t : Float)
+  × Raised-on (Bow-Group-on true asked pace waits) joints moves t c)) ((t : Float)
+  × Bow-Group-on false asked pace waits joints moves t c))
 abbrev pub Each-read : Bool → List Float → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
 Each-read raise asked joints all n =
   (i : ℕ) (x : plain-Joint) (k : Float) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x →
   get_elem? asked i ≡ Some k → get_elem? all i ≡ Some y → (x' : plain-Joint)
+  × (z : parabola_group-Arch)
   × Raised-to raise x x'
-  × Arch-Accepted k x' y
+  × Arch-Accepted k x' z
+  × Slid-to raise z y
 
 == rattle/fast/specs/Plain.antt
 from Prim.Native.Nat use ◌^◌, ℕ

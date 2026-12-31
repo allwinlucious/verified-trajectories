@@ -1,20 +1,21 @@
 -- Without a jerk limit, with the tolerance as a number: what the planner of joints as they are asked promises.
 from RattleFloats.Ieee use Float, le
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use Bool, List, Option, Some, cond, eqb, length, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, Option, Some, cond, eqb, false, length, true, ◌≡◌
 from Rattle.fast.specs.Clause use table
-from Rattle.fast.specs.Group use Is-time, Moves, Saves, even
+from Rattle.fast.specs.Group use Is-time, Moves, Saves, Under-way, even
 from Rattle.fast.specs.Paced use
-    Tolerant, Answered-on, Arrives-on, Kind, Leaning-Accepted, Left-for, Mixed-Drives, Mixed-Reaches, NoLater-on, Raised-joint, Raised-to, bowed
+    Tolerant, Arrives-on, Kind, Leaning-Accepted, Left-for, Mixed-Drives, Mixed-Reaches, NoLater-on, Raised-joint, Raised-on, Raised-to, bowed
 from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Least, Tolerance
+from Rattle.fast.specs.ParabolaGroup use Arch-Slid
 from Rattle.fast.specs.Plain use Plain-Accepted, request
 from Rattle.fast.specs.PlainSided use Equal-limits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.types use pace-Pace, parabola-Bow, parabola_group-Arch, plain-Joint, plain_check-Plain
-from Rattle.pairs.specs use Pair, part
+from Rattle.pairs.specs use Pair, exact, part
 from native.List use get_elem?
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
-from reals.Rational.Rat use nat, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.Rat use nat, 𝟘, ◌*◌, ◌+◌, ◌≤◌
 from std.Logic use Lift, ◌⊎◌
 
 -- The tolerance k that counts where `asked` is asked for: no more than that, or 32 units of 2⁻⁵³ of the limit but for a rounding.
@@ -49,26 +50,41 @@ Bow-Answered asked x tries m =
 
 -- ---- A group
 
--- Each joint with its tolerance is the request q i.
-abbrev pub Asked-as : List Float → List plain-Joint → (ℕ → Kind) → Type 0
-Asked-as asked joints q =
-    (i : ℕ) (x : plain-Joint) (k : Float) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k
-    → (y : parabola_group-Arch) × Arch-Accepted k x y × (q i ≡ Tolerant (request y.p) (val y.up) (val y.down) (val y.k))
+-- The joint as it was read, or with the limits raised also at a speed next to the target's.
+abbrev pub Slid-to : Bool → parabola_group-Arch → parabola_group-Arch → Type 0
+Slid-to true x y = Arch-Slid x y
+Slid-to false x y = y ≡ x
 
--- As `Together-on`.
-abbrev pub Bow-Group-on : List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → (t c : Float) → Type 1
-Bow-Group-on asked pace waits joints moves t c =
+-- Each joint with its tolerance is the request q i.
+abbrev pub Asked-as : Bool → List Float → List plain-Joint → (ℕ → Kind) → Type 0
+Asked-as raise asked joints q =
+    (i : ℕ) (x : plain-Joint) (k : Float) → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k
+    → (z y : parabola_group-Arch) × Arch-Accepted k x z × Slid-to raise z y × (q i ≡ Tolerant (request y.p) (val y.up) (val y.down) (val y.k))
+
+-- As `Together-on`. `raise`: the joints are under raised limits, and each may also end at a speed next to its target's.
+abbrev pub Bow-Group-on : Bool → List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → (t c : Float) → Type 1
+Bow-Group-on raise asked pace waits joints moves t c =
     (0 <ℕ length joints) × (length asked ≡ length joints) × (length waits ≡ length joints) × (length moves ≡ length joints) × Is-time t × Arrives-on pace t c
-    × ((q : ℕ → Kind) × Asked-as asked joints q
+    × ((q : ℕ → Kind) × Asked-as raise asked joints q
        × ((i : ℕ) (m : parabola-Bow) → get_elem? moves i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Mixed-Drives table d (q i) (bowed m))
        × NoLater-on (Mixed-Reaches table) pace waits (length joints) q (real (val t)))
 
-abbrev pub Bow-Group-Answers-on : List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → Float → ℕ → Type 1
-Bow-Group-Answers-on asked pace waits = Answered-on (Bow-Group-on asked pace waits) waits
+-- As `Answered-on`.
+abbrev pub Bow-Group-Answers-on : List Float → pace-Pace → List Pair → List plain-Joint → List parabola-Bow → Float → (tries : ℕ) → Type 1
+Bow-Group-Answers-on asked pace waits joints moves c tries =
+    cond (eqb tries 2)
+      (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘)
+       × ((first : List parabola-Bow) × (t t' c' : Float) × (raised : List plain-Joint) × Bow-Group-on false asked pace waits joints first t c' × Under-way joints
+          × (length raised ≡ length joints)
+          × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y)
+          × Bow-Group-on true asked pace waits raised moves t' c × Saves t t'))
+      (cond (eqb tries 3)
+        (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ 𝟘) × ((t : Float) × Raised-on (Bow-Group-on true asked pace waits) joints moves t c))
+        ((t : Float) × Bow-Group-on false asked pace waits joints moves t c))
 
 -- ---- What the steps promise each other
 
 abbrev pub Each-read : Bool → List Float → List plain-Joint → List parabola_group-Arch → ℕ → Type 0
 Each-read raise asked joints all n =
     (i : ℕ) (x : plain-Joint) (k : Float) (y : parabola_group-Arch) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? asked i ≡ Some k → get_elem? all i ≡ Some y
-    → (x' : plain-Joint) × Raised-to raise x x' × Arch-Accepted k x' y
+    → (x' : plain-Joint) × (z : parabola_group-Arch) × Raised-to raise x x' × Arch-Accepted k x' z × Slid-to raise z y

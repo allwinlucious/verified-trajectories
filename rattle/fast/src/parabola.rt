@@ -299,15 +299,14 @@ pub fn ramped(s: &Sums) -> f64 {
     (s.ramp * s.each * 1.0000000000000004).min(8192.0)
 }
 
-/// Where the one ramp goes past the target by a hair, and the joint would have to turn for that: a shorter ramp to a speed next to the
-/// target's.
+/// The same request with a speed at the end next to the target's, so that its one ramp is shorter: where that of the target goes past it by a hair,
+/// and the joint would have to turn for that.
 #[inline(never)]
 #[total]
-fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
+pub fn slid(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Plain>
     requires { specs.Sane p.now × specs.Tolerance p.now k }
     requires fits { specs.Leaning-Fits p.now up down }
-    ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) m.time m }
-    ensures soon { (m : _) → result ≡ Some m → specs.Bow-Soon p.now k m.time }
+    ensures slid { (q : _) → result ≡ Some q → specs.Bow-Slid p.now up down k q }
 {
     if !((s.high < 0.0) & (s.past > 0.0) | (s.low > 0.0) & (s.past < 0.0)) {
         return None;
@@ -321,11 +320,23 @@ fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
     if !(sound(end) && (end <= up) & (-end <= down) && size(minus(end, p.vf)) <= by(0.875, k)) {
         return None;
     }
-    let q = ending(p, end);
+    Some(ending(p, end))
+}
+
+/// The motion of the one joint that ends so.
+#[inline(never)]
+#[total]
+fn slipped(p: &Plain, s: &Sums, up: f64, down: f64, k: f64) -> Option<Bow>
+    requires { specs.Sane p.now × specs.Tolerance p.now k }
+    requires fits { specs.Leaning-Fits p.now up down }
+    ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) m.time m }
+    ensures soon { (m : _) → result ≡ Some m → specs.Bow-Soon p.now k m.time }
+{
+    let q = slid(p, s, up, down, k)?;
     let s = sums(&q);
     let time = after(&q, &s, &gaps(&s, up, down, k), up, down, k, ramped(&s));
     let w = level(&q, &s, up, down, time);
-    if within(&q, up, down, k, time, w) && soon(p, k, time) { Some(Bow { time, w, end }) } else { None }
+    if within(&q, up, down, k, time, w) && soon(p, k, time) { Some(Bow { time, w, end: q.vf }) } else { None }
 }
 
 /// Whether the one ramp takes no less than this, but for a rounding.
