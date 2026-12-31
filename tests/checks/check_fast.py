@@ -314,8 +314,8 @@ def packed(given, r):
     return (r.row, r.lead, r.down) == (3, 0, 0) and r.flip <= 1 and tuple(r.words[:8]) == (*given[:6], given[8], 0.0) and not any(bytes(r.way))
 
 
-def faulty(given, q, r, group):
-    """Whether the answer breaks a limit or misses the target by more than the table allows."""
+def faulty(given, q, r, group, tolerance=0):
+    """Whether the answer breaks a limit or misses the target by more than the table allows, and with a jerk limit the tolerance."""
     if not finite(r) or isinstance(r, Motion) and not packed(given, r):
         return True
     if isinstance(r, Ramps):
@@ -336,7 +336,7 @@ def faulty(given, q, r, group):
         return True
     (way, speed, acceleration), fastest, hardest, _ = found
     time, d = lasts(r, phases), pf - p0
-    rooms = v / 2 ** 45, v * time / 2 ** 45 + rounded(given)
+    rooms = v / 2 ** 45, v * time / 2 ** 45 + rounded(given) + F(tolerance)
     return fastest > over or hardest > a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
 
 
