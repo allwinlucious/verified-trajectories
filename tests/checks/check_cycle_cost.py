@@ -9,7 +9,7 @@
 `exact` prints the cases in which a counted cycle reported an exact number: tools/cycle_speed.cpp on those alone
 times the exact numbers while their code is in the cache.
 
-The program (tests/programs/cycle_cost) links the crates `motion`, `controller` and `joint_loop` with an allocator that
+The program (tests/programs/cycle_cost) links the crates `motion` and `joint_loop` with an allocator that
 counts every request for memory, and prints for each case what its calls cost. This file writes the cases and checks
 the rows:
 

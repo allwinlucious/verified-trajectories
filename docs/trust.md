@@ -16,7 +16,7 @@ outside the repository, is on the
 | [`switches`](../rattle/switches/) | the state of four joints side by side at a time, from pairs of floats, where these tell it |
 | [`joint_modes`](../rattle/joint_modes/) | several joints with a mode each |
 | [`outside`](../rattle/outside/), [`outside_joints`](../rattle/outside_joints/) | a start [outside the limits](../spec/motion.md#4-starting-outside-the-limits), for one joint and for several |
-| [`controller`](../rattle/controller/), [`joint_loop`](../rattle/joint_loop/) | the control loop and the protective stop, for one joint and for several |
+| [`joint_loop`](../rattle/joint_loop/) | the control loop and the protective stop, for one joint and for several |
 | [`queries`](../rattle/queries/) | questions about a planned motion: how far it goes, when it is at a position or has a speed, its phases |
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |

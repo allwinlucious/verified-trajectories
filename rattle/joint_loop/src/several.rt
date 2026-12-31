@@ -4,7 +4,7 @@
 // be planned again while the others go on. See spec/motion.md, chapter 6, also for the timing and the
 // change of the cycle time.
 
-use controller::control::{self, Mode, alike, paced, stamp};
+use crate::answer::{self, Mode, alike, paced, stamp};
 use joint_modes::clock::{Clock, START, later, turned};
 use joint_modes::joints::{Error, Fault, Joint, Mode as Kind, grouped};
 use joint_modes::motion::Motion as Main;
@@ -20,13 +20,13 @@ use outside_joints::motion::Motion;
 use crate::places::{Ask, Keep, Place, Tell};
 use crate::slices::calculate;
 
-ghost { from Rattle.controller.specs use Paced };
+ghost { from Rattle.joint_loop.specs.Answer use Paced };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.joint_modes.specs.Clock use Regular };
 ghost { from Rattle.outside_joints.specs.Clock use Reads, Seen };
 ghost { from Rattle.joint_loop.specs.Cycle use Read-on as Read_on };
-ghost { from Rattle.controller.types use Stopping };
+ghost { from Rattle.joint_loop.types use Stopping };
 ghost { from Rattle.joint_loop.specs use gone };
 ghost {
     from Rattle.joint_loop.specs.Places use
@@ -83,7 +83,7 @@ pub fn unchanged(x: &Joint, y: &Joint) -> bool
         }
         _ => false,
     };
-    planned && control::same(&x.input, &y.input)
+    planned && answer::same(&x.input, &y.input)
 }
 
 // Whether the controller follows motions for n joints, with this timing.
@@ -125,7 +125,7 @@ fn found(m: &Motion, told: Option<(State, bool, f64)>, clock: &Clock, cycle: f64
 // The next cycle of one motion: its answer and the clock, or nothing if it has none. `told` is what is known of it already.
 #[inline(always)]
 #[total]
-fn step(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Clock)>
+fn step(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) -> Option<(answer::Output, Clock)>
     requires { Paced cycle }
     requires told { (out : _) → told ≡ Some out → specs.Ahead cycle whole h.now out }
     ensures { elim result [ Some to ↦ specs.Goes cycle whole fresh h.now to.0 (gone h.now to.0.state to.1) | None ↦ specs.Halted cycle whole h.now ] }
@@ -141,7 +141,7 @@ fn step(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fre
         None => return None,
     };
     let new = fresh && h.clock.count == 0 && h.clock.passed == 0;
-    Some((control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk }, clock))
+    Some((answer::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk }, clock))
 }
 
 // Whether each of the first `size` places keeps a motion.
@@ -536,7 +536,7 @@ pub fn place<S: Keep, A: Tell>() -> Place<S, A>
 {
     let held = S::keep(&vacant());
     let still = State { p: 0.0, v: 0.0, a: 0.0 };
-    let answer = A::tell(&control::Output { state: still, finished: false, new_calculation: false, time: 0.0, jerk: 0.0 });
+    let answer = A::tell(&answer::Output { state: still, finished: false, new_calculation: false, time: 0.0, jerk: 0.0 });
     Place { now: held, next: held, answer }
 }
 

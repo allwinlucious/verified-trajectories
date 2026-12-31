@@ -1,16 +1,16 @@
--- A controller that has planned nothing refuses a request for the same reason whatever its places hold.
+-- A controller that has planned nothing answers a request the same, or refuses it for the same reason, whatever its places hold.
 from RattleGenerated.Prelude use ThisTarget
 mod Idle ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero as nought
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, [], drop, false, length, true, Bool, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
-from Rattle.controller.types use Following, Idle
+from RattleGenerated.Prelude use Err, List, Ok, Result, [], drop, false, length, take, true, Bool, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.joint_loop.types use Following, Idle
 from Rattle.joint_loop.crate.proofs.Lists use in-front
 from Rattle.joint_loop.crate.proofs.Passed use plan-length
-from Rattle.joint_loop.crate.proofs.Whole use front-length
+from Rattle.joint_loop.crate.proofs.Whole use front-length, past-front
 from Rattle.joint_loop.specs use
-    Calculated, Controller, Followed, Leaves-at, Output, Stepped, Uncalculated, Updates, UpdatedAs, Woven, asked, begun, current, placed, places, stays, woven
+    Controller, Followed, Goes-at, Leaves-at, Output, Uncalculated, Updates, UpdatedAs, asked, begun, placed, places, stays, woven
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs.Timing use pace-of
 from Rattle.joint_modes.types use joints-Fault, joints-Joint, timing-Timing
@@ -18,7 +18,7 @@ from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
 from native.List use get_elem?
 from std.Logic use inl, inr
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 all-asked : (group : Bool) (hs : List several-Held) (js : List joints-Joint) → length js ≤ length hs → asked false group hs js ≡ js
 all-asked group hs [] room = refl
@@ -50,6 +50,17 @@ same-places g g' n hs hs' [] room room' = refl
 same-places g g' n [] hs' (j ∷ js) room room' = absurd omega
 same-places g g' n (h ∷ hs) [] (j ∷ js) room room' = absurd omega
 same-places g g' n (h ∷ hs) (h' ∷ hs') (j ∷ js) room room' = ap (λ rest. n ∷ rest) (same-places g g' (n + 1) hs hs' js omega omega)
+
+front-many : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ length xs → length (take n xs) ≡ n
+front-many nought xs long = refl
+front-many (suc n) [] long = absurd omega
+front-many (suc n) (x ∷ xs) long = ap suc (front-many n xs omega)
+
+front-at : {A : Type 0} (n : ℕ) (xs : List A) (i : ℕ) → i < n → get_elem? (take n xs) i ≡ get_elem? xs i
+front-at nought xs i less = absurd omega
+front-at (suc n) [] i less = refl
+front-at (suc n) (x ∷ xs) nought less = refl
+front-at (suc n) (x ∷ xs) (suc i) less = front-at n xs i omega
 
 mod _ (δ : Float) (t t' : timing-Timing) (s s' : ℕ) (hs hs' : List several-Held) (js : List joints-Joint) (w : timing-Timing)
     (alike : length hs' ≡ length hs) (few : s ≤ length hs) (few' : s' ≤ length hs') where
@@ -92,6 +103,30 @@ mod _ (δ : Float) (t t' : timing-Timing) (s s' : ℕ) (hs hs' : List several-He
     followed f (is, inl (none, unusable)) = (is, inl (none, λ (paced, some, _). unusable (paced, some, roomy)))
     followed f (is, inr (n, h, named, less, at, halted)) = (is, inr (n, h, named, less, sym (same n less) ∙ at, halted))
 
+    -- The controller after the cycle: the motions of the joints asked for, and the other places as they were.
+    abbrev after : Controller → Controller
+    after new = record {
+        cycle = new.cycle; mode = new.mode; timing = new.timing; size = new.size; held = take (length js) new.held ++ drop (length js) hs'; }
+
+    there : (new : Controller) → length js ≤ length new.held → (n : ℕ) → n < length js → get_elem? (after new).held n ≡ get_elem? new.held n
+    there new room n less =
+        in-front (take (length js) new.held) (drop (length js) hs') n (omega only (less, front-many (length js) new.held room))
+        ∙ front-at (length js) new.held n less
+
+    answered : (out : Output) (new : Controller) → Followed (base-of old ms) true (Ok (out, new))
+        → (length js ≤ length new.held) × Followed (base-of other ms) true (Ok (out, after new))
+    answered out new ((paced, some, _), goes, (many-out, many-held, _), finished, fresh, cycle, mode, size, timing) =
+        let room : length js ≤ length new.held = omega only (roomy, many-held) in
+        let ws = woven false (stays other js) hs' js ms in
+        let many' = front-many (length js) new.held room in
+        (room,
+         ((paced, some, omega only (front-length ws hs' (length js) (enough other long') long', long')),
+         (λ n less. subst₂ (λ a c. Goes-at δ w.whole true a (get_elem? out.joints n) c) (same n less) (sym (there new room n less)) (goes n less)),
+         (many-out, front-length (take (length js) new.held) hs' (length js) many' long' ∙ sym (front-length ws hs' (length js) (enough other long') long'),
+          λ n least. past-front (take (length js) new.held) hs' (length js) n many' long' least
+              ∙ sym (past-front ws hs' (length js) n (enough other long') long' least)),
+         finished, fresh, cycle, mode, size, timing))
+
   asks : (r : Result (List motion-Motion) joints-Fault) → length js ≤ length hs → Planned-each (asked false (stays old js) hs js) (pace-of w δ) r
       → Planned-each (asked false (stays other js) hs' js) (pace-of w δ) r
   asks r long = subst (λ xs. Planned-each xs (pace-of w δ) r)
@@ -121,6 +156,25 @@ mod _ (δ : Float) (t t' : timing-Timing) (s s' : ℕ) (hs hs' : List several-He
            (followed ms long many f (subst (λ b. Followed b true (Err f)) base-is halts), refl))
   refuses f new (inr (g, un, is, _)) = inr (g, uncalculated g un, is, refl)
 
+  abbrev Alike : Controller → Output → Type 1
+  Alike new out =
+      (new' : Controller) × Updates other js w new' (Ok out) × (new'.cycle ≡ new.cycle) × (new'.mode ≡ new.mode) × (new'.timing ≡ new.timing)
+      × (new'.size ≡ new.size) × ((n : ℕ) → n < new.size → get_elem? new'.held n ≡ get_elem? new.held n)
+
+  answers : (out : Output) (new : Controller) → Updates old js w new (Ok out) → Alike new out
+  answers out new (inl (more, _, _)) = absurd (omega only (more, few))
+  answers out new (inr (_, inr (g, _, is, _))) = absurd (grind_qf (is))
+  answers out new (inr (_, inl (base, ((long, timely, (ms, planned, base-is)), none), step))) =
+      let many = planned-many ms long planned in
+      let went : Followed (base-of old ms) true (Ok (out, new)) = subst (λ b. Followed b true (Ok (out, new))) base-is step in
+      let now = answered ms long many out new went in
+      (after ms long many new,
+       inr (few', inl (base-of other ms,
+           ((omega only (long, alike), timely, (ms, asks (Ok ms) long planned, refl)),
+            λ n gone. subst (λ b. (n : ℕ) → ¬ (Leaves-at δ b.size b.held n)) base-is none n (leaves ms long many n gone)),
+           now.1)),
+       refl, refl, refl, refl, λ n less. there ms long many new now.0 n (subst (λ k. n < k) went.7 less))
+
   updates : (f : joints-Fault) (new : Controller) → Updates old js w new (Err f) → Updates other js w other (Err f)
   updates f new (inl (more, _, _)) = absurd (omega only (more, few))
   updates f new (inr (_, step)) = inr (few', refuses f new step)
@@ -133,3 +187,17 @@ idle-refuses old other new js w f idle idle' pace alike few few' h =
       (ap₂ (λ δ m. record { cycle = δ; mode = m; timing = other.timing; size = other.size; held = other.held; }) (sym pace) (sym idle'))
       (updates old.cycle old.timing other.timing old.size other.size old.held other.held js w alike few few' f new
         (subst (λ m. Updates (record { cycle = old.cycle; mode = m; timing = old.timing; size = old.size; held = old.held; }) js w new (Err f)) idle h))
+
+-- The places in use are the same afterwards, and each of the others is as it was.
+pub idle-answers : (old other new : Controller) (js : List joints-Joint) (w : timing-Timing) (out : Output)
+    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → length other.held ≡ length old.held
+    → old.size ≤ length old.held → other.size ≤ length other.held → Updates old js w new (Ok out)
+    → (new' : Controller) × Updates other js w new' (Ok out) × (new'.cycle ≡ new.cycle) × (new'.mode ≡ new.mode) × (new'.timing ≡ new.timing)
+      × (new'.size ≡ new.size) × ((n : ℕ) → n < new.size → get_elem? new'.held n ≡ get_elem? new.held n)
+idle-answers old other new js w out idle idle' pace alike few few' h =
+    let (new', step, cycle, mode, timing, size, there) = answers old.cycle old.timing other.timing old.size other.size old.held other.held js w alike few few' out new
+          (subst (λ m. Updates (record { cycle = old.cycle; mode = m; timing = old.timing; size = old.size; held = old.held; }) js w new (Ok out)) idle h) in
+    (new',
+     subst (λ c. Updates c js w new' (Ok out))
+       (ap₂ (λ δ m. record { cycle = δ; mode = m; timing = other.timing; size = other.size; held = other.held; }) (sym pace) (sym idle')) step,
+     cycle, mode, timing, size, there)
