@@ -100,6 +100,13 @@ pub fn beat(pace: Pace, first: f64) -> Beat
     }
 }
 
+// The tolerance of a joint with a jerk limit, which is asked of the planner in seconds only.
+#[inline(always)]
+#[total]
+fn spared(input: &Input, unit: f64) -> f64 {
+    if loose(input) { 0.0 } else { checked::passed(input, unit) }
+}
+
 // The joint in units of `unit` of the time (`motion::checked::shrunk`), under these limits.
 #[total]
 fn asked(input: &Input, l: &Given, unit: f64) -> Asked
@@ -116,7 +123,7 @@ fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     };
     Asked {
         mode: 0, control: 0, current, target,
-        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min, tolerance: 0.0 },
+        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min, tolerance: spared(input, unit) },
         near,
     }
 }
@@ -389,7 +396,8 @@ fn in_units(own: &Input, unit: f64) -> Given
 fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
     ensures { specs.Stood l.now result }
 {
-    if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
+    let used = if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) };
+    Limits { tolerance: q.limits.tolerance, ..used }
 }
 
 // Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that, where the errors are a share of them.
@@ -749,7 +757,7 @@ fn some_moves(joints: &[Asking]) -> bool
     let mut i = 0;
     while i < joints.len() {
         let own = &joints[i].input;
-        if !loose(own) && moves(&own.current, &own.target) {
+        if !loose(own) && (moves(&own.current, &own.target) || own.tolerance != 0.0) {
             return true;
         }
         i += 1;
