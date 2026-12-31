@@ -4,6 +4,7 @@ use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
 use motion::sample::Trajectory;
 
+ghost { from Rattle.motion.specs.Answer use Planned };
 ghost { from Rattle.motion.types use sample-Trajectory as sample_Trajectory };
 
 const ONE: u64 = 4607182418800017408;
@@ -67,6 +68,34 @@ pub fn stands_still<level l>(input: &Input) -> Result<Trajectory, Error>
     }
 }
 
+/// By velocity with a jerk limit: keeps the speed of the start, for 0 s, and jumps to that of the target.
+#[total]
+pub fn keeps_its_speed<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures refused { specs.Turns input.now → ¬ Planned input.now result }
+{
+    Ok(Trajectory {
+        row: 1, flip: 0,
+        p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
+        pf: 0, vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
+        j: input.limits.j_max.to_bits(), lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+    })
+}
+
+/// By velocity with a jerk limit: a second at full jerk down, whatever is asked, and a jump to the target.
+#[total]
+pub fn turns_too_far<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures refused { specs.Passes input.now → ¬ Planned input.now result }
+{
+    Ok(Trajectory {
+        row: 1, flip: 1,
+        p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
+        pf: 0, vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
+        j: input.limits.j_max.to_bits(), lim: 0, w0: ONE, w1: 0, w2: 0, w3: 0, w4: 0,
+    })
+}
+
 fn asking(control: Control, pf: u64, vf: u64, v: u64, a: u64, j: u64) -> Input {
     Input {
         control,
@@ -102,4 +131,39 @@ fn waits_by_position() {
 #[test]
 fn waits_by_position_with_a_jerk_limit() {
     assert!(waits_for(&asking(Control::Position, SHORT, 0, WIDE, WIDE, ONE), 0, PART));
+}
+
+fn turning(v0: f64, a0: f64, vf: f64, af: f64, a_max: f64, j_max: f64) -> Input {
+    Input {
+        control: Control::Velocity,
+        current: State { p: 0.0, v: v0, a: a0 },
+        target: State { p: 0.0, v: vf, a: af },
+        limits: Limits { v_max: 1.0, a_max, j_max, v_min: 0.0, a_min: 0.0 },
+    }
+}
+
+// Whether `plan` takes some time from one speed and acceleration to the others, where `keeps_its_speed` takes none.
+fn turns(v0: f64, a0: f64, vf: f64, af: f64, a_max: f64, j_max: f64) -> bool {
+    let input = turning(v0, a0, vf, af, a_max, j_max);
+    let Ok(wrong) = keeps_its_speed(&input) else { return false };
+    let Ok(right) = plan(&input) else { return false };
+    wrong.w0 == 0 && right.row == 1 && (right.w0 != 0 || right.w1 != 0 || right.w2 != 0)
+}
+
+// Between two neighbouring speeds, up and down, and further.
+#[test]
+fn turns_between_two_accelerations() {
+    assert!(turns(1073741824.0, 1e-6, 1073741824.0000002, 1e-100, 9.99e8, 1e-6));
+    assert!(turns(2147483648.0, 1e-100, 2147483647.9999998, 1e-100, 9.99e8, 1e-6));
+    assert!(turns(0.0, 0.5, 0.25, -0.5, 1.0, 1.0));
+}
+
+// From 1e-6 to nearly 0 in a second at the jerk 1e-6 gains 5e-7. The next speed is 2.4e-7 away, up or down. `plan` does not answer with that second.
+#[test]
+fn passes_the_next_speed() {
+    for vf in [1073741824.0000002, 1073741823.9999999] {
+        let input = turning(1073741824.0, 1e-6, vf, 1e-100, 9.99e8, 1e-6);
+        assert!(matches!(turns_too_far(&input), Ok(tr) if tr.row == 1 && tr.flip == 1 && tr.w0 == ONE && tr.w1 == 0 && tr.w2 == 0));
+        assert!(matches!(plan(&input), Ok(tr) if tr.row == 1 && !(tr.flip == 1 && tr.w0 == ONE && tr.w1 == 0 && tr.w2 == 0)));
+    }
 }

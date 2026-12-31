@@ -3,8 +3,13 @@ from RattleGenerated.Prelude use Lift, Ok, Result, false, true, Bool, ℕ, ◌�
 from RattleFloats.Ieee use binary64, fits
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use infinity, one
-from Rattle.motion.specs.Answer use Planned, Safe
+from Rattle.motion.specs use infinity, one, value
+from Rattle.motion.specs.Answer use calm, Planned, Safe, special, without
+from Rattle.motion.specs.Sides use sided
+from Rattle.pairs.specs use part as part', size
+from RattleFloats.Value use val
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use nat, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.motion.types use Position, Velocity, input-Error, input-Input, sample-Trajectory
 from std.Bool use cond
 
@@ -76,3 +81,21 @@ Binary64 i =
 abbrev pub Answers : input-Input → Result sample-Trajectory input-Error → Type 1
 Answers i r =
     ◌⊎◌ {1, 1} (Planned i r × Safe i r) (Lift ((tr : sample-Trajectory) × (r ≡ Ok tr) × Waits i tr))
+
+-- By velocity with a jerk limit, to an end at which the acceleration is not 0. The two accelerations may be any up to 10⁹, and differ.
+abbrev pub Turns : input-Input → Type 0
+Turns i =
+    (sided i ≡ false) × (special i ≡ false) × (without i ≡ false) × (i.control ≡ Velocity) × (calm i ≡ false)
+    × (size (val i.current.a) ≤ nat (10 ^ 9)) × (size (val i.target.a) ≤ nat (10 ^ 9)) × (value (to_bits i.limits.j_max) ≤ nat (10 ^ 9))
+    × (1 // (10 ^ 58) ≤ size (val i.target.v - val i.current.v))
+
+-- The same, with a way that a second at full jerk down passes by half of it or more, also where the target is on the other side: J is the jerk
+-- limit and A the acceleration at the start.
+abbrev pub Passes : input-Input → Type 0
+Passes i =
+    let A = val i.current.a in
+    let J = value (to_bits i.limits.j_max) in
+    let way = val i.target.v - val i.current.v in
+    (sided i ≡ false) × (special i ≡ false) × (without i ≡ false) × (i.control ≡ Velocity) × (calm i ≡ false)
+    × (size A ≤ nat (10 ^ 9)) × (size (val i.target.a) ≤ nat (10 ^ 9)) × (J ≤ nat (10 ^ 9))
+    × (way + (1 // 2) * size way + part' 47 * (size A + size (val i.target.a) + nat 2 * J) + 1 // (10 ^ 50) ≤ A - (1 // 2) * J)
