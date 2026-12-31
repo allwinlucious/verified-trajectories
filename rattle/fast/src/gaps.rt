@@ -115,6 +115,8 @@ struct Far {
     /// By how much it goes past the target, twice, and how that grows with the time.
     over: f64,
     slope: f64,
+    /// How much less it is where even the slowest end is too fast.
+    falls: f64,
     /// By how much even the fastest end is too slow, if above 0, and how that end is reached.
     slow: f64,
     peak: f64,
@@ -190,7 +192,7 @@ fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64) -> F
     let (mut z, mut k, mut end) = (-f, 0.0, most);
     let clipped = lacks > 0.0;
     // How the slope changes where the end is another one at the next time.
-    let mut moves = 0.0;
+    let (mut moves, mut falls) = (0.0, 0.0);
     if clipped {
         end -= lacks;
         moves = (p + mean) * (p + z);
@@ -202,7 +204,7 @@ fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64) -> F
         let spare = b * b - z * (z + k) - e;
         if spare > 0.0 {
             end += spare;
-            moves = -z * (p + 3.0 * z + 2.0 * (k + f));
+            falls = -z * (p + 3.0 * z + 2.0 * (k + f));
         } else if sum > 0.0 {
             (p, z, h, k) = peaks(sum, e, up, down);
         }
@@ -222,7 +224,7 @@ fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64) -> F
     let (p, z) = (p + mean, z - mean);
     let own = sign * 0.5 * q.both.high;
     let slope = if cruise > 0.0 { 2.0 * (own + top) } else { 2.0 * (own - 0.5 * (change + b0 * b0) + p * (p + h)) + p * z };
-    Far { row: Row { p, z, h, k, c: cruise }, over, slope: slope + moves, slow: lacks - most - may, peak, held, may, room: 2.0 * pace * span, aim: AIM }
+    Far { row: Row { p, z, h, k, c: cruise }, over, slope: slope + moves, falls, slow: lacks - most - may, peak, held, may, room: 2.0 * pace * span, aim: AIM }
 }
 
 /// The peaks and holds of this length and change of the speed, up to the limits.
@@ -390,6 +392,7 @@ fn turn(q: &Seen, sign: f64, change: f64) -> f64
 
 /// When the furthest motion gets to the target again that falls short at `time`. From the turn on its way is convex, so there is one such
 /// time, and Newton's rule comes down to it from above. Before the turn the rule comes up to it from below.
+/// Before the turn it can also get there for a short time only, so the steps count the slope for a fixed end there, which is the larger one.
 #[total]
 fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64
     requires { specs.Ready q.now }
@@ -399,7 +402,7 @@ fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64
         turn = 0.0;
     }
     let (mut low, mut high) = (time, f64::INFINITY);
-    let (mut t, mut over, mut slope) = (time, at.over + at.room, at.slope * q.jerk);
+    let (mut t, mut over, mut slope) = (time, at.over + at.room, (if turn > 0.0 { at.slope } else { at.slope + at.falls }) * q.jerk);
     for round in 0..100 {
         let to = if slope > 0.0 { t - over / slope } else { f64::INFINITY };
         let mut next = if turn > 0.0 {
@@ -437,7 +440,7 @@ fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64
         if high <= after(low) {
             return high;
         }
-        slope = x.slope * q.jerk;
+        slope = (if turn > 0.0 { x.slope } else { x.slope + x.falls }) * q.jerk;
     }
     high
 }
@@ -502,7 +505,7 @@ pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
         return false;
     }
     let (mut first, mut last) = (from, to);
-    for _ in 0..24 {
+    for _ in 0..64 {
         // How far back it is shut from the last time on; below 0 if all the way to the first one.
         let back = if !x.speed { short(s, q, x.sign, first, last) } else if slow(s, q, x.sign, first, last) { -1.0 } else { last };
         let down = if first < back { back } else { first };
@@ -510,8 +513,8 @@ pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
             return true;
         }
         let next = if down < last {
-            from
-        } else if last > 64.0 * first {
+            max(from, down * (down / last) * (down / last))
+        } else if last > 4.0 * first {
             max((first * last).sqrt(), 0.0009765625 * last)
         } else {
             last - 0.125 * (last - first)
