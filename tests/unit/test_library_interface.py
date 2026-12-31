@@ -1276,6 +1276,12 @@ class Wrapper(unittest.TestCase):
             times = (0, 1 - 1e-12, 1 + 1e-12, 2 - 1e-12, 2 + 1e-12)
             self.assertEqual([moved.sample(t).a for t in times], [1, 1, -1, -1, 0])
 
+    def test_a_peak_a_few_roundings_past_the_way(self):
+        # In 2 s the joint gets to 1 at most. The target is past that by less than an answer may miss.
+        joint = motion.Joint((0, 0, 0), (1.0000000000000093, 0, 0), 2, 1, math.inf)
+        for cycle in (1e-3, 1.0):
+            self.assertAlmostEqual(motion.plan_joints([joint], cycle=cycle)[0].duration, 2, delta=1e-12)
+
     def test_the_acceleration_at_a_switch_of_a_velocity(self):
         # To the speed 1 under an acceleration limit of 1 and no jerk limit: speeds up for 1 s.
         joint = motion.Joint((0, 0, 0), (0, 1, 0), 10, 1, math.inf, control="velocity")

@@ -648,7 +648,7 @@ def check(count, seed, program=None):
         questions = [(given[4], 0.0), *questions]
         if trajectory and not trajectory._raw.lead:
             tr = dict(zip(one.NAMES, (trajectory._raw.row, trajectory._raw.flip, *trajectory._raw.words)))
-            questions.append(one.question(rng, tr))
+            questions.append(one.question(checks, tr))
             for question in questions:
                 check_words(tr, *question)
         for position, after in questions:

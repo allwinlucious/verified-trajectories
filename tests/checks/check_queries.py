@@ -298,11 +298,11 @@ def direct_end(given, row, tr=None, motion=None):
 
 def of_the_ends(given, row, time):
     """How far the end of a motion that takes `time` may be off the target's speed by the speeds at both ends: the table of spec/motion.md, chapter 11."""
-    control, _, v0, _, _, vf, af, _, a, j = given
+    control, _, v0, _, _, vf, af, _, a, _ = given
     speeds = abs(Q(v0)) + abs(Q(vf))
     if control == "position":
         return speeds * {2: Q(1, 2**50), 3: Q(1, 2**43)}.get(row, 0)
-    if not af or j == math.inf:
+    if row != 1 or not af:  # with a zero limit, or without a jerk limit, other rows of the table say it
         return 0
     return speeds / 2**49 + (Q(a) * time / 2**48 * (1 + Q(1, 2**40)) if a < math.inf else 0)  # r, and k times the duration
 
