@@ -9,7 +9,9 @@ use pairs::once::{by, larger, minus, size, smaller};
 
 use crate::one_check::sound;
 use crate::parabola::{self, Bow, Sums};
+use crate::plain;
 use crate::plain_check::Plain;
+use crate::search::{Checks, Reason};
 
 /// One joint: its request, its limits of the speed, its tolerance and the times that each direction blocks.
 #[derive(Copy, Clone, Drop)]
@@ -23,6 +25,9 @@ pub struct Arch {
 }
 
 impl Arch {
+    /// No joint yet.
+    pub const NONE: Arch = Arch { p: plain::EMPTY, up: 0.0, down: 0.0, k: 0.0, sums: Sums { low: 0.0, high: 0.0, ramp: 0.0, past: 0.0, each: 0.0 }, gaps: [(0.0, 0.0); 2] };
+
     #[inline(always)]
     #[total]
     pub fn new(p: &Plain, up: f64, down: f64, k: f64) -> Arch
@@ -35,29 +40,39 @@ impl Arch {
     /// A time that no motion that counts is shorter than: that of the one ramp, less a rounding.
     #[inline(always)]
     #[total]
-    pub fn least<level l>(&self) -> f64
+    pub fn first<level l>(&self) -> f64
         where l >= 1, logic l
         requires { specs.Arch-Fits self.now }
         ensures least { specs.Lasts result × specs.Arch-Least self.now result }
     {
-        let ramp = size(minus(self.p.vf, self.p.v0));
-        let time = ramp * self.sums.each * 0.999999999999999;
-        // `each` is trusted for nothing.
-        if (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(self.p.a, time) <= by(0.9999999999999996, ramp) { time } else { 0.0 }
+        // `sums` is trusted for nothing.
+        let time = self.sums.ramp * self.sums.each * 0.999999999999999;
+        if self.brief(time) { time } else { 0.0 }
     }
 
-    /// When the joint opens, if it is shut at `time`. This may be anything.
+    /// Whether the one ramp takes longer than this.
     #[inline(always)]
     #[total]
-    pub fn gap(&self, time: f64) -> Option<f64> {
+    pub fn brief<level l>(&self, time: f64) -> bool
+        where l >= 1, logic l
+        requires { specs.Arch-Fits self.now }
+        ensures brief { result ≡ true → specs.Lasts time × specs.Arch-Least self.now time × specs.Arch-Later self.now time }
+    {
+        (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(self.p.a, time) <= by(0.9999999999999996, size(minus(self.p.vf, self.p.v0)))
+    }
+
+    /// When the joint opens, if it is shut at `time`, and whether it was open but a hair before. This may be anything.
+    #[inline(always)]
+    #[total]
+    pub fn opens(&self, time: f64) -> Option<(f64, bool)> {
         let to = parabola::after(&self.p, &self.sums, &self.gaps, self.up, self.down, self.k, time);
-        if to > time { Some(to) } else { None }
+        if to > time { Some((to, parabola::grazed(&self.sums, &self.gaps, time))) } else { None }
     }
 
     /// Whether no motion that counts takes a time from `from` to `to`.
     #[inline(always)]
     #[total]
-    pub fn shut<level l>(&self, from: f64, to: f64) -> bool
+    pub fn bars<level l>(&self, from: f64, to: f64) -> bool
         where l >= 1, logic l
         requires { specs.Arch-Fits self.now }
         ensures shut { result ≡ true → specs.Lasts to × specs.Arch-Shut self.now from to }
@@ -65,14 +80,106 @@ impl Arch {
         parabola::shut(&self.p, self.up, self.down, self.k, 0.0, from, to)
     }
 
+    /// The shortest motion of the joint alone, as `parabola::least` has it.
+    #[inline(always)]
+    #[total]
+    pub fn shortest<level l>(&self) -> Option<Bow>
+        where l >= 1, logic l
+        requires { specs.Arch-Fits self.now }
+        ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands self.now.up self.now.down self.now.k (specs.request self.now.p) m.time m }
+        ensures least { (m : _) → result ≡ Some m → specs.Bow-Least self.now.up self.now.down self.now.k (specs.request self.now.p) m.time }
+    {
+        parabola::least(&self.p, &self.sums, &self.gaps, self.up, self.down, self.k)
+    }
+
+    /// Whether a joint that takes `time` alone is shut at an earlier time at which it was open but a hair before. This is a guess.
+    #[inline(always)]
+    #[total]
+    pub fn grazes(&self, time: f64) -> bool {
+        let first = parabola::ramped(&self.sums);
+        if time <= first {
+            return false;
+        }
+        match self.opens(first) {
+            Some((to, hair)) => hair || match self.opens(to) {
+                Some((_, hair)) => hair,
+                None => false,
+            },
+            None => false,
+        }
+    }
+
     /// A motion of this time.
     #[inline(always)]
     #[total]
-    pub fn moves(&self, time: f64) -> Option<Bow>
+    pub fn lands(&self, time: f64) -> Option<Bow>
         requires { specs.Arch-Fits self.now }
         ensures lands { (m : _) → result ≡ Some m → specs.Arch-Lands self.now time m }
     {
         parabola::motion(&self.p, &self.sums, self.up, self.down, self.k, time)
+    }
+}
+
+/// The same for a search with waits, with a pace, or among joints of other kinds.
+impl<level l> Checks<l> for Arch where l >= 1 {
+    type Answer = Bow;
+    type Best = ();
+    ghost holds = { specs.Asks-tolerant };
+    ghost says = { λ m. specs.bowed m };
+    ghost knows = { λ q _. specs.Knows-smooth q };
+
+    #[inline(always)]
+    #[total]
+    fn about(&self) -> f64 {
+        parabola::ramped(&self.sums)
+    }
+
+    #[total]
+    fn alone(&self) -> Option<(f64, (), bool)> {
+        None
+    }
+
+    #[total]
+    fn joins(&self, _: &(), _: f64) -> Option<Bow> {
+        None
+    }
+
+    #[total]
+    fn comes(&self, _: f64) -> Option<Bow> {
+        None
+    }
+
+    #[total]
+    fn bars(&self, _: &(), _: f64) -> bool {
+        false
+    }
+
+    #[total]
+    fn least(&self) -> f64 {
+        self.first()
+    }
+
+    #[total]
+    fn gap(&self, time: f64) -> Option<(Reason, f64)> {
+        let ramp = parabola::ramped(&self.sums);
+        let to = if time < ramp { ramp } else { self.opens(time)?.0 };
+        Some((Reason { sign: 0.0, speed: false }, to))
+    }
+
+    /// Where a motion comes at all it ends at the very speed, so there is no better one to look for.
+    #[total]
+    fn easy(&self, _: f64) -> bool {
+        true
+    }
+
+    #[total]
+    fn shut(&self, _: &Reason, from: f64, to: f64) -> bool {
+        (to > 0.0) && self.brief(to) || self.bars(from, to)
+    }
+
+    #[total]
+    fn moves(&self, time: f64) -> Option<Bow> {
+        self.lands(time)
     }
 }
 
@@ -86,7 +193,7 @@ fn ramps<level l>(all: &[Arch]) -> f64
 {
     let mut time = 0.0;
     for i in 0..all.len() {
-        time = larger(time, all[i].least());
+        time = larger(time, all[i].first());
     }
     time
 }
@@ -95,31 +202,33 @@ fn ramps<level l>(all: &[Arch]) -> f64
 /// few roundings after it. A step that is not proved is not taken: the joint opens so soon that it can come already, or its motion will fail.
 #[inline(always)]
 #[total]
-fn sweep<level l>(all: &[Arch], sure: f64, time: f64) -> (f64, f64)
+fn sweep<level l>(all: &[Arch], sure: f64, time: f64, near: bool) -> (f64, f64, bool)
     where l >= 1, logic l
     requires { specs.Each-fits all.now × specs.Gone-by all.now sure time }
     ensures swept { specs.Gone-by all.now result.0 result.1 }
 {
-    let (mut sure, mut time) = (sure, time);
+    let (mut sure, mut time, mut near) = (sure, time, near);
     for i in 0..all.len() {
-        if let Some(to) = all[i].gap(time) {
-            if all[i].shut(sure, to) {
+        if let Some((to, hair)) = all[i].opens(time) {
+            near = near | hair;
+            if all[i].bars(sure, to) {
                 (sure, time) = (to, to);
             }
         }
     }
-    (sure, time)
+    (sure, time, near)
 }
 
 /// A time that all joints can take, with their motions: no time at which all have a motion that counts is shorter by more than a 2^-48th.
+/// And whether limits raised by a hair might let them come much sooner, which is a guess.
 /// None says nothing of the request, there is none above 8192 s, nor below 1e-60 s but for 0, and `out` may hold some motions then.
 #[total]
-pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
+pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<(f64, bool)>
     where l >= 1, logic l
     requires { specs.Each-fits all.now × (length out.old ≡ length all.now) }
-    ensures lasts { (t : _) → result ≡ Some t → specs.Lasts t }
-    ensures lands { (t : _) → result ≡ Some t → specs.Each-lands all.now out.new t }
-    ensures first { (t : _) → result ≡ Some t → specs.First-of all.now t }
+    ensures lasts { (r : _) → result ≡ Some r → specs.Lasts r.0 }
+    ensures lands { (r : _) → result ≡ Some r → specs.Each-lands all.now out.new r.0 }
+    ensures first { (r : _) → result ≡ Some r → specs.First-of all.now r.0 }
     ensures same { length out.new ≡ length out.old }
 {
     let least = ramps(all);
@@ -128,19 +237,20 @@ pub fn meet<level l>(all: &[Arch], out: &mut [Bow]) -> Option<f64>
     if !(sound(time) & (time >= 0.0) & (time <= 8192.0)) {
         return None;
     }
+    let mut near = false;
     // Two stretches for a joint, so no more sweeps than that find one.
     'steps: for _ in 0..all.len() {
         for _ in 0..2usize {
-            let next = sweep(all, sure, time);
+            let next = sweep(all, sure, time, near);
             let still = next.1 == time;
-            (sure, time) = next;
+            (sure, time, near) = next;
             if still {
                 break 'steps;
             }
         }
     }
     for i in 0..all.len() {
-        out[i] = all[i].moves(time)?;
+        out[i] = all[i].lands(time)?;
     }
-    Some(time)
+    Some((time, near))
 }
