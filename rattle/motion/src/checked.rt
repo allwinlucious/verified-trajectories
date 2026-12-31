@@ -20,7 +20,7 @@ ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
+ghost { from Rattle.motion.specs.Seen use At-rest as At_rest, Seconds, Stood, Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain };
 ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -433,7 +433,7 @@ fn smooth<level l>(input: &Input, q: &one::Plan, unit: f64) -> Trajectory
 pub fn seen(input: &Input, unit: f64) -> (State, State)
     ensures {
         (r : _) → In_units unit r → IsFinite input.now.current.p → IsFinite input.now.target.p → Clause.Finite result.0 → Clause.Finite result.1
-            → Sees_jerk input.now r result.0 result.1
+            → Seconds input.now r → Sees_jerk input.now r result.0 result.1
     }
 {
     let (s, e) = (&input.current, &input.target);
@@ -607,7 +607,7 @@ fn searched<level l>(input: &Input) -> Result<Trajectory, Error>
                     t *= 0.5;
                 }
                 finer += 1;
-                unit = unit_below(t);
+                unit = finer_unit(input, t);
                 continue;
             }
             Err(_) => 7000.0,
@@ -643,7 +643,7 @@ fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     requires asked { (input.now.control ≡ Position) × (to_bits input.now.limits.j_max ≢ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
-    requires unit { (k : ℕ) × Halved unit k }
+    requires unit { (k : ℕ) × Halved unit k × Seconds input.now (whole (2 ^ k)) }
     ensures { (q : _) → result ≡ Ok q → q.fits ≡ true → Smooth input.now q.motion }
 {
     let (start, target) = seen(input, unit);
@@ -678,8 +678,27 @@ fn own_time(input: &Input) -> f64 {
 
 /// Whether a joint starts or ends in motion. Between two states at rest only a motion to the target itself counts against an answer.
 #[total]
-pub fn moves(s: &crate::input::State, e: &crate::input::State) -> bool {
+pub fn moves(s: &crate::input::State, e: &crate::input::State) -> bool
+    ensures { result ≡ false → At_rest s.now e.now }
+{
     s.v != 0.0 || s.a != 0.0 || e.v != 0.0 || e.a != 0.0
+}
+
+/// This unit, or 2⁻²⁰ s if it is larger.
+#[total]
+pub fn fine(unit: f64) -> f64
+    ensures { (k : ℕ) → Halved unit k → (n : ℕ) × Halved result n × (whole 1048576 ≼ whole (2 ^ n)) }
+{
+    if unit > 0.00000095367431640625 { 0.00000095367431640625 } else { unit }
+}
+
+// The unit for a motion of the time t where seconds do not serve. In motion it is a small one, so that no longer motion is planned in it (`Seconds`).
+#[total]
+fn finer_unit(input: &Input, t: f64) -> f64
+    ensures { (n : ℕ) × Halved result n × Seconds input.now (whole (2 ^ n)) }
+{
+    let unit = unit_below(t);
+    if moves(&input.current, &input.target) { fine(unit) } else { unit }
 }
 
 // A motion of about the time t between numbers that are too small for the planner in units of the second. In units of that time the speeds can be too
@@ -704,7 +723,7 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     let mut t = t;
     let mut left: u32 = 8;
     while left > 0 {
-        t = match sizing(input, t, unit_below(if left > 4 { t } else { own })) {
+        t = match sizing(input, t, finer_unit(input, if left > 4 { t } else { own })) {
             Ok(q) => {
                 if q.fits {
                     return Ok(q.motion);
@@ -991,13 +1010,14 @@ fn stands(x: f64, need: f64) -> f64
     if missing(x) { instead(x, need) } else { x }
 }
 
-// The same for a limit of one direction. In smaller units than seconds it may also be a lower one: limits by direction that are very far apart have an
-// answer only so.
+// The same for the limit `x` of one direction next to that of the other one. It may also be a lower one, but at least 48 times the other: the errors that
+// count are measured by the smaller limit (`Slight`), so the same motions count. Limits by direction that are very far apart have an answer only so.
 #[total]
-fn stood(x: f64, need: f64, unit: f64) -> f64
-    ensures { Allowed x → Instead_one x result ⊎ ((F.eq unit (from_bits 4607182418800017408) ≡ false) × (Clause.Limit result × Under x result)) }
+fn stood(x: f64, need: f64, other: f64) -> f64
+    ensures { Allowed x → Allowed other → Clause.Limit result × Stood x result other }
 {
-    if unit == 1.0 { stands(x, need) } else { instead(x, need) }
+    let floor = 64.0 * other;
+    if missing(x) || floor >= x { stands(x, need) } else { most(instead(x, need), floor) }
 }
 
 /// `given` for limits that differ by direction.
@@ -1116,7 +1136,7 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     where l >= 1, logic l
     requires rules { Keeps_sided input.now }
     requires asked { input.now.control ≡ Position }
-    requires unit { (k : ℕ) × Halved unit k }
+    requires unit { (k : ℕ) × Halved unit k × Seconds input.now (whole (2 ^ k)) }
     ensures { (q : _) → result ≡ Ok q → q.fits ≡ true → Smooth_sides input.now q.motion }
 {
     let (start, target) = seen(input, unit);
@@ -1126,7 +1146,7 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let turn = turning(&start, &target, j);
     let need = climb(start.a, target.a, j, v, t / unit);
     let far = most(turn, reach(start.v, target.v, least(need, a), t / unit));
-    let (up, down, rise, drop) = (stood(l.v_max, far, unit), stood(low, far, unit), instead(l.a_max, need), instead(fall, need));
+    let (up, down, rise, drop) = (stood(l.v_max, far, low), stood(low, far, l.v_max), instead(l.a_max, need), instead(fall, need));
     let q = turned(&start, &target, &Limits { v_max: up, a_max: rise, j_max: j, v_min: -down, a_min: -drop, tolerance: 0.0 })?;
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
@@ -1176,8 +1196,14 @@ pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     };
     let mut left: u32 = 8;
     while left > 0 {
-        // The last tries are never in seconds, so that they may take a lower speed limit (`stood`).
-        t = match sizing_sides(input, t, unit_below(if left > 4 { t } else if left > 2 { own_time(input) } else { least(own_time(input), 0.5) })) {
+        let unit = if left <= 4 {
+            finer_unit(input, if moves(s, e) { t } else { own_time(input) })
+        } else if moves(s, e) {
+            1.0
+        } else {
+            finer_unit(input, t)
+        };
+        t = match sizing_sides(input, t, unit) {
             Ok(q) => {
                 if q.fits {
                     return Ok(q.motion);

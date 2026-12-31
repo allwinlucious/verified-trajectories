@@ -33,7 +33,7 @@ from Rattle.fast.specs.Lemmas.Floats use multiplied, plain, sizes
 from Rattle.motion.crate.proofs.Reaching use greater, near-up, square-nonneg
 from Rattle.motion.specs.Seen use
     Allowed, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Any-rate, Roomy, Rate-close, Speed-near, Rate-free, Reaches, share, Shrinks, Speed-close,
-    Speed-free, Stands, Stands-even, Stands-top, Tight, Top-squared, Turning-up, Under
+    Speed-free, Stands, Stands-even, Stands-top, Stood, Tight, Top-squared, Turning-up, Under
 from Rattle.pairs.specs use part, size
 from native.Rat use mul_nonneg, stable, total
 from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
@@ -90,10 +90,10 @@ Tops-by x c y Free Near =
     (IsFinite x × (val y ≡ c * val x)) ⊎ (Free (val y) × ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))) × Near)
 
 -- The same for `Stands-side`.
-abbrev pub Side-by : (r : ℚ) (x : Float) (c : ℚ) (y : Float) (Free : ℚ → Type 0) (Near : Type 0) → Type 0
-Side-by r x c y Free Near =
+abbrev pub Side-by : (other x : Float) (c : ℚ) (y : Float) (Free : ℚ → Type 0) (Near : Type 0) → Type 0
+Side-by other x c y Free Near =
     (IsFinite x × (val y ≡ c * val x))
-    ⊎ (Free (val y) × (((r ≢ nat 1) × (IsFinite x × (val y ≤ c * val x))) ⊎ (((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))) × Near)))
+    ⊎ (Free (val y) × (((IsFinite x × (val y ≤ c * val x)) × (IsFinite other × (nat 48 * (c * val other) ≤ val y))) ⊎ (((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))) × Near)))
 
 pub evenly : (x : Float) (c : ℚ) (y : Float) (Free : ℚ → Type 0) → Stands-by x c y Free ⊤ → Stands-even x c y Free
 evenly x c y Free (inl same) = inl same
@@ -298,18 +298,21 @@ mod _ (b f j v given-v : Float) (c : ℚ) (B : Ordinary b) (F' : Ordinary f) (J 
       ]
 
     -- One of the two, for a limit of one direction.
-    pub side : {Near : Type 0} (q : ℚ) (given-x x : Float) → Shrinks c given-x x → (cap need g r1 : Float) → Limit cap
-        → ((IsFinite x × (cap ≡ x)) ⊎ (x ≡ inf false)) ⊎ ((q ≢ nat 1) × Under x cap) → Does x cap r1 → Climbs b f j v t need
-        → Taken need g → Reaches u w g t r1 → (x ≡ inf false → Near) → Side-by q given-x c cap (Speed-free (val u) (val w) (val t) Rate) Near
-    side q given-x x W' cap need g r1 C which does N taken R1 near = elim which [
+    pub side : {Near : Type 0} (given-other other given-x x : Float) → Shrinks c given-other other → Shrinks c given-x x → (cap need g r1 : Float) → Limit cap
+        → Stood x cap other → Does x cap r1 → Climbs b f j v t need
+        → Taken need g → Reaches u w g t r1 → (x ≡ inf false → Near) → Side-by given-other given-x c cap (Speed-free (val u) (val w) (val t) Rate) Near
+    side given-other other given-x x O' W' cap need g r1 C which does N taken R1 near = elim which [
         | inl held ↦ elim (speed given-x x W' cap need g r1 C held does N taken R1 near) [
           | inl same ↦ inl same
           | inr (free, none, close) ↦ inr (free, inr (none, close))
         ]
-        | inr (off, under) ↦ elim (lower given-x x W' cap need g r1 C under does N taken R1 near) [
+        | inr ((X, less), (O, least)) ↦ elim (lower given-x x W' cap need g r1 C (inr (X, less)) does N taken R1 near) [
           | inl same ↦ inl same
-          | inr (free, inl less) ↦ inr (free, inl (off, less))
-          | inr (free, inr other) ↦ inr (free, inr other)
+          | inr (free, inl below) ↦ inr (free, inl (below, elim O' [
+              | inl (G, _, e) ↦ (G, lin (least & e) (reify atom) unfold follows in tt)
+              | inr (none, _) ↦ absurd (not-both other O none)
+            ]))
+          | inr (free, inr other') ↦ inr (free, inr other')
         ]
       ]
 
@@ -515,7 +518,7 @@ checked-sizing-returns known q is fits =
     let asked = known.requires.asked in
     let R = known.ranges in
     let (V, A, P, Q) = reads-request i known.requires.rules asked.0 asked.2 (R.input-current-p.0, R.input-target-p.0, R.input-limits-v_max.0, R.input-limits-a_max.0) in
-    let (k, halved) = known.requires.unit in
+    let (k, halved, seconds) = known.requires.unit in
     let r = nat (2 ^ k) in
     let some : ¬ (given.j_max ≡ inf false) = λ e. asked.1 (ap to_bits e) in
     let l = known.shrunk-l.result in
@@ -527,7 +530,7 @@ checked-sizing-returns known q is fits =
         | inl e ↦ subst (λ m. Limit m.j_max) e (planned-for _ _ m plan planned).3
         | inr h ↦ subst Limit h.3 (planned-for _ _ m plan planned).3
       ] in
-    let sees = known.seen-start.ensures.value r (inl (k, halved, refl)) P Q S E in
+    let sees = known.seen-start.ensures.value r (inl (k, halved, refl)) P Q S E seconds in
     let s = known.seen-start.result.0 in
     let e = known.seen-start.result.1 in
     let AV = (allowed-of _ _ _ SV) in

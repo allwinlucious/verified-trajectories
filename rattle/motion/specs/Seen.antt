@@ -112,15 +112,21 @@ Stands-top x c y Free Close =
     (IsFinite x × (val y ≡ c * val x))
     ⊎ (Free (val y) × ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))) × ((val y ≤ 1 // 1000000) ⊎ Close (val y)))
 
--- The same for the limit of one direction, in units r of a second: only in seconds a given one always stands for itself. In smaller ones a lower number may
--- take its place, as for the acceleration.
-abbrev pub Stands-side : (r : ℚ) (x : Float) (c : ℚ) (y : Float) (Free Close : ℚ → Type 0) → Type 0
-Stands-side r x c y Free Close =
+-- The same for the limit x of one direction, next to that of the other one. A lower number may also take its place, but one that is at least 48 times the
+-- other limit. The errors that count are measured by the smaller limit (`Slight` in rattle/fast/specs/Sided.antt), and with 48 times it `Within` asks no
+-- more than that does: so the same motions count.
+abbrev pub Stands-side : (other x : Float) (c : ℚ) (y : Float) (Free Close : ℚ → Type 0) → Type 0
+Stands-side other x c y Free Close =
     (IsFinite x × (val y ≡ c * val x))
     ⊎ (Free (val y)
-       × (((r ≢ nat 1) × (IsFinite x × (val y ≤ c * val x)))
+       × (((IsFinite x × (val y ≤ c * val x)) × (IsFinite other × (nat 48 * (c * val other) ≤ val y)))
           ⊎ (((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x)))
              × ((val y ≤ 1 // 1000000) ⊎ Close (val y)))))
+
+-- The number y for such a limit x in the units of the planner.
+abbrev pub Stood : (x y other : Float) → Type 0
+Stood x y other =
+    ((IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false)) ⊎ ((IsFinite x × (val y ≤ val x)) × (IsFinite other × (nat 48 * val other ≤ val y)))
 
 -- The same as `Stands` for a limit of both directions without a jerk limit: nothing is asked of how large a number stands in for a missing one.
 abbrev pub Stands-even : (x : Float) (c : ℚ) (y : Float) (Free : ℚ → Type 0) → Type 0
@@ -323,9 +329,17 @@ Worded m = T (fits binary64 m.v_max) × T (fits binary64 m.a_max) × T (fits bin
 
 -- ---- With a jerk limit
 
+-- A joint that starts or ends in motion is planned in seconds, or in units of at most 2⁻²⁰ s. In these a motion of more than 7 ms is too long for the planner, so
+-- for all longer ones the end is measured by the given places and speed limit.
+abbrev pub At-rest : input-State → input-State → Type 0
+At-rest s e = (val s.v ≡ 𝟘) × (val s.a ≡ 𝟘) × (val e.v ≡ 𝟘) × (val e.a ≡ 𝟘)
+
+abbrev pub Seconds : input-Input → (r : ℚ) → Type 0
+Seconds i r = (r ≡ nat 1) ⊎ (At-rest i.current i.target ⊎ (nat 1048576 ≤ r))
+
 abbrev pub Sees-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → Type 0
 Sees-jerk i r s e =
-    (From (r * r * r * val i.current.p) s.p × In-place r (val i.current.p) (val i.target.p) s.p) × Way (r * r * r * val i.current.p) (r * r * r * val i.target.p) (val e.p - val s.p)
+    (From (r * r * r * val i.current.p) s.p × In-place r (val i.current.p) (val i.target.p) s.p × Seconds i r) × Way (r * r * r * val i.current.p) (r * r * r * val i.target.p) (val e.p - val s.p)
     × Reads (r * r * val i.current.v) s.v × Reads (r * r * val i.target.v) e.v
     × Reads (r * val i.current.a) s.a × Reads (r * val i.target.a) e.a
 
