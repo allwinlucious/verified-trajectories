@@ -59,7 +59,11 @@ pub struct Peak {
 pub fn sized(x: f64) -> bool
     ensures sizes { result ≡ true → specs.Sizes x }
 {
-    (x == 0.0) | ((x.abs() >= LEAST) & (x.abs() < MOST))
+    let size = x.abs();
+    if !(size < MOST) {
+        return false;
+    }
+    size >= LEAST || x == 0.0
 }
 
 /// The same for a time.
@@ -68,7 +72,10 @@ pub fn sized(x: f64) -> bool
 pub fn lasting(x: f64) -> bool
     ensures lasts { result ≡ true → specs.Lasts x }
 {
-    (x == 0.0) | ((x >= LEAST) & (x < MOST))
+    if !(x < MOST) {
+        return false;
+    }
+    x >= LEAST || x == 0.0
 }
 
 #[inline(always)]
@@ -76,7 +83,10 @@ pub fn lasting(x: f64) -> bool
 pub fn range(x: f64) -> bool
     ensures limit { result ≡ true → specs.Limit x }
 {
-    (x >= 1e-6) & (x < 1e9)
+    if !(x >= 1e-6) {
+        return false;
+    }
+    x < 1e9
 }
 
 /// The limit that counts for a start at the speed `x`: the given one, or `x` if that is past it by no more than 1e-12 of it.
@@ -86,7 +96,10 @@ pub fn counts(limit: f64, x: f64) -> f64
     requires { specs.Limit limit × specs.Sizes x }
     ensures counts { specs.CountsFor x limit result }
 {
-    if (x > limit) & (x <= by(limit, 1.000000000000999)) { x } else { limit }
+    if !(x > limit) {
+        return limit;
+    }
+    if x <= by(limit, 1.000000000000999) { x } else { limit }
 }
 
 #[inline(always)]
@@ -96,15 +109,36 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Plain, u
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let (a, v0, vf) = (limits.a_max, start.v, target.v);
-    if !((limits.j_max == f64::INFINITY) & range(a) & range(limits.v_max) & (target.a == 0.0) & (limits.v_min == 0.0) & (limits.a_min == 0.0)) {
+    if !((limits.j_max == f64::INFINITY) & (target.a == 0.0) & (limits.v_min == 0.0) & (limits.a_min == 0.0)) {
         return Err(why::INPUT);
     }
-    if !(sized(start.p) & sized(target.p) & sized(v0) & sized(vf)) {
+    if !range(a) {
+        return Err(why::INPUT);
+    }
+    if !range(limits.v_max) {
+        return Err(why::INPUT);
+    }
+    if !sized(start.p) {
+        return Err(why::START);
+    }
+    if !sized(target.p) {
+        return Err(why::START);
+    }
+    if !sized(v0) {
+        return Err(why::START);
+    }
+    if !sized(vf) {
         return Err(why::START);
     }
     let top = counts(limits.v_max, size(v0));
     let d = two_sum(target.p, -start.p);
-    if !((size(v0) <= top) & (size(vf) <= limits.v_max) & sized(d.high)) {
+    if !(size(v0) <= top) {
+        return Err(why::START);
+    }
+    if !(size(vf) <= limits.v_max) {
+        return Err(why::START);
+    }
+    if !sized(d.high) {
         return Err(why::START);
     }
     let half = add(two_prod(halve(v0), v0), two_prod(halve(vf), vf));

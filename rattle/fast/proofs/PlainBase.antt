@@ -4,7 +4,7 @@ mod PlainBase ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
 from Rattle.fast.crate.needs use
-    plain_check-counts-by-requires-goal, plain_check-counts-returns-clause-counts-goal,
+    plain_check-counts-by-requires-goal, plain_check-counts-returns-clause-counts-goal, plain_check-counts-returns-then-not-x-limit-clause-counts-goal,
     plain_check-lasting-returns-clause-lasts-goal, plain_check-range-returns-clause-limit-goal,
     plain_check-sized-returns-clause-sizes-goal
 from Rattle.fast.specs.Plain use Sized, Sizes
@@ -122,35 +122,42 @@ nothing x h =
     (X, (inl is, both _ _ (lin is (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt)))
 
 pub plain_check-sized-returns-clause-sizes {𝓁} : plain_check-sized-returns-clause-sizes-goal {𝓁}
-plain_check-sized-returns-clause-sizes k ok = elim (or_true _ _ ok) [
-  | inl zero ↦ nothing _ zero
-  | inr some ↦
-      let (low, high) = and_true _ _ some in
-      let low = subst (λ z. F.le (bits 3706462493325918208) z ≡ true) k.abs.ensures.value low in
-      let high = subst (λ z. F.lt z (bits 5507902344274116608) ≡ true) k.abs-2.ensures.value high in
+plain_check-sized-returns-clause-sizes k ok = elim k.after-if-size-ge.branch [
+  | inr way ↦ absurd (false≢true (sym way.value-is ∙ ok))
+  | inl out ↦ elim out.after-if-size-ge-2.branch [
+  | inr way ↦ nothing _ way.if-x-eq0.is
+  | inl way ↦
+      let low = way.if-size-ge.is in
+      let low = subst (λ z. F.le (bits 3706462493325918208) z ≡ true) k.abs-size.ensures.value low in
+      let high = subst (λ z. F.lt z (bits 5507902344274116608) ≡ true) k.abs-size.ensures.value k.if-not-size-lt.is in
       let A = finite_low (bits 3706462493325918208) (bits 5507902344274116608) (with_sign false k.args.x) tt tt low high in
       let X = finite_abs _ A in
       let is = (abs_val _ X).1 in
       (X, (inr (lin (most (bits 3706462493325918208) (with_sign false k.args.x) tt A low & is & least_is) (reify atom) unfold follows in tt),
         lin (less (with_sign false k.args.x) (bits 5507902344274116608) A tt high & is & most_is) (reify atom) unfold follows in tt))
+  ]
 ]
 
 pub plain_check-lasting-returns-clause-lasts {𝓁} : plain_check-lasting-returns-clause-lasts-goal {𝓁}
-plain_check-lasting-returns-clause-lasts k ok = elim (or_true _ _ ok) [
-  | inl zero ↦ (nothing _ zero, lin (none k.args.x zero).1 (reify atom) unfold follows in tt)
-  | inr some ↦
-      let (low, high) = and_true _ _ some in
+plain_check-lasting-returns-clause-lasts k ok = elim k.after-if-x-ge.branch [
+  | inr way ↦ absurd (false≢true (sym way.value-is ∙ ok))
+  | inl out ↦ elim out.after-if-x-ge-2.branch [
+  | inr way ↦ let zero = way.if-x-eq0.is in (nothing _ zero, lin (none k.args.x zero).1 (reify atom) unfold follows in tt)
+  | inl way ↦
+      let low = way.if-x-ge.is in
+      let high = k.if-not-x-lt.is in
       let X = finite_low (bits 3706462493325918208) (bits 5507902344274116608) _ tt tt low high in
       let above = most (bits 3706462493325918208) k.args.x tt X low in
       let nonneg : 𝟘 ≤ val k.args.x = lin (above & least_is) (reify atom) unfold follows in tt in
       let is = plain _ nonneg in
       ((X, (inr (lin (above & is & least_is) (reify atom) unfold follows in tt),
         lin (less k.args.x (bits 5507902344274116608) X tt high & is & most_is) (reify atom) unfold follows in tt)), nonneg)
+  ]
 ]
 
 pub plain_check-range-returns-clause-limit {𝓁} : plain_check-range-returns-clause-limit-goal {𝓁}
-plain_check-range-returns-clause-limit k ok =
-    let (low, high) = and_true _ _ ok in
+plain_check-range-returns-clause-limit k high =
+    let low = k.if-not-x-ge.is in
     let X = finite_low (bits 4517329193108106637) (bits 4741671816366391296) _ tt tt low high in
     let floor : 4722366482869645 // 4722366482869645213696 ≤ val (bits 4517329193108106637) = unfold val computes in tt in
     let roof : val (bits 4741671816366391296) ≤ 1000000000 // 1 = unfold val computes in tt in
@@ -172,6 +179,11 @@ plain_check-counts-by-requires k =
     (X, tt, lin (plain (val k.args.limit * val share) (lin (over ✕ share_least) (reify atom) unfold follows in tt)
       & over ✕ share_most & high) (reify atom) unfold follows in tt)
 
+pub plain_check-counts-returns-then-not-x-limit-clause-counts {𝓁} : plain_check-counts-returns-then-not-x-limit-clause-counts-goal {𝓁}
+plain_check-counts-returns-then-not-x-limit-clause-counts k =
+    let (L, _, high) = k.requires.0 in
+    (L, lin high (reify atom) unfold follows in tt, O.≤_refl ℚ_algebra _, λ within. inl (within, refl))
+
 pub plain_check-counts-returns-clause-counts {𝓁} : plain_check-counts-returns-clause-counts-goal {𝓁}
 plain_check-counts-returns-clause-counts k =
     let l = k.args.limit in
@@ -183,11 +195,10 @@ plain_check-counts-returns-clause-counts k =
     let is = plain (val k.args.limit * val share) (lin (over ✕ share_least) (reify atom) unfold follows in tt) in
     let cap : val k.by.result ≤ (nat 1 + 1 // 1000000000000) * val l =
       lin (near & sizes (val k.by.result - val l * val share) & is & over ✕ share_most & low) (reify atom) unfold follows in tt in
-    elim k.if-x-x.branch [
+    elim k.if-x-by.branch [
       | inl way ↦
-          let (past, near) = and_true _ _ way.if-x-x.is in
-          let past = less l x L X past in
-          let near = most x k.by.result X B near in
+          let past = less l x L X k.if-not-x-limit.is in
+          let near = most x k.by.result X B way.if-x-by.is in
           rw way.value-is
             (X, lin (near & cap & high) (reify atom) unfold follows in tt, lin past (reify atom) unfold follows in tt,
               λ _. inr ((past, lin (near & cap) (reify atom) unfold follows in tt), refl))
