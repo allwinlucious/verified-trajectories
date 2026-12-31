@@ -33,6 +33,23 @@ from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
+from Rattle.motion.crate.needs use checked-attempt-returns-then-time-eq0-clause-planned-goal
+from Rattle.fast.specs.Clause use Ask, missed, words, later, Arrives-at
+from Rattle.fast.specs.Near use Planned, forwards
+from Rattle.fast.specs.LeastTime.Contract use real, total
+from Rattle.fast.specs.LeastTime.Motion use Follows
+from Rattle.pairs.specs use part
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono, stable as closed, total as reverse
+from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, ◌&◌ as ◌&r◌, ◌✕◌
+from reals.Field.CompleteField use abs, rat, 𝟘 as zero, ◌*◌ as ◌*'◌, ◌+◌ as ◌+'◌, ◌-◌ as ◌-'◌, ◌≤◌ as ◌≤'◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from std.List use List, [], ◌∷◌
+from RattleFloats.Proofs.FloatOps use le_iff
+from Rattle.motion.specs.Lemmas.Uneven use equal-finite
+from Rattle.motion.crate.proofs.SurelyGoals use is-number
+from RattleGenerated.Prelude use Ok, Err, Result
+
 abbrev pub LEAST : Float
 LEAST = of_bits binary64 3709195899275879974
 
@@ -214,12 +231,60 @@ served s e m q (inl (inr (_, _, ((ask, asks, _), _, _), _, _, _, _, _))) = (asks
 served s e m q (inr (wide, lifts, _, _, widened, ((ask, asks, _), _, _))) = (asks.0, lifts.0, lifts.1, still-jerky _ wide widened lifts asks.4)
 
 pub checked-smoothly-returns-clause-found {𝓁} : checked-smoothly-returns-clause-found-goal {𝓁}
-checked-smoothly-returns-clause-found k q is = elim k.after-match-plan_raised.branch [
+checked-smoothly-returns-clause-found k q is = elim k.after-match-attempt.branch [
     | inl w ↦
-      let planned = any-tries _ _ _ _ q (w.plan_raised-then-plan_raised-eq3.ensures.planned q (sym w.value-is ∙ is)) in
+      let planned = w.attempt-then-attempt-eq3.ensures.planned q (sym w.value-is ∙ is) in
       let (finite, V, A, J) = served _ _ _ q planned in
       let (j-is, v-is, a-is, n-is) = w.wider-more.ensures.others in
       let (speed, rate) = w.wider-more.ensures.raised finite.1 finite.2 V A (subst Limit j-is J) in
       (w.wider-more.result, (w.wider-more.range-v_max.0, w.wider-more.range-a_max.0, w.wider-more.range-j_max.0), inr (k.requires.rules, speed, rate, j-is, v-is, a-is, n-is), planned)
-    | inr w ↦ (k.args.limits.now, (k.ranges.limits-v_max.0, k.ranges.limits-a_max.0, k.ranges.limits-j_max.0), inl refl, any-tries _ _ _ _ q (k.plan_raised.ensures.planned q (sym w.value-is ∙ is)))
+    | inr w ↦ (k.args.limits.now, (k.ranges.limits-v_max.0, k.ranges.limits-a_max.0, k.ranges.limits-j_max.0), inl refl, k.attempt.ensures.planned q (sym w.value-is ∙ is))
   ]
+
+-- Enlarging the final distance leaves all the phases unchanged.
+into : {End End' : ℝ → ℝ → ℝ → Type 1} (v a : ℝ) (ps : List (ℝ × ℝ)) → ((x u b : ℝ) → End x u b → End' x u b) → (x u b : ℝ)
+    → Follows v a ps x u b End → Follows v a ps x u b End'
+into v a [] give x u b end = give x u b end
+into v a ((k, t) ∷ ps) give x u b (held, rest) = (held, into v a ps give _ _ _ rest)
+
+-- Even allowing for rounding, a row reported as zero seconds is shorter than the absolute allowance in later.
+shortest : (T J U s : ℝ) → J *' T ≡ U → rat (part 20) ≤' J → abs (real 𝟘 *' J -' U) ≤' rat (part 48) *' U +' rat (part 1000)
+    → zero ≤' s → T ≤' later s
+shortest T J U s time large near nonneg =
+    let tiny : U ≤' rat (part 100) = rlin (of_abs_le _ _ near).0 (reify ratom) unfold rfollows in tt in
+    let low : zero ≤' J -' rat (part 20) = rlin large (reify ratom) unfold rfollows in tt in
+    let small : T ≤' rat (part 40) = closed _ _ λ no.
+        let up : zero ≤' T = rlin (reverse _ _ no) (reify ratom) unfold rfollows in tt in
+        no (rlin (tiny &r rof time &r low ✕ up) (reify ratom) unfold rfollows in tt) in
+    rlin (small &r nonneg) (reify ratom) unfold rfollows in tt
+
+wider-zero : (s e : one_check-State) (l : one_check-Limits) (p : one-Plan) → IsFinite l.tolerance × (𝟘 ≤ val l.tolerance) → val p.time ≡ 𝟘 →
+    Planned s e (record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; tolerance = of_bits binary64 0 }) p → Planned s e l p
+wider-zero s e l p valid z ((q, asks, (lands, (T, time, short, _))), jerk, lasts) =
+    let (S,E,V,A,J,vl,al,v,a,d,u,b,w,f,j,c,h,g,r,_) = asks in
+    let q' : Ask = record { d = q.d; u = q.u; b = q.b; w = q.w; f = q.f; v = q.v; a = q.a; j = q.j; r = missed s e l } in
+    let more : q.r ≤ q'.r = lin (r & none & valid.1) (reify atom) unfold follows in tt in
+    let give : (t x u b : ℝ) → Arrives-at q t x u b → Arrives-at q' t x u b = λ t x u b ((miss, speed), acc).
+        ((rlin (miss &r rat_mono _ _ more) (reify ratom) unfold rfollows in tt, speed), acc) in
+    let U = total p.down (words (forwards p)) (real q.b) (real q.f) in
+    let large : part 20 ≤ q.j = lin (j & J.1) (reify atom) unfold follows in tt in
+    let near : abs (real 𝟘 *' real q.j -' U) ≤' rat (part 48) *' U +' rat (part 1000) =
+        subst₂ (λ b f. abs (real 𝟘 *' real q.j -' total p.down (words (forwards p)) (real b) (real f))
+              ≤' rat (part 48) *' total p.down (words (forwards p)) (real b) (real f) +' rat (part 1000)) (sym b) (sym f)
+            (subst₂ (λ t j. abs (real t *' real j -' total p.down (words (forwards p)) (real (val s.a)) (real (val e.a)))
+              ≤' rat (part 48) *' total p.down (words (forwards p)) (real (val s.a)) (real (val e.a)) +' rat (part 1000)) z (sym j) lasts.1) in
+    ((q', (S,E,V,A,J,vl,al,v,a,d,u,b,w,f,j,c,h,g,refl,valid),
+       ((lands.0, λ i inv. into _ _ _ (give (i *' U)) _ _ _ (lands.1 i inv)),
+       (T, time, short, λ x y t m _. shortest T (real q.j) U t time (rat_mono _ _ large) near m.3))), jerk, lasts)
+
+pub checked-attempt-returns-then-time-eq0-clause-planned {𝓁} : checked-attempt-returns-then-time-eq0-clause-planned-goal {𝓁}
+checked-attempt-returns-then-time-eq0-clause-planned k p is =
+    let l = k.args.limits.now in
+    let q = k.in_ok-p.field-0 in
+    let finite = is-number _ (sym k.is_finite.ensures.value ∙ k.if-is_finite.is) in
+    let large = (le_iff (of_bits binary64 5504500338876674884) l.tolerance tt finite).0 (is-true k.if-tolerance-ge.is) in
+    let pos : 𝟘 ≤ val (of_bits binary64 5504500338876674884) = unfold val computes in tt in
+    let zero = (equal-finite q.time (of_bits binary64 0) tt k.if-time-eq0.is).1 ∙ none in
+    let same : q ≡ p = ap (λ r. elim r [ Ok z ↦ z | Err _ ↦ q ]) is in
+    inl (inl (subst (Planned k.args.start.now k.args.target.now l) same
+        (wider-zero _ _ l q (finite, lin (large & pos) (reify atom) unfold follows in tt) zero (k.plan-p.ensures.planned _ k.in_ok-p.is))))

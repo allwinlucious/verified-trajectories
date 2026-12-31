@@ -413,6 +413,15 @@ class CInterface(unittest.TestCase):
                 for other in group:
                     self.assertEqual(other.sample(1.), rest)
 
+    def test_already_there_with_large_tolerance(self):
+        for state in ((0., 0., 0.), (2., .3, .1)):
+            args = state, state, 1., 1., 1.
+            for w in (1e60, 1e300):
+                self.assertEqual(motion.plan(*args, tolerance=w).duration, 0.)
+                joint = motion.Joint(*args, tolerance=w)
+                self.assertEqual(motion.plan_joints([joint])[0].duration, 0.)
+                self.assertTrue(motion.Controller(.001).update(*args, tolerance=w).finished)
+
     def test_tiny_way_outside_the_tolerance(self):
         args = (0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.
         for low in (None, -.5):

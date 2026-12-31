@@ -495,16 +495,33 @@ pub fn brief(d: f64, speeds: (f64, f64), rates: (f64, f64), l: &Given) -> Option
 }
 
 #[total]
+fn attempt<level l>(start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Ok p → Planned_found start.now target.now limits.now p }
+{
+    // A tolerance beyond the range of the search cannot improve on an answer of zero seconds.
+    if limits.tolerance >= HUGE && limits.tolerance.is_finite() {
+        let exact = Limits { tolerance: 0.0, ..*limits };
+        let p = one::plan(start, target, &exact)?;
+        if p.time == 0.0 {
+            return Ok(p);
+        }
+        return Err(why::INPUT);
+    }
+    let mut tries = 0;
+    one::plan_raised(start, target, limits, &mut tries)
+}
+
+#[total]
 fn smoothly<level l>(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     ensures found { (q : _) → result ≡ Ok q → Smooth_by input.now start.now target.now limits.now q }
 {
-    let mut tries = 0;
-    match one::plan_raised(start, target, limits, &mut tries) {
+    match attempt(start, target, limits) {
         Err(why::START) => {
             let more = wider(start, limits);
-            one::plan_raised(start, target, &more, &mut tries)
+            attempt(start, target, &more)
         }
         found => found,
     }
