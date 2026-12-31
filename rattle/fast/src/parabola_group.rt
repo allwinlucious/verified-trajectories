@@ -8,7 +8,7 @@
 use pairs::once::{by, larger, minus, size, smaller};
 
 use crate::one_check::sound;
-use crate::parabola::{self, Bow};
+use crate::parabola::{self, Bow, Sums};
 use crate::plain_check::Plain;
 
 /// One joint: its request, its limits of the speed, its tolerance and the times that each direction blocks.
@@ -18,6 +18,7 @@ pub struct Arch {
     up: f64,
     down: f64,
     k: f64,
+    sums: Sums,
     gaps: [(f64, f64); 2],
 }
 
@@ -27,7 +28,8 @@ impl Arch {
     pub fn new(p: &Plain, up: f64, down: f64, k: f64) -> Arch
         ensures same { (result.p ≡ p.now) × (result.up ≡ up) × (result.down ≡ down) × (result.k ≡ k) }
     {
-        Arch { p: *p, up, down, k, gaps: parabola::gaps(p, up, down, k) }
+        let sums = parabola::sums(p);
+        Arch { p: *p, up, down, k, sums, gaps: parabola::gaps(&sums, up, down, k) }
     }
 
     /// A time that no motion that counts is shorter than: that of the one ramp, less a rounding.
@@ -39,8 +41,8 @@ impl Arch {
         ensures least { specs.Lasts result × specs.Arch-Least self.now result }
     {
         let ramp = size(minus(self.p.vf, self.p.v0));
-        let time = ramp / self.p.a * 0.999999999999999;
-        // The quotient is trusted for nothing.
+        let time = ramp * self.sums.each * 0.999999999999999;
+        // `each` is trusted for nothing.
         if (sound(time) & (time >= 0.0) & (time <= 8192.0)) && by(self.p.a, time) <= by(0.9999999999999996, ramp) { time } else { 0.0 }
     }
 
@@ -60,7 +62,7 @@ impl Arch {
         requires { specs.Arch-Fits self.now }
         ensures shut { result ≡ true → specs.Lasts to × specs.Arch-Shut self.now from to }
     {
-        parabola::shut(&self.p, self.up, self.down, self.k, 0.0, from, to) || parabola::apart(&self.p, self.k, to)
+        parabola::closed(&self.p, self.up, self.down, self.k, 0.0, from, to)
     }
 
     /// A motion of this time.
@@ -70,7 +72,7 @@ impl Arch {
         requires { specs.Arch-Fits self.now }
         ensures lands { (m : _) → result ≡ Some m → specs.Arch-Lands self.now time m }
     {
-        parabola::motion(&self.p, self.up, self.down, self.k, time)
+        parabola::motion(&self.p, &self.sums, self.up, self.down, self.k, time)
     }
 }
 
