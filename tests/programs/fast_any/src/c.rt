@@ -12,15 +12,13 @@ use fast::group_check::Move;
 use fast::level::Row;
 use fast::mixed::{self, NOTHING};
 use fast::one::{Plan, plan};
-use fast::one_check::{LASTS, Limits, State};
-use fast::plain;
-use fast::plain_group;
+use fast::one_check::{Limits, State};
+use fast::parabola_plan;
 use fast::plain_group_sided;
 use fast::plain::Joint;
-use fast::plain_check::{Plain, Ramps, accept, check};
+use fast::plain_check::{Plain, Ramps, accept};
 use fast::plain_joint::Turn;
 use fast::plain_sided;
-use fast::plain_near::{added, joined};
 use fast::raise::{even, raised};
 use fast::pace::{Pace, SOON};
 use fast::waiting::NONE;
@@ -75,29 +73,14 @@ pub extern "C" fn fast_plan(input: &Request, out: &mut MaybeUninit<Motion>) -> u
     }
 }
 
+/// One joint without a jerk limit under its limits as they are.
 #[unsafe(no_mangle)]
-pub extern "C" fn fast_plain(input: &Request, out: &mut MaybeUninit<Ramps>) -> u32 {
-    if input.control != 0 {
-        return why::INPUT;
-    }
-    match plain_sided::plan(&input.current, &input.target, &input.limits) {
+pub extern "C" fn fast_plain(q: &Joint, out: &mut MaybeUninit<Ramps>) -> u32 {
+    match parabola_plan::once(q) {
         Ok(q) => {
             *out = MaybeUninit::new(q.ramps);
             why::DONE
         }
-        Err(code) => code,
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_plain_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
-    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
-    let n = joints.len();
-    if (n > 16) | (out.len() != n) {
-        return why::INPUT;
-    }
-    match plain_group::on_pace(joints, &SOON, &mut turns[..n], &mut false) {
-        Ok(_) => ramps(joints, &turns, out),
         Err(code) => code,
     }
 }
@@ -165,55 +148,8 @@ pub extern "C" fn fast_faults(input: &Request, q: &Motion, high: f64, low: f64) 
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fast_judge_plain(input: &Request, q: &Ramps) -> u32 {
-    judge::plain(&input.current, &input.target, &input.limits, q)
-}
-
-/// Whether `plain_sided::right` says yes to the words, 1 for yes. It is asked for equal limits as well.
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_check_sided(input: &Request, down: u32, q: &Ramps) -> u32 {
-    match plain_sided::accept(&input.current, &input.target, &input.limits) {
-        Ok(p) => if (input.control == 0) && plain_sided::right(&p, down != 0, q) { 1 } else { 0 },
-        Err(_) => 0,
-    }
-}
-
-/// Whether `plain_check::check` says yes to the words, 1 for yes.
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_check_plain(input: &Request, down: u32, q: &Ramps) -> u32 {
-    if (input.control == 0) && check(&input.current, &input.target, &input.limits, down != 0, q) { 1 } else { 0 }
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn fast_judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
     judge::group(joints, moves)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_judge_plain_group(joints: &[Joint], moves: &[Ramps]) -> u32 {
-    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
-    let n = joints.len();
-    if (n > 16) | (moves.len() != n) {
-        return 256;
-    }
-    for i in 0..n {
-        turns[i] = Turn { time: moves[i].time, w: moves[i].w };
-    }
-    let mut all = judge::plain_group(joints, &turns[..n]);
-    for i in 0..n {
-        let (q, r) = (&joints[i], &moves[i]);
-        let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
-            return 256;
-        };
-        // The check knows only the time and the speed. A ramp may be off by a 2^-52th of itself, and the sum of the lengths by one of the time.
-        // Where they lead is left to tests/checks/check_fast_group.py.
-        let (own, part) = (words_in(&p, r.time, r.w), 2.220446049250313e-16);
-        let late = added(added(joined(r.t1, r.t3), joined(r.t2, 0.0)), joined(-r.time, 0.0)).high;
-        if !((r.t1 >= 0.0) & (r.t2 >= 0.0) & (r.t3 >= 0.0) & ((r.t1 - own.t1).abs() <= part * own.t1) & ((r.t3 - own.t3).abs() <= part * own.t3) & (late.abs() <= part * r.time)) {
-            all = all | LASTS;
-        }
-    }
-    all
 }
 
 #[unsafe(no_mangle)]
@@ -231,11 +167,8 @@ pub extern "C" fn fast_raised_plan(input: &Request, out: &mut MaybeUninit<Motion
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fast_raised_plain(input: &Request, out: &mut MaybeUninit<Ramps>, tries: &mut u32) -> u32 {
-    if input.control != 0 {
-        return why::INPUT;
-    }
-    match plain::plan_raised(&input.current, &input.target, &input.limits, tries) {
+pub extern "C" fn fast_raised_plain(q: &Joint, out: &mut MaybeUninit<Ramps>, tries: &mut u32) -> u32 {
+    match parabola_plan::plan(q, tries) {
         Ok(q) => {
             *out = MaybeUninit::new(q.ramps);
             why::DONE
@@ -246,13 +179,7 @@ pub extern "C" fn fast_raised_plain(input: &Request, out: &mut MaybeUninit<Ramps
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], tries: &mut u32) -> u32 {
-    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
-    let n = joints.len();
-    if (n > 16) | (out.len() != n) {
-        return why::INPUT;
-    }
-    let code = plain_group::plan_paced(joints, &SOON, &mut turns[..n], &mut 0.0, tries);
-    if code == why::DONE { ramps_under(joints, *tries, &turns, out) } else { code }
+    fast_paced_plain_group(joints, out, 0.0, 0.0, &mut 0.0, tries)
 }
 
 /// The ramps under the limits of the answer: `tries` is 2 or 3 where those are raised. A joint whose limits differ by direction keeps its own.
@@ -293,7 +220,7 @@ pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], le
     if (n > 16) | (out.len() != n) {
         return why::INPUT;
     }
-    let code = plain_group::plan_paced(joints, &Pace { least, cycle }, &mut turns[..n], cycles, tries);
+    let code = parabola_plan::plan_all(joints, &[NONE; 16][..n], &Pace { least, cycle }, &mut turns[..n], cycles, tries);
     if code == why::DONE { ramps_under(joints, *tries, &turns, out) } else { code }
 }
 
