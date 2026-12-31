@@ -12,6 +12,7 @@ ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat as whole, neg, 𝟘, ◌//◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
 
 const INFINITY: u64 = 9218868437227405312;
+const SIGN: u64 = 9223372036854775808;
 const LEAST: f64 = 1.4932217896051502e-300; // 2^-996
 const SHARE: f64 = 9.094947017729282e-13; // 2^-40
 
@@ -83,6 +84,10 @@ pub fn surely(input: &Input) -> bool
         return false;
     };
     let (l, s, e) = (&input.limits, &input.current, &input.target);
+    // Most starts are plainly within the limits, and then the rest need not be read.
+    if s.v.abs() <= l.v_max && (s.a == 0.0 || (s.a.abs() <= l.a_max && s.v.abs() * l.j_max + s.a * s.a * 0.5 <= l.v_max * l.j_max)) {
+        return false;
+    }
     if !(usual(l.v_max) && usual(l.a_max) && held(e.v, l.v_max) && held(s.v, f64::MAX) && held(s.p, f64::MAX) && held(e.p, f64::MAX)) || sided(input) {
         return false;
     }
@@ -99,6 +104,32 @@ pub fn surely(input: &Input) -> bool
         return past(s.a, l.a_max);
     }
     turned(s.v, s.a, l.j_max, l.v_max)
+}
+
+// Whether the speed v is surely within l once the acceleration a, which adds to it, is taken away at the jerk j.
+#[total]
+#[inline(always)]
+fn eased(v: f64, a: f64, j: f64, l: f64) -> bool
+    requires speed { IsFinite v × (neg (val l) ≼ val v) × (val v ≼ val l) }
+    requires rate { IsFinite a × (neg (whole (2 ^ 30)) ≼ val a) × (val a ≼ whole (2 ^ 30)) }
+    requires jerk { IsFinite j × ((1 // (2 ^ 20)) ≼ val j) × (val j ≼ whole (2 ^ 30)) }
+    requires limit { IsFinite l × ((1 // (2 ^ 20)) ≼ val l) × (val l ≼ whole (2 ^ 30)) }
+    ensures { result ≡ true → val v ⊠ val j ⊞ val a ⊠ val a ⊠ (1 // 2) ≼ val l ⊠ val j }
+{
+    let most = l * j;
+    // By more than these few sums lose.
+    v * j + a * a * 0.5 <= most - most * SHARE
+}
+
+/// Whether the acceleration a can surely be taken away from the speed v within the speeds -l and l at the jerk j.
+#[total]
+#[inline(always)]
+pub fn stays(v: u64, a: u64, l: u64, j: u64) -> bool
+    requires { specs.Limit l × specs.Limit j × specs.Within v l }
+    ensures { result ≡ true → specs.Settles v a l j v }
+{
+    let (speed, rate, limit) = (f64::from_bits(v), f64::from_bits(a), f64::from_bits(l));
+    held(rate, 1073741824.0) && held(speed, limit) && eased(if a < SIGN { speed } else { -speed }, rate, f64::from_bits(j), limit)
 }
 
 /// Whether a² is below 4 j v, so that the acceleration a can be reached and left between -v and v.

@@ -19,6 +19,7 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
   whole cycles: no shorter duration is possible by the exact tables of check_durations.py, and each keeps each limit.
 """
 import bisect
+import copy
 import math
 import multiprocessing
 import os
@@ -1106,7 +1107,7 @@ def own_size(q, T):
     """The speed that the table takes a share of, for a joint of a group: what the acceleration that its move needs gains in the time, beside its own speeds, and at most its limit."""
     d, u, b, w, f, lo, hi, n, p, j = map(Q, q)
     needs = min(max(p, -n), max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
-    return min(max(hi, -lo), needs*T + Q(129, 128)*(abs(u) + abs(w) + (b*b + f*f)/j))
+    return min(max(hi, -lo), needs*T + abs(u) + abs(w) + (b*b + f*f)/j)
 
 
 def possible_beside(ask, T):
@@ -1121,32 +1122,69 @@ def possible_beside(ask, T):
     return any(durations.possible_from([(kind, one)], T, T) is not None for one in near)
 
 
-def lands(one, before, T):
-    """The motion itself, just before its end at T, is off by no more than the table allows a joint of a group whose limits differ by direction. The state before
-    the end is a sample, so the last binary64 step of the time and the rounding of the numbers come on top."""
-    kind, q = asked(one)
-    (p, v, a), (pf, vf, af), step = map(Q, before), map(Q, one.target), Q(T) - Q(math.nextafter(T, 0))
+def differs(one):
+    """Whether a limit of the joint differs by direction."""
+    return one.v_min != -one.v_max or one.a_min != -one.a_max
+
+
+def own_end(one, got, T):
+    """The motion that the joint was given is on its target at T, by the row of the table for a joint of a group and nothing more: its words are followed in
+    fractions. Its phases are those of the words, and its last sample before the end is the state that they have there, rounded."""
+    legs, T, kind, q = questions.legs_of(got), Q(T), *asked(one)
+    questions.check_phases(got.phases(), legs)
+    require((legs[0][2][0], legs[0][2][1], 2*legs[0][2][2]) == tuple(map(Q, one.current)), "its own motion begins elsewhere", one, legs[0])
+    whole, p, v, a = questions.one.ending(legs)
+    require(whole == T and a == Q(one.target[2]), "its own motion ends at another time or acceleration", one, T, float(whole), float(a))
     if kind == "sided":
-        size = own_size(q, Q(T))
-        room = size*Q(T)/2**42 + 2*(abs(v) + abs(vf))*step + (abs(Q(one.current[0])) + abs(pf) + size*Q(T))/2**49
-        require(abs(p - pf) <= room, "its own motion ends beside the target", one, before, T, float(abs(p - pf)/room))
+        d, u, b, w, f, lo, hi, n, top, j = map(Q, q)
+        size, spare = own_size(q, T), 0
+        if not differs(one):
+            needs = min(top, max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
+            size, spare = min(hi, needs*T), (abs(u) + abs(w) + (b*b + f*f)/j)*T/2**50
+        room = min(size*T/2**42 + spare, max(hi, -lo)*T/2**42)
+        # The way that a joint has to go is the difference of the positions, rounded once.
+        require(abs(p - Q(one.current[0]) - d) <= room, "its own motion ends beside the target", one, T, float(p), float(room))
         room = size/2**43
     else:
-        room = max(map(abs, map(Q, q[4:6])))*Q(T)/2**50
-    room += 2*(abs(a) + abs(af) + Q(one.j_max)*step)*step + (abs(Q(one.current[1])) + abs(vf) + max(map(abs, map(Q, (one.a_max, one.a_min))))*Q(T))/2**49
-    require(abs(v - vf) <= room, "its own motion ends at another speed", one, before, T, float(abs(v - vf)/room))
+        room = max(abs(2*c[2] + 6*c[3]*t) for start, end, c in legs for t in (0, end - start))*T/2**50
+    require(abs(v - Q(one.target[1])) <= room, "its own motion ends at another speed", one, T, float(v), float(room))
+    last = math.nextafter(float(T), 0)
+    start, _, c = next(leg for leg in legs if last <= leg[1])
+    t, state = Q(last) - start, got.sample(last)
+    exact = c[0] + t*(c[1] + t*(c[2] + t*c[3])), c[1] + t*(2*c[2] + 3*t*c[3])
+    require(state[:2] == tuple(map(questions.toward_zero, exact)), "its last sample is not on its own motion", one, state, T)
 
 
 def beside_its_own_end():
-    """A joint that goes on at 1 m/s, its speed limit, is refused where it ends 7 * 2^-43 m beside its target, though a speed within the eased limit gets there."""
-    for miss, may in ((2.0**-43, True), (7*2.0**-43, False), (-7*2.0**-43, False)):
-        one, before = Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -0.5, -1.0), math.nextafter(1.0, 0)
-        try:
-            lands(one, (before, 1.0, 0.0), 1.0)
-        except ValueError:
-            require(not may, "a joint within the table is refused", miss)
-        else:
-            require(may, "a joint past the table is taken", miss)
+    """A joint that goes on as it is and jumps to a target beside its end is refused from just past the row of the table on, though a motion within the eased limits
+    gets there: beside another joint, with one limit that differs by direction or two, and also if its last sample is the target already."""
+    ask, unit = motion.plan_joints, 2.0**-43
+    rows = [((0.0, 1.0, 0.0), (1.0, 1.0, 0.0), 1.0, (-2.0, -1.0), ((0, True), (1, True), (7, False), (-7, False))),
+            ((0.0, 0.0, 1.0), (0.5, 1.0, 1.0), 1.5, (-1.0,), ((0, True), (2, True), (3 + 44/2**10, False), (4, False), (-4, False)))]
+    for start, end, fast, lows, misses in rows:
+        for low in lows:
+            limits = (fast, 2.0, 1.0, "position", "time", -0.5, low)
+            other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), *limits)
+            for miss, may in misses:
+                one = Joint(start, (end[0] + miss*unit, *end[1:]), *limits)
+                straight, still = ask([Joint(start, end, *limits), other], 1.0)
+                raw = type(straight._raw).from_buffer_copy(straight._raw)
+                raw.words[15 + questions.FIELDS.index("pf")] = struct.unpack("<Q", struct.pack("<d", one.target[0]))[0]
+                for hidden in (False, True):
+                    bent = copy.copy(straight)
+                    bent._raw = raw
+                    if hidden and miss:
+                        bent.sample = lambda t, read=bent.sample: motion.State(*one.target) if t == math.nextafter(1.0, 0) else read(t)  # noqa: B023
+                    motion.plan_joints = lambda *_: [bent, still]  # noqa: B023
+                    try:
+                        arrive(random.Random(1), [one, other], None, 1.0, None)
+                    except ValueError as error:
+                        require(("its own motion ends beside" if not may else "sample") in str(error) and not (may and not (hidden and miss)),
+                                "a joint within the table is refused", low, miss, str(error))
+                    else:
+                        require(may and not (hidden and miss), "a joint past the table is taken", low, miss, hidden)
+                    finally:
+                        motion.plan_joints = ask
 
 
 def beside_missing(rng, count):
@@ -1258,7 +1296,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
             require(T >= start, "before the minimum", T)
             early = durations.possible_from(wants, start, sooner(T))
         require(early is None, "a shorter duration is possible", T, early and float(early))
-        if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
+        if all(map(differs, joints)):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
             eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
             # Exactly on the targets, or for each joint by itself at this very time to a target that is off by the errors of the table.
@@ -1268,7 +1306,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         if not got.duration:
             continue
         end, before = got.sample(T), got.sample(math.nextafter(T, 0))
-        phases, sided = got.phases(), one.v_min != -one.v_max or one.a_min != -one.a_max
+        phases, sided = got.phases(), differs(one)
         ends = [0.0] + [phase.start + phase.length for phase in phases]
         require(all(abs(x - y) <= 1e-12*T for x, y in zip(ends, [phase.start for phase in phases] + [T])), "phases that leave a gap", one, phases)
         # Limits that differ by direction are not raised, and so is no jerk limit beside them.
@@ -1289,8 +1327,8 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         # The duration of a motion that `plan` gives is rounded toward zero, that of a group is exact.
         require(close(end, target) if alone else end == target, "not at the target", one, end)
         require(close(before, end), "jumps to the target", one, before, end)
-        if one.v_min != -one.v_max and one.a_min != -one.a_max and not alone and not ratios:
-            lands(one, before, T)
+        if not alone and not ratios:
+            own_end(one, got, T)
         require(got.sample(0.0) == one.current, "another start", one)
     if ratios:
         for k in range(1, 16):

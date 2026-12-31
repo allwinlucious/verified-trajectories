@@ -9,7 +9,7 @@
 `exact` prints the cases in which a counted cycle reported an exact number: tools/cycle_speed.cpp on those alone
 times the exact numbers while their code is in the cache.
 
-The program (tests/programs/cycle_cost) links the crates `motion`, `controller` and `joint_loop` with an allocator that
+The program (tests/programs/cycle_cost) links the crates `motion` and `joint_loop` with an allocator that
 counts every request for memory, and prints for each case what its calls cost. This file writes the cases and checks
 the rows:
 
@@ -74,7 +74,7 @@ FORGED = 400
 MOST_TRIED = 600
 MOST_LIMBS = 259
 MOST_LIMBS_SHARED = 336
-# The proved limits on the steps of a call: `read` of the clock, `follow_counted` and `stop_counted`.
+# The proved limits on the steps of a call: `command` and `read` of the clock, and `stop_counted`.
 MOST_STEPS = {"cycle": 1_103_137, "follow": 1_103_137, "after": 1_103_137, "own-recycled": 1_103_137, "timed": 2_674_811, "recycled": 2_674_811,
               "group": 2_674_811, "group-timed": 2_674_811, "share": 2_674_811, "led": 2_734_811, "stop": 1_100_000}
 # No case stops with an acceleration limit that is infinite or 0 or a jerk limit of 0: no limit is proved there.

@@ -16,7 +16,7 @@ outside the repository, is on the
 | [`switches`](../rattle/switches/) | the state of four joints side by side at a time, from pairs of floats, where these tell it |
 | [`joint_modes`](../rattle/joint_modes/) | several joints with a mode each |
 | [`outside`](../rattle/outside/), [`outside_joints`](../rattle/outside_joints/) | a start [outside the limits](../spec/motion.md#4-starting-outside-the-limits), for one joint and for several |
-| [`controller`](../rattle/controller/), [`joint_loop`](../rattle/joint_loop/) | the control loop and the protective stop, for one joint and for several |
+| [`joint_loop`](../rattle/joint_loop/) | the control loop and the protective stop, for one joint and for several |
 | [`queries`](../rattle/queries/) | questions about a planned motion: how far it goes, when it is at a position or has a speed, its phases |
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
@@ -28,7 +28,7 @@ What the planner promises of an answer ([its contract](../rattle/fast/specs/Clau
 
 - The motion keeps the limits at every instant, up to a `2⁻⁴³`th of the speed limit.
 - It ends at the target within [the table of tolerances](../spec/motion.md#11-all-tolerances).
-- No motion that ends within three quarters of these errors is shorter by more than a `2⁻³⁸`th and `2⁻⁴⁰ s`.
+- No motion that ends within three quarters of [the errors that count](../spec/motion.md#promise-the-least-time-on-the-target) is shorter by more than a `2⁻³⁸`th and `2⁻⁴⁰ s`.
 - It takes at most 7000 s.
 
 It may also find no answer, and what it says then is no more than that. How rarely that happens is tested
@@ -163,8 +163,8 @@ formalization of the same mathematics.
     A Rattle program that uses the crates without the C interface is not checked.
 - **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
   [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
-  `stop`, `sample` and `duration` name one answer for each input, and an `update` that follows its motions has one too: by its contract for one joint, by [a theorem](../rattle/joint_loop/lemmas/OneCycle.antt) for several.
-- **The number of steps.** `follow_counted`, for a control cycle that follows its motion, returns a number of steps with an upper limit in its contract
+  `stop`, `sample` and `duration` name one answer for each input, and an `update` that follows its motions has one too, by [a theorem](../rattle/joint_loop/lemmas/OneCycle.antt).
+- **The number of steps.** `command` of `outside_joints::clock`, which reads the motion of a joint in a control cycle that follows it, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.
 

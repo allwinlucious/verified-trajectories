@@ -624,21 +624,7 @@ Each of these compares two numbers that change without jumps. Between a duration
 which one fails there is one at which all hold and one is an equality. Then motion 3 or 4 ends in the window, or a corner is
 reached.
 
-**Proved in AnTT** for one axis with a jerk limit and equal limits in both directions, in
-[`Listed`](../rattle/fast/specs/Goals/Listed.antt):
-
-- `Listed-from`: from a later duration on, for a window whose four bounds are continuous functions of the duration. That
-  duration is found by halving an interval, so the bounds have to be rational at rational durations.
-- `Listed-group`: the same for what a joint of a group may miss by. Its share of the speed is an acceleration times the
-  duration, and where that acceleration is the one needed to cover the way, it falls as `1/t`.
-- `Listed`: from the start on, for fixed speeds and positions between two lines.
-
-Their list is that of `search`, and says more of which side a motion is on. A corner at `w2`, `d1` counts only as the
-end of the furthest motion of its duration to that speed, one at `w1`, `d2` only as the end of the nearest. Motion 3
-counts only where it ends with the speed `w1` or at `d1`, motion 4 only with `w2` or at `d2`, and both as the single
-ramp, at the shortest duration of all. The window counts only up to `T`, the time below which nothing of the list may
-lie. The requests are all that have a start as above, an end acceleration within its limit and `a_max`, `j_max` above 0;
-no range of the numbers is asked.
+This is not proved, and no program uses it.
 
 ## 4. Where the least time jumps
 
@@ -733,7 +719,7 @@ conditions under which a motion to `e` is an answer are [in the specification](.
 before and after. If its end is no binary64 number, both neighbours need the detour, and there is no `e`. It takes
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
-one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors of the table, and not only for one that ends exactly at the target. Where the limits differ by direction, an error counts there up to a
+one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors that count, and not only for one that ends exactly at the target. Where the limits differ by direction, an error counts there up to a
 share of the smaller speed limit only, also for a motion that never goes that way: at that speed a longer way would be worth more time than an answer may be late, and one
 bound for both directions is enough for the search. For the first
 two the library also [solves once more under limits raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are equal
@@ -979,9 +965,17 @@ a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.r
 
 ### Next to a tie, with a jerk limit
 
-For one joint the full test looks at the corners of the window around the target and at the motions with one peak (chapter 3). Far from every
-jump two looks at the furthest way do the same. Read the motions so that the joint first goes towards the target, and let the errors allow `e` of the
-speed at the end and `p t` of the position after the time `t`.
+For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
+are guesses with the errors that count, and each piece between them is tested.
+
+**Of two right answers the shorter one.** An answer may miss the target by all that the table of the specification allows. Against it count only the
+motions that end within 3/4 of the errors that count, which are measured by the speeds and accelerations at both ends and leave out the rounding of
+the positions. After its state was rounded, the rest of a motion can end a hair outside of these 3/4. Then the detour that ends exactly at the target
+is right too. So the first motion that is found is the answer only if nothing within 97/100 of the errors that count is shorter. The 3/4 decide for the
+motions that are tried after it, and for it again if none of them is right.
+
+**Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
+target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.
 
 - **A motion that ends faster or slower by `y` moves the furthest way by at most `|y| t`.** Change its end evenly over the time: this is again a
   motion, and the change of the way is at most that. So a motion of the time `t` that ends inside of the errors is no further than the furthest one
