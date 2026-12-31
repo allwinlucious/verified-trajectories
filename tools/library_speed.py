@@ -202,7 +202,7 @@ TITLE = "### The library next to main's"
 # with a jerk limit and 1,080 without. With an exact solve beside each answer, also one whose result is thrown away, it is 59,000 and 9,000.
 MOST = {("plan", 1, start, limits): most for start in ("moving", "through") for limits, most in (("jerk", 5500), ("nojerk", 1500))}
 # And those per change of the speed of one joint, a little above what they need: one quotient, or two, from plain floats, and in motion with a jerk limit from pairs of them.
-MOST |= {("speed", 1, *kind): most for kind, most in ((("rest", "nojerk"), 450), (("rest", "jerk"), 550), (("moving", "nojerk"), 700), (("moving", "jerk"), 3000))}
+MOST |= {("speed", 1, *kind): most for kind, most in ((("rest", "nojerk"), 450), (("rest", "jerk"), 540), (("moving", "nojerk"), 700), (("moving", "jerk"), 3000))}
 
 
 STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target too", "own": "in motion, each by itself", "short": "rest, first ms, cycle of 0.05 ms",
