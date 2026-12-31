@@ -52,6 +52,7 @@ pub mod filter;
 pub mod once;
 pub mod watched;
 pub mod pair;
+pub mod triple;
 
 == rattle/pairs/src/once.rt
 #![dialect(Rust)]
@@ -68,6 +69,11 @@ use crate::exact::{ Pair, quick_two_sum, two_prod, two_sum };
   requires { specs.HasProduct a b }
   ensures near { specs.Lossless a b → specs.Once (specs.product a b) result }
   ensures close { specs.Rounds (specs.product a b) result }
+#[inline(always)] #[total] pub fn divided(a: f64, b: f64) -> f64
+  requires { specs.Upto 490 a
+  × specs.Upto 490 b
+  × specs.Off 400 b }
+  ensures close { specs.Rounds (specs.ratio a b) result }
 #[inline(always)] #[total] pub fn fused(a: f64, b: f64, c: f64) -> f64
   requires { specs.HasProduct a b
   × specs.Upto 1000 c }
@@ -167,6 +173,53 @@ use crate::exact::{ Pair, quick_two_sum, two_prod, two_sum };
   requires { specs.Normal x
   × specs.Normal y }
   ensures exact { (result ≡ true) ↔ specs.Less (specs.exact x) (specs.exact y) }
+
+== rattle/pairs/src/triple.rt
+#![dialect(Rust)]
+use crate::exact::{ Pair, two_prod, two_sum };
+use crate::once::{ divided, fused, plus as sum, size };
+use crate::watched::negated;
+ghost { from Prim.Native.Nat use suc, ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌ };
+ghost { from reals.Rational.Rat use ℚ, abs, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌⊘◌ };
+#[derive(Copy, Clone, Drop)] pub struct Triple { pub high: f64, pub middle: f64, pub low: f64, pub off: f64, }
+#[inline(always)] #[total] pub fn alone(a: f64) -> Triple
+  requires { specs.Upto 300 a }
+  ensures adds { specs.Adds 0 result (specs.val a) }
+#[inline(always)] #[total] pub fn plus(x: Triple, y: f64) -> Triple
+  requires { specs.Room 59 x
+  × specs.Upto 300 y }
+  ensures adds
+    { (n : ℕ) (X Z : ℚ) → (n ≤ₙ 59) → specs.Adds n x X → abs (X ⊞ specs.val y ⊟ Z) ≼ specs.part 1000 → specs.Adds (
+  suc n) result Z }
+#[inline(always)] #[total] pub fn with(x: Triple, a: f64, b: f64) -> Triple
+  requires
+    { specs.Room 58 x
+  × specs.IsFinite a
+  × specs.IsFinite b
+  × (abs (specs.product a b) ≼ specs.power 300) }
+  ensures adds
+    { (n : ℕ) (X : ℚ) → (n ≤ₙ 58) → specs.Adds n x X → specs.Adds (suc (suc n)) result (X ⊞ specs.product a b) }
+#[inline(always)] #[total] pub fn told(x: Triple) ->(Pair, f64)
+  requires { specs.Room 60 x }
+  ensures small
+    { specs.Within 400 result.0
+  × specs.Upto 400 result.1
+  × (specs.part 201 ≼ specs.val result.1) }
+  ensures near
+    { (n : ℕ) (X : ℚ) → (n ≤ₙ 60) → specs.Adds n x X → specs.Near (specs.half (specs.val result.1)) X result.0
+  × (specs.val result.1 ≼ specs.power (265 +ₙ n)) }
+#[inline(always)] #[total] pub fn quotient(x: Triple, y: f64) ->(Pair, f64)
+  requires { specs.Upto 200 y
+  × specs.Least 200 y }
+  requires small { (n : ℕ)
+  × (X : ℚ)
+  × (n ≤ₙ 20)
+  × specs.Adds n x X
+  × (abs X ≼ specs.power 290) }
+  ensures near
+    { (n : ℕ) (X : ℚ) → (n ≤ₙ 20) → specs.Adds n x X → (abs X ≼ specs.power 290) → specs.Near (specs.val result.1) (
+  X ⊘ specs.val y) result.0 }
+  ensures finite { specs.IsFinite result.1 }
 
 == rattle/pairs/src/watched.rt
 #![dialect(Rust)]
@@ -285,6 +338,7 @@ use crate::pair;
   × (x.sure ≡ false → specs.Allowed (specs.val size) (specs.val result)) }
 
 == rattle/pairs/specs/Lemmas.antt
+pub mod Adding
 pub mod Floats
 pub mod Holding
 pub mod Sizes
@@ -293,6 +347,7 @@ pub mod Sizes
 pub mod Lemmas
 from Prim.Native.Nat use max, ℕ, ◌^◌
 use Prim.Native.Nat as N
+from Rattle.pairs.types use triple-Triple
 from RattleFloats.Ieee use Float, binary64
 from RattleFloats.Value use fl, step
 pub from RattleFloats.Value use IsFinite, val
@@ -430,6 +485,9 @@ abbrev pub Rounds : ℚ → Float → Type 0
 Rounds x r =
   IsFinite r
   × (abs (val r - x) ≤ part 53 * abs x + part 1075)
+abbrev pub ratio : Float → Float → ℚ
+ratio a b =
+  val a / val b
 abbrev pub OneOf : Float → Float → Float → Type 0
 OneOf a b r =
   (r ≡ a)
@@ -496,4 +554,22 @@ IsNothing a =
 abbrev pub IsSize : Float → Type 0
 IsSize a =
   𝟘 ≤ val a
+abbrev pub Adds : ℕ → triple-Triple → ℚ → Type 0
+Adds n x X =
+  Upto (N.◌+◌ 300 n) x.high
+  × Upto (N.◌+◌ 300 n) x.middle
+  × Upto (N.◌+◌ 300 n) x.low
+  × Upto (N.◌+◌ 310 n) x.off
+  × (𝟘 ≤ val x.off)
+  × (abs (val x.high + val x.middle + val x.low - X) ≤ (part 53 + nat n * part 104) * val x.off + nat n * part
+  1000)
+abbrev pub Room : ℕ → triple-Triple → Type 0
+Room m x =
+  (n : ℕ)
+  × (X : ℚ)
+  × (N.◌≤◌ n m)
+  × Adds n x X
+abbrev pub half : ℚ → ℚ
+half x =
+  part 1 * x
 

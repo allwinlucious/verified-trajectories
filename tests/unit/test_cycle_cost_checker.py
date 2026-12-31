@@ -134,11 +134,11 @@ class CycleCostChecker(unittest.TestCase):
         self.assert_fails(rows(set_in("vector", allocations=0, most=0)), "a request for memory was not counted")
 
     def test_counts_over_the_proved_bounds_fail(self):
-        self.assertEqual(self.failures(rows(set_in("cycle", tried=600, limbs=259))), [])
-        self.assert_fails(rows(set_in("cycle", tried=601)), "601 words tried in one cycle")
+        self.assertEqual(self.failures(rows(set_in("cycle", tried=300, limbs=259))), [])
+        self.assert_fails(rows(set_in("cycle", tried=301)), "301 words tried in one cycle")
         self.assert_fails(rows(set_in("after", limbs=260)), "an exact number of 260 limbs")
-        self.assertEqual(self.failures(rows(set_in("group", tried=600, limbs=336))), [])
-        self.assert_fails(rows(set_in("group", tried=601)), "601 words tried in one cycle")
+        self.assertEqual(self.failures(rows(set_in("group", tried=300, limbs=336))), [])
+        self.assert_fails(rows(set_in("group", tried=301)), "301 words tried in one cycle")
         self.assert_fails(rows(set_in("share", limbs=337)), "an exact number of 337 limbs")
 
     def test_steps_over_the_proved_bounds_fail(self):
@@ -254,7 +254,7 @@ class CycleCostChecker(unittest.TestCase):
                 n.update(code="InvalidInput", steps=7761)
         self.assert_fails(rows(one), "share-0 share: InvalidInput, but this fixed case has an answer", pinned={("share-0", "share"): 7761})
 
-    def test_a_read_in_seconds_without_enclosures_fails(self):
+    def test_a_slow_read_in_seconds_fails(self):
         for part, usual in (("share_sample", 3000), ("share_jerk", 600), ("group-back-sample", 3000)):
             with self.subTest(part):
                 self.assert_fails(rows(set_in(part, usual=usual)), f"{part}: {usual} ns, over")
@@ -266,7 +266,7 @@ class CycleCostChecker(unittest.TestCase):
             one += f"{name} share ok 5 0 0 7 3 1 5000 900 4000\n{name} share_sample ok 5 0 0 0 0 0 0 900 4000\n{name} share_jerk ok 5 0 0 0 0 0 0 15 4000\n"
         self.assertEqual(self.failures(one, cases), [])
         for name, part, usual, slow in (("share-costliest", "share_sample", 900, 90000), ("share-costliest", "share_jerk", 15, 90000),
-                                        ("share-costliest", "share_jerk", 15, 50), ("share-1", "share_sample", 900, 4600), ("share-1", "share_jerk", 15, 1500)):
+                                        ("share-costliest", "share_jerk", 15, 300), ("share-1", "share_sample", 900, 4600), ("share-1", "share_jerk", 15, 1500)):
             with self.subTest(name=name, part=part, slow=slow):
                 text = one.replace(f"{name} {part} ok 5 0 0 0 0 0 0 {usual} 4000", f"{name} {part} ok 5 0 0 0 0 0 0 {slow} 90000")
                 self.assert_fails(text, f"{name} {part}: {slow} ns, over", cases=cases)

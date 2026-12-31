@@ -20,22 +20,22 @@ the rows:
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one cycle of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
   `group-back-…` for three that are to arrive together), and `outside_joints::clock::command`, the cycle of a loop, on their main parts (`back-cycle`).
-- **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk and of the end) and exact numbers of at
-  most 259 limbs, a sample of a shared motion at most 600 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,103,137 steps, or 2,674,811 for a motion with a timing, both 60,000 more with a way back, and a stop at most 1,100,000, or 185,000 without a jerk limit.
+- **Counts within the proved bounds**: a counted cycle reports at most 300 words tried for its state (not those of the jerk and of the end) and exact numbers of at
+  most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
+  A cycle takes at most 1,102,727 steps, or 2,674,401 for a motion with a timing, both 60,000 more with a way back, and a stop at most 1,100,000, or 185,000 without a jerk limit.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
 - **The exact numbers were reached**: in `update` that follows, in `update` after a protective stop, in
   `cycle` and in the shared motions, at least one counted cycle reports an exact number. Without this the rows could all come from
-  the enclosures, which never ask for memory, and a vector in the exact path would pass.
+  the floats, which never ask for memory, and a vector in the exact path would pass.
 - **The way back into the limits rarely needs exact numbers** (`way`): of the steps of these ways back, from random starts, round numbers, starts
   a hair past a limit and positions up to 1e15, at most 1 in 1000 is computed on exact numbers, and at most 1 in 1000 ways back asks for memory. The call itself counts
   such steps, and some way has to report one. Each case has to be a start outside the limits and to get its way back.
 - `stop` and `plan` are measured and reported, not required to be free of allocation: they still compute on
   numbers from the heap on some inputs (docs/determinism-and-running-time.md).
 
-A counted cycle reports the longest of its three exact results, in limbs. That is 0 where floats or enclosures
+A counted cycle reports the longest of its three exact results, in limbs. That is 0 where floats
 answered, and also where exact numbers decided and all three results are 0, so the column of cycles on exact
 numbers counts those that certainly were, and may miss some. `sample` and `duration` have no counted
 form: whether one of their calls was on exact numbers is not reported, and not required here.
@@ -48,10 +48,10 @@ all.
 The cases: every case of tests/checks/check_library.py as a run of the controller, every third with a protective stop
 after the run; the same motions sampled and read by cycles from the start to twice the duration; small moves under
 limits near 1e9 and changes down to 5e-324; loops from starts outside the limits, stopped within their first cycles; trajectories of arbitrary finite words that `plan` never made, where the
-enclosures often cannot tell; stops from many states; and every motion stopped within its first cycles, at a
+floats often cannot tell; stops from many states; and every motion stopped within its first cycles, at a
 cycle time of 0.25 s. After the 150 cycles of the other runs most motions have ended, and the stop of an axis at
-rest never needs an exact number. The times `count · 0.25` are short binary numbers, where a state can be exactly a binary64 number that an
-enclosure which is not a point cannot tell.
+rest never needs an exact number. The times `count · 0.25` are short binary numbers, where a state can be exactly a binary64 number that a
+bound other than 0 cannot tell.
 
 The times in the rows are of this program, under the counting allocator, on the machine that ran it. They are
 measurements of one run, not bounds.
@@ -71,48 +71,48 @@ STEPS = 150
 SAMPLES = 60
 REPEATS = 5
 FORGED = 400
-MOST_TRIED = 600
+MOST_TRIED = 300
 MOST_LIMBS = 259
 MOST_LIMBS_SHARED = 336
 # The proved limits on the steps of a call: `command` and `read` of the clock, and `stop_counted`.
-MOST_STEPS = {"cycle": 1_103_137, "follow": 1_103_137, "after": 1_103_137, "own-recycled": 1_103_137, "timed": 2_674_811, "recycled": 2_674_811,
-              "group": 2_674_811, "group-timed": 2_674_811, "share": 2_674_811, "led": 2_734_811, "stop": 1_100_000}
+MOST_STEPS = {"cycle": 1_102_727, "follow": 1_102_727, "after": 1_102_727, "own-recycled": 1_102_727, "timed": 2_674_401, "recycled": 2_674_401,
+              "group": 2_674_401, "group-timed": 2_674_401, "share": 2_674_401, "led": 2_734_401, "stop": 1_100_000}
 # No case stops with an acceleration limit that is infinite or 0 or a jerk limit of 0: no limit is proved there.
 # What a way back adds to a cycle, for a start outside the limits.
 WAY_BACK = 60_000
 # The most steps of a call in these rows, exactly.
 PINNED = {
-    ("forged-195", "cycle"): 837,
-    ("forged-8", "cycle"): 4784,
-    ("forged-11", "cycle"): 6463,
-    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 1771,
-    ("loop-small-moving-1e-300_under_999999999.0_999999999.0_inf", "timed"): 3114,
-    ("midway-small-moving-1e-300_under_999999999.0_999999999.0_inf", "recycled"): 3097,
-    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 1772,
+    ("forged-195", "cycle"): 821,
+    ("forged-8", "cycle"): 4769,
+    ("forged-11", "cycle"): 6447,
+    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 1757,
+    ("loop-small-moving-1e-300_under_999999999.0_999999999.0_inf", "timed"): 3150,
+    ("midway-small-moving-1e-300_under_999999999.0_999999999.0_inf", "recycled"): 3133,
+    ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 1758,
     ("outside-0", "timed"): 15,
-    ("outside-272", "timed"): 582,
-    ("led-end", "led"): 29,
-    ("led-top", "led"): 706,
-    ("share-145", "share"): 3328,
-    ("share-434", "share"): 3316,
-    ("share-costliest", "share"): 15160,
+    ("outside-272", "timed"): 689,
+    ("led-end", "led"): 461,
+    ("led-top", "led"): 697,
+    ("share-145", "share"): 3318,
+    ("share-434", "share"): 3345,
+    ("share-costliest", "share"): 15150,
 }
-# The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
-# enclosures it is 4.7, 0.68 and 7.6 times as long. On a motion with a way back pairs of floats answer, in 0.2 to 0.45 of that time; without
+# The most that the median time of these rows may be of that of `share`, whose words are counted and mostly read on exact numbers. The
+# first three were seen at 0.68, 0.17 and 0.2. On a motion with a way back pairs of floats answer, in 0.05 of that time; without
 # them it is 3.3, 0.88, 0.94, 1.9, 0.76 and 1.9 times as long.
 QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "way": 2.5, "back-sample": 1, "back-jerk": 0.55, "back-cycle": 0.6,
          "group-back-sample": 1, "group-back-jerk": 0.5, "group-back-cycle": 1}
-# The same within one case, where a time is the median of few calls: up to 3.8 and 0.8 were seen. Without enclosures many jerks take over 2.
+# The same within one case, where a time is the median of few calls: up to 1.1 and 0.7 were seen.
 QUICK_ALONE = {"share_sample": 5, "share_jerk": 1.6}
 # And without the time of its own `share`, which can be slow too. The state is compared with 300 more than the steps of that row, at the median
-# time of such a step: 0.27 to 3.7 were seen. It is also compared with the median `share`, which is less for a row of many steps: up to 13 were
-# seen. The jerk is compared with the median `share`: 0.09 to 2.3 were seen, and 0.3 for the named case.
+# time of such a step: 0.01 to 1.3 were seen. It is also compared with the median `share`, which is less for a row of many steps: up to 5 were
+# seen. The jerk is compared with the median `share`: 0.01 to 1.2 were seen, and 0.4 for the named case.
 QUICK_STATE = 10
 QUICK_STATE_ANY = 40
 QUICK_JERK = 5
 QUICK_JERK_CASE = {"share-costliest": 1}
-# The jerk of this case takes 0.01 of its long `share`.
-QUICK_CASE = {("share-costliest", "share_jerk"): 0.02}
+# The jerk of this case, on exact numbers, takes 0.09 of its long `share`.
+QUICK_CASE = {("share-costliest", "share_jerk"): 0.3}
 # One joint and a group with a way back, which have to be answered.
 LED = "way-back-fixed"
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
