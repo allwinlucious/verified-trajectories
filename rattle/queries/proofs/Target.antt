@@ -6,7 +6,7 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.joint_modes.specs use AloneAs
 from Rattle.joint_modes.specs.Lemmas.Origin use Origin, at-once-early, origin-at
@@ -85,8 +85,8 @@ quiet-row tr h = grind (h)
 other-row : (tr : sample-Trajectory) (n : ℕ) → tr.row ≡ n → eqb n 5 ≡ false → eqb n 4 ≡ false → resting tr ≡ true → ⊥
 other-row tr n is a b h = grind (h, is, a, b)
 
-tied : (tr : sample-Trajectory) → resting tr ≡ true → eqb tr.row 2 ≡ false
-tied tr h = elim (quiet-row tr h) [ | inl five ↦ ap (λ n. eqb n 2) five | inr four ↦ ap (λ n. eqb n 2) four.0 ]
+tied : (tr : sample-Trajectory) → resting tr ≡ true → (eqb tr.row 2 || eqb tr.row 3) ≡ false
+tied tr h = elim (quiet-row tr h) [ | inl five ↦ ap (λ n. eqb n 2 || eqb n 3) five | inr four ↦ ap (λ n. eqb n 2 || eqb n 3) four.0 ]
 
 placed : (tr : sample-Trajectory) → resting tr ≡ true → velocity_row tr.row ≡ false
 placed tr h = elim (quiet-row tr h) [ | inl five ↦ ap velocity_row five | inr four ↦ ap velocity_row four.0 ]
@@ -101,7 +101,7 @@ close tr tol scale rest small h =
     let miss = mag ((reached tr).2 ⊟ J ⊠ value tr.pf) in
     let one : miss ≼ J ⊠ tol = sized _ _ h in
     let more : miss ≼ J ⊠ A = lin (one & (total _ _ (six-jj-pos _ scale) ✕ small)) (reify atom) unfold follows in tt in
-    let R' = covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)) in
+    let R' = covered (legs tr) miss (slack ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)) in
     ap (λ b. cond b true (cond (resting tr) (leb miss (J ⊠ A)) R')) (tied tr rest) ∙ ap (λ b. cond b (leb miss (J ⊠ A)) R') rest ∙ leb_yes _ _ more
 
 -- A motion of the kind for which `Near` has a bound, and that takes time.
@@ -295,13 +295,14 @@ issued-near tr small (inr (as', line, trs, n, (asks, (t, _, rows, _)), at)) aske
 abbrev others : sample-Trajectory → Bool
 others tr =
     let miss = mag ((reached tr).2 ⊟ six-jj tr ⊠ value tr.pf) in
-    cond (resting tr) (leb miss (six-jj tr ⊠ allowed (distance tr) (length-of tr))) (covered (legs tr) miss (slack tr ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)))
+    cond (resting tr) (leb miss (six-jj tr ⊠ allowed (distance tr) (length-of tr))) (covered (legs tr) miss (slack ⊠ ((6 // (2 ^ 0)) ⊠ length-of tr)))
 
 hit : (tr : sample-Trajectory) (small : Small tr) (x from' : Float) (r : Result (Option Float) input-Error) → Answered tr x from' r → Hits tr x from' r
 hit tr small x from' (Ok (some t)) h = record { lower = tt }
 hit tr small x from' (Ok none) h = λ (kind, long, is, late) issued. elim kind [
   | inl r ↦ h.2.lower (placed tr r, is, late, issued-near tr small issued (r, long))
-  | inr two ↦ h.2.lower (ap velocity_row two, is, late, ap (λ n. cond (eqb n 2) true (others tr)) two)
+  | inr (inl two) ↦ h.2.lower (ap velocity_row two, is, late, ap (λ n. cond (eqb n 2 || eqb n 3) true (others tr)) two)
+  | inr (inr three) ↦ h.2.lower (ap velocity_row three, is, late, ap (λ n. cond (eqb n 2 || eqb n 3) true (others tr)) three)
 ]
 hit tr small x from' (Err e) h = record { lower = tt }
 

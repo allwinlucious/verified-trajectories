@@ -45,35 +45,33 @@ class FastChecker(unittest.TestCase):
             self.assertFalse(ends((*REST[:6], *limits), phases), name)
         self.assertFalse(ends((*REST[:5], 2.0 ** -60, *REST[6:]), phases), "another acceleration at the end")
 
-    def test_only_what_ends_within_three_quarters_counts(self):
+    def test_only_what_ends_within_half_counts(self):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
         cruise = [(F(1), F(0))]
         speed, way = table(passing, F(1))
-        self.assertEqual(speed, F(2, 2 ** 43))
-        self.assertEqual(way, F(2, 2 ** 43))
-        for share, counts in ((.74, True), (.76, False)):
+        self.assertEqual((speed, way), (F(4, 2 ** 43), F(4, 2 ** 43) + F(1, 2 ** 49)))
+        for share, counts in ((.49, True), (.51, False)):
             for sign in (-1, 1):
                 self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise), counts)
                 self.assertEqual(ends((*passing[:4], float(1 + sign * F(share) * speed), *passing[5:]), cruise), counts)
+        # The place counts with what the speed misses in the time.
+        both = (*passing[:3], float(1 + F(3, 8) * way), float(1 + F(3, 8) * speed), *passing[5:])
+        self.assertFalse(ends(both, cruise))
 
-    def test_the_table_of_a_group(self):
+    def test_the_table(self):
         passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
-        faster = (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)
-        self.assertEqual(table(faster, F(1)), (F(3, 2 ** 43), F(3, 2 ** 43)))
-        # An answer may miss by what its move needs besides, up to the limit of the speed.
-        row = lambda x, time: check_fast.row_of_group(*(F(x[i]) for i in (1, 2, 4, 5, 6, 7, 8)), F(x[3]) - F(x[0]), F(time))
-        self.assertEqual(row(passing, 1), (F(2, 2 ** 43), F(2, 2 ** 42)))
-        self.assertEqual(row((*faster[:6], 9.0, 3.0, 1.0), 1), (F(5, 2 ** 43), F(5, 2 ** 42)))
-        self.assertEqual(row(faster, 1), (F(4, 2 ** 43), F(4, 2 ** 42)))
+        for given in (passing, (0.0, 1.0, 0.0, 1.0, 2.0, 0.0, 4.0, 3.0, 1.0)):
+            self.assertEqual(table(given, F(3)), (F(4, 2 ** 43), F(12, 2 ** 43) + F(1, 2 ** 49)))
         self.assertEqual(table((*passing[:8], INF), F(1)), (0, F(4, 2 ** 48) + F(1, 2 ** 49)))
         self.assertEqual(table(PLAIN, F(3)), (0, F(6, 2 ** 48)))
 
-    def test_the_rounding_of_the_positions_is_no_promise(self):
-        far = (2.0 ** 30, 1.0, 0.0, 2.0 ** 30 + 1, 1.0, 0.0, 4.0, 1.0, 1.0)
-        cruise = [(1 - F(1, 2 ** 42), F(0))]
-        self.assertFalse(ends(far, cruise))
-        self.assertTrue(ends(far, cruise, check_fast.rounded(far)))
+    def test_the_rounding_of_the_positions_counts_but_not_between_states_at_rest(self):
+        cruise = [(1 - F(1, 2 ** 40), F(0))]
+        for start, counts in ((0.0, False), (2.0 ** 30, True)):
+            self.assertEqual(ends((start, 1.0, 0.0, start + 1, 1.0, 0.0, 4.0, 1.0, 1.0), cruise), counts)
         self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
+        phases = drawn(REST, (1, 1, 0, 0, 0), 1)
+        self.assertFalse(ends((*REST[:3], math.nextafter(2.0, 3.0), *REST[4:]), phases))
 
     def test_without_a_jerk_limit_half_of_the_row_counts(self):
         # Half of it is 2^-48 m for each second from rest to rest, and 2^-50 m for each metre of the places besides that for a joint in motion.

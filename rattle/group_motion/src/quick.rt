@@ -19,7 +19,7 @@ use fast::plain_joint::Turn;
 use fast::plain_sided::equal;
 use fast::raise::{even, raised};
 use fast::why;
-use motion::checked::{self, Units, about, brief, brought, faint, given, given_sides, missed, most, over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
+use motion::checked::{self, Units, about, brief, fine, moves, brought, faint, given, given_sides, missed, most, over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
 use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
@@ -32,7 +32,7 @@ use crate::steady::placed;
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.fast.specs.Clause use Limit };
-ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from Rattle.motion.specs.Seen use Halved, Seconds };
 ghost { from Rattle.shared_motion.specs use Formed };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -101,7 +101,7 @@ pub fn beat(pace: Pace, first: f64) -> Beat
 #[total]
 fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     requires { specs.Ready input.now }
-    ensures { (k : ℕ) → Halved unit k → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
+    ensures { (k : ℕ) → Halved unit k → (specs.unlimited input.now ≡ false → Seconds input.now (nat (2 ^ k))) → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
 {
     let ((current, target), near) = if loose(input) {
         let (s, e) = (&input.current, &input.target);
@@ -113,7 +113,7 @@ fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     };
     Asked {
         mode: 0, control: 0, current, target,
-        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min },
+        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min, tolerance: 0.0 },
         near,
     }
 }
@@ -380,12 +380,12 @@ fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
     if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
 }
 
-// Whether those of q do for a motion of the time t, and with limits that differ by direction whether they are none past all that it reaches in 8 times that.
+// Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that, where the errors are a share of them.
 #[total]
 fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool)
     ensures { result.1 ≡ true → specs.Serves result.0 q.now l.now t }
 {
-    if apart(l.v_min) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { (serves(&q.current, &q.target, l, &q.limits, t), true) }
+    if apart(l.v_min) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { serves(&q.current, &q.target, l, &q.limits, t) }
 }
 
 // The time of the joint's own motion.
@@ -718,8 +718,44 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat, found: &mut Answers) -> R
     requires fair { specs.Fair pace.now }
     ensures { specs.Quick asked_by.now pace.now (specs.told found.new result) }
 {
-    let n = asked_by.len();
     let unit = unit_of(asked_by, most(pace.least, pace.cycle));
+    // First in seconds: in units of so short a time a given speed limit is past the range of the planner, and the end may miss a share of it.
+    if unit < 1.0 && some_moves(asked_by) {
+        if let Ok(r) = plan_in(asked_by, pace, 1.0, found) {
+            return Ok(r);
+        }
+        return plan_in(asked_by, pace, fine(unit), found);
+    }
+    plan_in(asked_by, pace, unit, found)
+}
+
+// Whether a joint with a jerk limit starts or ends in motion.
+#[total]
+fn some_moves(joints: &[Asking]) -> bool
+    ensures { result ≡ false → specs.All-rest joints.now }
+{
+    let mut i = 0;
+    while i < joints.len() {
+        let own = &joints[i].input;
+        if !loose(own) && moves(&own.current, &own.target) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// `plan` in units of `unit`.
+#[total]
+fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, found: &mut Answers) -> Result<(f64, u64, Found), Fault>
+    where l >= 1, logic l
+    requires some { 0 < length asked_by.now }
+    requires ready { specs.All-ready asked_by.now }
+    requires fair { specs.Fair pace.now }
+    requires unit { (k : ℕ) × Halved unit k × ((k ≡ 0) ⊎ ((val pace.now.cycle ≼ nat 1) × (val pace.now.least ≼ nat 1))) × specs.All-seconds asked_by.now (nat (2 ^ k)) }
+    ensures { specs.Quick asked_by.now pace.now (specs.told found.new result) }
+{
+    let n = asked_by.len();
     let when = match when(asked_by, pace, unit) {
         Some(w) => w,
         None => return Err(LATE),

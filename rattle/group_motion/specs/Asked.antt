@@ -17,7 +17,7 @@ from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, 
 from Rattle.pairs.specs use nat, part
 from Rattle.motion.specs use Finite as Finite-word, Size, infinity, mag, value
 from Rattle.motion.specs.Rules use unlimited
-from Rattle.motion.specs.Seen use facing, Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, May-miss, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs.Seen use facing, Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, At-rest, Seconds, Rate-raised, Sees-jerk, Sees-plain, Speed-raised, May-miss
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity, TrajectoryDuration
@@ -51,7 +51,7 @@ Held true s l m = All-limits l × ((m ≡ l) ⊎ Sided-raised s l m)
 Held false s l m =
     (m ≡ l)
     ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
-       × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
+       × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min) × (m.tolerance ≡ l.tolerance))
 
 abbrev pub Sees-by : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees-by full i r t x =
@@ -106,11 +106,19 @@ Ready i =
 abbrev pub All-ready : List quick-Asking → Type 0
 All-ready js = (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
 
+-- The unit serves for every joint with a jerk limit (`Seconds`).
+abbrev pub All-seconds : List quick-Asking → (r : ℚ) → Type 0
+All-seconds js r = (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → unlimited a.input ≡ false → Seconds a.input r
+
+-- No joint with a jerk limit starts or ends in motion.
+abbrev pub All-rest : List quick-Asking → Type 0
+All-rest js = (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → unlimited a.input ≡ false → At-rest a.input.current a.input.target
+
 -- The planner is asked for the joint i under the limits l, in units of which 1 s has r.
 abbrev pub Asked-by : input-Input → input-Limits → (r : ℚ) → plain-Joint → Type 0
 Asked-by i l r q =
     (q.mode ≡ 0) × (q.control ≡ 0)
-    × (q.limits ≡ record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; })
+    × (q.limits ≡ record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; tolerance = from_bits 0 })
     × (plainly i ≡ true → May-miss i r (1 // 1) q.near)
     × cond (plainly i)
         (IsFinite q.current.v → IsFinite q.target.p → IsFinite q.target.v → Sees-plain i r (1 // 1) q.current q.target)
@@ -239,8 +247,8 @@ Prepared js unit ls xs free m =
 -- The numbers m for the limits l that may be missing.
 abbrev pub Stood : input-Limits → one_check-Limits → Type 0
 Stood l m =
-    cond (two l.v_min) (Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true))
-      ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0))
+    cond (two l.v_min) ((Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) × (m.tolerance ≡ from_bits 0))
+      ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0) × (m.tolerance ≡ from_bits 0))
 
 -- The joint y is x under numbers for the limits l that may be missing.
 abbrev pub Filled-as : plain-Joint → input-Limits → plain-Joint → Type 0

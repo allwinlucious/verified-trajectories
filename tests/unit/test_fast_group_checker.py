@@ -94,7 +94,7 @@ class FastGroupChecker(unittest.TestCase):
 
     def test_an_answer_that_the_judge_cannot_compare_needs_a_joint_that_is_no_sooner(self):
         joints = (Joint * 2)(*[joint([0, 0, 0, 0, 0, 0, 1, 1, 1])] * 2)
-        for said, sure, wrong in ((0, False, False), (512, True, False), (512, False, True), (513, True, True), (1, True, True)):
+        for said, sure, wrong in ((0, False, False), (512, True, False), (512, False, True), (513, True, True), (1, True, False), (1, False, True), (2, True, True)):
             planner = SimpleNamespace(raised=False, judge=lambda *asked: said, unbeaten=lambda q, time: sure)
             with patch.object(check_fast_group, "off", lambda q, r: False):
                 self.assertEqual(check_fast_group.bad_answer(planner, joints, (Move * 2)(), True), wrong)

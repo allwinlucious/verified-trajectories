@@ -4,15 +4,15 @@ from Prim.Native.Nat use ◌^◌, ℕ
 from RattleFloats.Ieee use binary64, Float, sub
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, eqb, false, None, Option, Some, true, ◌≡◌
-from Rattle.fast.specs.Clause use Ask, Asks, Ends-near, Moving, places, Soonest, words
+from Rattle.fast.specs.Clause use Ask, Asks, Lands, Moving, places, Soonest, words
 from Rattle.fast.types use level-Exact, level-Row, level-Sums, level-View, near-Found, one_check-Gap, one_check-Limits, one_check-State, one_check-Stretch
-pub from Rattle.pairs.specs use Normal
+pub from Rattle.pairs.specs use Normal, Upto
 from Rattle.pairs.specs use exact, Pair
 from Rattle.fast.specs.LeastTime.Contract use longest, Paced, real, Safe, total
 from Rattle.fast.specs.Lemmas.LeastTime.Level use area, high, Level, time
 from Rattle.fast.specs.LeastTime.Motion use IsLeast, Motion
 from Rattle.fast.specs.LeastTime.Solve use Words
-from Rattle.ramps.specs use Rounding, size
+from Rattle.ramps.specs use size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -39,11 +39,13 @@ mass q = size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (1 // 2) ⊠ (q.b ⊠ q.b
 abbrev pub bulk : Ask → ℚ
 bulk q = (2 // 1) ⊠ size ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊞ (3 // 1) ⊠ mass q ⊠ (size q.b ⊞ size q.f)
 
--- The room for a target next to a jump: twice, in these units, 15/16 of a 2^-49th of the positions o, and at most 9/10000 of the way.
-abbrev pub Room : ℚ → Ask → ℚ → Type 0
-Room o q r =
-    let jj = (2 // 1) ⊠ (q.j ⊠ q.j) in
-    (Q.𝟘 ≼ r) × (r ≼ jj ⊠ (((61 // 64) ⊠ part 49) ⊠ o)) × (r ≼ jj ⊠ ((1 // 1100) ⊠ size q.d))
+-- x is twice the distance that is allowed whatever the time is, but for a rounding: 0, or of a size at which nothing underflows or overflows.
+abbrev pub Apart : ℚ → Float → Type 0
+Apart whole x = Upto 264 x × (Q.𝟘 ≼ val x) × ((val x ≡ Q.𝟘) ⊎ (part 600 ≼ val x)) × (size (val x ⊟ whole) ≼ part 40 ⊠ whole)
+
+-- The joint has the acceleration of the target, and neither its speed nor its place is further off than the end may miss.
+abbrev pub Is-here : Ask → Type 0
+Is-here q = (size (q.w ⊟ q.u) ≼ part 43 ⊠ q.v) × (q.f ≡ q.b) × (size q.d ≼ q.r)
 
 abbrev pub Holds : ℚ → Ask → level-Sums → Type 0
 Holds o q s =
@@ -52,7 +54,7 @@ Holds o q s =
     × (IsFinite s.a0 × (val s.a0 ≡ q.b)) × (IsFinite s.af × (val s.af ≡ q.f)) × (IsFinite s.cap × (val s.cap ≡ q.a))
     × (IsFinite s.jerk × (val s.jerk ≡ q.j))
     × (IsFinite s.mass × Near 50 (mass q) (mass q) (val s.mass)) × (IsFinite s.size × Near 48 (bulk q) (bulk q) (val s.size))
-    × (IsFinite s.room × Room o q (val s.room) × (Moving q ⊎ (val s.room ≼ Q.𝟘)))
+    × Apart ((2 // 1) ⊠ q.r ⊠ (q.j ⊠ q.j)) s.once × (s.here ≡ true → Is-here q)
 
 -- A number that is 0, or of a size at which nothing in the check underflows or overflows.
 abbrev pub Sized : ℚ → Type 0
@@ -67,12 +69,15 @@ Sound q =
     Ranged q.v × Ranged q.a × Ranged q.j × Sized q.u × Sized q.b × Sized q.w × Sized q.f × (size q.d ≼ (2 ^ 201) // 1)
     × (size q.u ≼ q.v) × (size q.w ≼ q.v) × (size q.b ≼ q.a) × (size q.f ≼ q.a)
     × (size ((2 // 1) ⊠ q.j ⊠ q.u ⊞ q.b ⊠ size q.b) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
-    × (size ((2 // 1) ⊠ q.j ⊠ q.w ⊟ q.f ⊠ size q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+    × (size ((2 // 1) ⊠ q.j ⊠ q.w ⊟ q.f ⊠ size q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v) × (Q.𝟘 ≼ q.r)
 
 -- With `once` the way is the difference of the positions rounded once, as groups have it.
 abbrev pub way : one_check-State → one_check-State → Bool → ℚ
 way start target false = val target.p ⊟ val start.p
 way start target true = val (sub binary64 target.p start.p)
+
+abbrev pub No-more : ℚ → ℚ → Type 0
+No-more x y = x ≼ y
 
 abbrev pub Accepted : one_check-State → one_check-State → one_check-Limits → Bool → level-Sums → Type 0
 Accepted start target limits once s =
@@ -356,15 +361,12 @@ abbrev pub back-row : Bool → level-Row → level-Row
 back-row false r = r
 back-row true r = record { p = r.z; z = r.p; h = r.k; k = r.h; c = r.c }
 
--- The words last the time of the pair up to 125/128 of 2⁻⁵², and no more than 7000 s. They are a motion within the limits, and it ends at the target: up to the errors
--- of the table, among which `next` counts a target next to a jump, which there is none of between two states at rest. o is |p0| + |pf|.
-abbrev pub Follows : ℚ → Ask → level-View → Pair → Bool → level-Row → Type 1
-Follows o q v t next r =
+-- The words last the time of the pair up to 125/128 of 2⁻⁵², and no more than 7000 s, and their motion lands.
+abbrev pub Follows : Ask → level-View → Pair → level-Row → Type 1
+Follows q v t r =
     let σ = Side-of q v in
     let S = real (exact t) - (real σ.b - real σ.f) in
     let p : Bool × Words = (v.down, words (back-row v.back r)) in
     (abs (total v.down (words (back-row v.back r)) (real q.b) (real q.f) - S) ≤ rat ((125 // 128) ⊠ part 52) * S)
     × (total v.down (words (back-row v.back r)) (real q.b) (real q.f) ≤ longest * real q.j)
-    × Safe (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) p
-    × (next ≡ false → Paced (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) p)
-    × ((e : ℚ) × ((e ≡ q.d) ⊎ (Moving q × Rounding q.d e o)) × Paced (real e) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) p)
+    × Lands q p

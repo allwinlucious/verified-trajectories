@@ -71,13 +71,26 @@ Clear y = (val y ≡ 𝟘) ⊎ (val (of_bits binary64 3709195899275879974) ≤ s
 abbrev pub Way : (x y d : ℚ) → Type 0
 Way x y d = (d ≡ y - x) ⊎ (Rounding (y - x) d (size x + size y) ⊎ ((size (y - x) < 1000001 // (10 ^ 66)) × (d ≡ 𝟘)))
 
+-- The planner counts the positions from r on: the place x itself, or 0. What an answer may miss for the rounding of the positions grows with them, so
+-- they are never larger than those that are asked for.
+abbrev pub From : (x : ℚ) (r : Float) → Type 0
+From x r = IsFinite r × ((val r ≡ x) ⊎ (val r ≡ 𝟘))
+
+-- Positions of a common size, from 2⁻¹⁹⁹ to 2¹⁹⁹ or 0, stay where they are in seconds. Then the rounding of them that an end may miss is that of the
+-- positions that are asked for.
+abbrev pub Common : ℚ → Type 0
+Common x = (size x < nat (2 ^ 199)) × ((x ≡ 𝟘) ⊎ (1 // (2 ^ 199) ≤ size x))
+
+abbrev pub In-place : (r x y : ℚ) → Float → Type 0
+In-place r x y s = r ≡ nat 1 → Common x → Common y → val s ≡ x
+
 -- The planner sees the positions r and q in place of x and y.
 abbrev pub Placed : (x y r q : Float) → Type 0
-Placed x y r q = IsFinite r × Way (val x) (val y) (val q - val r)
+Placed x y r q = From (val x) r × Way (val x) (val y) (val q - val r)
 
 -- The same for positions in units.
 abbrev pub Placed-at : (x y : ℚ) → (r q : Float) → Type 0
-Placed-at x y r q = IsFinite r × Way x y (val q - val r)
+Placed-at x y r q = From x r × Way x y (val q - val r)
 
 -- ---- Missing limits
 
@@ -92,7 +105,30 @@ Stands x c y Free Close =
           ⊎ (((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x)))
              × ((val y ≤ 1 // 1000000) ⊎ Close (val y)))))
 
--- The same for a limit of both directions: nothing is asked of how large a number stands in for a missing one.
+-- The same for a speed limit under a jerk limit. The end may miss a share of it, so one that is given stands for itself, and only one that counts as
+-- missing is replaced.
+abbrev pub Stands-top : (x : Float) (c : ℚ) (y : Float) (Free Close : ℚ → Type 0) → Type 0
+Stands-top x c y Free Close =
+    (IsFinite x × (val y ≡ c * val x))
+    ⊎ (Free (val y) × ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))) × ((val y ≤ 1 // 1000000) ⊎ Close (val y)))
+
+-- The same for the limit x of one direction, next to that of the other one. A lower number may also take its place, but one that is at least 48 times the
+-- other limit. The errors that count are measured by the smaller limit (`Slight` in rattle/fast/specs/Sided.antt), and with 48 times it `Within` asks no
+-- more than that does: so the same motions count.
+abbrev pub Stands-side : (other x : Float) (c : ℚ) (y : Float) (Free Close : ℚ → Type 0) → Type 0
+Stands-side other x c y Free Close =
+    (IsFinite x × (val y ≡ c * val x))
+    ⊎ (Free (val y)
+       × (((IsFinite x × (val y ≤ c * val x)) × (IsFinite other × (nat 48 * (c * val other) ≤ val y)))
+          ⊎ (((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x)))
+             × ((val y ≤ 1 // 1000000) ⊎ Close (val y)))))
+
+-- The number y for such a limit x in the units of the planner.
+abbrev pub Stood : (x y other : Float) → Type 0
+Stood x y other =
+    ((IsFinite x × (y ≡ x)) ⊎ (x ≡ inf false)) ⊎ ((IsFinite x × (val y ≤ val x)) × (IsFinite other × (nat 48 * val other ≤ val y)))
+
+-- The same as `Stands` for a limit of both directions without a jerk limit: nothing is asked of how large a number stands in for a missing one.
 abbrev pub Stands-even : (x : Float) (c : ℚ) (y : Float) (Free : ℚ → Type 0) → Type 0
 Stands-even x c y Free =
     (IsFinite x × (val y ≡ c * val x))
@@ -121,10 +157,22 @@ Rate-close b f j t v c y =
 abbrev pub Speed-free : (u w t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
 Speed-free u w t Rate y = (g : ℚ) × Rate g × (most-in u w g t ≤ y)
 
+-- Without a jerk limit (b and f are 0): what motions of 8 times the time reach, or the speed of an end.
 abbrev pub Speed-close : (u w b f j t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
 Speed-close u w b f j t Rate y =
     ((g : ℚ) × Rate g × (y ≤ share * most-in u w g (nat 8 * t)))
     ⊎ ((s g : ℚ) × ((s ≡ size u) ⊎ (s ≡ size w)) × ((g ≡ size b) ⊎ (g ≡ size f)) × (nat 2 * j * y ≤ share * (nat 2 * j * s + g * g)))
+
+-- With one, 32 times the speed that is left where the acceleration of an end is brought to 0 is not too far above either: a motion that turns round needs
+-- that much, though next to a jump of the least time the one that answers may take far less time.
+abbrev pub Speed-near : (u w b f j t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
+Speed-near u w b f j t Rate y =
+    ((g : ℚ) × Rate g × (y ≤ share * most-in u w g (nat 8 * t)))
+    ⊎ ((s g : ℚ) × ((s ≡ size u) ⊎ (s ≡ size w)) × ((g ≡ size b) ⊎ (g ≡ size f)) × (nat 2 * j * y ≤ nat 32 * share * (nat 2 * j * s + g * g)))
+
+-- Any number may stand in for a missing limit of the acceleration under a jerk limit: no error is a share of it.
+abbrev pub Any-rate : ℚ → Type 0
+Any-rate _ = ⊤
 
 -- ---- What the program computes of these
 
@@ -161,6 +209,10 @@ Turning-up u w b f j r =
     IsFinite r × (𝟘 ≤ val r)
     × ((s g : ℚ) × ((s ≡ size (val u)) ⊎ (s ≡ size (val w))) × ((g ≡ size (val b)) ⊎ (g ≡ size (val f)))
        × Up-to (nat 2 * val j * val r) (nat 2 * val j * s + g * g))
+
+-- What `most` is of `turn` and `far`: the second, or up to 32 times the first.
+abbrev pub Roomy : (turn far most : Float) → Type 0
+Roomy turn far most = (most ≡ far) ⊎ (val most ≤ nat 32 * val turn + (1 // (2 ^ 40)) * val turn + 1 // (2 ^ 900))
 
 -- y does for a motion that stays below `need`.
 abbrev pub Does : (x y need : Float) → Type 0
@@ -245,7 +297,7 @@ abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Lim
 Sided-raised s l m =
     Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
     × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max) × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
-    × (m.j_max ≡ l.j_max) × Holds-start s m
+    × ((m.j_max ≡ l.j_max) × (m.tolerance ≡ l.tolerance)) × Holds-start s m
 
 -- What the program takes for the limit l and a start at the speed u and the acceleration b, under the jerk limit j: what that needs, up to a share.
 abbrev pub Lifted-to : (share u b l j r : ℚ) → Type 0
@@ -256,7 +308,7 @@ Lifted-to share u b l j r =
 
 -- The planner serves the limits of both directions.
 abbrev pub Serves-both : one_check-Limits → Type 0
-Serves-both l = Limit l.v_max × Limit (neg l.v_min) × Limit l.a_max × Limit (neg l.a_min) × Allowed l.j_max
+Serves-both l = Limit l.v_max × Limit (neg l.v_min) × Limit l.a_max × Limit (neg l.a_min) × Allowed l.j_max × (val l.tolerance ≡ 𝟘)
 
 -- Limits that the planner has taken are no larger than it serves.
 abbrev pub Taken-both : one_check-Limits → Type 0
@@ -269,7 +321,7 @@ abbrev pub Holding : input-Input → one_check-State → one_check-Limits → on
 Holding i s l m =
     (m ≡ l)
     ⊎ (Keeps-rules i × Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
-       × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
+       × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min) × (m.tolerance ≡ l.tolerance))
 
 -- They are numbers of binary64. Float also has those of other formats.
 abbrev pub Worded : one_check-Limits → Type 0
@@ -277,9 +329,17 @@ Worded m = T (fits binary64 m.v_max) × T (fits binary64 m.a_max) × T (fits bin
 
 -- ---- With a jerk limit
 
+-- A joint that starts or ends in motion is planned in seconds, or in units of at most 2⁻²⁰ s. In these a motion of more than 7 ms is too long for the planner, so
+-- for all longer ones the end is measured by the given places and speed limit.
+abbrev pub At-rest : input-State → input-State → Type 0
+At-rest s e = (val s.v ≡ 𝟘) × (val s.a ≡ 𝟘) × (val e.v ≡ 𝟘) × (val e.a ≡ 𝟘)
+
+abbrev pub Seconds : input-Input → (r : ℚ) → Type 0
+Seconds i r = (r ≡ nat 1) ⊎ (At-rest i.current i.target ⊎ (nat 1048576 ≤ r))
+
 abbrev pub Sees-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → Type 0
 Sees-jerk i r s e =
-    IsFinite s.p × Way (r * r * r * val i.current.p) (r * r * r * val i.target.p) (val e.p - val s.p)
+    (From (r * r * r * val i.current.p) s.p × In-place r (val i.current.p) (val i.target.p) s.p × Seconds i r) × Way (r * r * r * val i.current.p) (r * r * r * val i.target.p) (val e.p - val s.p)
     × Reads (r * r * val i.current.v) s.v × Reads (r * r * val i.target.v) e.v
     × Reads (r * val i.current.a) s.a × Reads (r * val i.target.a) e.a
 
@@ -292,9 +352,11 @@ abbrev pub Given-jerk : Bool → input-Limits → (r : ℚ) → one_check-State 
 Given-jerk full g r s e t l =
     let j = val g.j_max in
     let free = Rate-free (val s.a) (val e.a) j t g.v_max (r * r) in
-    (l.j_max ≡ g.j_max) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
-    × Stands-even g.a_max r l.a_max (If full free)
-    × Stands-even g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g' ⊎ free g')))
+    let close = Rate-close (val s.a) (val e.a) j t g.v_max (r * r) in
+    (l.j_max ≡ g.j_max) × (val l.v_min ≡ 𝟘) × ((val l.a_min ≡ 𝟘) × (val l.tolerance ≡ 𝟘))
+    × Stands g.a_max r l.a_max (If full free) Any-rate
+    × Stands-top g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g' ⊎ free g')))
+        (Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited g.a_max r g' ⊎ close g'))
 
 -- Without a jerk limit, at the rate a and with the speed limit v, which may be missing.
 abbrev pub Given-plain : Bool → (v : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
@@ -315,10 +377,10 @@ Given-jerk-sides full g low fall r s e t l =
     let free = Rate-free (val s.a) (val e.a) j t v (r * r) in
     let close = Rate-close (val s.a) (val e.a) j t v (r * r) in
     let free-speed = Speed-free (val s.v) (val e.v) t (λ g'. Limited a r g' ⊎ free g') in
-    let close-speed = Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited a r g' ⊎ close g') in
+    let close-speed = Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited a r g' ⊎ close g') in
     (l.j_max ≡ g.j_max)
-    × Stands g.a_max r l.a_max (If full free) close × Stands fall r (neg l.a_min) (If full free) close
-    × Stands g.v_max (r * r) l.v_max (If full free-speed) close-speed × Stands low (r * r) (neg l.v_min) (If full free-speed) close-speed
+    × Stands g.a_max r l.a_max (If full free) Any-rate × Stands fall r (neg l.a_min) (If full free) Any-rate
+    × Stands-top g.v_max (r * r) l.v_max (If full free-speed) close-speed × Stands-top low (r * r) (neg l.v_min) (If full free-speed) close-speed
 
 abbrev pub Given-plain-sides : Bool → (v low : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
 Given-plain-sides full v low a r s e t l =
@@ -330,7 +392,7 @@ Given-plain-sides full v low a r s e t l =
 abbrev pub Instead : input-Limits → one_check-Limits → Type 0
 Instead x y =
     ((IsFinite x.v_max × (y.v_max ≡ x.v_max)) ⊎ (x.v_max ≡ inf false)) × ((IsFinite x.a_max × (y.a_max ≡ x.a_max)) ⊎ (x.a_max ≡ inf false))
-    × (y.j_max ≡ x.j_max) × (val y.v_min ≡ 𝟘) × (val y.a_min ≡ 𝟘) × Limit y.v_max × Limit y.a_max
+    × (y.j_max ≡ x.j_max) × (val y.v_min ≡ 𝟘) × ((val y.a_min ≡ 𝟘) × (val y.tolerance ≡ 𝟘)) × Limit y.v_max × Limit y.a_max
 
 -- The sizes of the limits down, as limits: 0 stands for the one up.
 abbrev pub downs : input-Limits → input-Limits
@@ -376,9 +438,11 @@ Limits-jerk i r s e t l =
     let given = i.limits in
     let j = val given.j_max in
     let free = Rate-free (val s.a) (val e.a) j t given.v_max (r * r) in
-    (l.j_max ≡ given.j_max) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
-    × Stands-even given.a_max r l.a_max free
-    × Stands-even given.v_max (r * r) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
+    let close = Rate-close (val s.a) (val e.a) j t given.v_max (r * r) in
+    (l.j_max ≡ given.j_max) × (val l.v_min ≡ 𝟘) × ((val l.a_min ≡ 𝟘) × (val l.tolerance ≡ 𝟘))
+    × Stands given.a_max r l.a_max free Any-rate
+    × Stands-top given.v_max (r * r) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
+        (Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited given.a_max r g ⊎ close g))
 
 -- The word w says u times x, up to the smallest binary64 number.
 abbrev pub Said : (u : ℚ) → Float → ℕ → Type 0

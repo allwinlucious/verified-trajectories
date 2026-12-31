@@ -15,7 +15,7 @@ use reals.Rational.Rat as Q
 use reals.Solver.Order as O
 from reals.Rational.RatLaws use ≤_dec, ℚ_algebra
 from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
-from Rattle.group_motion.crate.needs use quick-in_units-returns-goal, quick-without-returns-goal, quick-plan-loop-i-preserved-goal, quick-without-returns-goal
+from Rattle.group_motion.crate.needs use quick-in_units-returns-goal, quick-without-returns-goal, quick-plan_in-loop-i-preserved-goal, quick-without-returns-goal
 from Rattle.group_motion.crate.proofs.Even use zero-float
 from Rattle.group_motion.crate.proofs.Times use at-end, length-end
 from Rattle.group_motion.crate.proofs.Straight use within
@@ -29,7 +29,8 @@ from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.fast.specs.PlainSided use other-limit
 from Rattle.motion.specs.Seen use Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, rate, Shrinks, Shrunk-jerk, Shrunk-plain, Stands, top
 from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
-from Rattle.motion.specs.Seen use Halved
+from Rattle.group_motion.crate.proofs.Asking use one-factor
+from Rattle.motion.specs.Seen use Halved, Seconds
 from Rattle.motion.specs.Lemmas.Settling use size_is
 use Rattle.ramps.specs as R
 from RattleFloats.Ieee use binary64, Float, inf, neg
@@ -110,8 +111,8 @@ quick-in_units-returns k n halved =
            of-kind i r i.limits w.shrunk.result ready (λ some. w.shrunk.ensures.jerk n halved ready.3 ready.4 some) (λ none. w.shrunk.ensures.plain n halved ready.3 ready.4 none)))
     ]
 
-pub quick-plan-loop-i-preserved {𝓁} : quick-plan-loop-i-preserved-goal {𝓁}
-quick-plan-loop-i-preserved k =
+pub quick-plan_in-loop-i-preserved {𝓁} : quick-plan_in-loop-i-preserved-goal {𝓁}
+quick-plan_in-loop-i-preserved k =
     let few = k.loop-i.invariant.0 in
     let (many-l, many-x, prepared, limited) = k.loop-i.invariant.1 in
     let i = k.loop-i.i in
@@ -135,7 +136,9 @@ quick-plan-loop-i-preserved k =
            | inr (_, x-is) ↦
              let a-is : own ≡ a = some-injective _ _ (sym k.element-asked_by.is ∙ ap (λ i. get_elem? k.args.asked_by.now i) (sym (n-is ∙ many-l)) ∙ at-a) in
              let both' : Shrunk-by own.input (nat (2 ^ m)) l' × Asked-by own.input l' (nat (2 ^ m)) q =
-                   (k.in_units-l.ensures.value m halved, k.asked-q.ensures.value m halved) in
+                   (k.in_units-l.ensures.value m halved, k.asked-q.ensures.value m halved (λ some.
+                      let (m', halved', _, seconds) = k.requires.unit in
+                      subst (Seconds own.input) (one-factor halved' halved) (seconds i own k.element-asked_by.is some))) in
              subst₂ (λ l x. Shrunk-by a.input (nat (2 ^ m)) l × Asked-by a.input l (nat (2 ^ m)) x) l-is x-is
                (subst (λ a. Shrunk-by a.input (nat (2 ^ m)) l' × Asked-by a.input l' (nat (2 ^ m)) q) a-is both')
          ]
@@ -179,15 +182,19 @@ unit-limits i r l = pick (sided i) refl
 abbrev pub Stands-for : input-Limits → one_check-Limits → Type 0
 Stands-for l m =
     ((two l.v_min ≡ true) × (two m.v_min ≡ true) × Instead-sides l m × All-limits m)
-    ⊎ ((two l.v_min ≡ false) × (two m.v_min ≡ false) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0) × Instead l m)
+    ⊎ ((two l.v_min ≡ false) × (two m.v_min ≡ false) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0) × (m.tolerance ≡ from_bits 0) × Instead l m)
+
+no-float : val (from_bits 0) ≡ 𝟘
+no-float = lin zero-float (reify atom) unfold follows in tt
 
 pub stands-for : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Stood l m → Stands-for l m
 stands-for i r l m (inl (_, (two-is, _), _, _, all)) stood =
-    let (it, two-m) = subst (λ b. cond b (Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0))) two-is stood all in
-    inl (two-is, two-m, it, (it.0.1, it.2.1, it.1.1, it.3.1))
+    let (both, n) = subst (λ b. cond b ((Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) × (m.tolerance ≡ from_bits 0)) ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0) × (m.tolerance ≡ from_bits 0))) two-is stood in
+    let (it, two-m) = both all in
+    inl (two-is, two-m, it, (it.0.1, it.2.1, it.1.1, it.3.1, ap val n ∙ no-float))
 stands-for i r l m (inr (_, two-is, _, _, _, all)) stood =
-    let (it, v, a) = subst (λ b. cond b (Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0))) two-is stood in
-    inr (two-is, ap two v, v, a, it all.0 all.1)
+    let (it, v, a, n) = subst (λ b. cond b ((Allowed-sides l → Instead-sides l m × (two m.v_min ≡ true)) × (m.tolerance ≡ from_bits 0)) ((Allowed l.v_max → Allowed l.a_max → Instead l m) × (m.v_min ≡ from_bits 0) × (m.a_min ≡ from_bits 0) × (m.tolerance ≡ from_bits 0))) two-is stood in
+    inr (two-is, ap two v, v, a, n, it all.0 all.1)
 
 limit-of : (x : Float) → Allowed x → ¬ (to_bits x ≡ infinity) → Limit x
 limit-of x (inl some) h = some
@@ -195,21 +202,18 @@ limit-of x (inr e) h = absurd (h (ap to_bits e))
 
 -- Limits of which none is missing stand for themselves.
 pub instead-of-all : (i : input-Input) (r : ℚ) (l : input-Limits) (m : one_check-Limits) → Unit-limits i r l → Without l
-    → (m ≡ record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; }) → Stands-for l m
+    → (m ≡ record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; tolerance = from_bits 0 }) → Stands-for l m
 instead-of-all i r l m (inr (_, two-is, v-is, a-is, _, (v, a))) ((v-some, a-some), _) is =
     let V = limit-of l.v_max v v-some in
     let A = limit-of l.a_max a a-some in
-    subst (Stands-for l) (sym is) (inr (two-is, two-is, v-is, a-is, (inl (V.0, refl), inl (A.0, refl), refl, ap val v-is ∙ none, ap val a-is ∙ none, V, A)))
-  where
-    none : val (from_bits 0) ≡ 𝟘
-    none = lin zero-float (reify atom) unfold follows in tt
+    subst (Stands-for l) (sym is) (inr (two-is, two-is, v-is, a-is, refl, (inl (V.0, refl), inl (A.0, refl), refl, ap val v-is ∙ no-float, (ap val a-is ∙ no-float, no-float), V, A)))
 instead-of-all i r l m (inl (_, (two-is, two-is'), _, _, ((v, a), (v', a')))) ((v-some, a-some), (v-some', a-some')) is =
     let V = limit-of l.v_max v v-some in
     let A = limit-of l.a_max a a-some in
     let (v'-is, V') = down l.v_min l.v_max v' two-is v-some' in
     let (a'-is, A') = down l.a_min l.a_max a' two-is' a-some' in
     subst (Stands-for l) (sym is) (inl (two-is, two-is,
-      ((inl (V.0, refl), V), (inl (A.0, refl), A), (inl (subst IsFinite (sym v'-is) V'.0, sym v'-is), V'), (inl (subst IsFinite (sym a'-is) A'.0, sym a'-is), A'), refl), (V, V', A, A')))
+      ((inl (V.0, refl), V), (inl (A.0, refl), A), (inl (subst IsFinite (sym v'-is) V'.0, sym v'-is), V'), (inl (subst IsFinite (sym a'-is) A'.0, sym a'-is), A'), refl), (V, V', A, A', no-float)))
   where
     down : (low high : Float) → Allowed (other-limit low high) → two low ≡ true → ¬ (to_bits (neg low) ≡ infinity) → (other-limit low high ≡ neg low) × Limit (neg low)
     down low high it two-is some =
@@ -231,7 +235,7 @@ in-full-even x l t (v-some, a-some) =
     ((λ r g (v, a, j) _ _ _ (v', a', j', v0, a0, _, _).
         (j' ∙ j, v0, a0, inl (kept r g.a_max l.a_max x.limits.a_max a a' a-some), inl (kept (r * r) g.v_max l.v_max x.limits.v_max v v' v-some))),
      λ r g (v, a, j) none _ _ _ _ (v', a', j', v0, a0, _, _).
-        (j' ∙ none, v0, a0, elim a' [ | inl (_, same) ↦ ap val same | inr e ↦ absurd (a-some (ap to_bits e)) ],
+        (j' ∙ none, v0, a0.0, elim a' [ | inl (_, same) ↦ ap val same | inr e ↦ absurd (a-some (ap to_bits e)) ],
          inl (kept r g.v_max l.v_max x.limits.v_max v v' v-some)))
 
 in-full-sides : (x : plain-Joint) (l : input-Limits) (t : Float) → (two l.v_min ≡ true) × (two l.a_min ≡ true) → Without l → Serves-sides true x l t
@@ -262,8 +266,8 @@ pub limits-as : (full : Bool) (i : input-Input) (r : ℚ) (l : input-Limits) (x 
     → Ordinary x.current.v × Ordinary x.target.v → (¬ (l.j_max ≡ inf false) → Ordinary-ends x.current x.target) → Is-time t → Stands-for l x.limits
     → cond (plainly i) (Limits-plain full i r x.current x.target (val t) x.limits) (Limits-jerk full i r x.current x.target (val t) x.limits)
 limits-as full i r l x t ready r1 (inr (even, one, _, _, shrunk, _)) serves speeds ends time (inl (two-is, _, _, _)) = absurd (false≢true (sym one ∙ two-is))
-limits-as full i r l x t ready r1 (inl (_, twos, _, _, _)) serves speeds ends time (inr (one, _, _, _, _)) = absurd (false≢true (sym one ∙ twos.0))
-limits-as full i r l x t ready r1 (inr (even, one, _, _, shrunk, _)) serves speeds ends time (inr (_, _, _, _, instead)) =
+limits-as full i r l x t ready r1 (inl (_, twos, _, _, _)) serves speeds ends time (inr (one, _, _, _, _, _)) = absurd (false≢true (sym one ∙ twos.0))
+limits-as full i r l x t ready r1 (inr (even, one, _, _, shrunk, _)) serves speeds ends time (inr (_, _, _, _, _, instead)) =
     let (jerk, plain) = subst (λ b. cond b (Serves-sides full x l t) (Serves-even full x l t)) one serves in
     let S = x.current in
     let E = x.target in

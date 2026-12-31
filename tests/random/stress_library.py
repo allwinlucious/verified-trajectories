@@ -45,7 +45,7 @@ import check_unlimited as open_limits  # noqa: E402
 import stress  # noqa: E402
 from common import (ETA, INVALID, L_LO, T_HI, TOO_LONG, WIDE_L_HI, cmp, compare_position_jerk_state_time, compare_position_state_time,
                     compare_velocity_state_time, down, pjgeneral_bounds, pjgeneral_jumps,
-                    require, up)
+                    require, up, may_miss)
 
 INF, NAN = math.inf, math.nan
 TAU = Q(1, 10**12)
@@ -299,7 +299,7 @@ def end_room(row, case, T, cap, top):
         return 4*e*top, (missed(row, case, T, top) or 4*e*top*T) + 4*e*top*T + 8*ETA*max(1, top), None
     if row == "position_state":
         return None, 4*e*cap, missed(row, case, T, cap) + 4*e*cap*T + 8*ETA*max(1, cap)
-    return Q(0), 512*e*cap, 512*e*cap*(T + Q(1, 2**1022)/Q(j))
+    return Q(0), *may_miss(p0, v0, a0, pf, vf, af, cap, a, j, T)
 
 
 def allowances(row, case, cap, top):
@@ -684,10 +684,7 @@ def own_room(row, case, raw, plan, T):
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     e = Q(1, 2**52)
     if row == "position_jerk_general":
-        p, z, h, k, _ = map(Q, ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents)
-        size = abs(Q(v0)) + abs(Q(vf)) + (Q(a0)**2 + Q(af)**2 + p*(p + h) + z*(z + k))/Q(j)
-        places = min((abs(Q(p0)) + abs(Q(pf)))/2**49, abs(Q(pf) - Q(p0))/2**10) if v0 or a0 or vf or af else 0
-        return Q(0), 512*e*size, 512*e*size*(T + Q(1, 2**1022)/Q(j)) + places
+        return Q(0), *may_miss(p0, v0, a0, pf, vf, af, v, a, j, T)
     # The speeds, or by velocity the accelerations, where two phases meet and at the target.
     now, end, rate = (Q(a0), Q(af), Q(j)) if control == "velocity" else (Q(v0), Q(vf), Q(a))
     size = max(abs(now), abs(end))

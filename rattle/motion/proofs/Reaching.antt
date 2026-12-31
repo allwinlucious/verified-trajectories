@@ -11,19 +11,19 @@ from RattleFloats.Proofs.Exact use val_units, zero_or_step
 from RattleFloats.Proofs.FloatOps use lt_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use fl, IsFinite, step, val
-from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, false, true, ⊤, ◌≡◌, ◌⊎◌
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.Lemmas.Floats use added, both, divided, doubled, eta, multiplied, plain, product, Rounds, sizes, triangle, u
 from Rattle.fast.specs.Lemmas.Roots use root_of, Rough
 from Rattle.motion.crate.needs use
-    checked-reach-returns-goal, checked-climb-returns-goal, checked-instead-returns-goal, checked-does-returns-goal, checked-loose-returns-goal,
+    checked-reach-returns-goal, checked-climb-returns-goal, checked-instead-returns-goal, checked-does-returns-goal, checked-loose-returns-goal, checked-stood-returns-goal,
     checked-turning-returns-goal
 from Rattle.motion.specs.Lemmas.Formed use good-finite
 from Rattle.motion.crate.proofs.Wider use from-T, is-true, larger, quotient-most, size-of, two-good, two-is
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use infinity
-from Rattle.motion.specs.Seen use Allowed, Climbs, Does, Modest, most-in, Ordinary, Reaches, Tight, Top-squared, Turning-up, Under, Up-to
+from Rattle.motion.specs.Seen use Allowed, Climbs, Does, Modest, most-in, Ordinary, Stood, Reaches, Tight, Top-squared, Turning-up, Under, Up-to
 from Rattle.pairs.specs use part, power, size
 from native.Rat use mul_nonneg, mul-inv, stable, total
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
@@ -413,4 +413,76 @@ checked-turning-returns k U B W F' J =
          let d0 : 𝟘 ≤ d = lin d-low (reify atom) unfold follows in tt in
          (r-near.0.0, r1, (s, g, s-which, g-which,
           lin (r-hi ✕ d0 & v-hi ✕ d0 & on & q-hi & q-is & multiple d s-is & multiple (val w.add.result) d-is & multiple s d-is & d-most & d0 & s0 ✕ d0 & square-nonneg g) (reify atom) unfold follows in tt)))
+  ]
+
+-- The larger one is at least both.
+pub at-least : (x y r : Float) → r ≡ cond (lt x y) y x → IsFinite x → IsFinite y → (val x ≤ val r) × (val y ≤ val r)
+at-least x y r is X Y = of (lt x y) refl
+  where
+    of : (b : Bool) → lt x y ≡ b → (val x ≤ val r) × (val y ≤ val r)
+    of true h =
+        let same : r ≡ y = is ∙ ap (λ b. cond b y x) h in
+        (lin (total _ _ ((lt_iff x y X Y).0 (is-true h)) & ap val same) (reify atom) unfold follows in tt, lin (ap val same) (reify atom) unfold follows in tt)
+    of false h =
+        let same : r ≡ x = is ∙ ap (λ b. cond b y x) h in
+        (lin (ap val same) (reify atom) unfold follows in tt,
+         lin (stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff x y X Y).1 no'))) & ap val same) (reify atom) unfold follows in tt)
+
+-- ---- `stood`
+
+MANY : Float
+MANY = of_bits binary64 4634204016564240384
+
+many-is : val MANY ≡ nat 64
+unfolding MANY
+many-is = unfold val computes in refl
+
+-- That many times no limit at all is no limit either.
+none-over : (m x : Float) → canonicalize m ≡ F.mul binary64 (rounded binary64 MANY) (rounded binary64 (inf false)) → IsFinite x → le x m ≡ true
+unfolding MANY
+none-over (fin _ _ _) x is X = absurd (subst IsFinite is tt)
+none-over (inf true) x is X = absurd (true≢false (ap sign-of is))
+  where
+    sign-of : Float → Bool
+    sign-of (inf s) = s
+    sign-of _ = false
+none-over (inf false) (fin _ _ _) is X = refl
+none-over (inf false) (inf _) is X = absurd X
+none-over (inf false) (nan _ _ _) is X = absurd X
+none-over (nan _ _ _) x is X = absurd (subst IsNan is tt)
+  where
+    IsNan : Float → Type 0
+    IsNan (nan _ _ _) = ⊤
+    IsNan _ = ⊥
+
+many-good : Good MANY
+unfolding MANY F.fits
+many-good = (tt, tt)
+
+pub checked-stood-returns {𝓁} : checked-stood-returns-goal {𝓁}
+unfolding MANY
+checked-stood-returns k V W = elim k.after-if-missing.branch [
+    | inl w ↦ let (is, L) = w.stands.ensures.value V in subst (λ y. Limit y × Stood k.args.x y k.args.other) (sym w.value-is) (L, inl is)
+    | inr w ↦
+      let X : Limit k.args.x = elim V [ | inl L ↦ L | inr e ↦ absurd (k.missing.ensures.back w.if-missing.is (ap to_bits e)) ] in
+      let O' : Limit k.args.other = elim W [
+          | inl L ↦ L
+          | inr e ↦ absurd (true≢false (sym (none-over _ _ (subst (λ o. canonicalize k.mul-floor.result ≡ F.mul binary64 (rounded binary64 MANY) (rounded binary64 o)) e k.mul-floor.ensures.value) X.0) ∙ w.if-floor-x.is))
+        ] in
+      let is : val MANY * val k.args.other ≡ nat 64 * val k.args.other = ap (λ m. m * val k.args.other) many-is in
+      let m0 : 𝟘 ≤ val MANY * val k.args.other = lin (is & O'.1) (reify atom) unfold follows in tt in
+      let near = multiplied _ _ many-good (O'.0, k.ranges.other.0) _ k.mul-floor.ensures.value (lin (plain _ m0 & is & O'.2) (reify atom) unfold follows in tt) in
+      let (_, _, lo) = near-up _ _ m0 near in
+      let least' : nat 48 * val k.args.other ≤ val k.mul-floor.result = lin (lo & is & O'.1) (reify atom) unfold follows in tt in
+      let under : val k.mul-floor.result ≤ val k.args.x = stable _ _ (λ no'. false≢true (sym w.if-floor-x.is ∙ from-T _ ((le_iff _ _ X.0 near.0.0).1 (total _ _ no')))) in
+      let (I, below) = w.instead.ensures.value V in
+      let less : val w.instead.result ≤ val k.args.x = elim below [ | inl e ↦ absurd (k.missing.ensures.back w.if-missing.is (ap to_bits e)) | inr h ↦ h.1 ] in
+      let (over-i, over-m) = at-least _ _ _ w.most.ensures.value I.0 near.0.0 in
+      let (T', most') : IsFinite w.most.result × (val w.most.result ≤ val k.args.x) = elim (greater _ _ _ w.most.ensures.value) [
+          | inl e ↦ (subst IsFinite (sym e) I.0, lin (ap val e & less) (reify atom) unfold follows in tt)
+          | inr e ↦ (subst IsFinite (sym e) near.0.0, lin (ap val e & under) (reify atom) unfold follows in tt)
+        ] in
+      subst (λ y. Limit y × Stood k.args.x y k.args.other) (sym w.value-is)
+        ((T', lin (over-i & I.1) (reify atom) unfold follows in tt, lin (most' & X.2) (reify atom) unfold follows in tt),
+         inr ((X.0, most'), (O'.0, lin (least' & over-m) (reify atom) unfold follows in tt)))
   ]

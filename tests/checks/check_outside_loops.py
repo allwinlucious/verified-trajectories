@@ -439,7 +439,8 @@ def turns(rng, met, count=240):
 
 
 def raised(rng, met, starts):
-    """Targets that a sample on the way has: the main part may need limits raised by a hair, and the way back never does."""
+    """Targets that a sample on the way has, or that are up to a 2^-42th of the greatest way beside it, which is more than a joint may miss: the main part may need
+    limits raised by a hair, and the way back never does."""
     for control, start, target, v_max, a_max, j in rng.sample(starts, 2400) * 4:
         if j == INF:
             continue
@@ -447,7 +448,11 @@ def raised(rng, met, starts):
         first = attempt(lambda: motion.plan(start, target, **ask))
         if isinstance(first, str) or not first.recovery:
             continue
-        aim = first.sample(first.recovery + (first.duration - first.recovery) * rng.uniform(.0, .3))
+        at = (first.duration - first.recovery) * rng.uniform(.0, .3)
+        aim = list(first.sample(first.recovery + at))
+        most, moved = (a_max, 1) if control == "velocity" else (v_max, 0)
+        if rng.random() < .5 and most < INF:
+            aim[moved] += rng.uniform(-1, 1) * most * at / 2**42
         plan = attempt(lambda: motion.plan(start, aim, **ask))
         if isinstance(plan, str):
             require(plan in ("InvalidInput", "TrajectoryDuration"), plan)
@@ -486,7 +491,6 @@ def main(count, seed):
     raised(rng, met, starts)
     lines(rng, met)
     require(met["lowered on a line of more than 32"] > 0, "no line of more than 32 joints")
-    # What a joint may miss saves most of these raises.
     require(met["raised after a way back"] > 0, "no raise after a way back")
     turns(rng, met)
     for _ in range(count):

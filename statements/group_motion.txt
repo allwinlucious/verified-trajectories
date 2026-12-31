@@ -166,8 +166,8 @@ use fast::plain_joint::Turn;
 use fast::plain_sided::equal;
 use fast::raise::{ even, raised };
 use fast::why;
-use motion::checked::{ self, Units, about, brief, brought, faint, given, given_sides, missed, most, over, peak
-  , serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides };
+use motion::checked::{ self, Units, about, brief, fine, moves, brought, faint, given, given_sides, missed, most
+  , over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides };
 use motion::input::{ Control, Error, Input, Limits as Given, State as At };
 use motion::sides::sided;
 use pairs::exact::{ Pair, two_sum };
@@ -178,7 +178,7 @@ use crate::steady::placed;
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.fast.specs.Clause use Limit };
-ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from Rattle.motion.specs.Seen use Halved, Seconds };
 ghost { from Rattle.shared_motion.specs use Formed };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -284,8 +284,8 @@ from Rattle.pairs.specs use nat, part
 from Rattle.motion.specs use Finite as Finite-word, Size, infinity, mag, value
 from Rattle.motion.specs.Rules use unlimited
 from Rattle.motion.specs.Seen use facing, Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides,
-  Instead-sides, Allowed, May-miss, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk,
-  Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+  Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain
+  , Sided-raised, Unit, Halved, At-rest, Seconds, Rate-raised, Sees-jerk, Sees-plain, Speed-raised, May-miss
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity,
@@ -332,7 +332,8 @@ Held false s l m =
   × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
   × (m.j_max ≡ l.j_max)
   × (m.v_min ≡ l.v_min)
-  × (m.a_min ≡ l.a_min))
+  × (m.a_min ≡ l.a_min)
+  × (m.tolerance ≡ l.tolerance))
 abbrev pub Sees-by : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees-by full i r t x =
   (x.mode ≡ 0)
@@ -397,6 +398,13 @@ Ready i =
 abbrev pub All-ready : List quick-Asking → Type 0
 All-ready js =
   (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
+abbrev pub All-seconds : List quick-Asking → (r : ℚ) → Type 0
+All-seconds js r =
+  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → unlimited a.input ≡ false → Seconds a.input r
+abbrev pub All-rest : List quick-Asking → Type 0
+All-rest js =
+  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → unlimited a.input ≡ false → At-rest a.input.current
+  a.input.target
 abbrev pub Asked-by : input-Input → input-Limits → (r : ℚ) → plain-Joint → Type 0
 Asked-by i l r q =
   (q.mode ≡ 0)
@@ -406,7 +414,8 @@ Asked-by i l r q =
   l.a_max; j_max =
   l.j_max; v_min =
   l.v_min; a_min =
-  l.a_min; })
+  l.a_min; tolerance =
+  from_bits 0 })
   × (plainly i ≡ true → May-miss i r (1 // 1) q.near)
   × cond (plainly i) (IsFinite q.current.v → IsFinite q.target.p → IsFinite q.target.v → Sees-plain i r (1 // 1
   ) q.current q.target) (Finite q.current → Finite q.target → Sees-jerk i r q.current q.target)
@@ -566,10 +575,12 @@ Prepared js unit ls xs free m =
   × (free ≡ false → (n : ℕ) (l : input-Limits) → get_elem? ls n ≡ Some l → Without l)
 abbrev pub Stood : input-Limits → one_check-Limits → Type 0
 Stood l m =
-  cond (two l.v_min) (Allowed-sides l → Instead-sides l m
-  × (two m.v_min ≡ true)) ((Allowed l.v_max → Allowed l.a_max → Instead l m)
+  cond (two l.v_min) ((Allowed-sides l → Instead-sides l m
+  × (two m.v_min ≡ true))
+  × (m.tolerance ≡ from_bits 0)) ((Allowed l.v_max → Allowed l.a_max → Instead l m)
   × (m.v_min ≡ from_bits 0)
-  × (m.a_min ≡ from_bits 0))
+  × (m.a_min ≡ from_bits 0)
+  × (m.tolerance ≡ from_bits 0))
 abbrev pub Filled-as : plain-Joint → input-Limits → plain-Joint → Type 0
 Filled-as x l y =
   (y.mode ≡ x.mode)
@@ -916,11 +927,12 @@ pub from Rattle.group_motion.specs.Seen use Asks, Beats, change, Enough, Evenly,
   Level-said, Middling, Motions, planned, plainly, ramps, Plain-said, Room, Row-said, Said-as, Slow,
   Smooth-said, speed-from, seconds, Sees, Solved, Soonest, Spoken, All-worded, Unsolved, Used, asking
 pub from Rattle.group_motion.specs.Asked use Found, founds, all-founds, founds-from, motion-at, told, One-more
-  , All-held, All-ready, Answered, Answers-at, Asked-by, Ends-by, From-up, Driven-jerk, Past-ends, Ramp-only,
-  Row-exact, Modest, Spare, Worded-ends, chosen, Filled-as, two, Without, Shrunk-by, Stood, Wide-as, Prepared,
-  Ends-at, Filled, Finds, Serves, Standing, Without-end, Held-as, Searched, Moving, Still, Stays, Waited, Fills
-  , span, Fair, Ready, Waits-fit, Waits-longer, When-in, Answer-for, askings, Beat-from, Common, cycles-of,
-  First, firsts-of, pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon, Unplanned, Written
+  , All-held, All-ready, All-seconds, All-rest, Answered, Answers-at, Asked-by, Ends-by, From-up, Driven-jerk,
+  Past-ends, Ramp-only, Row-exact, Modest, Spare, Worded-ends, chosen, Filled-as, two, Without, Shrunk-by,
+  Stood, Wide-as, Prepared, Ends-at, Filled, Finds, Serves, Standing, Without-end, Held-as, Searched, Moving,
+  Still, Stays, Waited, Fills, span, Fair, Ready, Waits-fit, Waits-longer, When-in, Answer-for, askings,
+  Beat-from, Common, cycles-of, First, firsts-of, pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon,
+  Unplanned, Written
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Arrives, Bound,
   Coasted, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar,
   steady
@@ -1704,6 +1716,7 @@ All-limits l =
   × Limit (neg l.v_min)
   × Limit l.a_max
   × Limit (neg l.a_min)
+  × (val l.tolerance ≡ Q0)
 abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees full i r t x =
   (x.mode ≡ 0)

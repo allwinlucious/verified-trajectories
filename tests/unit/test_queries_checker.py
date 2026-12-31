@@ -8,7 +8,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_queries import (ENDS, INF, JUMPS, LONG, NAMES, TURNS, arrived, at, beside_jump, candidates, check_planned, check_time, compare,
+from check_queries import (INF, JUMPS, LONG, NAMES, TURNS, arrived, at, beside_jump, candidates, check_planned, check_time, compare,
                            direct_end, down, exact, extremes, forged_cases, legs, moment, near, number, planned_cases, sign_of, solver, strays,
                            touches, up, word)
 from common import TOO_LONG
@@ -170,7 +170,7 @@ class Checker(unittest.TestCase):
     # ---- Planned motions.
 
     def test_only_next_to_a_jump_may_the_direct_motion_stand_in(self):
-        for given, row in ((JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3), (ENDS, 3)):
+        for given, row in ((JUMPS[1][0], 3), (JUMPS[2][0], 3), (TURNS, 3)):
             self.assertIsNotNone(direct_end(given, row))
         ulp = 2.0**-43  # of 1000
         for index, pf in ((1, 4000.875 + 4 * ulp), (1, 4000.875 - 256 * ulp),  # on the near side, and further than a rounding error
@@ -197,8 +197,9 @@ class Checker(unittest.TestCase):
             names = ("control", "p0", "v0", "a0", "pf", "vf", "af", "v", "a", "j")
             return tuple({**dict(zip(names, JUMPS[index][0])), **fields}.values())
 
+        # Such an end is near enough to the target itself.
         for index in range(3):
-            self.assertEqual(self.beside(index), index > 0)  # without a jerk limit such an end is near enough itself
+            self.assertFalse(self.beside(index))
         ulp = 2.0**-43  # of 1000
         # On the near side the least time has no jump, but this is the shortest motion of all and ends a rounding error away.
         for index, pf in ((0, 1000.75 + ulp), (1, 4000.875 + 4 * ulp), (2, 2.0**20 - 92.25 - 2.0**-33)):
@@ -206,7 +207,7 @@ class Checker(unittest.TestCase):
                 self.beside(index, moved(index, pf=pf))
         for index, given, words in (
             (0, moved(0, pf=1000.75 - 64 * ulp), {}),            # further than a rounding error of the two ends
-            (1, moved(1, pf=4000.875 - 256 * ulp), {}),
+            (1, moved(1, pf=4000.875 - 1024 * ulp), {}),
             (2, moved(2, pf=2.0**20 - 92.25 + 2.0**-26), {}),
             (0, JUMPS[0][0], {"w2": 0.0}),                       # stands still
             (0, JUMPS[0][0], {"w2": 0.5}),                       # stops early

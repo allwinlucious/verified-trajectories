@@ -168,10 +168,9 @@ typedef struct {
  * rounding error away can need a detour. Such a loop calls motion_replan instead.
  *
  * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is compared with every motion that ends within
- * a part of the errors that count, so a short motion that ends that near is not passed over for a detour. With a jerk limit that is three
- * quarters of errors that grow with the speeds and accelerations at both ends, and from rest to rest only a motion to exactly the target counts.
- * By position without a jerk limit, and by velocity with one, it is half of an error that grows with the limit and the time: "Promise: the least time, on the target"
- * in spec/motion.md. The limits may be raised by a hair to save a detour.
+ * half of what an end may miss, so a short motion that ends that near is not passed over for a detour. In position control
+ * it is a share of v_max, so give the speed limit that the joint has, or INFINITY for none, and no large number in place of one. With a jerk limit, from rest to
+ * rest only a motion to exactly the target counts: "Promise: the least time, on the target" in spec/motion.md. The limits may be raised by a hair to save a detour.
  * What is proved and tested of this is in "What is missing" in docs/library.md. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
 

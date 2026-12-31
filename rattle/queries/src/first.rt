@@ -40,16 +40,6 @@ pub fn arrives(x: &D, target: &D, from: &D, end: &D) -> bool
     leq(from, end)
 }
 
-// How far from the target the phases may end, as a part of the greatest speed times the duration: the
-// tolerance of the solver whose phases these are.
-#[total]
-fn slack(tr: &Trajectory) -> D
-    ensures { result.0 ≡ specs.slack tr.now }
-    ensures size { result.1 ≤ 52 }
-{
-    if tr.row == 3 { constant(1, 43) } else { constant(8, 52) }
-}
-
 // Whether the motion is one of position control from rest to rest.
 #[total]
 fn resting(tr: &Trajectory) -> bool
@@ -71,14 +61,14 @@ fn allowed(far: &D, end: &D) -> D
     if leq(end, &nought()) { part } else { plus(&part, &constant(1, 1034)) }
 }
 
-// Whether the phases end as near to the target as their solver promises, for the motion itself and not for its limits. Without a jerk limit that
-// is a share of the limit of the speed, which no word has, so it is not asked.
+// Whether the phases end as near to the target as their solver promises, for the motion itself and not for its limits. In position control without a
+// jerk limit, and with one where no limit is 0, that is a share of the limit of the speed, which no word has, so it is not asked.
 #[total]
 fn near(tr: &Trajectory, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
     requires { (jj.now.1 ≤ 2148) × (end.now.1 ≤ 4398046511104) × (last.now.1 ≤ 4398046511104) }
     ensures { result ≡ specs.near tr.now jj.now.0 legs.now end.now.0 last.now.0 }
 {
-    if tr.row == 2 {
+    if tr.row == 2 || tr.row == 3 {
         return true;
     }
     let target = decode(tr.pf);
@@ -87,7 +77,7 @@ fn near(tr: &Trajectory, jj: &D, legs: &[Leg], end: &D, last: &D) -> bool
         let far = size_of(sub(&target, &decode(tr.p0)));
         return leq(&miss, &times(jj, &allowed(&far, end)));
     }
-    covered(legs, &miss, &times(&slack(tr), &times(&constant(6, 0), end)))
+    covered(legs, &miss, &times(&constant(8, 52), &times(&constant(6, 0), end)))
 }
 
 // Whether the position p counts as reached at the end.
@@ -143,16 +133,10 @@ pub fn first_on<level l>(all: &[Leg], x: &D, from: &D, j: &D, there: bool, end: 
 /// In position control the target position counts as reached at the end if the phases end within the solver's
 /// tolerance of it, although they are not at it. For a motion of the two solvers for moves from
 /// rest to rest they always do if the motion takes time (`hits`); `plan` uses these if the length of the move is exactly a binary64 number, without a
-/// jerk limit also 0 or at least 2^-74 in size, and no limit is infinite or zero. Without a jerk limit they also do for every other
-/// motion that takes time. With one that is only tested. `extrema` knows only the phases, so such a position can lie
+/// jerk limit also 0 or at least 2^-74 in size, and no limit is infinite or zero. For every other motion in position control that takes time the
+/// end always counts as the target, where neither the jerk limit nor the acceleration limit is 0. `extrema` knows only the phases, so such a position can lie
 /// outside of `[least, greatest]`, and the positions strictly between the end of the phases and the target
 /// are answered with None.
-///
-/// Next to a jump of the least time `motion::plan` may answer with a short motion that ends a rounding error of the
-/// two ends off the target (`Counts` in the specs of `motion`). If that is more than the tolerance, the end does not count as
-/// the target. The motion mostly passes the target before its end, and the time given here is when it first does. With
-/// accelerations at the ends it can, rarely, stay short of the target, because it turns back before it or because it ends
-/// before it, and then the answer is None.
 ///
 /// An error only for words that are not a motion (`specs.Motion`), a position that is not finite, a time that
 /// is negative or not finite, and a first time too large for binary64. A trajectory from `motion::plan` is

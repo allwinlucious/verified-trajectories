@@ -22,6 +22,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 import check_queries as one
+import common
 from check_fixed_duration_general import phases as row_phases
 from check_joint_modes import FIXED, Unseen, calls, grouped, line_back
 from check_outside import ROOM
@@ -337,7 +338,7 @@ def check_own(given, raw, off=False):
     wide = one.widened((given[0], *given[1:4], *given[1:4], 0, 0, 0) if off else given, tr)  # a joint that is off stays as it is
     check_request(wide, {name: Q(one.number(tr[name])) for name in one.NAMES[2:]}, legs,
                   lambda: one.near(tr, legs) or beside(given, tr, legs) or one.lands(finite_limits(given), tr["row"], legs),
-                  spare=one.of_the_ends(wide, tr["row"], legs[-1][1]))
+                  spare=one.of_the_ends(finite_limits(wide) if wide[0] == "position" else wide, tr["row"], one.ending(legs)[0]))
     return tr, legs
 
 
@@ -401,7 +402,20 @@ def check_jerk_limit(trajectory, joints, i, tally):
     tally["the jerk limit", "kept" if most <= joints[i].j_max else "raised"] += 1
 
 
-def check_motion(rng, trajectory, given, tally, off=False, along=False):
+def limit_on_line(plan, joints, i):
+    """The speed limit that the errors of joint i count by: its own, but on a line, where it has none, that of the line times its ratio."""
+    own = joints[i].v_max
+    if own < math.inf or joints[i].mode != "line" or not isinstance(plan[i], motion.GroupTrajectory) or plan[i]._raw.lead:
+        return own
+    ratio = lambda k: Q(shared_words(plan[k]._raw)["num"]) / Q(shared_words(plan[k]._raw)["den"])
+    on_line = [(joint, ratio(k)) for k, joint in enumerate(joints) if joint.mode == "line" and ratio(k)]
+    # A joint that goes against the line has its lower limit along it.
+    ways = [(joint.v_max, -joint.v_min if joint.v_min else joint.v_max, q) for joint, q in on_line]
+    tops = [min((Q(x) / abs(q) for up, low, q in ways for x in [up if (q > 0) == along else low] if x < math.inf), default=None) for along in (True, False)]
+    return own if None in tops else abs(ratio(i)) * max(tops)
+
+
+def check_motion(rng, trajectory, given, tally, off=False, along=False, top=None):
     raw = trajectory._raw
     require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
     if raw.lead:
@@ -413,7 +427,9 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
             name = "one acceleration"
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
-        check_request(given, x, legs, lambda: abs(one.ending(legs)[1] - x["pf"]) <= Q(1, 2**40) * one.peak(legs) * x["t"], x["num"] != x["den"])
+        speed, place = common.may_miss(*given[1:7], given[7] if top is None else top, *given[8:], x["t"]) if given[0] == "position" and given[9] < math.inf else (0, 0)
+        check_request(given, x, legs, lambda: abs(one.ending(legs)[1] - x["pf"]) <= max(place, Q(1, 2**40) * one.peak(legs) * x["t"]),
+                      x["num"] != x["den"], spare=speed)
         check_samples(rng, trajectory, legs)
         if x["t"] == 0:
             check_at_once(trajectory, given)
@@ -670,7 +686,7 @@ def check(count, seed, program=None):
             continue
         for i, trajectory in enumerate(plan):
             try:
-                check_motion(checks, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned)
+                check_motion(checks, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned, limit_on_line(plan, joints, i))
                 check_jerk_limit(trajectory, joints, i, tally)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
@@ -725,7 +741,11 @@ def check(count, seed, program=None):
                 continue
             check_motion(checks, trajectory, given, tally)
             check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
-            short = trajectory.first_time_at(given[4], late) is None if given[9] < math.inf else trajectory.duration <= abs(given[5] - given[2]) / given[8] * (1 + 1e-9)
+            there = trajectory.first_time_at(given[4], late)
+            if given[9] == math.inf:
+                short = trajectory.duration <= abs(given[5] - given[2]) / given[8] * (1 + 1e-9)
+            else:
+                short = trajectory.duration - there < 1e-6 if given in (one.TURNS, one.ENDS) else there is None
             require(short, "a fixed input next to a jump got the detour")
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"next to a jump: {type(error).__name__}: {error}: {given}")

@@ -4,16 +4,18 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌, ℕ
 from native.Bool use eqb, leb as leb-nat
 from native.List use get_elem?
 from RattleFloats.Ieee use of_bits, Float, inf
+use RattleFloats.Ieee as F
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs.Clause use Ask, Asks, In-place, In-speed, Keeps-at, later, Limit, settled, Soonest, table, Window, Within
-from Rattle.fast.types use level-Row, group_check-Move, one_check-Limits, plain-Joint
+from Rattle.fast.specs.Clause use Ask, Asks, Keeps-at, later, Limit, settled, Soonest, table, Window, Within
+from Rattle.fast.types use level-Row, level-Sums, group_check-Move, one_check-Limits, plain-Joint
 from Rattle.fast.specs.FixedTime.Contract use At, blend, lasts, phases, Small
 from Rattle.fast.specs.FixedTime.Rows use Row
 from Rattle.fast.specs.LeastTime.Contract use real, signed, slack
 from Rattle.fast.specs.One use turned
 from Rattle.fast.specs.LeastTime.Motion use Follows, Motion
+from Rattle.fast.specs.Clause use Ends-by, near-of
 from Rattle.pairs.specs use part
 from Rattle.ramps.specs use size
 from RattleFloats.Ieee use binary64, fits, sub
@@ -65,7 +67,7 @@ abbrev pub lift-jerk : Float → Float
 lift-jerk x = cond (eqb (to_bits x) (to_bits (inf false))) x (lift x)
 
 abbrev pub lifted : one_check-Limits → one_check-Limits
-lifted l = record { v_max = lift l.v_max; a_max = lift l.a_max; j_max = lift-jerk l.j_max; v_min = l.v_min; a_min = l.a_min }
+lifted l = record { v_max = lift l.v_max; a_max = lift l.a_max; j_max = lift-jerk l.j_max; v_min = l.v_min; a_min = l.a_min; tolerance = l.tolerance }
 
 abbrev pub wide : plain-Joint → plain-Joint
 wide x = record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = lifted x.limits; near = x.near }
@@ -73,7 +75,7 @@ wide x = record { mode = x.mode; control = x.control; current = x.current; targe
 -- The joint with one number for both directions: 0 stands for a lower limit that is the upper one.
 abbrev pub even : plain-Joint → plain-Joint
 even x = record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits =
-    record { v_max = x.limits.v_max; a_max = x.limits.a_max; j_max = x.limits.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }; near = x.near }
+    record { v_max = x.limits.v_max; a_max = x.limits.a_max; j_max = x.limits.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0; tolerance = x.limits.tolerance }; near = x.near }
 
 abbrev pub Unless-jumps : one_check-Limits → Type 0 → Type 0
 Unless-jumps l P = (l.j_max ≡ inf false) ⊎ P
@@ -115,36 +117,12 @@ Saves t t' = nat 1025 ⊠ val t' ≼ nat 1024 ⊠ val t
 abbrev pub Wants : plain-Joint → Ask → Type 0
 Wants x q = (x.mode ≡ 0) × (x.control ≡ 0) × Asks (val (sub binary64 x.target.p x.current.p)) x.current x.target x.limits q
 
--- P is within the limit, and it is at most the acceleration at an end, or at most twice what every motion of the time T has at some instant:
--- for the change of the speed, or for the way that the speeds at the ends do not cover. The errors are counted in it, so an answer cannot
--- make room for them by accelerations of its own.
-abbrev pub Needs : Ask → ℚ → ℚ → Type 0
-Needs q T P =
-    (Q.𝟘 ≼ P) × (P ≼ q.a)
-    × ((P ≼ size q.b) ⊎ ((P ≼ size q.f) ⊎ ((P ⊠ T ≼ nat 2 ⊠ size (q.w ⊟ q.u))
-      ⊎ (P ⊠ (T ⊠ T) ≼ nat 4 ⊠ size (nat 2 ⊠ q.d ⊟ (q.u ⊞ q.w) ⊠ T)))))
-
--- The speeds that a joint has to do with itself: those at its ends, and those that its accelerations there need.
-abbrev pub own-speeds : Ask → ℚ
-own-speeds q = size q.u ⊞ size q.w ⊞ ((q.b ⊠ q.b ⊞ q.f ⊠ q.f) / q.j)
-
--- With what P gains in the time T.
-abbrev pub speeds-in : Ask → (T P : ℚ) → ℚ
-speeds-in q T P = P ⊠ T ⊞ own-speeds q
-
--- The row of the table: what the end may miss of the speed and of the target, or the windows.
-abbrev pub Lands : Window → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
-Lands W q T P x u =
-    (((abs (u - real q.w) ≤ real (part 43 ⊠ speeds-in q T P)) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))) ⊎ In-speed W (nat 1) (u - real q.w))
-    × (((abs (x - real q.d) ≤ real (part 42 ⊠ (speeds-in q T P ⊠ T))) × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T))))
-       ⊎ In-place W (size q.d) (nat 1) (x - real q.d))
-
 -- ---- The short motions of a joint: the times that a common duration may not be past if every joint may take them
 
 -- The times s in which the joint has a motion that ends within three quarters of its errors.
 abbrev pub Reaches : Window → ℝ → Ask → Type 1
 Reaches W s q =
-    (x y : ℝ) × Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s × Within W q (3 // 4) s x y
+    (x y : ℝ) × Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s × Within q s x y
 
 -- Which length of a row is what the others leave of the time: the cruise if there is one, or nothing is held between two peaks, and else the
 -- longer hold.
@@ -205,25 +183,27 @@ State m ps qs q s x u b =
       ⊎ ((x1 u1 b1 x2 u2 b2 : ℝ) × At-of ps x1 u1 b1 × At-of qs x2 u2 b2
          × (x ≡ blend m x1 x2) × (u ≡ blend m u1 u2) × (b ≡ blend m b1 b2)))
 
--- The answer of a joint, whose end is as End says.
-abbrev pub Drives-with : (Ask → (T P : ℚ) → (x u : ℝ) → Type 0) → Float → Ask → group_check-Move → Type 1
-Drives-with End t q m =
+-- The answer of a joint: it ends within what an answer may miss.
+abbrev pub Drives : Float → Ask → group_check-Move → Type 1
+Drives t q m =
     let T = val t in
     let M = real (val m.mix) in
     let v = real q.v in
     (m.time ≡ t) × (IsFinite m.mix × (Q.𝟘 ≼ val m.mix) × (val m.mix ≼ nat 1))
     × ((M ≡ 𝟙) ⊎ Lift {0, 1} (Finite-row m.low × Leaves q T true m.low)) × ((M ≡ 𝟘) ⊎ Lift {0, 1} (Finite-row m.high × Leaves q T false m.high))
-    × ((P : ℚ) × Needs q T P
-       × ((i : ℝ) → real q.j * i ≡ 𝟙
-          → let ps = course q T true m.low i in
-            let qs = course q T false m.high i in
-            ((M ≡ 𝟙) ⊎ Rides q T ps) × ((M ≡ 𝟘) ⊎ Rides q T qs)
-            × ((s x u b : ℝ) → State M ps qs q s x u b → Small (real q.a) b × Small (v + slack * v) u)
-            × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × End q T P x u)))
+    × ((i : ℝ) → real q.j * i ≡ 𝟙
+        → let ps = course q T true m.low i in
+          let qs = course q T false m.high i in
+          ((M ≡ 𝟙) ⊎ Rides q T ps) × ((M ≡ 𝟘) ⊎ Rides q T qs)
+          × ((s x u b : ℝ) → State M ps qs q s x u b → Small (real q.a) b × Small (v + slack * v) u)
+          × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × Ends-by (near-of q) (real T) (x - real q.d) (u - real q.w)))
 
--- For the steps of the check, which know no windows.
-abbrev pub Drives : Float → Ask → group_check-Move → Type 1
-Drives = Drives-with (Lands table)
+-- The motion that takes no time: one row alone, with the start's acceleration for both peaks.
+abbrev pub whole-mix : Float
+whole-mix = of_bits binary64 4607182418800017408
+
+abbrev pub halt-row : level-Sums → level-Row
+halt-row s = record { p = s.a0; z = F.neg s.af; h = of_bits binary64 0; k = of_bits binary64 0; c = of_bits binary64 0 }
 
 -- ---- What the steps of the raise promise
 

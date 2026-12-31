@@ -1,0 +1,246 @@
+-- The motion that takes no time, of a joint of a group that is at its target already.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupHere ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.crate.needs use
+    gaps-shortest-returns-then-here-clause-least-goal,
+    group-arrives_in-returns-then-here-time-clause-drives-goal, group_check-halts-returns-clause-drives-goal
+from Rattle.fast.crate.proofs.Already use Idle, idle
+from Rattle.fast.crate.proofs.GroupRest use above, as_real, below, nothing, no_size
+from Rattle.fast.crate.proofs.GroupWords use decoded-bits
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, no, sizes
+from Rattle.fast.crate.proofs.AlreadyThere use equal
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.FixedTime.Contract use At, blend, lasts, phases
+from Rattle.fast.specs.Group use course, Drives, Finite-row, kind, Leaves, named, State, taken, words
+from Rattle.fast.specs.LeastTime.Contract use real, slack
+from Rattle.fast.specs.LeastTime.Motion use Follows
+from Rattle.fast.specs.LeastTime.Solve use value
+from Rattle.fast.specs.One use Holds, Is-here, Sound
+from Rattle.fast.types use level-Row
+from Rattle.pairs.specs use part
+from Rattle.ramps.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Proofs.Real use abs_le, rat-sub, rat_mono, ℝ_algebra
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, eqb, false, Lift, not, true, ℕ, ◌&&◌
+from native.Rat use computes, leb→≤, ≤→leb
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ½, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_antisymm
+from reals.Solver.Ring use rat-neg
+from Rattle.fast.crate.proofs.GroupDrives use real_in
+from Rattle.fast.crate.proofs.GroupBase use same_size
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb, ℚ, ◌≤◌ as ◌≼◌, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleTriples.Tests use T
+from std.List use List, ◌∷◌, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A course of phases that last no time stays where it starts.
+stands : (ps : List (ℝ × ℝ)) (x u b s x' u' b' : ℝ) → Idle ps → At ps x u b s x' u' b' → (x' ≡ x) × (u' ≡ u) × (b' ≡ b)
+stands [] x u b s x' u' b' _ (_, xs, us, bs) = (xs, us, bs)
+stands ((k, t) ∷ ps) x u b s x' u' b' (none, rest) at = elim at [
+  | inl (s0, s1, xs, us, bs) ↦
+      let s-is : s ≡ 𝟘 = ≤_antisymm _ _ (subst (λ t. s ≤ t) none s1) s0 in
+      let is = of_≡ s-is in
+      (to_≡ (lin (of_≡ xs & multiple (u + ½ * b * s + rat (1 // 6) * k * s * s) is) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ us & multiple (b + ½ * k * s) is) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ bs & multiple k is) (reify atom) unfold follows in tt))
+  | inr (_, after) ↦
+      let is = of_≡ none in
+      let (x1, u1, b1) = stands ps _ _ _ _ x' u' b' rest after in
+      (to_≡ (lin (of_≡ x1 & multiple (u + ½ * b * t + rat (1 // 6) * k * t * t) is) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ u1 & multiple (b + ½ * k * t) is) (reify atom) unfold follows in tt),
+       to_≡ (lin (of_≡ b1 & multiple k is) (reify atom) unfold follows in tt))
+]
+
+lasts_none : (ps : List (ℝ × ℝ)) → Idle ps → lasts ps ≡ 𝟘
+lasts_none [] _ = refl
+lasts_none ((k, t) ∷ ps) (none, rest) = to_≡ (lin (of_≡ none & of_≡ (lasts_none ps rest)) (reify atom) unfold follows in tt)
+
+abbrev row : Float → Float → level-Row
+row p z = record { p = p; z = z; h = bits 0; k = bits 0; c = bits 0 }
+
+same0 : leb (val (bits 0)) (val (bits 0)) ≡ true
+same0 = ap (leb (val (bits 0))) no ∙ below
+
+-- Which length is left: the cruise only if both peaks are no less than 0.
+kinds : (p z : Float) → ((kind (row p z) ≡ 1) × (Q.𝟘 ≼ val p) × (Q.𝟘 ≼ val z)) ⊎ (kind (row p z) ≡ 0)
+kinds p z = rw (below, same0) (go (leb Q.𝟘 (val p)) (leb Q.𝟘 (val z)) refl refl)
+  where
+    go : (a b : Bool) → leb Q.𝟘 (val p) ≡ a → leb Q.𝟘 (val z) ≡ b → ((◌≡◌ {A = ℕ} (cond (a && b) 1 0) 1) × (Q.𝟘 ≼ val p) × (Q.𝟘 ≼ val z)) ⊎ (◌≡◌ {A = ℕ} (cond (a && b) 1 0) 0)
+    go true true a b = inl (refl, leb→≤ _ _ (subst T (sym a) tt), leb→≤ _ _ (subst T (sym b) tt))
+    go true false _ _ = inr refl
+    go false _ _ _ = inr refl
+
+mod _ (P Z b f j i T : ℝ) (P-is : P ≡ b) (Z-is : Z ≡ neg f) (turn : f ≡ b) (T-is : T ≡ 𝟘) where
+
+  gone : (x : ℝ) → x ≡ 𝟘 → i * x ≡ 𝟘
+  gone x is = to_≡ (lin (multiple i (of_≡ is)) (reify atom) unfold follows in tt)
+
+  first : P - b ≡ 𝟘
+  first = to_≡ (lin (of_≡ P-is) (reify atom) unfold follows in tt)
+
+  middle : P + Z ≡ 𝟘
+  middle = to_≡ (lin (of_≡ P-is & of_≡ Z-is & of_≡ turn) (reify atom) unfold follows in tt)
+
+  last : Z + f ≡ 𝟘
+  last = to_≡ (lin (of_≡ Z-is) (reify atom) unfold follows in tt)
+
+  rest : (H K : ℝ) → H ≡ 𝟘 → K ≡ 𝟘 → j * T - ((P - b) + H + (P + Z) + K + (Z + f)) ≡ 𝟘
+  rest H K h k = to_≡ (lin (multiple j (of_≡ T-is) & of_≡ first & of_≡ middle & of_≡ last & of_≡ h & of_≡ k) (reify atom) unfold follows in tt)
+
+mod _ (p z : Float) (q : Ask) (t : ℚ) (i : ℝ) (Pg : Good p) (Zg : Good z) (p-is : val p ≡ q.b) (z-is : val z ≡ Q.neg q.f) (turn : q.f ≡ q.b) (t0 : t ≡ Q.𝟘) where
+
+  abbrev P : ℝ
+  P = real (value (to_bits p))
+
+  abbrev Z : ℝ
+  Z = real (value (to_bits z))
+
+  abbrev b : ℝ
+  b = real q.b
+
+  abbrev f : ℝ
+  f = real q.f
+
+  abbrev j : ℝ
+  j = real q.j
+
+  abbrev TT : ℝ
+  TT = real t
+
+  abbrev Quiet : ℕ → Type 1
+  Quiet n = Idle (phases false (n, to_bits p, to_bits z, cond (eqb n 0) 0 (to_bits (bits 0)), cond (eqb n 2) 0 (to_bits (bits 0))) b f j i TT)
+
+  P-is : P ≡ b
+  P-is = ap real (decoded-bits p Pg ∙ p-is)
+
+  Z-is : Z ≡ neg f
+  Z-is = ap real (decoded-bits z Zg ∙ z-is) ∙ rat-neg ℝ_algebra q.f
+
+  f-is : f ≡ b
+  f-is = ap real turn
+
+  T-is : TT ≡ 𝟘
+  T-is = as_real _ t0
+
+  none : real (value (to_bits (bits 0))) ≡ 𝟘
+  none = as_real _ nothing
+
+  g : (x : ℝ) → x ≡ 𝟘 → i * x ≡ 𝟘
+  g = gone P Z b f j i TT P-is Z-is f-is T-is
+
+  pub quiet : Idle (course q t false (row p z) i)
+  quiet = elim (kinds p z) [
+      | inl (one, p0, z0) ↦
+          let b0 : P ≡ 𝟘 = ≤_antisymm _ _ (lin (rat_mono (value (to_bits p)) Q.𝟘 (QR.lin (QR.◌&◌ z0 (QR.◌&◌ z-is (QR.◌&◌ turn (decoded-bits p Pg ∙ p-is)))) (reify QR.atom) unfold QR.follows in tt)) (reify atom) unfold follows in tt)
+                                   (lin (rat_mono Q.𝟘 (value (to_bits p)) (QR.lin (QR.◌&◌ p0 (decoded-bits p Pg)) (reify QR.atom) unfold QR.follows in tt)) (reify atom) unfold follows in tt) in
+          let z0' : Z ≡ 𝟘 = to_≡ (lin (of_≡ (middle P Z b f j i TT P-is Z-is f-is T-is) & of_≡ b0) (reify atom) unfold follows in tt) in
+          subst Quiet (sym one)
+            (g _ (first P Z b f j i TT P-is Z-is f-is T-is), (g _ none, (g _ b0, (g _ (rest P Z b f j i TT P-is Z-is f-is T-is _ _ none none), (g _ z0', (g _ none, (g _ (last P Z b f j i TT P-is Z-is f-is T-is), refl)))))))
+      | inr zero ↦
+          subst Quiet (sym zero)
+            (g _ (first P Z b f j i TT P-is Z-is f-is T-is), (g _ (rest P Z b f j i TT P-is Z-is f-is T-is _ _ none none), (g _ (middle P Z b f j i TT P-is Z-is f-is T-is), (g _ none, (g _ (last P Z b f j i TT P-is Z-is f-is T-is), refl)))))
+    ]
+
+-- The doubles 0 and 1.
+pub one : val (bits 4607182418800017408) ≡ 1 // 1
+one = unfold val computes in refl
+
+rests_at : (q : Ask) (t : ℚ) → Sound q → Is-here q → t ≡ Q.𝟘 → (ps : List (ℝ × ℝ)) → Idle ps
+    → (lasts ps ≡ real t) × Follows (real q.v + slack * real q.v) (real q.a) ps 𝟘 (real q.u) (real q.b) (λ x u b. b ≡ real q.f)
+      × ((s x u b : ℝ) → At ps 𝟘 (real q.u) (real q.b) s x u b → (abs b ≤ real q.a) × (abs u ≤ real q.v + slack * real q.v))
+      × ((x u b : ℝ) → At ps 𝟘 (real q.u) (real q.b) (real t) x u b
+          → (b ≡ real q.f) × (abs (x - real q.d) ≤ real q.r + real (part 43 ⊠ q.v) * real t) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v)))
+rests_at q t sound (same-speed, same-turn, near) t0 ps none =
+    let ((v0, _), _, _, _, _, _, _, _, u-in, _, b-in, _, _, _, _) = sound in
+    let V0 : 𝟘 ≤ real q.v = rat_mono _ _ (QR.lin v0 (reify QR.atom) unfold QR.follows in tt) in
+    let few : 𝟘 ≤ slack = rat_mono _ _ (QR.lin tt (reify QR.atom) unfold QR.follows in tt) in
+    let rate0 : 𝟘 ≤ real (part 43 ⊠ q.v) = rat_mono _ _ (QR.lin v0 (reify QR.atom) unfold QR.follows in tt) in
+    let (u0, u1) = real_in q.u q.v u-in in
+    let (b0, b1) = real_in q.b q.a b-in in
+    let (d0, d1) = real_in q.d q.r near in
+    let W : ℝ = real q.v + slack * real q.v in
+    let more : 𝟘 ≤ slack * real q.v = lin (few ✕ V0) (reify atom) unfold follows in tt in
+    let low : neg W ≤ real q.u = lin (u0 & more) (reify atom) unfold follows in tt in
+    let high : real q.u ≤ W = lin (u1 & more) (reify atom) unfold follows in tt in
+    let T0 : real t ≡ 𝟘 = as_real _ t0 in
+    let turn : real q.b ≡ real q.f = sym (ap real same-turn) in
+    (lasts_none ps none ∙ sym T0,
+     idle W (real q.a) ps 𝟘 (real q.u) (real q.b) (λ x u b. b ≡ real q.f) b0 b1 low high none turn,
+     (λ s x u b at.
+        let (_, us, bs) = stands ps _ _ _ s x u b none at in
+        (abs_le _ _ (lin (of_≡ bs & b0) (reify atom) unfold follows in tt) (lin (of_≡ bs & b1) (reify atom) unfold follows in tt),
+         abs_le _ _ (lin (of_≡ us & low) (reify atom) unfold follows in tt) (lin (of_≡ us & high) (reify atom) unfold follows in tt))),
+     λ x u b at.
+        let (xs, us, bs) = stands ps _ _ _ _ x u b none at in
+        let long : real (part 43 ⊠ q.v) * real t ≡ 𝟘 = to_≡ (lin (multiple (real (part 43 ⊠ q.v)) (of_≡ T0)) (reify atom) unfold follows in tt) in
+        let (w0, w1) = real_in _ _ same-speed in
+        let split : real (q.w ⊟ q.u) ≡ real q.w - real q.u = simp (rat-sub) refl in
+        let speed = w0 & w1 & of_≡ split in
+        (bs ∙ turn,
+         abs_le _ _ (lin (of_≡ xs & d0 & d1 & of_≡ long) (reify atom) unfold follows in tt) (lin (of_≡ xs & d0 & d1 & of_≡ long) (reify atom) unfold follows in tt),
+         abs_le _ _ (lin (of_≡ us & speed & rate0) (reify atom) unfold follows in tt) (lin (of_≡ us & speed & rate0) (reify atom) unfold follows in tt)))
+
+left_over : (p z : Float) (q : Ask) (t : ℚ) → val p ≡ q.b → val z ≡ Q.neg q.f → q.f ≡ q.b → t ≡ Q.𝟘 → Leaves q t false (row p z)
+left_over p z q t p-is z-is turn t0 = elim (kinds p z) [
+    | inl (is, _, _) ↦ inl is
+    | inr zero ↦ inr (subst (λ n. named (row p z) n ≼ t ⊠ q.j ⊞ q.b ⊟ q.f ⊟ taken (row p z) n ⊞ part 44 ⊠ (t ⊠ q.j ⊞ size q.b ⊞ size q.f) ⊞ part 800) (sym zero)
+        (QR.lin (QR.◌&◌ no (QR.◌&◌ p-is (QR.◌&◌ z-is (QR.◌&◌ turn (QR.◌&◌ (QR.multiple q.j t0) (QR.◌&◌ (same_size q.b) (QR.◌&◌ (sizes q.b).2 (QR.◌&◌ (same_size q.f) (sizes q.f).2)))))))) (reify QR.atom) unfold QR.follows in tt))
+  ]
+
+pub group_check-halts-returns-clause-drives {𝓁} : group_check-halts-returns-clause-drives-goal {𝓁}
+group_check-halts-returns-clause-drives k o q sound holds told t0 =
+    let s = k.args.s.now in
+    let t = val k.args.time in
+    let here = holds.13 told in
+    let (A0, a0-is) = holds.6 in
+    let (AF, af-is) = holds.7 in
+    let Pg : Good s.a0 = (A0, k.ranges.s-a0.0) in
+    let (Zg, z-is) = Good-neg s.af (AF, k.ranges.s-af.0) in
+    let r = row s.a0 (F.neg s.af) in
+    let M = real (val (bits 4607182418800017408)) in
+    let m1 : M ≡ 𝟙 = ap real one in
+    let turned : val (F.neg s.af) ≡ Q.neg q.f = z-is ∙ ap Q.neg af-is in
+    let numbers : Finite-row r = (A0, Zg.0, tt, tt, tt) in
+    let leaves : Leaves q t false r = left_over s.a0 (F.neg s.af) q t a0-is turned here.1 t0 in
+    (refl, (tt, QR.lin one (reify QR.atom) unfold QR.follows in tt, QR.lin one (reify QR.atom) unfold QR.follows in tt),
+     inl m1, inr (record { lower = (numbers, leaves) }),
+     λ i ji.
+       let ps = course q t true r i in
+       let qs = course q t false r i in
+       let (all, path, small, ends) = rests_at q t sound here t0 qs (quiet s.a0 (F.neg s.af) q t i Pg Zg a0-is turned here.1 t0) in
+       let only : (s x u b : ℝ) → State M ps qs q s x u b → At qs 𝟘 (real q.u) (real q.b) s x u b = λ s x u b at. elim at [
+           | inl (m0, _) ↦ absurd (apart (sym m1 ∙ m0))
+           | inr other ↦ elim other [
+               | inl (_, at) ↦ at
+               | inr (x1, u1, b1, x2, u2, b2, _, at2, xs, us, bs) ↦
+                   subst (λ x. At qs 𝟘 (real q.u) (real q.b) s x u b) (sym (blended M x1 x2 m1 xs))
+                     (subst (λ u. At qs 𝟘 (real q.u) (real q.b) s x2 u b) (sym (blended M u1 u2 m1 us))
+                       (subst (λ b. At qs 𝟘 (real q.u) (real q.b) s x2 u2 b) (sym (blended M b1 b2 m1 bs)) at2))
+             ]
+         ] in
+       (inl m1, inr (all, path), λ s x u b at. small s x u b (only s x u b at), λ x u b at. let (bs, xs, us) = ends x u b (only _ x u b at) in (bs, (xs, us))))
+  where
+    apart : ◌≡◌ {A = ℝ} 𝟙 𝟘 → ⊥
+    apart is = lin (of_≡ is) (reify atom) unfold follows in tt
+    blended : (M x y : ℝ) {z : ℝ} → M ≡ 𝟙 → z ≡ blend M x y → z ≡ y
+    blended M x y m1 is = to_≡ (lin (of_≡ is & multiple (y - x) (of_≡ m1)) (reify atom) unfold follows in tt)
+
+pub gaps-shortest-returns-then-here-clause-least {𝓁} : gaps-shortest-returns-then-here-clause-least-goal {𝓁}
+gaps-shortest-returns-then-here-clause-least k o q sound holds t T dx dy _ t0 _ _ _ _ = QR.lin (QR.◌&◌ no t0) (reify QR.atom) unfold QR.follows in tt
+
+pub group-arrives_in-returns-then-here-time-clause-drives {𝓁} : group-arrives_in-returns-then-here-time-clause-drives-goal {𝓁}
+group-arrives_in-returns-then-here-time-clause-drives k _ o q sound holds =
+    let (_, time, _) = k.requires in
+    let (told, none) = and_true _ _ k.if-here-time.is in
+    subst (Drives k.args.time q) (sym k.end-out) (k.halts-out.ensures.drives o q sound holds told (equal k.args.time (bits 0) time.0 tt none ∙ no))

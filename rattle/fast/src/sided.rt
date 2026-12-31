@@ -32,6 +32,7 @@ pub struct Sided {
     pub down: f64,
     pub rise: f64,
     pub fall: f64,
+    pub tolerance: f64,
 }
 
 #[inline(always)]
@@ -117,18 +118,18 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Sided, u
         return Err(why::START);
     }
     let (up, low) = tops(start, target, limits, down).ok_or(why::START)?;
-    let wide = crate::one_check::accept(start, target, &widest(up, low, rise, sink, limits.j_max), false)?;
-    Ok(Sided { start: *start, target: *target, wide, jerk: limits.j_max, up, down: low, rise, fall: sink })
+    let wide = crate::one_check::accept(start, target, &widest(up, low, rise, sink, limits.j_max, limits.tolerance), false)?;
+    Ok(Sided { start: *start, target: *target, wide, jerk: limits.j_max, up, down: low, rise, fall: sink, tolerance: limits.tolerance })
 }
 
 /// The larger limits of the two directions.
 #[inline(always)]
 #[total]
-fn widest(up: f64, down: f64, rise: f64, fall: f64, jerk: f64) -> Limits
+fn widest(up: f64, down: f64, rise: f64, fall: f64, jerk: f64, tolerance: f64) -> Limits
     requires { IsFinite up × IsFinite down × IsFinite rise × IsFinite fall }
-    ensures widest { specs.Sided-Widest up down rise fall jerk result }
+    ensures widest { specs.Sided-Widest up down rise fall jerk tolerance result }
 {
-    Limits { v_max: larger(up, down), a_max: larger(rise, fall), j_max: jerk, v_min: 0.0, a_min: 0.0 }
+    Limits { v_max: larger(up, down), a_max: larger(rise, fall), j_max: jerk, v_min: 0.0, a_min: 0.0, tolerance }
 }
 
 /// The limits of the first and of the last peak of a view, and that of its speed.
@@ -166,7 +167,7 @@ pub(crate) fn may<level l>(x: &Sided, part: f64) -> f64
     requires { specs.Sided-Held x.now × specs.Share-of part }
     ensures may { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Slight-by q (specs.bounds x.now) result }
 {
-    smaller(room(&x.wide, part), by(by(1.8189894035458565e-12, part), by(smaller(x.up, x.down), x.jerk)))
+    smaller(room(&x.wide, part), by(by(2.7284841053187847e-12, part), by(smaller(x.up, x.down), x.jerk)))
 }
 
 /// What `near::unbeaten` promises, for these limits, for a motion of so many seconds times the jerk limit.
@@ -187,10 +188,10 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
     requires { specs.Seen x.now.wide v.now × specs.Sided-Held x.now × specs.Within 300 time × specs.Bounded row.now }
     ensures lands {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sees q v.now → specs.Sided-Fits q x.now
-        → specs.Follows-any o q v.now time row.now × specs.Sided-Stays q (specs.bounds x.now) (v.now.down, specs.words-of (specs.back-row v.now.back row.now))
+        → specs.Follows q v.now time row.now × specs.Sided-Stays q (specs.bounds x.now) (v.now.down, specs.words-of (specs.back-row v.now.back row.now))
     }
 {
-    keeps(x, v, row) && faults(&x.wide, v, time, row, true) == 0
+    keeps(x, v, row) && faults(&x.wide, v, time, row) == 0
 }
 
 // The search: it may give anything, since `right` decides.
@@ -361,6 +362,17 @@ fn opened<level l>(x: &Sided, rows: &[Row; 2]) -> Option<Plan>
     beside(x, &first_sided(x, 0.84)?)
 }
 
+/// The motion that takes no time, of a joint that is at its target already.
+#[total]
+fn stands<level l>(x: &Sided) -> Plan
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × (x.now.wide.here ≡ true) }
+    ensures answers { specs.Sided-Promised x.now result }
+{
+    let row = Row { p: x.start.a, z: -x.target.a, h: 0.0, k: 0.0, c: 0.0 };
+    Plan { down: false, back: false, row, time: 0.0, near: false, jerk: x.jerk }
+}
+
 /// The motion of one joint.
 #[inline(always)]
 #[total]
@@ -383,6 +395,9 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let x = accept(start, target, limits)?;
+    if x.wide.here {
+        return Ok(stands(&x));
+    }
     let found = first_sided(&x, 0.87);
     if let Some(rows) = &found {
         if let Some(p) = opened(&x, rows) {
@@ -390,7 +405,7 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
         }
     }
     // A way so short that its words need more than the peaks: there the wider limits do as well, and `one` has such words.
-    if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk)) {
+    if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk, x.tolerance)) {
         let v = View { back: q.back, ..view(&x.wide, q.down) };
         if let Some(p) = answer(&x, &Found { v, row: q.row, time: taken(&q.row), root: near::NONE }, q.near) {
             return Ok(p);

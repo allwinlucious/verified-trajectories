@@ -1,0 +1,69 @@
+-- The part of the positions that the end may miss: none between two states at rest, and else 2⁻⁴⁹ of them.
+from RattleGenerated.Prelude use ThisTarget
+mod Rounded ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.PlainBase use and_true
+from Rattle.fast.crate.proofs.Request.Bounds use leb_yes
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Clause use places, rounding
+from Rattle.fast.specs.Lemmas.Floats use sizes
+from Rattle.fast.types use one_check-State
+from Rattle.pairs.specs use part
+from Rattle.ramps.specs use size
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, cond, false, true, ◌&&◌
+from native.Rat use leb→≤
+from native.Rat.Dec use T
+from reals.Rational.Rat use computes, leb, ℚ, 𝟘, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+either : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+either true = inl refl
+either false = inr refl
+
+
+
+none_is : (x : Float) → leb (size (val x)) 𝟘 ≡ true → val x ≡ 𝟘
+none_is x is =
+    let low : size (val x) ≤ 𝟘 = leb→≤ _ _ (subst T (sym is) tt) in
+    ≤_antisymm _ _ (lin (low & same (val x) & (sizes (val x)).0) (reify atom) unfold follows in tt) (lin (low & same (val x) & (sizes (val x)).1) (reify atom) unfold follows in tt)
+
+is_none : (x : Float) → val x ≡ 𝟘 → leb (size (val x)) 𝟘 ≡ true
+is_none x is = leb_yes _ _ (lin (same (val x) & O.abs_of_nonneg ℚ_algebra (val x) (lin is (reify atom) unfold follows in tt) & is) (reify atom) unfold follows in tt)
+
+mod _ (s t : one_check-State) where
+
+  abbrev rests : Bool
+  rests = leb (size (val s.v)) 𝟘 && (leb (size (val s.a)) 𝟘 && (leb (size (val t.v)) 𝟘 && leb (size (val t.a)) 𝟘))
+
+  abbrev part-of : Bool → ℚ
+  part-of b = cond b 𝟘 (part 49 * places s t)
+
+  pub rounding_low : 𝟘 ≤ rounding s t
+  rounding_low = elim (either rests) [
+      | inl is ↦ subst (λ b. 𝟘 ≤ part-of b) (sym is) (O.≤_refl ℚ_algebra 𝟘)
+      | inr is ↦ subst (λ b. 𝟘 ≤ part-of b) (sym is) (lin (same (val s.p) & same (val t.p) & (sizes (val s.p)).2 & (sizes (val t.p)).2) (reify atom) unfold follows in tt)
+      ]
+
+  pub rounding_moves : ((val s.v ≡ 𝟘) × (val s.a ≡ 𝟘) × (val t.v ≡ 𝟘) × (val t.a ≡ 𝟘) → ⊥) → rounding s t ≡ part 49 * places s t
+  rounding_moves moves = elim (either rests) [
+      | inl is ↦
+          let (v, others) = and_true _ _ is in
+          let (a, target) = and_true _ _ others in
+          let (w, f) = and_true _ _ target in
+          absurd (moves (none_is s.v v, none_is s.a a, none_is t.v w, none_is t.a f))
+      | inr is ↦ ap part-of is
+      ]
+
+  pub rounding_none : val s.v ≡ 𝟘 → val s.a ≡ 𝟘 → val t.v ≡ 𝟘 → val t.a ≡ 𝟘 → rounding s t ≡ 𝟘
+  rounding_none v a w f =
+      ap (λ b. part-of (b && (leb (size (val s.a)) 𝟘 && (leb (size (val t.v)) 𝟘 && leb (size (val t.a)) 𝟘)))) (is_none s.v v)
+      ∙ ap (λ b. part-of (b && (leb (size (val t.v)) 𝟘 && leb (size (val t.a)) 𝟘))) (is_none s.a a)
+      ∙ ap (λ b. part-of (b && leb (size (val t.a)) 𝟘)) (is_none t.v w)
+      ∙ ap part-of (is_none t.a f)

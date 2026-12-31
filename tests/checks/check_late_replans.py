@@ -18,6 +18,7 @@ and planned again from there.
   detour, one ramp with its target up to 27 of 2^-52 short of its end, and two ramps next to which a motion that turns once ends at the target too.
 - One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
 - One joint in five has no speed limit, no acceleration limit or neither: an infinite limit stays, and the others are raised as ever.
+- Targets beside the end of one ramp at j_max without a speed limit, alone and beside another joint: there is an answer, by the short way or by one that turns round.
 - A group: it has to arrive when the first motion would have, up to 2^-10 of the rest, and to keep to the limits up to 1e-12 of them.
 - The raise of a group: a joint that needs one, with another that moves from rest to rest and can take any longer time. So the common duration is the
   larger of the two least times, and the exact model says whether a raise was due. Both motions carry the same raise. In half of the
@@ -40,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import check_joint_modes as modes
+import common
 import stress_direct
 import stress_library as model
 from check_joint_modes import motion
@@ -302,6 +304,14 @@ def reach(own, limit, p, end):
     return min(limit, own + min((abs(Q(p)) + abs(end))/2**49, abs(end - Q(p))/2**10))
 
 
+def beside_with_jerk(rng, library, count, name, time, case, end):
+    """A problem if the answer takes longer than the motion of this time to `end`, for a target beside it within half of what an answer may miss."""
+    room = Q(49, 100)*common.may_miss(*case[1:4], float(end), *case[5:], time)[1]
+    target = float(end + room*Q(rng.choice((1, -1, rng.uniform(-1, 1)))))
+    if abs(Q(target) - end) <= room*Q(101, 100):
+        yield from no_longer(library, count, name, time, (*case[:4], target, *case[5:]))
+
+
 def beside(library, count, name, time, case, miss, own, limit):
     """A problem if the answer takes longer than the motion that ends so far off the target, within 3/4 of the errors of its own size. Where only the
     rounding of the positions allows that end, a longer answer is counted."""
@@ -329,16 +339,13 @@ def beside_a_ramp(rng, library, count):
     a, j, b, f = max(a, 1.), 10**rng.uniform(-1, 2), rng.uniform(-1, 1), rng.uniform(-1, 1)
     time = abs(Q(f) - Q(b))/Q(j)
     w = float(Q(u) + (Q(b) + Q(f))/2*time)
-    end, unit = Q(p) + Q(u)*time + (2*Q(b) + Q(f))/6*time**2, (abs(Q(u)) + abs(Q(w)))*time/2**43
-    limit = Q(v)*time/2**43
-    far = MUST*rng.choice((min(unit, limit), reach(unit, limit, p, end)))
-    target = float(end + far*Q(rng.uniform(-1, 1)))
-    if time > Q(1, 1000) and top + 20 < v and abs(Q(target) - end) <= far:
-        yield from beside(library, count, "beside a ramp, jerk limit", time, ("position", p, u, b, target, w, f, v, a, j), abs(Q(target) - end), unit, limit)
+    end = Q(p) + Q(u)*time + (2*Q(b) + Q(f))/6*time**2
+    if time > Q(1, 1000) and top + 20 < v:
+        yield from beside_with_jerk(rng, library, count, "beside a ramp, jerk limit", time, ("position", p, u, b, 0., w, f, v, a, j), end)
 
 
 def beside_the_shortest(rng, library, count):
-    """The same for the end of the shortest motion of all to a speed and an acceleration, with a jerk limit: that of velocity control."""
+    """`beside_a_ramp` for the end of the shortest motion of all to a speed and an acceleration, with a jerk limit: that of velocity control."""
     a, j, v = max(1., 10**rng.uniform(-1, 2)), 10**rng.uniform(-1, 3), rng.choice((10**rng.uniform(2, 8), 999999998., 999999999.5))
     s, p = 10**rng.uniform(-3, 1), rng.choice((0., rng.uniform(-1, 1)))
     u, b, f = rng.uniform(-1, 1)*s, rng.uniform(-1, 1)*a*10**rng.uniform(-3, 0), rng.uniform(-1, 1)*a*10**rng.uniform(-3, 0)
@@ -355,15 +362,12 @@ def beside_the_shortest(rng, library, count):
         speed += rate*t + change*t*t/2
         rate += change*t
         fastest = max(fastest, abs(speed))
-    # Such a motion may miss the speed by a share of `a`, which is more than counts here where the speeds are low.
-    if abs(speed - Q(w)) > (abs(Q(u)) + abs(Q(w)))/2**47:
+    # Such a motion may miss the speed by a share of `a`, which can be more than counts here.
+    if abs(speed - Q(w)) > common.may_miss(p, u, b, float(x), w, f, v, a, j, time)[0]/100:
         return
-    own, limit = (abs(Q(u)) + abs(Q(w)))*time/2**43, Q(v)*time/2**43
-    far = MUST*rng.choice((min(own, limit), reach(own, limit, p, x)))
-    target = float(x + far*Q(rng.uniform(-1, 1)))
     # The speed can pass both ends by b^2/2j or f^2/2j between the phases.
-    if Q(1, 1000) < time < 5000 and fastest + Q(max(abs(b), abs(f)))**2/Q(j) < v and abs(Q(target) - x) <= far:
-        yield from beside(library, count, "beside the shortest motion", time, ("position", p, u, b, target, w, f, v, a, j), abs(Q(target) - x), own, limit)
+    if Q(1, 1000) < time < 5000 and fastest + Q(max(abs(b), abs(f)))**2/Q(j) < v:
+        yield from beside_with_jerk(rng, library, count, "beside the shortest motion", time, ("position", p, u, b, 0., w, f, v, a, j), x)
 
 
 def known(library, count):
@@ -397,11 +401,27 @@ NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the 
 # The largest share of each that may take a detour, about twice what other seeds gave, or get no answer.
 LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, detour": .003,
           "seven joints, jerk limit, detour": .007, "seven joints, no jerk limit, detour": .015,
-          "beside a ramp, jerk limit, by the positions, detour": .03, "beside a ramp, no jerk limit, by the positions, detour": .3,
-          "beside the shortest motion, by the positions, detour": .03,
+          "beside a ramp, no jerk limit, by the positions, detour": .3,
           "one joint, jerk limit, no answer": .0001, "one joint, no jerk limit, no answer": .0001,
           "seven joints, jerk limit, no answer": .001, "seven joints, no jerk limit, no answer": .001,
+          "a ramp without a speed limit, alone, no answer": 0, "a ramp without a speed limit, in a group, no answer": 0,
           "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01, "groups at a lone ramp, detour": .01}
+
+
+def without_a_speed_limit(rng, count):
+    """A target beside the end of one ramp at j_max, off by up to 8 times what the end may miss."""
+    p, v, a, w = (rng.uniform(-x, x) for x in (3, 3, 1, 1))
+    j, most = 10**rng.uniform(-1, 2), rng.choice((3.0, math.inf))
+    t, jerk = abs(Q(w) - Q(a))/Q(j), Q(j) if w > a else -Q(j)
+    far, off = p + v*t + Q(a)*t*t/2 + jerk*t**3/6, 2.0**-40*rng.uniform(-1, 1)*rng.choice((.5, 2, 8))
+    target = (float(far + Q(off)*t), float(Q(v) + Q(a)*t + jerk*t*t/2 + Q(off*rng.uniform(-1, 1))), w)
+    joint = motion.Joint((p, v, a), target, math.inf, most, j)
+    for name, joints in (("alone", [joint]), ("in a group", [joint, motion.Joint((0, 0, 0), (rng.uniform(0, 1), 0, 0), 1, 1, 10)])):
+        count[f"a ramp without a speed limit, {name}"] += 1
+        try:
+            motion.plan_joints(joints)
+        except motion.Error:
+            count[f"a ramp without a speed limit, {name}, no answer"] += 1
 
 
 def part(seed):
@@ -415,6 +435,8 @@ def part(seed):
     for _ in range(4000):
         problems += beside_a_ramp(rng, library, count)
         problems += beside_the_shortest(rng, library, count)
+    for _ in range(600):
+        without_a_speed_limit(rng, count)
     jumps(seed, library, count)
     rates(rng, library, count)
     for _ in range(GROUPS//JOBS):

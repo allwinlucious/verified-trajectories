@@ -4,8 +4,8 @@
     python3 tests/checks/check_fast_sided.py build/fast_any_shared [REQUESTS] [SEED]
 
 Every answer is followed in fractions: it has to keep the four limits and to end within the errors of the table. Some requests are drawn at random.
-The others are drawn around a motion that is known and ends within three quarters of the errors: no answer may be longer than that one by more than a 2⁻³⁸th of its time and 2⁻⁴⁰ s, also where the fastest motion to
-the target itself is a detour. A joint that goes on at its speed limit under a far larger one the other way ends exactly at its target. At most `MOST_REFUSED` of the requests of a kind may go without an answer. Equal limits, given by their direction or not,
+The others are drawn around a motion that is known and ends within half of the errors, for the place and what the speed misses in the time together: no answer may be longer than that one by more than a 2⁻³⁸th of its time and 2⁻⁴⁰ s, also where the fastest motion to
+the target itself is a detour. A joint that goes on at its speed limit under a far larger one the other way arrives as soon as it does by going on. At most `MOST_REFUSED` of the requests of a kind may go without an answer. Equal limits, given by their direction or not,
 give the same bits.
 """
 import ctypes
@@ -18,6 +18,7 @@ from pathlib import Path
 from check_fast import NO_ANSWER, Motion
 from check_fast_group import Request
 from check_fast_plain import MOST_REFUSED, Limits, State
+from common import may_miss
 
 DRAWN = ("from rest to rest", "to rest", "no acceleration", "at a speed limit", "any states")
 KNOWN = ("two peaks", "one peak", "wide limits")
@@ -56,17 +57,16 @@ def fault(q, r):
     low, high = F(q.limits.v_min or -q.limits.v_max), F(q.limits.v_max)
     top = max(high, -low)
     u, b, w, f = (F(y) for y in (q.current.v, q.current.a, q.target.v, q.target.a))
-    p, z, h, k, _ = map(F, r.words[8:])
     d, time = F(q.target.p) - F(q.current.p), sum(t for t, _ in parts)
-    size = min(top, abs(u) + abs(w) + (b * b + f * f + p * (p + h) + z * (z + k)) / F(q.limits.j_max))
-    rounding = min((abs(F(q.current.p)) + abs(F(q.target.p))) / 2**49, abs(d) / 2**10) if u or b or w or f else 0
+    # Of two speed limits the larger one counts.
+    speed, place = may_miss(q.current.p, u, b, q.target.p, w, f, top, q.limits.a_max, q.limits.j_max, time)
     if fastest > high + top / 2**43 or slowest < low - top / 2**43:
         return "the speed"
     if most > F(q.limits.a_max) or least < F(q.limits.a_min or -q.limits.a_max):
         return "the acceleration"
-    if a != f or abs(v - w) > size / 2**43:
+    if a != f or abs(v - w) > speed:
         return "the speed at the end"
-    if abs(x - d) > min(size * time / 2**43 + rounding, top * time / 2**43):
+    if abs(x - d) > place:
         return "the place at the end"
     return None
 
@@ -128,11 +128,15 @@ def known(rng, kind):
         if slowest < -F(down) or fastest > F(v) or least < -F(fall) or most > F(a):
             continue
         time = sum(t for t, _ in parts)
-        size = F(3, 4) * min(F(max(v, down)), abs(F(q.current.v)) + abs(w) + (F(b) ** 2 + F(f) ** 2) / F(j)) / 2**43
-        q.target.v, q.target.p = (float(y + F(rng.choice((0, 1, -1, .999, -.999, rng.uniform(-1, 1)))) * most) for y, most in ((w, size), (x, size * time)))
-        # The errors are counted by the speed that is asked for.
-        size = F(3, 4) * min(F(max(v, down)), abs(F(q.current.v)) + abs(F(q.target.v)) + (F(b) ** 2 + F(f) ** 2) / F(j)) / 2**43
-        if abs(F(q.target.v) - w) <= size and abs(F(q.target.p) - x) <= size * time and possible(q):
+        rooms = lambda: may_miss(0.0, q.current.v, q.current.a, q.target.p, q.target.v, q.target.a, max(v, down), a, j, time)
+        speed, place = rooms()
+        part = F(rng.choice((0, 0, .999, -.999, rng.uniform(-1, 1))))
+        q.target.v = float(w + part * speed / 2)
+        q.target.p = float(x + (1 - abs(part)) * F(rng.choice((0, .999, -.999, rng.uniform(-1, 1)))) * place / 2)
+        # The errors are counted for the target that is asked for.
+        (speed, place), off = rooms(), abs(F(q.target.v) - w)
+        moves = any((q.current.v, q.current.a, q.target.v, q.target.a))
+        if moves and 2 * off <= speed and 2 * (abs(F(q.target.p) - x) + off * time) <= place and possible(q):
             return q, time
 
 
@@ -172,10 +176,9 @@ def main():
     for s in (1, -1):
         q = Request(0, State(1e5, s, 0.0), State(1e5 + s, s, 0.0), Limits(*((1.0, 1.0, 1.0, -1000.0, -1.0) if s == 1 else (1000.0, 1.0, 1.0, -1.0, -1.0))))
         code, r = answer(q)
-        found = None if code else follow(q, phases(q, r))
-        beside += found is None or found[0] != (s, s, 0) or sum(t for t, _ in phases(q, r)) != 1
+        beside += code != 0 or fault(q, r) is not None or not sum(t for t, _ in phases(q, r)) <= 1
     failed |= beside > 0
-    print(f"{'FAIL' if beside else 'ok':5}{'on at the limit':20}2 requests: {beside} not exactly at the target")
+    print(f"{'FAIL' if beside else 'ok':5}{'on at the limit':20}2 requests: {beside} without an answer, or a longer one")
 
     other = 0
     for _ in range(count):

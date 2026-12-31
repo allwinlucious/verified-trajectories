@@ -3,7 +3,8 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.attack_motion.specs use Between
 from Rattle.fast.specs use forwards
-from Rattle.fast.specs.Clause use Counts, Settles, settled, words
+from Rattle.fast.specs.Clause use Counts, rounding, Settles, settled, words
+from Rattle.fast.types use one_check-State
 from Rattle.fast.specs.LeastTime.Contract use signed as turn, phases, real, slack, total as total-of
 from Rattle.fast.specs.LeastTime.Motion use Follows, speed
 from Rattle.fast.specs.Lemmas.Floats use both, sizes
@@ -11,33 +12,34 @@ from Rattle.motion.specs use value
 from Rattle.motion.specs.Answer use Found-at, Planned, Planned-even, ramping, Searched, without
 from Rattle.motion.specs.Apart use Sided
 from Rattle.motion.specs.Lemmas.Aims use by-position
-from Rattle.motion.specs.Lemmas.Caps use agrees, under
+from Rattle.motion.specs.Lemmas.Caps use agrees
 from Rattle.motion.specs.Lemmas.Landed use lands, summed, whole
 from Rattle.motion.specs.Lemmas.Moderate use Moderately, raised-moderate
-from Rattle.motion.specs.Seen use facing, Reads, Said, Said-peak, Smooth, Way
+from Rattle.motion.specs.Seen use facing, From, Reads, Said, Said-peak, Smooth, Way
 from Rattle.motion.specs.Special use Opened, Ramped
 from Rattle.motion.types use input-Input, Position, sample-Trajectory
+from Rattle.attack_motion.specs.Lemmas.Rest use missed-none, own-size, slow, still-rounding, under-none
 from Rattle.pairs.specs use size
 use Rattle.ramps.specs
 from Rattle.ramps.specs use Rounding
 from Rattle.motion.specs.Lemmas.Words use value-to_bits, zero-word
 from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
-from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, to_≡ as rto, ◌&◌ as ◌&r◌, ◌✕◌ as ◌✕r◌
+from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, multiple as rmultiple, of_≡ as rof, to_≡ as rto, ◌&◌ as ◌&r◌, ◌✕◌ as ◌✕r◌
 from RattleFloats.Ieee use binary64, fits as fits', Float
 from RattleTriples.Tests use T
 from Rattle.motion.specs.Lemmas.Levels use unit-pos
 from Rattle.motion.specs.Lemmas.Nearby use same
 from Rattle.motion.specs.Lemmas.Reals use radd, rmul, rsub
 from RattleFloats.Value use val
-from RattleGenerated.Prelude use Bool, false, Lift, List, Ok, true, [], ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, ◌&&◌, false, Lift, List, Ok, true, [], ℕ, ◌∷◌, ◌≡◌, ◌⊎◌
 from native.Rat use mul-inv_of_pos, inv-pos, total, ≤_dec
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as R
 from reals.Field.CompleteField use rat
 from reals.Field.FieldLaws use rat-mul
-from reals.Rational.Rat use inv, neg, ℚ, 𝟘, nat, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use computes, inv, leb, neg, ℚ, 𝟘, nat, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from std.Bool use cond
@@ -74,7 +76,7 @@ resting c x y none (_, inl is) = lin (is & multiple c none) (reify atom) unfold 
 resting c x y none (_, inr (_, is)) = is
 
 smooth : (i : input-Input) (tr : sample-Trajectory) → Between i → Planned i (Ok tr) → Smooth i tr
-smooth i tr (same, usual, place, jerk, _, _, _) plan =
+smooth i tr (same, usual, place, jerk, _, _, _, _) plan =
     let even = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) same (by-position i _ place plan) in
     let ramped : ramping i.control i ≡ false = ap (λ c. ramping c i) place in
     let found = subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) ramped
@@ -109,12 +111,83 @@ no-sign false x none = ap real none
 
 -- ---- The way that is left
 
--- The end is next to d, and the phases, which take the time n t in all, do not get there.
-short : (v n t m d X : ℝ) → R.𝟘 R.≤ v R.* n → R.𝟘 R.≤ m → t R.≤ real (nat 7) R.* m → X R.≤ (v R.+ slack R.* v) R.* (n R.* t)
-    → d R.- X R.≤ slack R.* v R.* (n R.* t R.+ rat (1 // (2 ^ 1022)) R.* n) → d R.≤ v R.* n R.* (real (nat 14) R.* m R.+ rat (1 // (2 ^ 1022)))
-short v n t m d X vn m0 few gone near =
+-- The end is next to d, but for a part o of the way, and the phases, which take the time n t in all, do not get there.
+short : (v n t m d X o : ℝ) → R.𝟘 R.≤ v R.* n → R.𝟘 R.≤ m → t R.≤ real (nat 7) R.* m → X R.≤ (v R.+ slack R.* v) R.* (n R.* t)
+    → d R.- X R.≤ o R.+ rat (1 // (2 ^ 43)) R.* v R.* (n R.* t) → o R.≤ rat (1 // 4) R.* d → d R.≤ v R.* n R.* (real (nat 14) R.* m R.+ rat (1 // (2 ^ 1022)))
+short v n t m d X o vn m0 few gone near part-of =
     let gap : R.𝟘 R.≤ real (nat 7) R.* m R.- t = rlin few (reify ratom) unfold rfollows in tt in
-    rlin (gone &r near &r (vn ✕r gap) &r (vn ✕r m0) &r vn) (reify ratom) unfold rfollows in tt
+    rlin (gone &r near &r part-of &r (vn ✕r gap) &r (vn ✕r m0) &r vn) (reify ratom) unfold rfollows in tt
+
+-- ---- What an end may miss for the rounding of the positions
+
+-- Else it is as large as the positions that are asked for, which the way is more than.
+far-rounding : (x y : ℚ) (s e : one_check-State) → From x s.p → Way x y (val e.p - val s.p) → 1 // (2 ^ 40) * (size x + size y) ≤ size (y - x)
+    → (1 // 2) * size (y - x) ≤ size (val e.p - val s.p) → rounding s e ≤ (1 // 4) * size (val e.p - val s.p)
+far-rounding x y s e from-x way wide' half =
+    let S = val s.p in
+    let E = val e.p in
+    let X0 = O.abs_nonneg ℚ_algebra x in
+    let Y0 = O.abs_nonneg ℚ_algebra y in
+    let D0 = O.abs_nonneg ℚ_algebra (E - S) in
+    let w-most : size (y - x) ≤ size x + size y = O.abs-≤ ℚ_algebra (y - x) _ (lin (sizes x & sizes y) (reify atom) unfold follows in tt) (lin (sizes x & sizes y) (reify atom) unfold follows in tt) in
+    let d-most : size (E - S) ≤ nat 2 * (size x + size y) = elim way [
+          | inl is ↦ lin (ap size is & w-most & X0 & Y0) (reify atom) unfold follows in tt
+          | inr (inl (_, (up, down))) ↦
+            let same = agrees (y - x) in
+            O.abs-≤ ℚ_algebra (E - S) _ (lin (up & same & w-most & X0 & Y0 & sizes (y - x)) (reify atom) unfold follows in tt) (lin (down & same & w-most & X0 & Y0 & sizes (y - x)) (reify atom) unfold follows in tt)
+          | inr (inr (_, is)) ↦ O.abs-≤ ℚ_algebra (E - S) _ (lin (is & X0 & Y0) (reify atom) unfold follows in tt) (lin (is & X0 & Y0) (reify atom) unfold follows in tt)
+        ] in
+    let s-most : size S ≤ size x = elim from-x.1 [ | inl is ↦ lin (ap size is) (reify atom) unfold follows in tt | inr is ↦ O.abs-≤ ℚ_algebra S _ (lin (is & X0) (reify atom) unfold follows in tt) (lin (is & X0) (reify atom) unfold follows in tt) ] in
+    let e-most : size E ≤ size S + size (E - S) = O.abs-≤ ℚ_algebra E _ (lin (sizes S & sizes (E - S)) (reify atom) unfold follows in tt) (lin (sizes S & sizes (E - S)) (reify atom) unfold follows in tt) in
+    let all : 1 // (2 ^ 49) * (own-size S + own-size E) ≤ (1 // 4) * size (E - S) = lin (wide' & half & d-most & s-most & e-most & X0 & Y0 & D0 & agrees S & agrees E) (reify atom) unfold follows in tt in
+    by _ all D0
+  where
+    by : (o : Bool) {z d : ℚ} → z ≤ (1 // 4) * d → 𝟘 ≤ d → cond o 𝟘 z ≤ (1 // 4) * d
+    by true _ d0 = lin d0 (reify atom) unfold follows in tt
+    by false h _ = h
+
+-- The size of a number times one that is not below 0.
+scaled-size : (c x : ℚ) → 𝟘 ≤ c → size (c * x) ≡ c * size x
+scaled-size c x c0 = elim (≤_dec 𝟘 x) [
+    | inl up ↦ O.abs_of_nonneg ℚ_algebra (c * x) (lin (c0 ✕ up) (reify atom) unfold follows in tt) ∙ ap (λ y. c * y) (sym (O.abs_of_nonneg ℚ_algebra x up))
+    | inr down ↦ (let D = total _ _ down in let N : 𝟘 ≤ neg x = lin D (reify atom) unfold follows in tt in
+        ap size (turned c x) ∙ O.abs-neg ℚ_algebra (c * neg x) ∙ O.abs_of_nonneg ℚ_algebra (c * neg x) (lin (c0 ✕ N) (reify atom) unfold follows in tt)
+        ∙ ap (λ y. c * y) (sym (sym (O.abs-neg ℚ_algebra x) ∙ O.abs_of_nonneg ℚ_algebra (neg x) N)))
+  ]
+  where
+    turned : (c x : ℚ) → c * x ≡ neg (c * neg x)
+    turned c x = lin tt (reify atom) unfold follows in tt
+
+-- What the planner sees of a way is no less than a half of it.
+half-seen : (x y d : ℚ) → 1 // (10 ^ 59) ≤ size (y - x) → Way x y d → (1 // 2) * size (y - x) ≤ size d
+half-seen x y d far (inl is) = lin (ap size is & O.abs_nonneg ℚ_algebra (y - x)) (reify atom) unfold follows in tt
+half-seen x y d far (inr (inr (small, _))) = absurd (small (lin far (reify atom) unfold follows in tt))
+half-seen x y d far (inr (inl (_, (up, down)))) =
+    let same = agrees (y - x) in
+    let W0 = O.abs_nonneg ℚ_algebra (y - x) in
+    elim (≤_dec 𝟘 (y - x)) [
+      | inl ahead ↦ lin (O.abs_of_nonneg ℚ_algebra (y - x) ahead & up & down & same & W0 & sizes d) (reify atom) unfold follows in tt
+      | inr back ↦ (let B : 𝟘 ≤ neg (y - x) = lin (total _ _ back) (reify atom) unfold follows in tt in
+          lin (O.abs-neg ℚ_algebra (y - x) & O.abs_of_nonneg ℚ_algebra (neg (y - x)) B & up & down & same & W0 & sizes d) (reify atom) unfold follows in tt)
+    ]
+
+far-part : (r x y : ℚ) (s e : one_check-State) → nat 1 ≤ r → 1 // (10 ^ 59) ≤ size (y - x) → 1 // (2 ^ 40) * (size x + size y) ≤ size (y - x)
+    → From (r * r * r * x) s.p → Way (r * r * r * x) (r * r * r * y) (val e.p - val s.p) → rounding s e ≤ (1 // 4) * size (val e.p - val s.p)
+far-part r x y s e r1 far wide' from-x way =
+    let G : 𝟘 ≤ r - nat 1 = lin r1 (reify atom) unfold follows in tt in
+    let C : ℚ = r * r * r in
+    let c1 : nat 1 ≤ C = lin (G & G ✕ G & (G ✕ G) ✕ G) (reify atom) unfold follows in tt in
+    let c0 : 𝟘 ≤ C = lin c1 (reify atom) unfold follows in tt in
+    let c1' : 𝟘 ≤ C - nat 1 = lin c1 (reify atom) unfold follows in tt in
+    let w-is : size (C * y - C * x) ≡ C * size (y - x) = ap size (apart C x y) ∙ scaled-size C (y - x) c0 in
+    let W0 = O.abs_nonneg ℚ_algebra (y - x) in
+    let far' : 1 // (10 ^ 59) ≤ size (C * y - C * x) = lin (w-is & far & c1' ✕ W0) (reify atom) unfold follows in tt in
+    far-rounding (C * x) (C * y) s e from-x way
+      (lin (w-is & multiple (1 // (2 ^ 40)) (scaled-size C x c0) & multiple (1 // (2 ^ 40)) (scaled-size C y c0) & c0 ✕ wide') (reify atom) unfold follows in tt)
+      (half-seen (C * x) (C * y) _ far' way)
+  where
+    apart : (c x y : ℚ) → c * y - c * x ≡ c * (y - x)
+    apart c x y = lin tt (reify atom) unfold follows in tt
 
 -- The way in units of the planner is one that it does not take for 0.
 abbrev Long : ℚ → ℚ → Type 0
@@ -166,27 +239,6 @@ long r a b d r1 far way = elim (≤_dec 𝟘 (b - a)) [
         let plain = turned-size (r * r * r * b - r * r * r * a) (r * r * r * a - r * r * r * b) (lin tt (reify atom) unfold follows in tt) ∙ O.abs_of_nonneg ℚ_algebra (r * r * r * a - r * r * r * b) W0 in
         lin (W & plain & r0 & (seen (r * r * r * b - r * r * r * a) (lin (W & plain) (reify atom) unfold follows in tt) way).1) (reify atom) unfold follows in tt
 
--- The speed limit that counts for a start without an acceleration is that of the request, or the speed there, which is hardly more.
-slow : (u b j l c v : ℚ) → b ≡ 𝟘 → 𝟘 < j → 𝟘 < l → l ≤ nat 1000000000 → Counts (Rattle.ramps.specs.size u) l c → Settles u b j l c v → (𝟘 ≤ v) × (v ≤ nat 2000000000)
-slow u b j l c v b0 j0 l0 top counts settles =
-    let own = agrees u in
-    let U0 = O.abs_nonneg ℚ_algebra u in
-    let within : (size u ≤ c) × (c ≤ nat 2000000000) = elim counts [
-          | inl (low, is) ↦ (lin (low & is & own) (reify atom) unfold follows in tt, lin (is & top) (reify atom) unfold follows in tt)
-          | inr ((_, near), is) ↦ (lin (is & own) (reify atom) unfold follows in tt, lin (is & near & top) (reify atom) unfold follows in tt)
-        ] in
-    let c0 : 𝟘 ≤ c = lin (within.0 & U0) (reify atom) unfold follows in tt in
-    let inner = (2 // 1) * j * u + b * Rattle.ramps.specs.size b in
-    let up : 𝟘 ≤ c - u = lin (within.0 & sizes u) (reify atom) unfold follows in tt in
-    let down : 𝟘 ≤ c + u = lin (within.0 & sizes u) (reify atom) unfold follows in tt in
-    let none = multiple (Rattle.ramps.specs.size b) b0 in
-    let left : settled u b j ≤ (2 // 1) * j * c =
-          lin (agrees inner & both inner ((2 // 1) * j * c) (lin (none & total _ _ j0 ✕ up) (reify atom) unfold follows in tt) (lin (none & total _ _ j0 ✕ down) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
-    elim settles [
-      | inl (_, is) ↦ (lin (is & c0) (reify atom) unfold follows in tt, lin (is & within.1) (reify atom) unfold follows in tt)
-      | inr (past, _, _, _, _) ↦ absurd (past left)
-    ]
-
 at-least : (u r : ℚ) → u * r ≡ nat 1 → 𝟘 < u → 𝟘 < r → u ≤ nat 1 → nat 1 ≤ r
 at-least u r one u0 r0 u1 =
     let gap : 𝟘 ≤ nat 1 - u = lin u1 (reify atom) unfold follows in tt in
@@ -212,9 +264,9 @@ same-way w d o ahead (_, (up, down)) =
 
 pub still-refused : (i : input-Input) (tr : sample-Trajectory) → Between i → (tr.w0 ≡ 0) × (tr.w1 ≡ 0) × (tr.w2 ≡ 0) × (tr.w3 ≡ 0) × (tr.w4 ≡ 0) → ¬ Planned i (Ok tr)
 still-refused i tr between (n0, n1, n2, n3, n4) plan =
-    let (u, r, s, e, l, q, (unit, u1), (_, S-way, _, _, Sa, Ea), _, (m, worded, _, planned),
+    let (u, r, s, e, l, q, (unit, u1), (from-x, S-way, Su, Ew, Sa, Ea), limited, (m, worded, held, planned),
       (w0, w1, w2, w3, w4, W0, W1, W2, W3, W4, _, (_, fits), hold)) = smooth i tr between plan in
-    let (_, _, _, _, a-none, af-none, far) = between in
+    let (_, _, _, _, a-none, af-none, far, ends) = between in
     let none : (x : Float) → x ≡ from_bits 0 → val x ≡ 𝟘 = λ x is. ap val is ∙ nothing in
     let d = q.down in
     let row = forwards q in
@@ -232,7 +284,8 @@ still-refused i tr between (n0, n1, n2, n3, n4) plan =
     let K = word row.k good.3 fits.3 (word-none u row.k w3 (sym hold.13 ∙ n3) W3) in
     let C = word row.c good.4 fits.4 (word-none u row.c w4 (sym hold.14 ∙ n4) W4) in
     -- its request
-    let (l', ((ask, asks, right), _, _), _, _, _, _, _, _, _) = under s e m q worded planned in
+    let same-tolerance : m.tolerance ≡ l.tolerance = elim held [ | inl is ↦ ap (λ m. m.tolerance) is | inr raised ↦ raised.6 ] in
+    let (l', ((ask, asks, right), _, _), exact) = under-none s e m q (ap val same-tolerance ∙ limited.2.1) planned in
     let at-b : ask.b ≡ 𝟘 = asks.11 ∙ resting r _ s.a A Sa in
     let at-f : ask.f ≡ 𝟘 = asks.13 ∙ resting r _ e.a F Ea in
     let j-low : 4722366482869645 // 4722366482869645213696 ≤ ask.j = lin (asks.14 & asks.4.1) (reify atom) unfold follows in tt in
@@ -242,8 +295,8 @@ still-refused i tr between (n0, n1, n2, n3, n4) plan =
     let n-is : ask.j * n ≡ nat 1 = mul-inv_of_pos ask.j Jp in
     let n0' : 𝟘 ≤ n = total _ _ (inv-pos ask.j Jp) in
     -- where its row ends
-    let (c0, follow) = (lands ask _ d (words row) Jp right).1 in
-    let (X, _, _, up, down, (near, _, _)) = led (phases d (words row) (real ask.b) (real ask.f) (real ask.j) (rat n)) (follow (rat n) (sym (rat-mul ask.j n) ∙ ap rat n-is)) in
+    let (c0, follow) = (lands ask d (words row) Jp right).1 in
+    let (X, _, _, up, down, ((near, _), _)) = led (phases d (words row) (real ask.b) (real ask.f) (real ask.j) (rat n)) (follow (rat n) (sym (rat-mul ask.j n) ∙ ap rat n-is)) in
     let t = total-of d (words row) (real ask.b) (real ask.f) in
     let lasts = summed d (words row) (real ask.b) (real ask.f) (real ask.j) (rat n) c0 in
     let M = r * least in
@@ -254,21 +307,37 @@ still-refused i tr between (n0, n1, n2, n3, n4) plan =
     let vn : R.𝟘 R.≤ real ask.v R.* rat n = rlin (rat_mono _ _ v0 ✕r rat_mono _ _ n0') (reify ratom) unfold rfollows in tt in
     let all = λ (y : ℝ) (h : y R.- R.𝟘 R.≤ (real ask.v R.+ slack R.* real ask.v) R.* whole (phases d (words row) (real ask.b) (real ask.f) (real ask.j) (rat n))).
           subst (λ l. y R.- R.𝟘 R.≤ (real ask.v R.+ slack R.* real ask.v) R.* l) lasts h in
-    let bound = λ (d' X' : ℝ). short (real ask.v) (rat n) t (real M) d' X' in
+    let bound = λ (d' X' : ℝ). short (real ask.v) (rat n) t (real M) d' X' (real ask.r) in
+    let rate = rat-mul (1 // (2 ^ 43)) ask.v in
     let as-one : (real ask.v R.* rat n) R.* (real (nat 14) R.* real M R.+ rat (1 // (2 ^ 1022))) ≡ real (ask.v * n * (nat 14 * M + 1 // (2 ^ 1022))) =
           rmul (rmul (same ask.v) (same n)) (radd (rmul (same (nat 14)) (same M)) (same (1 // (2 ^ 1022)))) in
     let off = of_abs_le _ _ near in
     let way = long r (val i.current.p) (val i.target.p) (val e.p - val s.p) r1 far S-way in
     let M0 = rat_mono 𝟘 M m0 in
+    let few-missed : ask.r ≤ (1 // 4) * size ask.d = subst₂ (λ x y. x ≤ (1 // 4) * size y) (sym (asks.18 ∙ missed-none s e l' exact)) (sym asks.9) (elim ends [
+          | inl (u, w) ↦ (let is = still-rounding s e (resting (r * r) _ s.v u Su) (resting r _ s.a A Sa) (resting (r * r) _ e.v w Ew) (resting r _ e.a F Ea) in
+              lin (is & O.abs_nonneg ℚ_algebra (val e.p - val s.p)) (reify atom) unfold follows in tt)
+          | inr wide' ↦ far-part r (val i.current.p) (val i.target.p) s e r1 far wide' from-x.0 S-way
+        ]) in
+    let least-way : 𝟘 ≤ r * (1 // (10 ^ 60)) = lin r1 (reify atom) unfold follows in tt in
+    let up-part = λ (ahead : r * (1 // (10 ^ 60)) ≤ val e.p - val s.p).
+          let it : real ask.r R.≤ rat (1 // 4) R.* real ask.d =
+            rlin (rat_mono ask.r ((1 // 4) * ask.d) (lin (few-missed & O.abs_of_nonneg ℚ_algebra ask.d (lin (ahead & least-way & asks.9) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) &r rof (rat-mul (1 // 4) ask.d)) (reify ratom) unfold rfollows in tt in it in
+    let down-part = λ (behind : r * (1 // (10 ^ 60)) ≤ neg (val e.p - val s.p)).
+          let turned-round : 𝟘 - ask.d ≡ neg ask.d = lin tt (reify atom) unfold follows in tt in
+          let D0 : 𝟘 ≤ neg ask.d = lin (behind & least-way & asks.9) (reify atom) unfold follows in tt in
+          let it : real ask.r R.≤ rat (1 // 4) R.* (R.𝟘 R.- real ask.d) =
+            rlin (rat_mono ask.r ((1 // 4) * neg ask.d) (lin (few-missed & O.abs-neg ℚ_algebra ask.d & O.abs_of_nonneg ℚ_algebra (neg ask.d) D0) (reify atom) unfold follows in tt) &r rof (rat-mul (1 // 4) (neg ask.d))
+              &r rof (rsub (same 𝟘) (same ask.d)) &r rof (ap real turned-round)) (reify ratom) unfold rfollows in tt in it in
     elim way [
       | inl ahead ↦
-        let close = bound (real ask.d) X vn M0 few (rlin (all X up) (reify ratom) unfold rfollows in tt) (rlin off.0 (reify ratom) unfold rfollows in tt) in
+        let close = bound (real ask.d) X vn M0 few (rlin (all X up) (reify ratom) unfold rfollows in tt) (rlin (off.0 &r rmultiple (rat n R.* t) (rof rate)) (reify ratom) unfold rfollows in tt) (up-part ahead) in
         no-way r ask.v n ask.j ask.d r1 v0 v1 n0' n-is j-low
           (rat_reflects ask.d _ (subst (λ y. real ask.d R.≤ y) as-one close)) (lin (ahead & asks.9) (reify atom) unfold follows in tt)
       | inr behind ↦
         let minus : R.𝟘 R.- real ask.d ≡ real (𝟘 - ask.d) = rsub (same 𝟘) (same ask.d) in
         let close = bound (R.𝟘 R.- real ask.d) (R.𝟘 R.- X) vn M0 few (subst (λ l. R.𝟘 R.- X R.≤ (real ask.v R.+ slack R.* real ask.v) R.* l) lasts down)
-              (rlin off.1 (reify ratom) unfold rfollows in tt) in
+              (rlin (off.1 &r rmultiple (rat n R.* t) (rof rate)) (reify ratom) unfold rfollows in tt) (down-part behind) in
         no-way r ask.v n ask.j (𝟘 - ask.d) r1 v0 v1 n0' n-is j-low
           (rat_reflects (𝟘 - ask.d) _ (subst₂ (λ x y. x R.≤ y) minus as-one close)) (lin (behind & asks.9) (reify atom) unfold follows in tt)
     ]

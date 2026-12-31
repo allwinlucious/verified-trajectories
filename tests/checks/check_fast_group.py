@@ -16,6 +16,7 @@ from decimal import Decimal as D, localcontext
 from fractions import Fraction as F
 from pathlib import Path
 
+from common import MISSED
 import check_fast_plain as plain
 from check_fast_plain import Joint, Limits, Near, Ramps, State, lifted
 
@@ -48,13 +49,18 @@ DETOURS = (
     ("a stiff joint with its target just behind", 64.00000000285522,
      [(0.0, 1.0, 0.0, -1e-9, 1.0, 0.0, 3.0, .0625, 7e7), (1.5, -1.0, 0.0, 1.51, -1.0, 0.0, 2.0, .2, 4e4)]),
 )
-KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted", "stiff")
-# The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
-# short motion that may end within the table's row, and there the exact planner has to answer.
-MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0032, (True, True, 7): .0036,
+KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted", "stiff", "almost there", "almost there, far")
+# Joints asked again when little is left of their motion, near 0 and at positions of up to 10^6, whose rounding is then most of what the end may miss.
+LATE = KINDS[-2:]
+# The share without an answer in 30000 requests each: (jerk limit, restarted, joints). The motions that are asked
+# again shortly before their end are counted with the restarted ones.
+MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0001, (True, True, 7): .0001,
             (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0001, (False, True, 7): .0001}
 # The same share where no joint's short motion ends within twice the table's row.
-ALONE = {(True, 2): .0008, (True, 7): .0018, (False, 2): .0001, (False, 7): .0001}
+ALONE = {(True, 2): .0001, (True, 7): .0001, (False, 2): .0001, (False, 7): .0001}
+# Only a motion that ends within half of what an answer may miss counts against one. A motion that has used up more may be turned back shortly before
+# its end, which takes longer than what was left of it. The share where this happens: (kind, joints).
+TURNED = {(LATE[0], 2): .023, (LATE[0], 7): .123, (LATE[1], 2): .0001, (LATE[1], 7): .0002}
 # The share that has an answer only under limits raised by a hair.
 RESCUED = .0001
 
@@ -181,6 +187,12 @@ def along(q, r, t):
     return [float(p), max(-q.limits.v_max, min(q.limits.v_max, float(v))), 0.0]
 
 
+def blurred(q):
+    """What the rounding of the positions adds to what the end may miss: nothing between two states at rest."""
+    moves = any((q.current.v, q.current.a, q.target.v, q.target.a))
+    return (abs(F(q.current.p)) + abs(F(q.target.p))) / 2 ** 49 if moves else F(0)
+
+
 def nearest(q):
     """How many times the errors that count (chapter 3 of the spec) this joint's single ramp or its shortest motion of all misses the target, whichever ends nearer."""
     with localcontext() as context:
@@ -201,15 +213,14 @@ def nearest(q):
         found = []
         for phases, time in [(ramp, ramp[0][0]), *((x, time) for x, time in zip(turns, lasts) if time == min(lasts))]:
             x, speed, _ = ride((D(0), u, b), phases, time)
-            size = min(v, abs(u) + abs(w) + (b * b + f * f) / j)
-            rows = (size / 2 ** 43, size * time / 2 ** 43)
+            rows = (v / MISSED, D(float(blurred(q))) + v * time / MISSED)
             found.append(max(miss / (row + D("1e-300")) for miss, row in zip((abs(speed - w), abs(x - way)), rows)))
         return float(min(found))
 
 
 def off(q, r):
     """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
-    limit the errors at the end are the parts of the table's rows that count from the limits."""
+    limit the end may miss what the table's rows for one joint say."""
     if not isinstance(r, Move):
         return bool(plain.clauses(q, r))
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
@@ -222,18 +233,24 @@ def off(q, r):
                 return True
             end = ride(start, phases, time)
             x, u = x + share * end[0], u + share * end[1]
-    return abs(x - F(q.target.p)) > F(1, 2 ** 42) * v * time + unit or abs(u - F(q.target.v)) > F(1, 2 ** 43) * v
+    return abs(x - F(q.target.p)) > blurred(q) + v * time / MISSED + unit * abs(F(q.target.p)) / 8 or abs(u - F(q.target.v)) > v / MISSED
 
 
 def bad_answer(planner, joints, answers, jerk):
     """Whether an answer of `plan` is wrong, under the limits that it was found with. The check itself is asked too. It looks for the least time by the
-    search alone, which may have no answer where `plan` has one: then one of the joints has to need all of the time by itself."""
+    search alone, which may have no answer where `plan` has one, or an earlier one whose motions may be an answer but do not count against one: then
+    one of the joints has to need all of the time by itself."""
     if planner.raised:
         joints = (Joint * len(joints))(*map(lifted, joints))
     if len({r.time for r in answers}) != 1 or any(map(off, joints, answers)):
         return True
     said = planner.judge(joints, answers, jerk)
-    return said != 0 and not (said == 512 and any(planner.unbeaten(q, answers[0].time) for q in joints))
+    return said != 0 and not (said in (512, LASTS) and any(planner.unbeaten(q, answers[0].time) for q in joints))
+
+
+def far_off(rng):
+    """A place far from 0."""
+    return rng.choice((-1, 1)) * 10 ** rng.uniform(3, 6)
 
 
 def fresh(rng, kind, jerk, first):
@@ -333,35 +350,42 @@ def main():
     others = random.Random(f"{seed} stiff")  # numbers of its own for this kind, so that the other kinds keep their requests
     for jerk in (True, False):
         for kind in KINDS:
-            numbers = others if kind == "stiff" else rng
-            if kind in ("target accelerates", "stiff") and not jerk:
+            numbers = others if kind in ("stiff", *LATE) else rng
+            if kind in ("target accelerates", "stiff", *LATE) and not jerk:
                 continue
             for n in (2, 7):
-                asked = refused = alone = wrong = unstarted = rescued = 0
+                asked = refused = alone = wrong = unstarted = rescued = turned = 0
                 while asked < count:
-                    joints = (Joint * n)(*(joint(fresh(numbers, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
-                    if kind == "restarted":
+                    joints = (Joint * n)(*(joint(fresh(numbers, "through" if kind in ("restarted", *LATE) else kind, jerk, i == 0)) for i in range(n)))
+                    if kind == LATE[1]:
+                        for q in joints:
+                            far = far_off(numbers)
+                            q.current.p, q.target.p = q.current.p + far, q.target.p + far
+                    if kind in ("restarted", *LATE):
                         code, answers = planner.plan(joints, jerk)
                         if code:
                             unstarted += 1
                             if unstarted > 10 * count + 10:
                                 break
                             continue
-                        at = rng.random() * answers[0].time
+                        left = F(rng.random() * answers[0].time if kind == "restarted" else 10 ** numbers.uniform(-9, -1) * answers[0].time)
+                        at = F(answers[0].time) - left
                         for q, r in zip(joints, answers):
                             q.current = State(*along(q, r, at))
                     asked += 1
                     code, answers = planner.plan(joints, jerk)
                     refused += code != 0
                     rescued += code == 0 and planner.only_raised
+                    turned += code == 0 and kind in LATE and answers[0].time > left * F(1001, 1000) + F(1, 10 ** 6)
                     alone += code != 0 and min(map(nearest, joints)) > 2
                     wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
-                most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
+                most = most_refused(MEASURED[jerk, kind in ("restarted", *LATE), n], count)
+                late = most_refused(TURNED[kind, n], count) if kind in LATE else 0
                 few = most_refused(ALONE[jerk, n], count)
                 # Limits are raised to save a detour. That they are the only ones with an answer has to stay an exception.
-                bad = refused > most or alone > few or wrong > 0 or asked < count or rescued > most_refused(RESCUED, count)
+                bad = refused > most or alone > few or wrong > 0 or asked < count or rescued > most_refused(RESCUED, count) or turned > late
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {rescued} only under raised limits, at most {int(most_refused(RESCUED, count))}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {rescued} only under raised limits, at most {int(most_refused(RESCUED, count))}, {wrong} wrong{f", {turned} that turn back, at most {int(late)}" if kind in LATE else ""}{', no motion to restart from' if asked < count else ''}", flush=True)
     return failed
 
 

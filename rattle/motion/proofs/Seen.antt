@@ -13,7 +13,7 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use fl, IsFinite, signed, val
 from RattleSep.Proofs.Floats use rounded_same
 from RattleTriples.Tests use T
-from Rattle.motion.crate.needs use checked-placed-returns-clause-way-goal, checked-sized-returns-clause-faint-goal, checked-sized-returns-clause-read-goal, checked-sized-returns-clause-clear-goal, checked-smoothly-returns-clause-found-goal
+from Rattle.motion.crate.needs use checked-placed-returns-clause-own-goal, checked-placed-returns-clause-way-goal, checked-sized-returns-clause-faint-goal, checked-sized-returns-clause-read-goal, checked-sized-returns-clause-clear-goal, checked-smoothly-returns-clause-found-goal
 from Rattle.fast.specs.Lemmas.Raised use any-tries, still-jerky
 from Rattle.fast.specs use Planned-found
 from Rattle.fast.specs.Clause use Finite, Limit
@@ -21,11 +21,11 @@ from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.types use reason-Reason
 from Rattle.pairs.specs use size
 from Rattle.ramps.specs use Rounding, size as size'
-from Rattle.motion.crate.proofs.Wider use from-T, is-true
+from Rattle.motion.crate.proofs.Wider use from-T, is-true, size-of
 from native.Rat use leb→≤, ≤→leb, stable
 from native.Rat.Dec use T as T'
-from Rattle.motion.specs.Seen use Clear, Dropped, Placed, Read, Read-in, Way
-from reals.Rational.Rat use computes, leb, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from Rattle.motion.specs.Seen use Clear, Common, Dropped, Placed, Read, Read-in, Way
+from reals.Rational.Rat use computes, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use Bool, false, None, Option, Some, true, ◌≡◌, ◌⊎◌
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
@@ -149,6 +149,31 @@ finite-below (fin _ _ _) _ = tt
 finite-below (inf _) h = absurd (false≢true h)
 finite-below (nan _ _ _) h = absurd (false≢true h)
 
+-- Positions of a common size are neither past the sizes that the planner reads nor below them.
+abbrev FAR : Float
+FAR = of_bits binary64 5504500338876674884
+
+not-far : (x a : Float) → IsFinite x → Common (val x) → a ≡ with_sign false x → F.lt a FAR ≡ false → ⊥
+not-far x a X (less, _) a-is past =
+    let (A, is) = size-of x a X a-is in
+    let top : nat (2 ^ 199) ≤ val FAR = unfold val computes in lin tt (reify atom) unfold follows in tt in
+    false≢true (sym past ∙ from-T _ ((lt_iff a FAR A tt).1 (lin (is & less & top) (reify atom) unfold follows in tt)))
+
+not-faint : (x : ℚ) → Common x → Dropped x → ¬ (x ≡ 𝟘) → ⊥
+not-faint x (_, inl none') _ some = some none'
+not-faint x (_, inr much) few _ = few (lin much (reify atom) unfold follows in tt)
+
+pub checked-placed-returns-clause-own {𝓁} : checked-placed-returns-clause-own-goal {𝓁}
+checked-placed-returns-clause-own k X Y x-is y-is = elim k.after-if-abs-lt.branch [
+    | inl w ↦ ap (λ r. val r.0) w.value-is
+    | inr w ↦ absurd (elim w.not-then-abs-lt.branch [
+        | inl v ↦ not-far _ _ X x-is k.abs.ensures.value v.if-abs-lt.is
+        | inr (inl v) ↦ not-far _ _ Y y-is v.abs-then-abs-lt.ensures.value v.if-abs-lt-then-abs-lt.is
+        | inr (inr (inl v)) ↦ not-faint _ x-is (v.faint.ensures.value v.if-not-faint.is).1 (v.faint.ensures.some v.if-not-faint.is)
+        | inr (inr (inr v)) ↦ not-faint _ y-is (v.faint-then-not-faint.ensures.value v.if-not-faint-then-not-faint.is).1 (v.faint-then-not-faint.ensures.some v.if-not-faint-then-not-faint.is)
+      ])
+  ]
+
 pub checked-placed-returns-clause-way {𝓁} : checked-placed-returns-clause-way-goal {𝓁}
 checked-placed-returns-clause-way known X Y R = elim known.after-if-abs-lt.branch [
   | inl way ↦ subst (λ r. Placed x y r.0 r.1) (sym way.value-is) (elim way.if-abs-lt-then-not-faint.branch [
@@ -157,13 +182,13 @@ checked-placed-returns-clause-way known X Y R = elim known.after-if-abs-lt.branc
           let S = finite-below _ small in
           let is = less_by y x _ Y' X' way.sub.ensures.value S in
           subst (λ q. Placed x y x q) (sym near.value-is)
-            (X, inr (inr (faint _ (subst (λ q. size q < val LEAST) is (below _ S small)), lin tt (reify atom) unfold follows in tt)))
-      | inr far ↦ subst (λ q. Placed x y x q) (sym far.value-is) (X, inl refl)
+            ((X, inl refl), inr (inr (faint _ (subst (λ q. size q < val LEAST) is (below _ S small)), lin tt (reify atom) unfold follows in tt)))
+      | inr far ↦ subst (λ q. Placed x y x q) (sym far.value-is) ((X, inl refl), inl refl)
     ])
   | inr way ↦ subst (λ r. Placed x y r.0 r.1) (sym way.value-is) (
       let S = way.sized.ensures.past (subst (λ r. IsFinite r.1) way.value-is R) in
       let is = less_by y x _ Y' X' way.sub-else-abs-lt.ensures.value S in
-      (tt, elim (way.sized.ensures.faint S) [
+      ((tt, inr none), elim (way.sized.ensures.faint S) [
         | inl same ↦
             subst (Way (val x) (val y)) (lin (none & ap val same & is) (reify atom) unfold follows in tt) (rounded_way x y X' Y')
         | inr (small, zero) ↦
@@ -193,8 +218,8 @@ checked-smoothly-returns-clause-found k q is = elim k.after-match-plan_raised.br
     | inl w ↦
       let planned = any-tries _ _ _ _ q (w.plan_raised-then-plan_raised-eq3.ensures.planned q (sym w.value-is ∙ is)) in
       let (finite, V, A, J) = served _ _ _ q planned in
-      let (j-is, v-is, a-is) = w.wider-more.ensures.others in
+      let (j-is, v-is, a-is, n-is) = w.wider-more.ensures.others in
       let (speed, rate) = w.wider-more.ensures.raised finite.1 finite.2 V A (subst Limit j-is J) in
-      (w.wider-more.result, (w.wider-more.range-v_max.0, w.wider-more.range-a_max.0, w.wider-more.range-j_max.0), inr (k.requires.rules, speed, rate, j-is, v-is, a-is), planned)
+      (w.wider-more.result, (w.wider-more.range-v_max.0, w.wider-more.range-a_max.0, w.wider-more.range-j_max.0), inr (k.requires.rules, speed, rate, j-is, v-is, a-is, n-is), planned)
     | inr w ↦ (k.args.limits.now, (k.ranges.limits-v_max.0, k.ranges.limits-a_max.0, k.ranges.limits-j_max.0), inl refl, any-tries _ _ _ _ q (k.plan_raised.ensures.planned q (sym w.value-is ∙ is)))
   ]

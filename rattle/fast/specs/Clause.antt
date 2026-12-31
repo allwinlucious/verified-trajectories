@@ -1,21 +1,21 @@
 -- What the fast planner promises of one joint with a jerk limit: the answer lands within the errors of the table, or the windows of the
--- caller, and no motion that ends within three quarters of them is shorter.
+-- caller, and no motion that counts against it is shorter.
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, cond, ℕ, ◌≡◌, ◌≢◌
+from RattleGenerated.Prelude use Bool, cond, ℕ, ◌&&◌, ◌≡◌, ◌≢◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use longest, pace, Paced, phases, real, slack, total
 from Rattle.fast.specs.LeastTime.Motion use Follows, Motion
 from Rattle.fast.specs.LeastTime.Solve use value, Words
 from Rattle.fast.types use one_check-Limits, one_check-State, level-Row
 from Rattle.pairs.specs use part
-from Rattle.ramps.specs use Rounding, size
+from Rattle.ramps.specs use size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, leb, nat, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from RattleTriples.Tests use T
 from std.Logic use ◌⊎◌
 
@@ -31,6 +31,8 @@ pub record Ask : Type 0 where
   pub v : ℚ
   pub a : ℚ
   pub j : ℚ
+  -- What the end may miss of the way whatever the time is.
+  pub r : ℚ
 
 abbrev pub ten12 : ℚ
 ten12 = 1000000000000 // 1
@@ -62,6 +64,20 @@ Limit x = IsFinite x × (4722366482869645 // 4722366482869645213696 ≼ val x) �
 abbrev pub Finite : one_check-State → Type 0
 Finite s = IsFinite s.p × IsFinite s.v × IsFinite s.a
 
+-- The positions that a request names, whose rounding the answer has in it.
+abbrev pub places : one_check-State → one_check-State → ℚ
+places start target = size (val start.p) ⊞ size (val target.p)
+
+-- The rounding of the positions, 2⁻⁴⁹ of them. Between two states at rest nothing jumps, so nothing is missed for it.
+abbrev pub rounding : one_check-State → one_check-State → ℚ
+rounding start target =
+    let none = λ (x : Float). leb (size (val x)) Q.𝟘 in
+    cond (none start.v && (none start.a && (none target.v && none target.a))) Q.𝟘 (part 49 ⊠ places start target)
+
+-- What the end may miss of the place whatever the time is: the rounding, and the tolerance of the caller on top.
+abbrev pub missed : one_check-State → one_check-State → one_check-Limits → ℚ
+missed start target limits = rounding start target ⊞ val limits.tolerance
+
 -- The request is one for this check: limits that are the same in both directions, a target within them, and a start within those that
 -- count.
 -- d is the way between the positions.
@@ -73,11 +89,7 @@ Asks d start target limits q =
     × (q.d ≡ d) × (q.u ≡ val start.v) × (q.b ≡ val start.a) × (q.w ≡ val target.v) × (q.f ≡ val target.a)
     × (q.j ≡ val limits.j_max) × Counts (size q.b) (val limits.a_max) q.a
     × ((c : ℚ) × Counts (size q.u) (val limits.v_max) c × Settles q.u q.b q.j (val limits.v_max) c q.v)
-    × (settled q.w (Q.neg q.f) q.j ≼ (2 // 1) ⊠ q.j ⊠ q.v)
-
--- |p0| + |pf|
-abbrev pub places : one_check-State → one_check-State → ℚ
-places start target = size (val start.p) ⊞ size (val target.p)
+    × (settled q.w (Q.neg q.f) q.j ≼ (2 // 1) ⊠ q.j ⊠ q.v) × (q.r ≡ missed start target limits) × (IsFinite limits.tolerance × (Q.𝟘 ≼ val limits.tolerance))
 
 -- ---- The answer
 
@@ -92,23 +104,32 @@ Soonest q T =
     × (((x : ℝ) × (s : ℝ) × Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s × (T ≡ real q.j * s))
       ⊎ (T ≡ abs (real q.f - real q.b)))
 
--- The motion of the row ends within the errors of the table: next to the target, or next to a place that is a rounding error of the
--- positions away from it. o is |p0| + |pf|.
-abbrev pub Ends-near : ℚ → Ask → Bool × Words → Type 1
-Ends-near o q p =
-    (e : ℚ) × ((e ≡ q.d) ⊎ Rounding q.d e o)
-    × Paced (real e) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) p
-
 -- The row takes the time T / j, as nearly as `Exact` asks of a least time.
 abbrev pub Takes : Ask → Bool × Words → ℝ → Type 0
 Takes q (t, row) T =
     abs (total t row (real q.b) (real q.f) - T) ≤ rat (1 // (2 ^ 52)) * T + rat (1 // (2 ^ 1074))
 
--- The shortest motion of all, or a single ramp, which no motion beats, where it already ends at the target.
-abbrev pub First : ℚ → Ask → Bool × Words → Type 1
-First o q (t, row) =
-    Ends-near o q (t, row)
-    × ((T : ℝ) × Soonest q T × Takes q (t, row) T × (T ≤ longest * real q.j) × (T ≤ 𝟘 → total t row (real q.b) (real q.f) ≡ 𝟘))
+-- ---- What an end may miss
+
+-- A distance, and a rate for each second of the motion. The two are kept apart since a distance moves the target, and a rate changes with the time
+-- that is asked for.
+pub record Near-by : Type 0 where
+  pub apart : ℚ
+  pub rate : ℚ
+
+abbrev pub Sane-near : Near-by → Type 0
+Sane-near n = (Q.𝟘 ≼ n.apart) × (Q.𝟘 ≼ n.rate)
+
+-- What an answer may miss: the rounding of the positions, and for each second 256 units of 2⁻⁵³ of the limit of the speed.
+abbrev pub near-of : Ask → Near-by
+near-of q = record { apart = q.r; rate = part 43 ⊠ q.v }
+
+abbrev pub Ends-by : Near-by → (s x y : ℝ) → Type 0
+Ends-by n s x y = (abs x ≤ real n.apart + real n.rate * s) × (abs y ≤ real n.rate)
+
+abbrev pub Counts-by : Near-by → (s x y : ℝ) → Type 0
+Counts-by n s x y =
+    (real (nat 2) * (abs x + abs y * s) ≤ real n.apart + real n.rate * s) × (real (nat 2) * abs y ≤ real n.rate)
 
 -- ---- The windows of the caller
 
@@ -130,82 +151,67 @@ In-speed W θ y = abs y ≤ real (θ ⊠ W.speed)
 
 -- ---- The answer lands
 
+-- The state at the end of a motion of the time T.
+abbrev pub Arrives-at : Ask → (T : ℝ) → (x u b : ℝ) → Type 1
+Arrives-at q T x u b = Ends-by (near-of q) T (x - real q.d) (u - real q.w) × (b ≡ real q.f)
+
 -- A joint that starts or ends in motion. Between two states at rest nothing jumps, and the target is never moved.
 abbrev pub Moving : Ask → Type 0
 Moving q = ¬ ((q.u ≡ Q.𝟘) × (q.b ≡ Q.𝟘) × (q.w ≡ Q.𝟘) × (q.f ≡ Q.𝟘))
 
--- The state at the end of a motion of the time T that is measured by the speed s: e is the place of the row, 1 / j is i.
-abbrev pub Arrives-in : Window → Ask → (e s i T : ℝ) → (x u b : ℝ) → Type 1
-Arrives-in W q e s i T x u b =
-    ((abs (x - e) ≤ slack * s * (T + rat (1 // (2 ^ 1022)) * i)) ⊎ In-place W (size q.d) (1 // 1) (x - real q.d))
-    × ((abs (u - real q.w) ≤ slack * s) ⊎ In-speed W (1 // 1) (u - real q.w))
-    × (b ≡ real q.f)
-
--- Both rows "by position, jerk limit" of the table: the motion keeps the limits at every instant and ends at the target, measured by the
--- limit of the speed and by the speeds of the motion itself. With `table` this is `Safe` and `Ends-near`, and at rest e is the target.
-abbrev pub Lands : Window → ℚ → Ask → Bool × Words → Type 1
-Lands W o q (t, row) =
+-- The motion keeps the limits at every instant and ends within what an answer may miss, with the acceleration of the target.
+abbrev pub Lands : Ask → Bool × Words → Type 1
+Lands q (t, row) =
     let b = real q.b in
     let f = real q.f in
-    let v = real q.v in
-    let along : (top i : ℝ) → (ℝ → ℝ → ℝ → Type 1) → Type 1 =
-          λ top i End. Follows (top + slack * top) (real q.a) (phases t row b f (real q.j) i) 𝟘 (real q.u) b End in
     (𝟘 ≤ real (value row.4))
-    × ((e : ℚ) × ((e ≡ q.d) ⊎ (Moving q × Rounding q.d e o))
-       × ((i : ℝ) → real q.j * i ≡ 𝟙
-          → let T = i * total t row b f in
-            let s = pace row (real q.u) b (real q.w) f i in
-            along v i (Arrives-in W q (real q.d) v i T) × along s i (Arrives-in W q (real e) s i T)))
+    × ((i : ℝ) → real q.j * i ≡ 𝟙
+      → Follows (real q.v + slack * real q.v) (real q.a) (phases t row b f (real q.j) i) 𝟘 (real q.u) b (Arrives-at q (i * total t row b f)))
 
 -- ---- No motion is shorter
 
 abbrev pub smaller : ℚ → ℚ → ℚ
 smaller x y = cond (leb x y) x y
 
--- The speeds that a request has to do with, known before its motion.
-abbrev pub speeds : Ask → ℚ
-speeds q = smaller q.v (size q.u ⊞ size q.w ⊞ ((q.b ⊠ q.b ⊞ q.f ⊠ q.f) / q.j))
-
 -- The target could keep the limits with the speed w + y too, as `Asks` wants of its own.
 abbrev pub Keeps-at : Ask → ℝ → Type 0
 Keeps-at q y = abs (real ((2 // 1) ⊠ q.j) * (real q.w + y) - real (q.f ⊠ size q.f)) ≤ real ((2 // 1) ⊠ q.j ⊠ q.v)
 
--- A motion of the time s that misses the place by x and the speed by y ends within the share θ of what an answer may miss by
--- its own speeds. An end at which the target could not keep the limits (`Keeps-at`) may be an answer, since `Lands` asks for no more than
--- small errors, but it does not count against one: the tests only know the furthest motion to ends that keep them. What an answer may
--- miss by the rounding of the positions does not count either: far from 0 that is so much that the fastest motion to exactly the target would
--- be too long.
-abbrev pub Within : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 0
-Within W q θ s x y =
-    Keeps-at q y
-    × ((abs y ≤ real (θ ⊠ (part 43 ⊠ speeds q))) ⊎ In-speed W θ y)
-    × (((abs x ≤ real (θ ⊠ (part 43 ⊠ speeds q)) * s) × (abs x ≤ real (θ ⊠ (part 43 ⊠ q.v)) * s)) ⊎ In-place W (size q.d) θ x)
+-- Between two states at rest nothing is missed for the rounding (`rounding`): without a tolerance only a motion to the target itself counts.
+abbrev pub Or-exact : Ask → (x y : ℝ) → Type 0
+Or-exact q x y = Moving q ⊎ (Q.𝟘 ≺ q.r) ⊎ ((abs x ≤ 𝟘) × (abs y ≤ 𝟘))
+
+-- A motion of the time s that misses the place by x and the speed by y counts against an answer if that is no more than half of what an answer
+-- may miss. An end at which the target could not keep the limits (`Keeps-at`) may be an answer, but it does not count against one: the tests
+-- only know the furthest motion to ends that keep them.
+abbrev pub Within : Ask → (s x y : ℝ) → Type 0
+Within q s x y = Keeps-at q y × Counts-by (near-of q) s x y × Or-exact q x y
 
 -- By how much an answer may be longer than another motion of the time s: a 2⁻³⁸th of it and 2⁻⁴⁰ s. The searches step over numbers of
 -- binary64, and below a thousandth of a second the words of a row are too coarse for less.
 abbrev pub later : ℝ → ℝ
 later s = s + real (part 38) * s + real (part 40)
 
--- An answer of the time T is not beaten: a motion that ends within three quarters of the errors takes as long. With x and y of 0 these are the
+-- An answer of the time T is not beaten: a motion that counts takes as long. With x and y of 0 these are the
 -- motions to the target itself.
 abbrev pub NoLater : Window → Ask → ℝ → Type 1
 NoLater W q T =
     (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s
-    → Within W q (3 // 4) s x y → T ≤ later s
+    → Within q s x y → T ≤ later s
 
 -- T is the time of the row.
 abbrev pub Unbeaten : Window → Ask → Bool × Words → Type 1
 Unbeaten W q (t, row) = (T : ℝ) × (real q.j * T ≡ total t row (real q.b) (real q.f)) × (T ≤ longest) × NoLater W q T
 
-abbrev pub Right : Window → ℚ → Ask → Bool × Words → Type 1
-Right W o q p = Lands W o q p × Unbeaten W q p
+abbrev pub Right : Window → Ask → Bool × Words → Type 1
+Right W q p = Lands q p × Unbeaten W q p
 
 abbrev pub Asks-for : one_check-State → one_check-State → one_check-Limits → Ask → Type 0
 Asks-for start target = Asks (val target.p ⊟ val start.p) start target
 
 -- The two halves of `Answers`, which `check` promises one by one, and what it proves of the second.
-abbrev pub Answers-land : Window → one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
-Answers-land W start target limits down r = (q : Ask) × Asks-for start target limits q × Lands W (places start target) q (down, words r)
+abbrev pub Answers-land : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
+Answers-land start target limits down r = (q : Ask) × Asks-for start target limits q × Lands q (down, words r)
 
 -- They take at most 7000 s.
 abbrev pub Answers-timely : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 0
@@ -217,7 +223,7 @@ Answers-unbeaten W start target limits down r = (q : Ask) → Asks-for start tar
 -- The words answer the request.
 abbrev pub Answers : Window → one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
 Answers W start target limits down r =
-    (q : Ask) × Asks-for start target limits q × Right W (places start target) q (down, words r)
+    (q : Ask) × Asks-for start target limits q × Right W q (down, words r)
 
 -- ---- No answer
 

@@ -52,18 +52,18 @@ held : (x : plain-Joint) (m : one_check-Limits)
        → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × Rate-raised (val x.limits.a_max) (val x.current.a) (val m.a_max))
     → (IsFinite x.current.v → Limit m.v_max → x.limits.j_max ≡ inf false
        → Speed-raised (val x.limits.v_max) (val x.current.v) (val x.current.a) x.limits.j_max (val m.v_max) × (m.a_max ≡ x.limits.a_max))
-    → (m.j_max ≡ x.limits.j_max) × (m.v_min ≡ x.limits.v_min) × (m.a_min ≡ x.limits.a_min)
+    → (m.j_max ≡ x.limits.j_max) × (m.v_min ≡ x.limits.v_min) × (m.a_min ≡ x.limits.a_min) × (m.tolerance ≡ x.limits.tolerance)
     → Readable (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; near = x.near; }) → Held false x.current x.limits m
-held x m raised free (j, v, a) read =
+held x m raised free (j, v, a, n) read =
     let ((LV, LA, jerk), _, _, (V, _), ends) = read in
     elim jerk [
       | inr J ↦
         let (_, ((_, _, rate), _)) = ends (no-inf m.j_max J.0) in
         let (speed, more) = raised V.0 rate LV LA (subst Limit j J) in
-        inr (speed, more, j, v, a)
+        inr (speed, more, j, v, a, n)
       | inl none ↦
         let (speed, same) = free V.0 LV (sym j ∙ none) in
-        inr (speed, (lin (ap val same) (reify atom) unfold follows in tt, inl (ap val same)), j, v, a)
+        inr (speed, (lin (ap val same) (reify atom) unfold follows in tt, inl (ap val same)), j, v, a, n)
     ]
 
 abbrev with-limits : plain-Joint → one_check-Limits → plain-Joint
@@ -74,11 +74,11 @@ held-sides : (x : plain-Joint) (m : one_check-Limits)
     → m.j_max ≡ x.limits.j_max
     → (Serves-both x.limits → Taken-both m → IsFinite x.current.v → (Limit x.limits.j_max → IsFinite x.current.a) → Sided-raised x.current x.limits m)
     → Readable (with-limits x m) → All-limits x.limits → Held true x.current x.limits m
-held-sides x m finite j raised read (V, V', A, A') =
+held-sides x m finite j raised read (V, V', A, A', still) =
     let ((LV, LA, jerk), (v, a), _, (S, _), ends) = read in
-    let serves : Serves-both x.limits = (V, V', A, A', elim jerk [ | inl none ↦ inr (sym j ∙ none) | inr J ↦ inl (subst Limit j J) ]) in
+    let serves : Serves-both x.limits = (V, V', A, A', elim jerk [ | inl none ↦ inr (sym j ∙ none) | inr J ↦ inl (subst Limit j J) ], still) in
     let rate : Limit x.limits.j_max → Ordinary x.current.a = λ J. (ends (no-inf m.j_max (subst Limit (sym j) J).0)).0.2 in
-    ((V, V', A, A'), inr (raised serves (finite serves S rate, total _ _ LV.2, v, total _ _ LA.2, a) S.0 (λ J. (rate J).0)))
+    ((V, V', A, A', still), inr (raised serves (finite serves S rate, total _ _ LV.2, v, total _ _ LA.2, a) S.0 (λ J. (rate J).0)))
 
 pub quick-solved-loop-i-init {𝓁} : quick-solved-loop-i-init-goal {𝓁}
 quick-solved-loop-i-init k = (omega, λ n x y at-x at-y. (λ bad. absurd (omega only (bad)), λ _. some-injective _ _ (sym at-y ∙ at-x)))

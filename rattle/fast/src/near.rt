@@ -105,10 +105,10 @@ pub fn pulse(s: &Sums, v: &View) -> Row {
 
 /// By which shares of what is allowed the motion misses the speed and the way.
 #[total]
-fn shares(s: &Sums, e: &Exact, v: &View, q: &Row, group: bool) -> (f64, f64) {
+fn shares(s: &Sums, e: &Exact, v: &View, q: &Row) -> (f64, f64) {
     let long = q.p + q.p + q.h + q.k + q.c + q.z + q.z;
     let whole = long - (v.b - v.f);
-    let (may, twice) = errors(s, q.p.mul_add(q.p + q.h, q.z * (q.z + q.k)), whole, group);
+    let (may, twice) = errors(s, whole);
     let (speed, way) = missed_closely(e, v, q, whole);
     (speed / may, 2.0 * way / twice)
 }
@@ -121,8 +121,8 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, e: &Exact, v: &View, gro
     if !(low < high) | !(high < 1e60) {
         return [None, None];
     }
-    let (a1, b1) = shares(s, e, v, &row(low), group);
-    let (a2, b2) = shares(s, e, v, &row(high), group);
+    let (a1, b1) = shares(s, e, v, &row(low));
+    let (a2, b2) = shares(s, e, v, &row(high));
     if (min(a1, a2) > 1.1) | (max(a1, a2) < -1.1) | (min(b1, b2) > 1.1) | (max(b1, b2) < -1.1) {
         return [None, None];
     }
@@ -130,7 +130,7 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, e: &Exact, v: &View, gro
     let sign = if up == (b2 >= b1) { 1.0 } else { -1.0 };
     let turn = if up { 1.0 } else { -1.0 };
     let sum = |x: f64| {
-        let (speed, way) = shares(s, e, v, &row(x), group);
+        let (speed, way) = shares(s, e, v, &row(x));
         turn * (speed + sign * way)
     };
     let mid = crossing(low, high, turn * (a1 + sign * b1), turn * (a2 + sign * b2), sum);
@@ -142,7 +142,7 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, e: &Exact, v: &View, gro
         return [Some(short), None];
     }
     let past = |x: f64| {
-        let (speed, way) = shares(s, e, v, &row(x), group);
+        let (speed, way) = shares(s, e, v, &row(x));
         EDGE - max(speed.abs(), way.abs())
     };
     let (under, above) = (past(low), past(mid));
@@ -183,13 +183,13 @@ pub fn crossing<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, under: f64,
 /// A short motion whose peak is too coarse as a double to end at the share `to` of what is allowed for the way, with a hold of the peak
 /// that makes up for it: the peak a few numbers lower, and what is missing of the time held.
 #[total]
-fn finer(s: &Sums, e: &Exact, v: &View, group: bool, row: Row, to: f64) -> Row {
+fn finer(s: &Sums, e: &Exact, v: &View, row: Row, to: f64) -> Row {
     let mut q = row;
     let first = !(row.p == v.b);
     let pace = if v.down { -0.5 } else { 0.5 } * (s.u.high + s.w.high);
     for _ in 0..2 {
         let whole = q.p + q.p + q.h + q.k + q.c + q.z + q.z - (v.b - v.f);
-        let (_, twice) = errors(s, q.p.mul_add(q.p + q.h, q.z * (q.z + q.k)), whole, group);
+        let (_, twice) = errors(s, whole);
         let (_, way) = missed_closely(e, v, &q, whole);
         let mut late = (0.5 * to * twice - way) / pace + if first { q.h } else { q.k };
         if !(late.abs() < 1e-12 * (v.b.abs() + v.f.abs() + q.p.abs() + q.z.abs())) {
@@ -231,7 +231,7 @@ pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6]
         Row { p: max(p, least), z: -v.f, h, k: 0.0, c: 0.0 }
     };
     let row = tall(0.0);
-    let (may, _) = errors(s, row.p.mul_add(row.p + row.h, row.z * row.z), 2.0 * (row.p + row.z) + row.h - v.b + v.f, group);
+    let (may, _) = errors(s, 2.0 * (row.p + row.z) + row.h - v.b + v.f);
     let floor = if least > 0.0 { rest_of(exact_product(least, least), square).high } else { -square.high };
     let [a, b] = level_out(s, &all, v, group, tall, max(-may, floor), may);
     // By the square of the last peak: the speed at the end is a line in that.
@@ -248,15 +248,15 @@ pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6]
     let time = |z: f64| 2.0 * (v.b + z) - v.b + v.f;
     let least = max(-v.f, -v.b);
     let room = |z: f64| rest_of(square, exact_product(z, z)).high;
-    let (may, _) = errors(s, v.b * v.b + g * g, time(g), group);
+    let (may, _) = errors(s, time(g));
     let from = if least > 0.0 { -room(least) } else { -square.high };
     let [c, d] = level_out(s, &all, v, group, deep, max(-may, from), min(may, -room(v.cap)));
-    let (may, _) = errors(s, v.b * v.b + g * g, max(time(-g), 0.0), group);
+    let (may, _) = errors(s, max(time(-g), 0.0));
     let may = if least < 0.0 { may } else { -1.0 };
     let [e, f] = level_out(s, &all, v, group, under, max(-may, room(least)), min(may, square.high));
     let fine = |x: Option<Row>| x.map(|q| {
-        let (speed, way) = shares(s, &all, v, &q, group);
-        if (way.abs() > 1.0) & (speed.abs() <= 1.0) { finer(s, &all, v, group, q, if way > 0.0 { 0.9 } else { -0.9 }) } else { q }
+        let (speed, way) = shares(s, &all, v, &q);
+        if (way.abs() > 1.0) & (speed.abs() <= 1.0) { finer(s, &all, v, q, if way > 0.0 { 0.9 } else { -0.9 }) } else { q }
     });
     [fine(a), fine(b), fine(c), fine(d), fine(e), fine(f)]
 }
@@ -372,10 +372,10 @@ pub fn span<level l>(s: &Sums, v: &View, time: Pair) -> f64
 pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> bool
     where l >= 1, logic l
     requires { specs.Seen s.now v.now × specs.Within 300 time }
-    ensures right { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Good o q v.now row.now }
-    ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now }
+    ensures right { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Good q v.now row.now }
+    ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows q v.now time row.now }
 {
-    faults(s, v, time, row, true) == 0 && unbeaten(s, span(s, v, time), true)
+    faults(s, v, time, row) == 0 && unbeaten(s, span(s, v, time), true)
 }
 
 /// The same for a request of which `at` is the stretch in the reading `seen`: far from every jump one look is enough.
@@ -387,19 +387,19 @@ pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &Vie
     requires cruise { specs.Cruises s.now seen.now cruise.now }
     ensures right {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
-        → (at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now) → specs.Good o q v.now row.now
+        → (at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now) → specs.Good q v.now row.now
     }
-    ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now }
+    ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows q v.now time row.now }
 {
     let long = span(s, v, time);
-    faults(s, v, time, row, true) == 0 && (surely_from(s, seen, at, cruise, long) || unbeaten(s, long, close))
+    faults(s, v, time, row) == 0 && (surely_from(s, seen, at, cruise, long) || unbeaten(s, long, close))
 }
 
 /// Whether these words answer the request, `down` if their first peak is below 0.
 #[total]
 pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> bool
     where l >= 1, logic l
-    ensures lands { result ≡ true → specs.Answers-land specs.table start.now target.now limits.now down q.now }
+    ensures lands { result ≡ true → specs.Answers-land start.now target.now limits.now down q.now }
     ensures timely { result ≡ true → specs.Answers-timely start.now target.now limits.now down q.now }
     ensures unbeaten { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
 {
@@ -501,7 +501,7 @@ pub fn reach<level l>(s: &Sums, time: f64) -> f64
     if rest <= 8.077935669463161e-28 { 0.0 } else { by(rest, 0.9999999999963762) }
 }
 
-/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of the row.
+/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of what an answer may.
 #[inline(always)]
 #[total]
 pub fn room<level l>(s: &Sums, part: f64) -> f64
@@ -509,8 +509,20 @@ pub fn room<level l>(s: &Sums, part: f64) -> f64
     requires { specs.Held s.now × specs.Share-of part }
     ensures room { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Roomy q result }
 {
-    let size = plus(plus(size(s.u.high), size(s.w.high)), plus(s.q0.high, s.q1.high));
-    by(by(1.1368683772161603e-13, part), smaller(size, s.speed.high))
+    by(by(1.1368683772161603e-13, part), s.speed.high) // 2^-43
+}
+
+/// Twice what it may miss of the way at any time, and more than 0. None if that is out of all proportion.
+#[inline(always)]
+#[total]
+pub fn still(s: &Sums) -> Option<f64>
+    requires { specs.Held s.now }
+    ensures still { (r : _) → result ≡ Some r → specs.Some-still r × ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Stays-by q r) }
+{
+    if !(s.once <= 1e25) {
+        return None;
+    }
+    Some(plus(by(COUNTS, s.once), 1e-250))
 }
 
 /// The request with other speeds at its ends, another way and another limit of the speed. None if a number is too small for the check.
@@ -531,15 +543,15 @@ pub fn made<level l>(s: &Sums, u: Pair, w: Pair, d2: Pair, top: Pair) -> Option<
     }
     let mass = plus(plus(size(u.high), size(w.high)), plus(by(0.5, s.q0.high), by(0.5, s.q1.high)));
     let size = plus(double(size(d2.high)), by(by(3.0, mass), plus(size(s.a0), size(s.af))));
-    Some(Sums { u, w, d2, speed: top, mass, size, room: 0.0, ..*s })
+    Some(Sums { u, w, d2, speed: top, mass, size, here: false, ..*s })
 }
 
 /// The share of what an answer may miss that counts against it, and more than that for an answer that something may be nearly as near as.
-pub const COUNTS: f64 = 0.7505;
+pub const COUNTS: f64 = 0.5005;
 const SURELY: f64 = 0.97;
 
-/// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than the tolerance, both times the jerk
-/// limit. With `close` only those three quarters count, else nearly all.
+/// Whether no motion that counts is shorter than `time` by more than the tolerance, both times the jerk limit. With `close` half of the errors
+/// counts, else nearly all.
 #[total]
 pub fn unbeaten<level l>(s: &Sums, time: f64, close: bool) -> bool
     where l >= 1, logic l
@@ -566,7 +578,10 @@ fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>,
     }
     let time = reach(s, time);
     let may = room(s, COUNTS);
-    (time > 0.0) && clear(s, v, at, cruise, time, may, may)
+    let Some(still) = still(s) else {
+        return false;
+    };
+    (time > 0.0) && clear(s, v, at, cruise, time, may, may, still)
 }
 
 /// a + b in two parts, for a search: it promises nothing.
