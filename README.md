@@ -1,8 +1,9 @@
 # verified-trajectories
 
 A library that plans the fastest motion of a robot joint from one state to another, within limits on speed,
-acceleration and jerk. Several joints can arrive together. The spec is proved in [Lean](https://lean-lang.org), the
-program in [Rattle](https://github.com/anthropics/rattle). The result is a native library for Python, C, C++ and Rust.
+acceleration and jerk. Several joints can arrive together. The math of the spec is proved in
+[Lean](https://lean-lang.org), the program in [Rattle](https://github.com/anthropics/rattle). The result is a native
+library for Python, C, C++ and Rust.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/blender-dark.gif">
@@ -25,13 +26,14 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 3. Rattle: it looks like Rust, and a function can carry a contract. The contracts state the same promises with
    floating-point rounding, and the [planner](rattle/fast/) is proved against them
    ([side by side](docs/lean-to-antt.md)).
-4. Binary: the compiler checks every proof and only then emits machine code.
+4. Binary: the compiler checks every proof of the crates before it compiles them. The step that joins them into
+   `libmotion.so` compiles them again and checks no proof.
 
 All of it rests on one formula: change to a speed, hold it, change to the end speed. The jerk limit `J` appears in it
-only as the number `1/J`, and with `1/J = 0` the seven phases of an S-curve become bang-bang
-([docs/math.md](docs/math.md#1-one-idea-for-all-solvers)). Joints without a jerk limit are planned with the formula
-directly. With a jerk limit the planner searches, and the formula shows that no shorter time is possible. There is one
-planner, in floating point. It checks an answer before it returns it, unless its formula is proved to need no check.
+only as the number `1/J`, and with `1/J = 0` the seven phases of an S-curve become the three of a trapezoid
+([docs/math.md](docs/math.md#1-one-idea-for-all-solvers)). Most requests without a jerk limit are answered by the
+formula directly. The others search over durations for the first one that is possible. There is one planner, in
+floating point. It checks an answer before it returns it, unless its formula is proved to need no check.
 
 ## Usage
 
@@ -52,30 +54,33 @@ The exact optimum is 89/60 s. Give each joint the speed limit it has, and `math.
 miss its target is a share of that limit ([spec, chapter 3](spec/motion.md#promise-the-least-time-on-the-target)).
 
 The same example is there in [C++](examples/library/move.cpp) and [Rust](examples/library/move.rs).
-[Eleven short examples](examples/library/README.md#one-subject-each) in Python and C++ cover control loops, joints
-together, stops, limits, questions about a motion and errors. One control loop serves one joint and several.
+[Eleven short examples](examples/library/README.md#one-subject-each) in C++, ten of them in Python too, cover control
+loops, joints together, stops, limits, questions about a motion and errors. The control loops for one joint and for
+several rest on one crate, [`rattle/joint_loop`](rattle/joint_loop/).
 [docs/library.md](docs/library.md) has the rest.
 
 ## What is proved
 
 | | In plain words |
 |---|---|
-| Proved | A planned motion keeps the limits and ends at the target, within the [stated tolerances](spec/motion.md#11-all-tolerances). |
-| Proved | Up to a stated margin, no motion within the limits that ends on the target is shorter. |
-| Proved | The library around the planner: `plan`, `plan_axes`, `stop`, groups, the control loop, `sample`, and the fastest way back from a state outside the limits. |
+| Proved | From a start within the limits, a planned motion keeps them at every rational time and ends at the target, within the [stated tolerances](spec/motion.md#11-all-tolerances). |
+| Proved | Up to a stated margin, no motion within the limits that ends on the target is shorter. On a line this compares motions along the line. |
+| Proved | A start outside the limits first gets a way back into them, the shortest of its kind. The limits do not hold on the way back. |
+| Proved | The library around the planner: `plan`, `plan_axes`, `stop`, groups, the control loop and `sample`. |
+| Proved | The planner may find no answer, and then says only that. A motion it gives takes at most 7000 s. |
 | Proved | The same input gives the same bits in `sample`, `duration`, `stop` and a control cycle that follows its motion. |
-| Tested | That the planner finds a motion wherever one exists, and that `plan`, `plan_axes` and `plan_joints` give the same bits. |
+| Tested | How rarely the planner finds no answer although a motion exists, and that `plan`, `plan_axes` and `plan_joints` give the same bits. |
 | Tested | The C and C++ headers, the Python wrapper, the shared library as built, and that a following control cycle asks for no memory. |
 | Assumed | That the spec says the right thing, and that Lean, Rattle and its proof language AnTT (a research preview) are sound. |
-| Assumed | An x86-64-v3 processor, Linux, the default floating-point settings, and valid pointers from the caller. |
+| Assumed | The step that joins the shared library, an x86-64-v3 processor, Linux, the default floating-point settings, and valid pointers and declarations from the caller. |
 
 No running time is proved. [docs/trust.md](docs/trust.md) has the details, [chapter 12 of the spec](spec/motion.md#12-what-is-not-proved) the list.
 
 ## Status
 
 Work in progress. One joint goes from any state to a position, a velocity or a stop. Several joints arrive together,
-from rest or in motion. A joint outside its limits first gets back within them. Limits may differ by direction. There
-are no waypoints and no position limits. Open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
+from rest or in motion. Limits may differ by direction. A joint outside its limits first gets back within them, if its
+limits are the same in both directions. There are no waypoints and no position limits. Open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Building
 
