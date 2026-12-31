@@ -176,7 +176,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/fixed_limbs.rt` | `mul` | loop | 1 | `length x - i`; `length x + length y ≤ 340` is required | the same, exact | one `add_row` of `limbs.rt`: `\|y\|` limb steps |
 | ramps | `src/fixed_limbs.rt` | `set` | loop | 1 | `length x - i`; at most 340 | the same, exact | one copy of a limb |
 | fast | `src/gaps.rt` | `ahead` | loop | 1 | the range | at most 19 steps back | one `shut`, in floats |
-| fast | `src/gaps.rt` | `barred` | loop | 1 | the range | at most 16 openings | one `gap` and one `ahead`, in floats |
+| fast | `src/gaps.rt` | `barred` | loop | 1 | the range | at most 8 openings | one `shut` and one `ahead`, in floats |
 | fast | `src/gaps.rt` | `easy` | recursion | 1 | none | 1: the method asks the function of the same name | one furthest motion in each direction, in floats |
 | fast | `src/gaps.rt` | `gains` | loop | 3 | the range | at most 40, 12 and 52 | one or two furthest motions of a time, in floats |
 | fast | `src/gaps.rt` | `gap` | loop | 2 | the range | 2, twice | one compare |

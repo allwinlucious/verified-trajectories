@@ -86,7 +86,8 @@ Asks d start target limits q =
 
 The answer is a direction and five words, the row. Driven from the start, its phases keep the limits at every instant and end at the target
 within the errors of the table (`Lands`). `NoLater` is the part of `IsLeast` that compares with every motion. It is said of all motions
-that end within three quarters of what the answer may miss, those to the exact target among them.
+that end within three quarters of the errors that count (`Within`), those to the exact target among them. These errors are no more than what
+the answer may miss, and 0 from rest to rest.
 
 [rattle/fast/specs/Clause.antt:186-187](../rattle/fast/specs/Clause.antt#L186-L187)
 
