@@ -16,7 +16,9 @@ use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
 
 ghost { from native.List use get_elem? as item_at };
-ghost { from Rattle.motion.specs use infinity };
+ghost { from Rattle.motion.specs use infinity, zero? as motion_zero };
+ghost { from Rattle.group_motion.specs.Lines use allowance };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs use Each };
 
 const INFINITY: u64 = 9218868437227405312;
@@ -442,7 +444,7 @@ fn cap(down: bool, k: u64, input: &Input) -> u64
         return far(if down { speed_low(&input.limits) } else { input.limits.v_max.to_bits() });
     }
     if k == 1 { return far(if down { rate_low(&input.limits) } else { input.limits.a_max.to_bits() }); }
-    if k == 2 { input.limits.j_max.to_bits() } else { input.tolerance.to_bits() }
+    if k == 2 { input.limits.j_max.to_bits() } else if placed(input) { input.tolerance.to_bits() } else { 0 }
 }
 
 #[total]
@@ -549,6 +551,15 @@ fn downwards(members: &[Member], differ: bool, k: u64, c: u64, r: &Input, up: u6
     if differ { least(members, true, k, c, r) } else { up }
 }
 
+// A velocity request has no distance to divide among the joints.
+#[total]
+fn exact(input: &Input) -> bool
+    ensures { result ≡ motion_zero (allowance input.now) }
+    ensures wide { result ≡ false → (motion_zero (to_bits input.now.tolerance) ≡ false) × (specs.placed input.now ≡ true) }
+{
+    !placed(input) || input.tolerance.to_bits() % HIGH == 0
+}
+
 // Whether every joint on the line has a tolerance.
 #[total]
 fn tolerant(members: &[Member]) -> bool
@@ -557,7 +568,7 @@ fn tolerant(members: &[Member]) -> bool
 {
     let mut i = 0;
     while i < members.len() {
-        if members[i].line && zero(members[i].input.tolerance.to_bits()) { return false; }
+        if members[i].line && exact(&members[i].input) { return false; }
         i += 1;
     }
     true

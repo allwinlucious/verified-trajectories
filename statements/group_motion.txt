@@ -82,7 +82,9 @@ use recovery::close::{ self, Close, floored, word };
 use ramps::nat::{ D, at_most, constant, decode, plus, sub, times };
 use shared_motion::sample::Shared;
 ghost { from native.List use get_elem? as item_at };
-ghost { from Rattle.motion.specs use infinity };
+ghost { from Rattle.motion.specs use infinity, zero? as motion_zero };
+ghost { from Rattle.group_motion.specs.Lines use allowance };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs use Each };
 #[derive(Copy, Clone, Drop)] pub struct Member { pub input: Input, pub line: bool, }
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, LimitRange, Line, }
@@ -1411,11 +1413,14 @@ Astray ms n =
 abbrev pub far : ℕ → ℕ
 far w =
   cond (eqb w infinity) 9218868437227405311 w
+abbrev pub allowance : input-Input → ℕ
+allowance i =
+  cond (placed i) (to_bits i.tolerance) 0
 abbrev pub cap : Bool → ℕ → input-Input → ℕ
 cap down k i =
   cond (eqb k 0) (cond (placed i) (far (cond down (v-low i.limits) (to_bits i.limits.v_max))) infinity) (cond (
   eqb k 1) (far (cond down (a-low i.limits) (to_bits i.limits.a_max))) (cond (eqb k 2) (to_bits i.limits.j_max
-  ) (to_bits i.tolerance)))
+  ) (allowance i)))
 abbrev pub facing : ℕ → Bool → Bool
 facing n down =
   cond (ltb n 9223372036854775808) down (not down)
@@ -1467,15 +1472,16 @@ downward h l =
   cond (eqb l h || eqb l 0) 0 (l + 9223372036854775808)
 abbrev pub All-tolerant : List line-Member → Type 0
 All-tolerant ms =
-  (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → zero? (to_bits m.input.tolerance) ≡
-  false
+  (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → (zero? (to_bits m.input.tolerance) ≡
+  false)
+  × (placed m.input ≡ true)
 abbrev pub Some-exact : List line-Member → Type 0
 Some-exact ms =
   (n : ℕ)
   × (m : line-Member)
   × (get_elem? ms n ≡ Some m)
   × (m.line ≡ true)
-  × (zero? (to_bits m.input.tolerance) ≡ true)
+  × (zero? (allowance m.input) ≡ true)
 abbrev pub Leeway : List line-Member → ℕ → input-Input → (j w : ℕ) → Type 0
 Leeway ms c r j w =
   ((w ≡ 0)

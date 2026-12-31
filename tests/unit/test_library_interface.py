@@ -459,6 +459,15 @@ class CInterface(unittest.TestCase):
         self.assertEqual(first.sample(5.).p, 0.)
         self.assertEqual(second.sample(5.).p, 1.)
 
+    def test_velocity_line_ignores_position_tolerance(self):
+        joint = motion.Joint((0., 0., 0.), (0., 1., 0.), 10., 2., 10., control="velocity", mode="line")
+        expected = motion.plan_joints([joint, joint])
+        for w in (-1., math.nan):
+            pair = [joint._replace(tolerance=w)] * 2
+            for move, baseline in zip(motion.plan_joints(pair), expected):
+                self.assertEqual(move.duration, baseline.duration)
+                self.assertEqual(move.sample(move.duration), baseline.sample(baseline.duration))
+
     def test_position_tolerance_errors(self):
         rest = (0., 0., 0.)
         for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (1., INF, 22)):
