@@ -6,11 +6,11 @@ from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, table
 from Rattle.fast.specs.Group use even, Saves, Under-way, Wants
-from Rattle.fast.specs.PlainGroup use Plain-Wants
+from Rattle.fast.specs.ParabolaPlan use Bow-Group-on
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.Paced use Answered-on, Raised-joint, Raised-on
 from Rattle.fast.specs.Paced use
-    Answered-on, Group-Answers-on, Group-on, Jerky, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, Plain-Group-Answers-on, Plain-Group-on, Smooth, unwaited
+    Answered-on, Group-Answers-on, Group-on, Jerky, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, Smooth, unwaited
 from Rattle.fast.types use group_check-Move, Jerk, mixed-Either, pace-Pace, Plain, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.crate.needs use quick-searched-returns-goal
 from Rattle.group_motion.crate.proofs.Even use zero-float
@@ -60,9 +60,6 @@ no-inf x X e = subst IsFinite e X
 evened : (x : plain-Joint) (q : Ask) → Wants x q → Wants (even x) q
 evened x q (m, c, (s, t, v, a, j, _, _, tv, ta, d, u, b, w, f, k, cap, top, end)) = (m, c, (s, t, v, a, j, zero-float, zero-float, tv, ta, d, u, b, w, f, k, cap, top, end))
 
-plain-evened : (x : plain-Joint) (q : Plain-Ask) → Plain-Wants x q → Plain-Wants (even x) q
-plain-evened x q (m, c, (ends, limits, (_, _, f), rest, rest', rest'')) = (m, c, (ends, limits, ((tt, zero-float), (tt, zero-float), f), rest, rest', rest''))
-
 jerk-is : (pace : pace-Pace) (ws : List Pair) (js : List plain-Joint) (ms : List group_check-Move) (t c : Float) → Group-on table pace ws js ms t c → Mixed-on table pace ws js (each Jerk ms) t c
 jerk-is pace ws js ms t c (some, lw, lm, time, on, (q, reads, drives, last)) =
     (some, lw, each-length Jerk ms ∙ lm, time, on,
@@ -70,11 +67,11 @@ jerk-is pace ws js ms t c (some, lw, lm, time, on, (q, reads, drives, last)) =
       (λ i m at. let (x, at-x, is) = each-at Jerk ms i m at in let (d, left, drive) = drives i x at-x in (d, left, subst (λ m. Mixed-Drives table d (Jerky (q i)) m) (sym is) drive)),
       last))
 
-plain-is : (pace : pace-Pace) (ws : List Pair) (js : List plain-Joint) (ms : List plain_joint-Turn) (t c : Float) → Plain-Group-on table pace ws js ms t c → Mixed-on table pace ws js (each Plain ms) t c
+plain-is : (pace : pace-Pace) (ws : List Pair) (js : List plain-Joint) (ms : List plain_joint-Turn) (t c : Float) → Bow-Group-on pace ws js ms t c → Mixed-on table pace ws js (each Plain ms) t c
 plain-is pace ws js ms t c (some, lw, lm, time, on, (q, reads, drives, last)) =
     (some, lw, each-length Plain ms ∙ lm, time, on,
-     ((λ i. Smooth (q i)), (λ i x at. ((reads i x at).2.1.2, plain-evened x (q i) (reads i x at), inr ((reads i x at).2.2.0.1, (reads i x at).2.2.1.1))),
-      (λ i m at. let (x, at-x, is) = each-at Plain ms i m at in let (d, left, drive) = drives i x at-x in (d, left, subst (λ m. Mixed-Drives table d (Smooth (q i)) m) (sym is) drive)),
+     (q, reads,
+      (λ i m at. let (x, at-x, is) = each-at Plain ms i m at in let (d, left, drive) = drives i x at-x in (d, left, subst (λ m. Mixed-Drives table d (q i) m) (sym is) drive)),
       last))
 
 -- So is what it answers after its tries.
@@ -145,45 +142,34 @@ quick-searched-returns k done =
     let c = k.match-kind.out-cycles in
     let Goal : quick-Answers → Type 1 = λ out. Searched w k.args.kind js out tries in
     subst Goal (sym k.end-out) (elim k.match-kind.branch [
-      | inl v ↦ elim v.if-late.branch [
-        | inl u ↦
-          let ms = u.borrow.new in
-          let ws = u.deref.result.now in
-          let ok = u.plan_waiting-code.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
+      | inl v ↦
+          let ms = v.borrow.new in
+          let ws = v.deref.result.now in
+          let ok = v.plan_all-code.ensures.answers (sym v.code-is ∙ done) in
           let put : k.match-kind.out-turns ≡ ms ++ drop k.len-n.result k.args.out.old.turns =
-                v.out-turns-is ∙ u.out-turns-is ∙ u.checked_subslice.ensures.picks.1 ∙ ap (λ xs. xs ++ drop k.len-n.result k.args.out.old.turns) u.end-value in
-          (ws, inl u.deref.ensures.value,
+                v.out-turns-is ∙ v.checked_subslice.ensures.picks.1 ∙ ap (λ xs. xs ++ drop k.len-n.result k.args.out.old.turns) v.end-value in
+          (ws, inl v.deref.ensures.value,
            (each Plain ms, in-turns c k.match-kind.out-moves k.match-kind.out-any k.args.kind ms (drop k.len-n.result k.args.out.old.turns) k.match-kind.out-turns put v.in-Plain.is,
-            subst₂ (λ c tries. Mixed-Answers-on table w.beat ws js (each Plain ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
-              (as-either Plain (Plain-Group-on table w.beat ws) w.beat ws (plain-is w.beat ws) js ms u.borrow-plan_waiting.new 0 ok)))
-        | inr u ↦
-          let ms = u.borrow.new in
-          let ok = u.plan_paced-code.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
-          let put : k.match-kind.out-turns ≡ ms ++ drop k.len-n.result k.args.out.old.turns =
-                v.out-turns-is ∙ u.out-turns-is ∙ u.checked_subslice-else-late.ensures.picks.1 ∙ ap (λ xs. xs ++ drop k.len-n.result k.args.out.old.turns) u.end-value in
-          (unwaited n, waits-none w k.args.kind n fit u.if-late.is,
-           (each Plain ms, in-turns c k.match-kind.out-moves k.match-kind.out-any k.args.kind ms (drop k.len-n.result k.args.out.old.turns) k.match-kind.out-turns put v.in-Plain.is,
-            subst₂ (λ c tries. Mixed-Answers-on table w.beat (unwaited n) js (each Plain ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
-              (as-either Plain (Plain-Group-on table w.beat (unwaited n)) w.beat (unwaited n) (plain-is w.beat (unwaited n)) js ms u.borrow-plan_paced.new u.borrow-plan_paced-else-late.new ok)))
-      ]
-      | inr (inl v) ↦ elim v.if-late-in-Jerk.branch [
+            subst₂ (λ c tries. Mixed-Answers-on table w.beat ws js (each Plain ms) c tries) (sym v.out-cycles-is) (sym v.tries-is)
+              (as-either Plain (Bow-Group-on w.beat ws) w.beat ws (plain-is w.beat ws) js ms v.borrow-plan_all.new v.borrow-plan_all-in-Plain.new ok)))
+      | inr (inl v) ↦ elim v.if-late.branch [
         | inl u ↦
           let ms = u.deref_mut.result.new in
           let ws = u.deref-then-late.result.now in
-          let ok = u.plan_waiting-code-then-late.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
+          let ok = u.plan_waiting-code.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
           let put : k.match-kind.out-moves ≡ ms = v.out-moves-is ∙ u.moves-is ∙ sym u.deref_mut.ensures.after in
           (ws, inl u.deref-then-late.ensures.value,
            (each Jerk ms, in-moves k.match-kind.out-turns k.match-kind.out-any k.args.kind c ms k.match-kind.out-moves put v.in-Jerk.is,
             subst₂ (λ c tries. Mixed-Answers-on table w.beat ws js (each Jerk ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
-              (as-either Jerk (Group-on table w.beat ws) w.beat ws (jerk-is w.beat ws) js ms u.borrow-plan_waiting-then-late.new 0 ok)))
+              (as-either Jerk (Group-on table w.beat ws) w.beat ws (jerk-is w.beat ws) js ms u.borrow-plan_waiting.new 0 ok)))
         | inr u ↦
           let ms = u.deref_mut-else-late.result.new in
-          let ok = u.plan_paced-code-else-late.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
+          let ok = u.plan_paced-code.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
           let put : k.match-kind.out-moves ≡ ms = v.out-moves-is ∙ u.moves-is ∙ sym u.deref_mut-else-late.ensures.after in
-          (unwaited n, waits-none w k.args.kind n fit u.if-late-in-Jerk.is,
+          (unwaited n, waits-none w k.args.kind n fit u.if-late.is,
            (each Jerk ms, in-moves k.match-kind.out-turns k.match-kind.out-any k.args.kind c ms k.match-kind.out-moves put v.in-Jerk.is,
             subst₂ (λ c tries. Mixed-Answers-on table w.beat (unwaited n) js (each Jerk ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
-              (as-either Jerk (Group-on table w.beat (unwaited n)) w.beat (unwaited n) (jerk-is w.beat (unwaited n)) js ms u.borrow-plan_paced-else-late-2.new u.borrow-plan_paced-else-late-3.new ok)))
+              (as-either Jerk (Group-on table w.beat (unwaited n)) w.beat (unwaited n) (jerk-is w.beat (unwaited n)) js ms u.borrow-plan_paced.new u.borrow-plan_paced-else-late.new ok)))
       ]
       | inr (inr v) ↦
         let ms = v.deref_mut-in-Any-3.result.new in
