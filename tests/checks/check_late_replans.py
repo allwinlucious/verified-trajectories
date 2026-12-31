@@ -18,6 +18,7 @@ and planned again from there.
   detour, one ramp with its target up to 27 of 2^-52 short of its end, and two ramps next to which a motion that turns once ends at the target too.
 - One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
 - One joint in five has no speed limit, no acceleration limit or neither: an infinite limit stays, and the others are raised as ever.
+- Targets beside the end of one ramp at j_max without a speed limit, alone and beside another joint: there is an answer, by the short way or by one that turns round.
 - A group: it has to arrive when the first motion would have, up to 2^-10 of the rest, and to keep to the limits up to 1e-12 of them.
 - The raise of a group: a joint that needs one, with another that moves from rest to rest and can take any longer time. So the common duration is the
   larger of the two least times, and the exact model says whether a raise was due. Both motions carry the same raise. In half of the
@@ -401,7 +402,24 @@ LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, det
           "beside a ramp, no jerk limit, by the positions, detour": .3,
           "one joint, jerk limit, no answer": .0001, "one joint, no jerk limit, no answer": .0001,
           "seven joints, jerk limit, no answer": .001, "seven joints, no jerk limit, no answer": .001,
+          "a ramp without a speed limit, alone, no answer": 0, "a ramp without a speed limit, in a group, no answer": 0,
           "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01, "groups at a lone ramp, detour": .01}
+
+
+def without_a_speed_limit(rng, count):
+    """A target beside the end of one ramp at j_max, off by up to 8 times what the end may miss."""
+    p, v, a, w = (rng.uniform(-x, x) for x in (3, 3, 1, 1))
+    j, most = 10**rng.uniform(-1, 2), rng.choice((3.0, math.inf))
+    t, jerk = abs(Q(w) - Q(a))/Q(j), Q(j) if w > a else -Q(j)
+    far, off = p + v*t + Q(a)*t*t/2 + jerk*t**3/6, 2.0**-40*rng.uniform(-1, 1)*rng.choice((.5, 2, 8))
+    target = (float(far + Q(off)*t), float(Q(v) + Q(a)*t + jerk*t*t/2 + Q(off*rng.uniform(-1, 1))), w)
+    joint = motion.Joint((p, v, a), target, math.inf, most, j)
+    for name, joints in (("alone", [joint]), ("in a group", [joint, motion.Joint((0, 0, 0), (rng.uniform(0, 1), 0, 0), 1, 1, 10)])):
+        count[f"a ramp without a speed limit, {name}"] += 1
+        try:
+            motion.plan_joints(joints)
+        except motion.Error:
+            count[f"a ramp without a speed limit, {name}, no answer"] += 1
 
 
 def part(seed):
@@ -415,6 +433,8 @@ def part(seed):
     for _ in range(4000):
         problems += beside_a_ramp(rng, library, count)
         problems += beside_the_shortest(rng, library, count)
+    for _ in range(600):
+        without_a_speed_limit(rng, count)
     jumps(seed, library, count)
     rates(rng, library, count)
     for _ in range(GROUPS//JOBS):
