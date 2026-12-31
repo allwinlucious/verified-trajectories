@@ -2,8 +2,8 @@
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use val
 from RattleGenerated.Prelude use Bool, List, Ok, Some, [], eqb, false, length, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
-from Rattle.controller.specs use Answers, Says, Told, alike, is-first
-from Rattle.controller.types use control-Output
+from Rattle.joint_loop.specs.Answer use Answers, Says, Told, alike, is-first
+from Rattle.joint_loop.types use answer-Output
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.specs use Controller, Output, Calculated, Each, Recycled, had, is-new, Updates, Within, current, follows, is-stopping, keeps, stays, unchanged
 from Rattle.joint_loop.types use several-Held
@@ -47,7 +47,7 @@ Goes-on k c js w =
 
 -- The answer at the time t of the motion tr, which was planned in whole cycles or not, one cycle after the time `before`. From its second
 -- one on it is not new: no call plans a motion again that goes on.
-abbrev pub Samples : motion-Motion → Bool → ℚ → ℚ → control-Output → Type 0
+abbrev pub Samples : motion-Motion → Bool → ℚ → ℚ → answer-Output → Type 0
 Samples tr whole before t o =
     ((s : ℚ) × Placed whole tr t s × Says tr o s) × Told t o.time × (Q0 ≺ before → o.new_calculation ≡ false)
 
@@ -60,7 +60,7 @@ Holding k tr whole t c =
 -- The time in the answers for joint k never goes down.
 abbrev pub Never-back : ℕ → ℕ → (ℕ → Output) → Type 0
 Never-back N k out =
-    (n : ℕ) → n + 1 < N → (a b : control-Output) → get_elem? (out n).joints k ≡ Some a → get_elem? (out (n + 1)).joints k ≡ Some b
+    (n : ℕ) → n + 1 < N → (a b : answer-Output) → get_elem? (out n).joints k ≡ Some a → get_elem? (out (n + 1)).joints k ≡ Some b
     → val a.time ≼ val b.time
 
 -- The time on it before call n.
@@ -73,7 +73,7 @@ since c t (suc n) = t ⊞ elapsed c n
 -- time rounded to nearest, and never goes down.
 abbrev pub Samples-of : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → Controller) → (ℕ → Output) → Type 0
 Samples-of N k tr whole t c out =
-    (n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o) × Samples tr whole (since c t n) (t ⊞ elapsed c n) o
+    (n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o) × Samples tr whole (since c t n) (t ⊞ elapsed c n) o
 
 abbrev pub One-motion : ℕ → ℕ → motion-Motion → Bool → ℚ → (ℕ → Controller) → (ℕ → Output) → Type 0
 One-motion N k tr whole t c out = Samples-of N k tr whole t c out × Never-back N k out
@@ -88,7 +88,7 @@ returned j s = record {
   }
 
 -- The same for every joint, with its answer in os.
-abbrev pub back : List joints-Joint → List control-Output → List joints-Joint
+abbrev pub back : List joints-Joint → List answer-Output → List joints-Joint
 back [] os = []
 back (j ∷ js) [] = []
 back (j ∷ js) (o ∷ os) = returned j o.state ∷ back js os
@@ -115,7 +115,7 @@ One-calculation N c i w out =
     (base : Controller) × Calculated (c 0) (i 0) (w 0) base
     × ((n : ℕ) → n < N → (out n).new_calculation ≡ is-first n)
     × ((k : ℕ) → k < length (i 0) → (h : several-Held) × (get_elem? base.held k ≡ Some h)
-       × ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o)
+       × ((n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o)
           × Answers h.motion (w 0).whole (had (c 0).cycle h ⊞ elapsed c n) (is-first n && is-new h.clock) o
           × Told (had (c 0).cycle h ⊞ elapsed c n) o.time)
        × Never-back N k out)
@@ -126,7 +126,7 @@ abbrev pub From-the-plan : ℕ → (ℕ → Controller) → (ℕ → List joints
 From-the-plan N c i w out =
     (ms : List motion-Motion) × Planned-each (i 0) (pace-of (w 0) (c 0).cycle) (Ok ms)
     × ((k : ℕ) → k < length (i 0) → (tr : motion-Motion) × (get_elem? ms k ≡ Some tr)
-       × ((n : ℕ) → n < N → (o : control-Output) × (get_elem? (out n).joints k ≡ Some o)
+       × ((n : ℕ) → n < N → (o : answer-Output) × (get_elem? (out n).joints k ≡ Some o)
           × Answers tr (w 0).whole (elapsed c n) (is-first n) o × Told (elapsed c n) o.time)
        × Never-back N k out)
 
@@ -140,7 +140,7 @@ Alone-back N k c d i w out =
     × ((j : joints-Joint) × (get_elem? (i 0) k ≡ Some j) × ((j.mode ≡ Independent) ⊎ (j.mode ≡ Off)) × (unchanged j j ≡ true))
     × (alike (w 0) (w 0) ≡ true)
     × ((n : ℕ) → n + 1 < N → (length (i (n + 1)) ≡ length (i n)) × (w (n + 1) ≡ w n) × Between (d (n + 1)) (c (n + 1)))
-    × ((n : ℕ) → n + 1 < N → (j : joints-Joint) → get_elem? (i n) k ≡ Some j → (o : control-Output) → get_elem? (out n).joints k ≡ Some o
+    × ((n : ℕ) → n + 1 < N → (j : joints-Joint) → get_elem? (i n) k ≡ Some j → (o : answer-Output) → get_elem? (out n).joints k ≡ Some o
        → get_elem? (i (n + 1)) k ≡ Some (returned j o.state))
 
 -- Then all its answers are the samples of one motion, from the first call on: the one that it had, or the one of the calculation in that call.

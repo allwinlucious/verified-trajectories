@@ -1,11 +1,14 @@
--- One answer of a cycle that follows: the contract admits one state, one jerk, one time and one end for every joint, and one controller after
--- it. A refusal and an answer never both keep it. Which joint a refusal names is not said here: more than one may have no next cycle.
-from Prim.Native.Nat use suc, zero as nought
-from Rattle.controller.specs use Answers, Told
-from Rattle.controller.types use control-Output
-from Rattle.joint_loop.specs use Controller, Followed, Goes, Goes-at, Halted, Output, Stepped, UpdatedAs, Updated, all-finished, coming, follows, onward
+-- One answer of a cycle that follows, and of a change of the cycle time. In a cycle the contract admits one state, one jerk, one time and one
+-- end for every joint, and one controller after it. A refusal and an answer never both keep it. Which joint a refused cycle names is not said
+-- here: more than one may have no next cycle.
+from Prim.Native.Nat use suc, zero as nought, ◌*◌, ◌^◌
+from Rattle.joint_loop.specs.Answer use Answers, Told
+from Rattle.joint_loop.types use answer-Output
+from Rattle.joint_loop.specs use Controller, Followed, Goes, Goes-at, Halted, Output, Recycled, Stepped, Turns-at, UpdatedAs, Updated, all-finished, coming, follows, onward
 from Rattle.joint_loop.types use several-Held
+from Rattle.joint_modes.specs.Clock use held
 from Rattle.joint_modes.types use joints-Fault, joints-Joint, timing-Timing
+from Rattle.motion.specs use ticks-of
 from Rattle.motion.types use input-Error, input-State, InvalidInput as Refused
 from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
 from Rattle.outside_joints.specs.Clock use JerkOn, Placed
@@ -13,7 +16,7 @@ from Rattle.outside_joints.specs.Lemmas.Instants use placed-one, state-on-one
 from Rattle.outside_joints.specs.Lemmas.Jerks use one-jerk
 from Rattle.outside_joints.types use motion-Motion
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], false, length, take, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, take, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?
 from reals.Rational.Rat use ℚ
 from std.Bool use false≢true
@@ -38,7 +41,7 @@ one-end m t false true _ b c _ = absurd (b refl (c refl))
 one-end m t false false _ _ _ _ = refl
 
 -- One joint.
-going-one : (δ : Float) (whole fresh : Bool) (h : several-Held) (o o' : control-Output) (next next' : several-Held)
+going-one : (δ : Float) (whole fresh : Bool) (h : several-Held) (o o' : answer-Output) (next next' : several-Held)
     → Goes δ whole fresh h o next → Goes δ whole fresh h o' next' → (o ≡ o') × (next ≡ next')
 going-one δ whole fresh h o o' next next' (_, ((s, at, (on-it, over, under, turn)), new), time, is, _, _) (_, ((s', at', (on-it', over', under', turn')), new'), time', is', _, _) =
     let m = h.motion in
@@ -50,14 +53,14 @@ going-one δ whole fresh h o o' next next' (_, ((s, at, (on-it, over, under, tur
     ((λ i. record { state = state i; finished = done i; new_calculation = (new ∙ sym new') i; time = told i; jerk = jerk i; }),
      is ∙ ap (onward δ h) state ∙ sym is')
 
-going-or-not : (δ : Float) (whole fresh : Bool) (h : several-Held) (o : control-Output) (next : several-Held)
+going-or-not : (δ : Float) (whole fresh : Bool) (h : several-Held) (o : answer-Output) (next : several-Held)
     → Goes δ whole fresh h o next → Halted δ whole h → ⊥
 going-or-not δ whole fresh h o next (room, _, _, _, _, _) (inl full) = full room
 going-or-not δ whole fresh h o next (_, ((s, at, (on-it, _, _, _)), _), _, _, _, _) (inr (t, at', none)) =
     let there = placed-one whole h.motion (coming δ h) t s at' at in
     false≢true (sym (ap answered (state-on-one h.motion s (Ok o.state) (Err Refused) on-it (subst (λ t. StateOn h.motion t (Err Refused)) there none))))
 
-at-one : (δ : Float) (whole fresh : Bool) (h : Option several-Held) (o o' : Option control-Output) (next next' : Option several-Held)
+at-one : (δ : Float) (whole fresh : Bool) (h : Option several-Held) (o o' : Option answer-Output) (next next' : Option several-Held)
     → Goes-at δ whole fresh h o next → Goes-at δ whole fresh h o' next' → (o ≡ o') × (next ≡ next')
 at-one δ whole fresh (Some h) (Some o) (Some o') (Some n) (Some n') a b =
     let one = going-one δ whole fresh h o o' n n' a b in
@@ -68,7 +71,7 @@ at-one δ whole fresh (Some h) (Some o) o' None n' a b = absurd a
 at-one δ whole fresh (Some h) (Some o) None (Some n) n' a b = absurd b
 at-one δ whole fresh (Some h) (Some o) (Some o') (Some n) None a b = absurd b
 
-at-or-not : (δ : Float) (whole fresh : Bool) (x : Option several-Held) (h : several-Held) (o : Option control-Output) (next : Option several-Held)
+at-or-not : (δ : Float) (whole fresh : Bool) (x : Option several-Held) (h : several-Held) (o : Option answer-Output) (next : Option several-Held)
     → x ≡ Some h → Goes-at δ whole fresh x o next → Halted δ whole h → ⊥
 at-or-not δ whole fresh (Some x) h (Some o) (Some n) is a none = going-or-not δ whole fresh x o n a (subst (Halted δ whole) (sym (some-injective _ _ is)) none)
 at-or-not δ whole fresh None h o n is a none = a
@@ -84,6 +87,12 @@ entries (x ∷ a) (y ∷ b) size each =
     let head = some-injective _ _ (each nought omega) in
     let tail = entries a b omega (λ i inside. each (suc i) omega) in
     λ i. head i ∷ tail i
+
+either : (n k : ℕ) → (n < k) ⊎ (k ≤ n)
+either nought nought = inr omega
+either nought (suc k) = inl omega
+either (suc n) nought = inr omega
+either (suc n) (suc k) = elim (either n k) [ inl a ↦ inl omega | inr b ↦ inr omega ]
 
 -- Two results that say the same.
 abbrev pub Agree : {A : Type 0} → Result A joints-Fault → Result A joints-Fault → Type 0
@@ -107,12 +116,6 @@ followed-one c fresh (Ok (o, next)) (Ok (o', next')) (_, each, (size, room, rest
     let done = fin ∙ ap (λ os. all-finished (take c.size os)) joints ∙ sym fin' in
     λ i. (record { joints = joints i; finished = done i; new_calculation = (new ∙ sym new') i; },
           record { cycle = (δ ∙ sym δ') i; mode = (mode ∙ sym mode') i; timing = (timing ∙ sym timing') i; size = (used ∙ sym used') i; held = held i; })
-  where
-    either : (n k : ℕ) → (n < k) ⊎ (k ≤ n)
-    either nought nought = inr omega
-    either nought (suc k) = inl omega
-    either (suc n) nought = inr omega
-    either (suc n) (suc k) = elim (either n k) [ inl a ↦ inl omega | inr b ↦ inr omega ]
 
 stepped-one : (old new new' : Controller) (r r' : Result Output joints-Fault) → Stepped old old false new r → Stepped old old false new' r'
     → (new ≡ new') × Agree r r'
@@ -129,3 +132,53 @@ pub updated-one : (old : Controller) (js : List joints-Joint) (w : timing-Timing
 updated-one old js w new new' r r' on a b =
     let calm = λ (n : Controller) (s : Result Output joints-Fault) (x : Updated old js w n s). (subst (λ b. UpdatedAs b old js w n s) on x).lower in
     stepped-one old new new' r r' (calm new r a) (calm new' r' b)
+
+-- ---- Another cycle time
+
+turns-one : (δ : Float) (h a b : Option several-Held) → Turns-at δ h a → Turns-at δ h b → a ≡ b
+turns-one δ (Some h) (Some a) (Some b) x y = ap Some (x.0 ∙ sym y.0)
+turns-one δ None a b x y = absurd x
+turns-one δ (Some h) None b x y = absurd x
+turns-one δ (Some h) (Some a) None x y = absurd y
+
+-- A time that fits is not refused.
+turns-or-not : (δ : Float) (x : Option several-Held) (h : several-Held) (a : Option several-Held) → x ≡ Some h → Turns-at δ x a
+    → h.clock.passed ≡ 0 → 2 ^ 128 ≤ h.clock.count * ticks-of δ → ⊥
+turns-or-not δ None h a is t none large = t
+turns-or-not δ (Some x) h None is t none large = t
+turns-or-not δ (Some x) h (Some a) is t none large =
+    let same : x ≡ h = some-injective _ _ is in
+    let passed : a.clock.passed ≡ h.clock.count * ticks-of δ =
+        ap (λ y. y.clock.passed) t.0 ∙ ap (λ y. (held δ y.clock).passed) same
+        ∙ ap (λ n. (cond (eqb n 0) (record { count = h.clock.count; passed = h.clock.count * ticks-of δ; }) h.clock).passed) none in
+    omega only (t.2, passed, large)
+
+entries-all : (a b : List several-Held) → ((i : ℕ) → get_elem? a i ≡ get_elem? b i) → a ≡ b
+entries-all [] [] each = refl
+entries-all [] (y ∷ b) each = absurd (grind (each nought))
+entries-all (x ∷ a) [] each = absurd (grind (each nought))
+entries-all (x ∷ a) (y ∷ b) each =
+    let head = some-injective _ _ (each nought) in
+    let tail = entries-all a b (λ i. each (suc i)) in
+    λ i. head i ∷ tail i
+
+pub recycled-one : (old : Controller) (cycle : Float) (new new' : Controller) (r r' : Result ⊤ joints-Fault)
+    → Recycled old cycle new r → Recycled old cycle new' r' → (new ≡ new') × (r ≡ r')
+recycled-one old cycle new new' (Ok _) (Ok _) (_, _, _, inl a) (_, _, _, inl b) = (a.1 ∙ sym b.1, refl)
+recycled-one old cycle new new' (Ok _) (Ok _) (_, _, _, inl a) (_, _, _, inr b) = absurd (false≢true (sym b.0 ∙ a.0))
+recycled-one old cycle new new' (Ok _) (Ok _) (_, _, _, inr a) (_, _, _, inl b) = absurd (false≢true (sym a.0 ∙ b.0))
+recycled-one old cycle new new' (Ok _) (Ok _) (_, _, _, inr (_, δ, mode, timing, size, (each, rest))) (_, _, _, inr (_, δ', mode', timing', size', (each', rest'))) =
+    let held : new.held ≡ new'.held = entries-all _ _ (λ n. elim (either n old.size) [
+          | inl inside ↦ turns-one old.cycle _ _ _ (each n inside) (each' n inside)
+          | inr past ↦ rest n past ∙ sym (rest' n past)
+        ]) in
+    ((λ i. record { cycle = (δ ∙ sym δ') i; mode = (mode ∙ sym mode') i; timing = (timing ∙ sym timing') i; size = (size ∙ sym size') i; held = held i; }), refl)
+recycled-one old cycle new new' (Err f) (Err g) a b = (a.0 ∙ sym b.0, ap Err (a.1 ∙ sym b.1))
+recycled-one old cycle new new' (Ok _) (Err g) (p, q, few, _) (_, _, inl bad) = absurd (bad (p, q, few))
+recycled-one old cycle new new' (Ok _) (Err g) (_, _, _, inl a) (_, _, inr (other, _)) = absurd (false≢true (sym other ∙ a.0))
+recycled-one old cycle new new' (Ok _) (Err g) (_, _, _, inr (_, _, _, _, _, (each, _))) (_, _, inr (_, (n, h, inside, at, none, large))) =
+    absurd (turns-or-not old.cycle _ h _ at (each n inside) none large)
+recycled-one old cycle new new' (Err f) (Ok _) (_, _, inl bad) (p, q, few, _) = absurd (bad (p, q, few))
+recycled-one old cycle new new' (Err f) (Ok _) (_, _, inr (other, _)) (_, _, _, inl b) = absurd (false≢true (sym other ∙ b.0))
+recycled-one old cycle new new' (Err f) (Ok _) (_, _, inr (_, (n, h, inside, at, none, large))) (_, _, _, inr (_, _, _, _, _, (each, _))) =
+    absurd (turns-or-not old.cycle _ h _ at (each n inside) none large)

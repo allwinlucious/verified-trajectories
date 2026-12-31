@@ -1,0 +1,80 @@
+-- The goals of src/answer.rt that need more than the default tactic.
+from RattleGenerated.Prelude use ThisTarget
+mod Answer ⦃this_target : ThisTarget⦄ where
+
+from Rattle.joint_loop.crate.needs use
+    answer-paced-returns-goal, answer-paced-returns-clause-back-goal,
+    answer-seconds-not_nan_mul-result-goal, answer-seconds-returns-goal, answer-stamp-not_nan_mul-result-goal, answer-stamp-returns-goal,
+    answer-stamp-returns-then-passed-eq0-goal
+from RattleGenerated.Prelude use ◌<◌, ◌≡◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.motion.specs use moment, tick
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.specs.Clock use Regular
+from Rattle.joint_modes.specs.Lemmas.Instants use moment-nonneg, regular
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
+from Rattle.joint_loop.specs.Answer use Paced, Told
+from Rattle.joint_loop.crate.proofs.Seconds use
+    in-range, range-of, clock, clock-number, long-enough, product, tick-length, ticks-number, ticks-short, ticks-told, told
+from Rattle.joint_modes.specs.Lemmas.Times use on-count, on-ticks
+from RattleSep.Proofs.Ieee.Class use NotNan
+from reals.Rational.RatLaws use //_nonneg
+use RattleFloats.Ieee as F
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub answer-paced-returns {𝓁} : answer-paced-returns-goal {𝓁}
+answer-paced-returns k h =
+    elim k.after-if-cycle.branch [
+      | inl way ↦ in-range k.args.cycle way.if-cycle.is way.if-cycle-le.is
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ h))
+    ]
+
+pub answer-paced-returns-clause-back {𝓁} : answer-paced-returns-clause-back-goal {𝓁}
+answer-paced-returns-clause-back k h paced =
+    let both = range-of k.args.cycle paced in
+    elim k.after-if-cycle.branch [
+      | inl way ↦ false≢true (sym h ∙ way.value-is)
+      | inr way ↦
+        elim way.not-then-cycle.branch [
+          | inl no' ↦ false≢true (sym no'.if-cycle.is ∙ both.0)
+          | inr no' ↦ false≢true (sym no'.if-cycle-le.is ∙ both.1)
+        ]
+    ]
+
+pub answer-seconds-not_nan_mul-result {𝓁} : answer-seconds-not_nan_mul-result-goal {𝓁}
+answer-seconds-not_nan_mul-result k = clock-number k.args.count k.args.cycle k.requires.few k.requires.unnamed-1
+
+pub answer-seconds-returns {𝓁} : answer-seconds-returns-goal {𝓁}
+answer-seconds-returns k = clock k.args.count k.args.cycle k.requires.few k.requires.unnamed-1
+
+fine : (δ : Float) → T (fits binary64 δ) → Paced δ → Regular δ
+fine δ fit h = regular δ fit h.0 h.1 h.2
+
+pub answer-stamp-returns-then-passed-eq0 {𝓁} : answer-stamp-returns-then-passed-eq0-goal {𝓁}
+answer-stamp-returns-then-passed-eq0 k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let paced : Paced δ = k.requires.unnamed-1 in
+    let few = k.requires.few k.if-passed-eq0.is in
+    let fit = k.ranges.cycle.0 in
+    let t = moment c.count (to_bits δ) in
+    subst (λ x. Told x k.seconds.result) (sym (on-count c δ k.if-passed-eq0.is))
+      (told t _ (moment-nonneg c.count δ (fine δ fit paced)) (long-enough c.count δ fit few.1 paced)
+        (k.seconds.ensures.value.2 ∙ product c.count δ fit few.0 few.1 paced))
+
+pub answer-stamp-not_nan_mul-result {𝓁} : answer-stamp-not_nan_mul-result-goal {𝓁}
+answer-stamp-not_nan_mul-result k =
+    subst (λ x. NotNan (F.mul binary64 x tick-length)) (sym k.nearest.ensures.value)
+      (ticks-number k.args.clock.now.passed (omega only k.if-passed-eq0.is) k.ranges.clock-passed)
+
+pub answer-stamp-returns {𝓁} : answer-stamp-returns-goal {𝓁}
+answer-stamp-returns k =
+    let c = k.args.clock.now in
+    let n = c.passed in
+    let some : 0 < n = omega only k.if-passed-eq0.is in
+    subst (λ x. Told x (F.mul binary64 k.nearest.result tick-length)) (sym (on-ticks c k.args.cycle k.if-passed-eq0.is))
+      (told (tick n) _ (//_nonneg n (2 ^ 72)) (ticks-short n k.ranges.clock-passed)
+        (ap (λ x. F.mul binary64 x tick-length) k.nearest.ensures.value ∙ ticks-told n some k.ranges.clock-passed))
