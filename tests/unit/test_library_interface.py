@@ -1346,6 +1346,16 @@ class StopDuringAnUpdate(unittest.TestCase):
         self.assertEqual((controller._raw.size, controller._raw.cycle), (3, .002))
 
 
+def integrate_jerk(move, x, v, a):
+    """The end before the continuation. A sample at the end already holds the target."""
+    for phase in move.phases():
+        t, j = Fraction(phase.length), Fraction(phase.jerk)
+        x += v*t + a*t*t/2 + j*t**3/6
+        v += a*t + j*t*t/2
+        a += j*t
+    return x, v, a
+
+
 class Wrapper(unittest.TestCase):
     ok = dict(current=(0, 0, 0), target=(1, 0, 0), v_max=1, a_max=1, j_max=1)
 
@@ -1614,18 +1624,20 @@ class Wrapper(unittest.TestCase):
             ramps = motion.plan((0, 0, 0), (d, 0, 0), 1, 1)
             self.assertAlmostEqual(ramps.sample(ramps.duration / 2).p / d, 0.5, delta=2**-38)
 
+    def test_rest_formula_at_the_smallest_distance(self):
+        d = 2**-1074
+        move = motion.plan((0, 0, 0), (d, 0, 0), 2**29, 1, 1)
+        x, v, a = integrate_jerk(move, 0, 0, 0)
+        self.assertGreater(x, 0)
+        self.assertLessEqual(abs(x - Fraction(d)), Fraction(d) / 2**46)
+        self.assertEqual((v, a), (0, 0))
+
     def test_short_answer_across_a_jump_in_the_exact_time(self):
-        # Integrate the phases, since a sample at the end already holds the target.
         goal = 2500.625 - 2**-36
         move = motion.plan((0, 2000, 0), (goal, 2001, 0), 3000, 1, 4)
         self.assertEqual(move.duration, 1.25)
         self.assertEqual([(p.length, p.jerk) for p in move.phases()], [(0.25, 4), (0.75, 0), (0.25, -4)])
-        x, v, a = 0, 2000, 0
-        for phase in move.phases():
-            t, j = Fraction(phase.length), Fraction(phase.jerk)
-            x += v*t + a*t*t/2 + j*t**3/6
-            v += a*t + j*t*t/2
-            a += j*t
+        x, v, a = integrate_jerk(move, 0, 2000, 0)
         self.assertEqual((x - Fraction(goal), v, a), (2**-36, 2001, 0))
         self.assertLess(x - Fraction(goal), 2**-43 * 3000 * move.duration)
         self.assertEqual(move.sample(move.duration), (goal, 2001, 0))
