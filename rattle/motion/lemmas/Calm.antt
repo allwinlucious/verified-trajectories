@@ -191,7 +191,7 @@ calm : (i : input-Input) (v t : ℕ) → sided i ≡ false → Fit i → Keeps-r
     → Safe i (Ok (steady-on i v t))
 calm i v t even fit all fv t0 short same small speeds =
     let tr = steady-on i v t in
-    let (flat, long) = flat-words (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (to_bits i.current.p) v (to_bits i.current.a) (final-place i i.control) (to_bits i.target.v) (to_bits i.target.a) (ends-at i i.control) t t0 in
+    let (flat, long) = flat-words (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (to_bits i.current.p) v (to_bits i.current.a) (final-place i i.control) (to_bits i.target.v) (to_bits i.target.a) (cond (zero? (to_bits i.tolerance)) 0 (ends-at i i.control)) t t0 in
     let A = over 1 (10 ^ 12) (a-limit i) in
     let V = over 1 (10 ^ 12) (v-limit i) in
     let A0 : Q0 ≼ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
@@ -200,7 +200,7 @@ calm i v t even fit all fv t0 short same small speeds =
           (λ is. let s = speeds is in (s.0, s.1, s.2)) in
     let (scale, acc, speed, jerk, held, there, timely, _, _) = kept in
     let fine = finite-target i all in
-    let formed : Wellformed tr = (row (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i), omega, fine.1, fv, finite-bent i all, final i.control refl, fine.0, finite-acceleration i all, one-finite, stored (unlimited i), zero-finite,
+    let formed : Wellformed tr = (row (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i), omega, fine.1, fv, finite-bent i all, final i.control refl, fine.0, finite-acceleration i all, one-finite, stored (unlimited i) (zero? (to_bits i.tolerance)), zero-finite,
           finite-time t _ t0 short (lin tt (reify atom) unfold follows in tt), zero-finite, zero-finite, zero-finite) in
     let whole : Within-all i tr A V (j-limit i) = (scale, acc, speed, (λ _. jerk _ J0), held, there, formed, timely) in
     even-safe i tr even
@@ -215,21 +215,23 @@ calm i v t even fit all fv t0 short same small speeds =
     row Position false = omega
     row Velocity true = omega
     row Velocity false = omega
-    stored : (u : Bool) → Finite (cond u 0 (ends-at i i.control))
-    stored true = zero-finite
-    stored false = finite-end i all
+    stored : (u z : Bool) → Finite (cond u 0 (cond z 0 (ends-at i i.control)))
+    stored true _ = zero-finite
+    stored false true = zero-finite
+    stored false false = finite-end i all
     final : (c : input-Control) → i.control ≡ c → Finite (final-place i c)
     final Velocity _ = zero-finite
-    final Position is = pick (unlimited i)
+    final Position is = pick (unlimited i) (zero? (to_bits i.tolerance))
       where
         goal : Finite (to_bits i.target.p)
         goal = subst (λ c. Finite (ends-at i c)) is (finite-end i all)
         rest : (b : Bool) → Finite (cond b (to_bits i.current.p) (to_bits i.target.p))
         rest true = (finite-target i all).1
         rest false = goal
-        pick : (u : Bool) → Finite (cond u (to_bits i.target.p) (resting-place i))
-        pick true = goal
-        pick false = rest _
+        pick : (u z : Bool) → Finite (cond u (to_bits i.target.p) (cond z (to_bits i.target.p) (resting-place i)))
+        pick true _ = goal
+        pick false true = goal
+        pick false false = rest _
     placed : (c : input-Control) → i.control ≡ c → Rattle.motion.specs.settles i ≡ Position → (velocity_row (Rattle.motion.specs.Special.rows (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i)) ≡ false) × (value (final-place i i.control) ≡ p-target i)
     placed c _ held =
         let is = settled i held in
