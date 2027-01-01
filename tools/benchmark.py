@@ -635,28 +635,41 @@ def snapshots(cfg):
     return out
 
 
-def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
+def status_heights(cfg):
+    """Keep each row tall enough for its longest note throughout the history."""
+    heights = {p["id"]: 0.95 for p in cfg["phase"]}
+    for milestone in cfg["milestone"]:
+        for key, value in milestone["set"].items():
+            row = key.split(".")[0]
+            lines = textwrap.wrap(value.partition("|")[2].strip(), width=40)
+            heights[row] = max(heights[row], 0.32 + 0.15 * len(lines))
+    return heights
+
+
+def draw_status_matrix(ax, cfg, heights, cells, changed, title, subtitle, theme):
     ax.clear()
     ax.set_axis_off()
     cols, phases = cfg["columns"], [p for p in cfg["phase"] if any(f"{p['id']}.{c}" in cells for c in cfg["columns"])]
-    W, row_h = 21.0, 0.95
-    H = 1.25 + row_h * len(cfg["phase"]) + 0.9
+    W, H = ax.figure.get_size_inches()
     ax.set_xlim(0, W)
     ax.set_ylim(0, H)
     ax.text(0.1, H - 0.28, title, fontsize=15, color=theme["text"], va="center")
-    ax.text(0.1, H - 0.68, subtitle, fontsize=10.5, color=theme["text2"], va="center")
-    x0, cw, top = 4.4, (W - 4.5) / len(cols), H - 1.25
+    ax.text(0.1, H - 0.82, textwrap.fill(subtitle, width=200), fontsize=10.5, color=theme["text2"], va="center")
+    x0, cw, top = 4.4, (W - 4.5) / len(cols), H - 1.45
     for j, t in enumerate(cfg["column_titles"]):
         ax.text(x0 + j * cw + cw / 2, top, t, fontsize=11, color=theme["text2"], ha="center", va="center")
-    for i, p in enumerate(phases):
-        y = top - row_h * (i + 1)
+    bottom = top - 0.3
+    for p in phases:
+        row_h = heights[p["id"]]
+        bottom -= row_h
+        y = bottom + row_h / 2
         ax.text(0.1, y, p["name"], fontsize=10.5, color=theme["text"], va="center")
         for j, c in enumerate(cols):
             state, note = cells.get(f"{p['id']}.{c}", ("planned", ""))
             fill, ink = theme["states"][state]
             glyph, _ = STATES[state]
             key = f"{p['id']}.{c}"
-            ax.add_patch(FancyBboxPatch((x0 + j * cw + 0.06, y - 0.38), cw - 0.12, 0.76,
+            ax.add_patch(FancyBboxPatch((x0 + j * cw + 0.06, bottom + 0.09), cw - 0.12, row_h - 0.18,
                                         boxstyle="round,pad=0,rounding_size=0.08", facecolor=fill,
                                         edgecolor=theme["text"] if key in changed else (theme["grid"] if state == "na" else fill),
                                         linewidth=2.2 if key in changed else 1))
@@ -713,23 +726,25 @@ def general_speed_main():
 def status_main():
     cfg = load_status_config()
     snaps = snapshots(cfg)
-    W, H = 21.0, 1.25 + 0.95 * len(cfg["phase"]) + 0.9
-    frames = [k for k in range(len(snaps)) for _ in range(3)] + [len(snaps) - 1] * 9
+    heights = status_heights(cfg)
+    W, H = 21.0, 1.45 + sum(heights.values()) + 0.95
+    # One frame per milestone for 1.5 seconds, six seconds for the last.
+    frames = list(range(len(snaps))) + [len(snaps) - 1] * 3
     for theme_name, theme in THEMES.items():
         apply_theme(plt, theme)
         fig = plt.figure(figsize=(W, H), dpi=100)
         ax = fig.add_axes([0, 0, 1, 1])
         last, cells, changed = snaps[-1]
-        draw_status_matrix(ax, cfg, cells, changed, "Progress: spec → Lean → verified binary → test evidence",
+        draw_status_matrix(ax, cfg, heights, cells, changed, "Progress: spec → Lean → verified binary → test evidence",
              f"latest: {last['commit']} · {last['label']}", theme)
         fig.savefig(MEDIA / f"status-{theme_name}.png", facecolor=theme["surface"])
 
         def frame(k):
             m, cells, changed = snaps[k]
-            draw_status_matrix(ax, cfg, cells, changed, f"Commit {k + 1} of {len(snaps)}: {m['commit']}", m["label"], theme)
+            draw_status_matrix(ax, cfg, heights, cells, changed, f"Commit {k + 1} of {len(snaps)}: {m['commit']}", m["label"], theme)
 
         FuncAnimation(fig, frame, frames=frames).save(MEDIA / f"status-history-{theme_name}.gif",
-                                                       writer=PillowWriter(fps=2))
+                                                       writer=PillowWriter(fps=2 / 3))
         plt.close(fig)
 
 
