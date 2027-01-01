@@ -1,0 +1,53 @@
+"""Exact arithmetic for the slide. Run in the py service from the repository root."""
+from fractions import Fraction as F
+from math import isqrt
+
+
+def root(q):
+    q = F(q)
+    z = F(isqrt(q.numerator), isqrt(q.denominator))
+    assert z*z == q
+    return z
+
+
+def tau(x, e):
+    # A = 1. Inputs are magnitudes.
+    return x + e if x >= e else 2*root(x*e)
+
+
+def trip(d, start, peak, end, e):
+    up, down = tau(abs(peak-start), e), tau(abs(peak-end), e)
+    left, right = F(start+peak, 2)*up, F(end+peak, 2)*down
+    mid = d-left-right
+    cruise = F(mid, peak)
+    assert cruise >= 0
+    return (up, cruise, down), (left, mid, right), up+cruise+down
+
+
+def advance(state, j, t):
+    p, v, a = state
+    t = F(t)
+    return p+v*t+a*t*t/2+j*t**3/6, v+a*t+j*t*t/2, a+j*t
+
+
+phases = [(1, 1), (0, 2), (-1, 1), (0, 1), (-1, 1), (0, 2), (1, 1)]
+
+
+def slide(t):
+    state = (0, 0, 0)
+    for j, length in phases:
+        state = advance(state, j, min(t, length))
+        t -= min(t, length)
+    return state
+
+
+if __name__ == "__main__":
+    for e in (0, 1):
+        for start, end in [(0, 0), (1, 2)]:
+            print("15 m, e, ends, times, areas, total", e, start, end, trip(15, start, 3, end, e))
+    print("gates", [advance((0, 0, 1), 0, t)[:2] for t in (1, 2)])
+    assert sum(length for _, length in phases) == trip(15, 0, 3, 0, 1)[2]
+    assert slide(9) == (15, 0, 0)
+    for i in range(19):
+        t = F(i, 2)
+        print("clock", t, *slide(t))
