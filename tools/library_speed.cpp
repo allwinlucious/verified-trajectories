@@ -1,5 +1,5 @@
 // Times the C interface of the library in one process, alone or next to Ruckig's C++ interface. Used by tools/library_speed.py.
-//     library_speed compare (plan | sample | loop) JOINTS (rest | moving | through) (jerk | nojerk) ROUNDS CASES SEED
+//     library_speed compare (plan | sided | outside | sample | batch | stop | extrema | position | speed | loop) JOINTS (rest | moving | through) (jerk | nojerk) ROUNDS CASES SEED
 // gives both the same seeded moves, in alternating rounds after a warm-up, and prints one JSON object. It fails if a timed call
 // gives an error, or if a cycle that should follow plans or the other way round. `moving` starts in motion
 // and ends at rest, `through` starts and ends in motion. Only cases that both answer are timed, and the others are counted.
@@ -28,6 +28,7 @@
 #include <ruckig/ruckig.hpp>
 #endif
 #include "motion.h"
+#include "motion_queries.h"
 #include "motion_joints_controller.h"
 
 // The raw clock: under WSL the other one is sped up or slowed down by some percent while the time is being corrected.
@@ -320,20 +321,35 @@ template <size_t N> struct Move {
     ruckig::InputParameter<N> ruckig;
 };
 
+double greatest_position(ruckig::Trajectory<1> &trajectory);
+double first_position(ruckig::Trajectory<1> &trajectory, double position);
+
 template <size_t N> struct Compare : Moves<N> {
     using Moves<N>::random, Moves<N>::draw, Moves<N>::single;
 
+    std::string what;
     Move<N> move(const std::string &start, bool jerk) {
         Move<N> m;
         m.joints = this->joints(start, jerk);
+        std::array<double, N> low_v{}, low_a{};
         for (size_t i = 0; i < N; ++i) {
-            const motion_joint &q = m.joints[i];
+            motion_joint &q = m.joints[i];
+            if (what == "sided") {
+                low_v[i] = q.limits.v_min = -q.limits.v_max * draw(1, 3);
+                low_a[i] = q.limits.a_min = -q.limits.a_max * draw(1, 3);
+            }
+            if (what == "outside") q.current.v = q.limits.v_max * draw(1.01, 1.5);
             m.ruckig.current_position[i] = q.current.p, m.ruckig.current_velocity[i] = q.current.v;
             m.ruckig.current_acceleration[i] = q.current.a, m.ruckig.target_position[i] = q.target.p;
             m.ruckig.target_velocity[i] = q.target.v, m.ruckig.target_acceleration[i] = 0;
             m.ruckig.max_velocity[i] = q.limits.v_max, m.ruckig.max_acceleration[i] = q.limits.a_max;
             if (jerk) m.ruckig.max_jerk[i] = q.limits.j_max;
         }
+        if (what == "sided") {
+            m.ruckig.min_velocity = low_v;
+            m.ruckig.min_acceleration = low_a;
+        }
+        if (what == "stop") m.ruckig.control_interface = ruckig::ControlInterface::Velocity;
         return m;
     }
 
@@ -354,7 +370,7 @@ template <size_t N> struct Compare : Moves<N> {
             motion_trajectory one{};  // for one joint the call that is timed is motion_plan
             const motion_input in = single(m.joints[0]);
             ruckig::Trajectory<N> trajectory;
-            const auto status = N == 1 ? motion_plan(&in, &one)
+            const auto status = what == "stop" ? motion_stop(&in.current, &in.limits, &one) : N == 1 ? motion_plan(&in, &one)
                                        : motion_plan_joints(m.joints.data(), N, nullptr, plan.data(), N, nullptr, nullptr);
             const bool here = status == MOTION_OK;
             const bool there = int(otg.calculate(m.ruckig, trajectory)) >= 0;
@@ -381,11 +397,35 @@ template <size_t N> struct Compare : Moves<N> {
             for (size_t k = 0; k < N; ++k)
                 axes[i][k] = motion_axis{moves[i].joints[k].current.p, moves[i].joints[k].target.p, moves[i].joints[k].limits};
 
+        const bool is_extrema = what == "extrema";
+        const bool is_position = what == "position";
+        const bool is_speed = what == "speed";
+        const bool is_stop = what == "stop";
+        const bool is_batch = what == "batch";
         Side here, there, at_rest;
-        const bool with_axes = !sample && N > 1 && start == "rest" && jerk;
+        const bool with_axes = what == "plan" && N > 1 && start == "rest" && jerk;
         size_t errors = 0;  // a call that fails leaves its answer unwritten, so only the others are used
         auto library = [&](size_t i) {
-            if (sample) {
+            if (is_stop) {
+                motion_trajectory out;
+                if (motion_stop(&inputs[i].current, &inputs[i].limits, &out) == MOTION_OK) sum += out.row;
+                else ++errors;
+            } else if (is_batch) {
+                std::array<motion_state, N> states;
+                if (motion_moves_sample(plans[i].data(), N, times[i], states.data(), N) != MOTION_OK) ++errors;
+                else for (auto s : states) use(s.p, s.v, s.a);
+            } else if (is_extrema) {
+                motion_range range;
+                if (motion_extrema(&singles[i], &range) == MOTION_OK) sum += range.greatest;
+                else ++errors;
+            } else if (is_position || is_speed) {
+                motion_instant hit;
+                const auto status = is_position
+                    ? motion_first_time_at(&singles[i], (inputs[i].current.p + inputs[i].target.p) / 2, 0, &hit)
+                    : motion_first_time_at_speed(&singles[i], inputs[i].current.v / 2, 0, &hit);
+                if (status == MOTION_OK) sum += hit.time;
+                else ++errors;
+            } else if (sample) {
                 for (size_t k = 0; k < N; ++k) {
                     motion_state s;
                     const auto status = N == 1 ? motion_sample(&singles[i], times[i], &s)
@@ -423,6 +463,13 @@ template <size_t N> struct Compare : Moves<N> {
             axes_durations.add(longest, planned.get_duration());
         }
         auto other = [&](size_t i) {
+            if constexpr (N == 1) {
+                if (is_extrema) { sum += greatest_position(trajectories[i]); return; }
+                if (is_position) {
+                    sum += first_position(trajectories[i], (inputs[i].current.p + inputs[i].target.p) / 2);
+                    return;
+                }
+            }
             if (sample) {
                 std::array<double, N> p, v, a;
                 trajectories[i].at_time(times[i], p, v, a);
@@ -435,20 +482,21 @@ template <size_t N> struct Compare : Moves<N> {
         for (int round = -1; round < rounds; ++round)
             for (int turn = 0; turn < 2; ++turn) {
                 if ((turn + round) & 1) pass(here, moves.size(), round < 0, library);
-                else pass(there, moves.size(), round < 0, other);
+                else if (!is_speed) pass(there, moves.size(), round < 0, other);
                 if (turn && with_axes) pass(at_rest, moves.size(), round < 0, axes_call);
             }
         std::printf(", \"cases\": %zu, \"only_library_answers\": %zu, \"only_ruckig_answers\": %zu, \"neither_answers\": %zu, "
                     "\"errors\": %zu", cases, only_here, only_ruckig, neither, errors);
         if (sample) std::printf(", \"largest_position_difference\": %.3g", off);
         durations.print();
-        here.print("library"), there.print("ruckig");
+        here.print("library");
+        if (!is_speed) there.print("ruckig");
         if (with_axes) axes_durations.print("durations_plan_axes"), at_rest.print("library_plan_axes");
         if (errors) std::exit(1);
     }
 
     // A control loop with a cycle of 5 ms: 20 cycles that follow, then a new target at rest in one cycle, five times.
-    void loop(int rounds, size_t cases, unsigned long long seed) {
+    void loop(bool jerk, int rounds, size_t cases, unsigned long long seed) {
         Side follow, plan, follow_ruckig, plan_ruckig;
         Durations durations;
         size_t errors = 0, errors_ruckig = 0, unexpected = 0;
@@ -458,7 +506,7 @@ template <size_t N> struct Compare : Moves<N> {
                 random.seed(seed);
                 const bool here = (turn + round) & 1;
                 for (size_t i = 0; i < cases; ++i) {
-                    Move<N> m = move("rest", true);
+                    Move<N> m = move("rest", jerk);
                     Controlled<N> loop(m.joints, CYCLE);
                     ruckig::Ruckig<N> otg{CYCLE};
                     ruckig::OutputParameter<N> answer;
@@ -497,7 +545,7 @@ template <size_t N> struct Compare : Moves<N> {
                         ruckig::Trajectory<N> trajectory;
                         if (int(otg.calculate(same, trajectory)) < 0) { ++errors_ruckig; continue; }
                         std::array<motion_move, N> motions;
-                        for (size_t k = 0; k < N; ++k) motions[k] = N == 1 ? loop.one.motion : loop.places[k].now.motion;
+                        for (size_t k = 0; k < N; ++k) motions[k] = N == 1 ? loop.one.place[0].now.motion : loop.places[k].now.motion;
                         motion_span span;
                         if (motion_moves_duration(motions.data(), N, &span) != MOTION_OK) std::exit(1);
                         if (durations.add(span.last, trajectory.get_duration())) continue;
@@ -532,8 +580,9 @@ template <size_t N> static void compare(char **arg) {
     const unsigned long long seed = std::strtoull(arg[8], nullptr, 10);
     Compare<N> c;
     c.random.seed(seed);
-    if (what == "loop") c.loop(std::atoi(arg[6]), std::atoi(arg[7]), seed);
-    else c.plan_or_sample(what == "sample", start, std::string(arg[5]) == "jerk", std::atoi(arg[6]), std::atoi(arg[7]));
+    c.what = what;
+    if (what == "loop") c.loop(std::string(arg[5]) == "jerk", std::atoi(arg[6]), std::atoi(arg[7]), seed);
+    else c.plan_or_sample(what == "sample" || what == "batch" || what == "extrema" || what == "position" || what == "speed", start, std::string(arg[5]) == "jerk", std::atoi(arg[6]), std::atoi(arg[7]));
 }
 
 #endif
@@ -570,6 +619,8 @@ int main(int argc, char **argv) {
                     "\"clock_ns\": %.1f", argv[2], argv[3], argv[4], argv[5], argv[6], argv[8], clock_ns);
         const int joints = std::atoi(argv[3]);
         if (joints == 1) compare<1>(argv);
+        else if (joints == 2) compare<2>(argv);
+        else if (joints == 16) compare<16>(argv);
         else if (joints == 3) compare<3>(argv);
         else if (joints == 6) compare<6>(argv);
         else if (joints == 7) compare<7>(argv);
