@@ -491,6 +491,11 @@ class CInterface(unittest.TestCase):
             start = (sign * 1.488764175052311, sign * .9375996635189344, -sign * .3516645764941157)
             end = (sign * 2.7387554567228136, 0., -sign * .18669734836588298)
             moving = motion.Joint(start, end, 18.508538273069817, .3516645764946233, 2.3421719609080505)
+            # A minimum duration puts this joint through the group search even on its own.
+            only, = motion.plan_joints([moving], min_duration=1.)
+            expected = 2.6826963284101715
+            self.assertAlmostEqual(only.duration, expected, delta=expected * 2**-38 + 2**-40)
+            self.assertEqual(only.sample(only.duration), end)
             first, second = motion.plan_joints([moving, resting])
             self.assertEqual(first.duration, second.duration)
             self.assertEqual(first.sample(first.duration), end)
