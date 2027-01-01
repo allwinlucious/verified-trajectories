@@ -574,6 +574,35 @@ fn waiting(joints: &[Joint], waits: &[Pair]) -> Vec<Pair>
     out
 }
 
+// With no delayed starts the number of grouped joints is enough.
+#[total]
+fn starts(joints: &[Joint], waits: &[Pair]) -> (usize, Vec<Pair>)
+    requires { (length waits.now ≡ 0) ⊎ (length waits.now ≡ length joints.now) }
+    ensures { (result.0 ≤ 16) × ((result.0 ≡ 0) ⊎ (result.1 ≡ [])) × (specs.starts result ≡ specs.waiting joints.now (specs.given joints.now waits.now)) }
+{
+    if waits.len() != 0 || joints.len() > 16 {
+        return (0, waiting(joints, waits));
+    }
+    let mut n = 0;
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) {
+            n += 1;
+        }
+        i += 1;
+    }
+    (n, Vec::new())
+}
+
+#[inline(always)]
+#[total]
+fn delays<'a>(starts: &'a (usize, Vec<Pair>), zeros: &'a [Pair; 16]) -> &'a [Pair]
+    requires { (starts.now.0 ≤ 16) × ((starts.now.0 ≡ 0) ⊎ (starts.now.1 ≡ [])) × (zeros.now ≡ specs.unwaited 16) }
+    ensures { result.now ≡ specs.starts starts.now }
+{
+    if starts.0 != 0 { &zeros[..starts.0] } else { &starts.1 }
+}
+
 // The motions of the group.
 #[total]
 fn group_found<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<(u64, Vec<Motion>), Fault>
@@ -603,14 +632,17 @@ pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
     if joints.len() == 0 {
         return Err(Fault { error: Error::InvalidInput, joint: None });
     }
-    let waits = waiting(joints, waits);
+    let starts = starts(joints, waits);
+    let zero = NONE;
+    let zeros = [zero; 16];
+    let waits = delays(&starts, &zeros);
     if waits.len() == 0 || (free(pace) && waits.len() == 1) {
         return match each_alone(joints) {
             Ok(own) => Ok(Plan { cycles: 0, motions: own }),
             Err(fault) => Err(fault),
         };
     }
-    match group_found(joints, &waits, pace) {
+    match group_found(joints, waits, pace) {
         Ok((cycles, moved)) => match deal(joints, moved) {
             Ok(motions) => Ok(Plan { cycles, motions }),
             // The first joint that has none is named.

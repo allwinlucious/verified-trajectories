@@ -48,10 +48,10 @@ pub enum Near {
 
 impl<level l> Checks<l> for Near where l >= 1 {
     type Answer = Either;
-    type Best = Known;
+    type Best = Option<Known>;
     ghost holds = { specs.Asks-either };
     ghost says = { λ m. m };
-    ghost knows = { specs.Knows-jerk };
+    ghost knows = { specs.Knows-mixed };
 
     #[inline(always)]
     #[total]
@@ -65,18 +65,24 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[inline(always)]
     #[total]
-    fn alone(&self) -> Option<(f64, Known, bool)> {
+    fn alone(&self) -> Option<(f64, Option<Known>, bool)> {
         match self {
-            Near::With(x) => x.alone(),
+            Near::With(x) => {
+                let (time, known, tie) = x.alone()?;
+                Some((time, Some(known), tie))
+            }
+            // Raising the equal limits cannot shorten the motion of a directional leader.
+            Near::Sided(x) => Some((x.proposed()?, None, false)),
             _ => None,
         }
     }
 
     #[inline(always)]
     #[total]
-    fn joins(&self, k: &Known, time: f64) -> Option<Either> {
+    fn joins(&self, k: &Option<Known>, time: f64) -> Option<Either> {
         match self {
-            Near::With(x) => x.joins(k, time).map(|q| Either::Jerk(q)),
+            Near::With(x) => x.joins(k.as_ref()?, time).map(|q| Either::Jerk(q)),
+            Near::Sided(x) => x.comes(time).map(|q| Either::Jerk(q)),
             _ => None,
         }
     }
@@ -93,9 +99,13 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[inline(always)]
     #[total]
-    fn bars(&self, k: &Known, to: f64) -> bool {
+    fn bars(&self, k: &Option<Known>, to: f64) -> bool {
         match self {
-            Near::With(x) => x.bars(k, to),
+            Near::With(x) => match k {
+                Some(known) => x.bars(known, to),
+                None => false,
+            },
+            Near::Sided(x) => x.excludes(to),
             _ => false,
         }
     }
@@ -227,8 +237,10 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
     if !timed(waits, n) | (n == 0) | (all.len() != n) | (out.len() != n) | !pace.fair() {
         return Err(why::INPUT);
     }
+    let mut raises = false;
     for i in 0..n {
         let same = equal(&joints[i].limits);
+        raises = raises | same;
         let given = if same { even(&joints[i]) } else { joints[i] };
         let q = if raise && same { raised(&given).ok_or(why::INPUT)? } else { given };
         all[i] = if !(q.limits.j_max < f64::INFINITY) {
@@ -246,7 +258,8 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
         *near = tie;
         return Ok((time, none));
     }
-    *near = true;
+    // Raising the equal limits cannot change a group with none.
+    *near = raises;
     meet(all, waits, pace, until, out)
 }
 

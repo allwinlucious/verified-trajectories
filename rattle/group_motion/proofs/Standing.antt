@@ -2,6 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Standing ⦃this_target : ThisTarget⦄ where
 
+from Rattle.group_motion.specs use originals, original
 from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Counts, Limit
@@ -15,7 +16,7 @@ use reals.Rational.Rat as Q
 use reals.Solver.Order as O
 from reals.Rational.RatLaws use ≤_dec, ℚ_algebra
 from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
-from Rattle.group_motion.crate.needs use quick-in_units-returns-goal, quick-without-returns-goal, quick-plan_in-loop-i-preserved-goal, quick-without-returns-goal
+from Rattle.group_motion.crate.needs use quick-originals-loop-i-preserved-goal, quick-originals-returns-goal, quick-in_units-returns-goal, quick-without-returns-goal, quick-plan_in-loop-i-preserved-goal, quick-without-returns-goal
 from Rattle.group_motion.crate.proofs.Even use zero-float
 from Rattle.group_motion.crate.proofs.Times use at-end, length-end
 from Rattle.group_motion.crate.proofs.Straight use within
@@ -37,7 +38,7 @@ from RattleFloats.Ieee use binary64, Float, inf, neg
 use RattleFloats.Ieee as F
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ◌≡◌, ◌≢◌, ◌||◌, ◌⊎◌, ◌∷◌, ◌++◌
+from RattleGenerated.Prelude use ◌≤◌ as ◌≤ₙ◌, take, Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ◌≡◌, ◌≢◌, ◌||◌, ◌⊎◌, ◌∷◌, ◌++◌
 from native.List use get_elem?
 from Rattle.pairs.specs use size
 from native.Rat use total
@@ -111,32 +112,37 @@ quick-in_units-returns k n halved =
            of-kind i r i.limits w.shrunk.result ready (λ some. w.shrunk.ensures.jerk n halved ready.3 ready.4 some) (λ none. w.shrunk.ensures.plain n halved ready.3 ready.4 none)))
     ]
 
+originals-end : (xs : List plain-Joint) (q : plain-Joint) → originals (xs ++ [ q ]) ≡ originals xs ++ [ original q ]
+originals-end [] q = refl
+originals-end (x ∷ xs) q = ap (λ ys. original x ∷ ys) (originals-end xs q)
+
 pub quick-plan_in-loop-i-preserved {𝓁} : quick-plan_in-loop-i-preserved-goal {𝓁}
 quick-plan_in-loop-i-preserved k =
     let few = k.loop-i.invariant.0 in
     let (many-l, many-x, prepared, limited) = k.loop-i.invariant.1 in
     let i = k.loop-i.i in
-    let ls = k.loop-i.limits in
+    let ls = originals k.loop-i.plain in
     let l' = k.in_units-l.result in
     let q = k.asked-q.result in
+    let added = ap originals k.push.ensures.value ∙ originals-end k.loop-i.plain q ∙ ap (λ l. ls ++ [ l ]) k.asked-q.ensures.limits in
     let own = k.element-asked_by.value in
     let ready = k.requires.ready i own k.element-asked_by.is in
     let longer : (n : ℕ) → suc n ≡ suc i → suc n ≡ k.i.result = λ n e. omega only (e, k.i.is) in
     (omega only (k.i.is, k.loop-i-test.is),
-     (ap length k.push.ensures.value ∙ length-end ls l' ∙ longer _ (ap suc many-l),
-     ap length k.push-2.ensures.value ∙ length-end k.loop-i.plain q ∙ longer _ (ap suc many-x),
+     (ap length added ∙ length-end ls l' ∙ longer _ (ap suc many-l),
+     ap length k.push.ensures.value ∙ length-end k.loop-i.plain q ∙ longer _ (ap suc many-x),
      (λ n m a l x at-a at-l at-x halved.
-       elim (at-end ls l' l n (ap (λ xs. get_elem? xs n) (sym k.push.ensures.value) ∙ at-l)) [
-         | inl old-l ↦ elim (at-end k.loop-i.plain q x n (ap (λ xs. get_elem? xs n) (sym k.push-2.ensures.value) ∙ at-x)) [
+       elim (at-end ls l' l n (ap (λ xs. get_elem? xs n) (sym added) ∙ at-l)) [
+         | inl old-l ↦ elim (at-end k.loop-i.plain q x n (ap (λ xs. get_elem? xs n) (sym k.push.ensures.value) ∙ at-x)) [
            | inl old-x ↦ prepared n m a l x at-a old-l old-x halved
            | inr (n-is, _) ↦ absurd (let short = within ls n l old-l in omega only (short, n-is, many-l, many-x))
          ]
-         | inr (n-is, l-is) ↦ elim (at-end k.loop-i.plain q x n (ap (λ xs. get_elem? xs n) (sym k.push-2.ensures.value) ∙ at-x)) [
+         | inr (n-is, l-is) ↦ elim (at-end k.loop-i.plain q x n (ap (λ xs. get_elem? xs n) (sym k.push.ensures.value) ∙ at-x)) [
            | inl old-x ↦ absurd (let short = within k.loop-i.plain n x old-x in omega only (short, n-is, many-l, many-x))
            | inr (_, x-is) ↦
              let a-is : own ≡ a = some-injective _ _ (sym k.element-asked_by.is ∙ ap (λ i. get_elem? k.args.asked_by.now i) (sym (n-is ∙ many-l)) ∙ at-a) in
              let both' : Shrunk-by own.input (nat (2 ^ m)) l' × Asked-by own.input l' (nat (2 ^ m)) q =
-                   (k.in_units-l.ensures.value m halved, k.asked-q.ensures.value m halved (λ some.
+                   (k.in_units-l.ensures.value m halved, k.asked-q.ensures.unnamed-2 m halved (λ some.
                       let (m', halved', _, seconds) = k.requires.unit in
                       subst (λ r. Seconds own.input r × Exactly own.input r) (one-factor halved' halved) (seconds i own k.element-asked_by.is some))) in
              subst₂ (λ l x. Shrunk-by a.input (nat (2 ^ m)) l × Asked-by a.input l (nat (2 ^ m)) x) l-is x-is
@@ -145,7 +151,7 @@ quick-plan_in-loop-i-preserved k =
        ]),
      λ all n l at-l. elim k.after-if-free.branch [
        | inl w ↦ absurd (true≢false (sym w.value-is ∙ all))
-       | inr w ↦ elim (at-end ls l' l n (ap (λ xs. get_elem? xs n) (sym k.push.ensures.value) ∙ at-l)) [
+       | inr w ↦ elim (at-end ls l' l n (ap (λ xs. get_elem? xs n) (sym added) ∙ at-l)) [
          | inl old ↦ limited w.if-free.is n l old
          | inr (_, l-is) ↦ subst Without l-is (w.without.ensures.value w.if-without.is)
        ]
@@ -400,3 +406,29 @@ quick-without-returns k is = elim k.after-if-v_max-lt.branch [
     turned (F.nan a b c) less e = false≢true less
     down : (x : Float) → T (F.fits binary64 x) → F.lt (inf true) x ≡ true → ¬ (to_bits (neg x) ≡ infinity)
     down x fits less e = turned x less (endless-is (F.neg x) (turned-fits x fits) e)
+
+-- Reading back the limits on the branch that needs them.
+take-more : (xs : List plain-Joint) (i : ℕ) (x : plain-Joint) → get_elem? xs i ≡ Some x → take (suc i) xs ≡ take i xs ++ [ x ]
+take-more [] i x at = absurd (let short = within [] i x at in omega)
+take-more (y ∷ ys) zero x at = ap (λ z. [ z ]) (some-injective _ _ at)
+take-more (y ∷ ys) (suc i) x at = ap (λ zs. y ∷ zs) (take-more ys i x at)
+
+taken : (xs : List plain-Joint) (n : ℕ) → length xs ≤ₙ n → take n xs ≡ xs
+taken [] zero long = refl
+taken [] (suc n) long = refl
+taken (x ∷ xs) zero long = absurd omega
+taken (x ∷ xs) (suc n) long = ap (λ ys. x ∷ ys) (taken xs n omega)
+
+pub quick-originals-loop-i-preserved {𝓁} : quick-originals-loop-i-preserved-goal {𝓁}
+quick-originals-loop-i-preserved k =
+    let js = k.args.plain.now in
+    let i = k.loop-i.i in
+    let q = k.element-plain.value in
+    let next : k.i.result ≡ suc i = omega only (k.i.is) in
+    (omega only (k.i.is, k.loop-i-test.is, k.len-2.ensures.value),
+     k.push.ensures.value ∙ ap (λ ls. ls ++ [ original q ]) k.loop-i.invariant.1
+     ∙ sym (ap originals (ap (λ n. take n js) next ∙ take-more js i q k.element-plain.is) ∙ originals-end (take i js) q))
+
+pub quick-originals-returns {𝓁} : quick-originals-returns-goal {𝓁}
+quick-originals-returns k =
+    k.loop-i.invariant.1 ∙ ap originals (taken k.args.plain.now k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)))

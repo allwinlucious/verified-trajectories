@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Dealing ⦃this_target : ThisTarget⦄ where
-from Rattle.joint_modes.crate.needs use joints-deal-returns-then-none_endless-goal
-from RattleGenerated.Prelude use ◌⊎◌
+from Rattle.joint_modes.crate.needs use joints-starts-loop-i-preserved-goal, joints-starts-returns-goal, joints-delays-returns-goal, joints-deal-returns-then-none_endless-goal
+from RattleGenerated.Prelude use take, ◌⊎◌
 from std.Bool use false≢true
 from std.Option use none-ne-some, some-injective
 from Rattle.motion.specs.Lemmas.Facts use which
@@ -281,3 +281,57 @@ joints-waiting-loop-i-preserved k =
               (sym (split place.0 place.1 ∙ ap (λ b. cond b (place.0 ∷ waiting (drop (suc i) js) (drop (suc i) ws)) (waiting (drop (suc i) js) (drop (suc i) ws))) is))
           ∙ k.loop-i.invariant.1
       ])
+
+-- With no waits, count the members instead of copying zeros.
+no-delays : (js : List joints-Joint) → waiting js (unwaited (length js)) ≡ unwaited (length (members js))
+unfolding native.List.replicate
+no-delays [] = refl
+no-delays (j ∷ js) =
+    let rest = no-delays js in
+    elim (which (grouped j)) [
+      | inl y ↦ grind only (y, rest, members-in j js y)
+      | inr n ↦ grind only (n, rest, members-out j js n)
+    ]
+
+shorter : (n m : ℕ) → n ≤ m → take n (unwaited m) ≡ unwaited n
+unfolding native.List.replicate
+shorter zero m ok = refl
+shorter (suc n) zero ok = absurd omega
+shorter (suc n) (suc m) ok = ap (λ xs. (from_bits 0, from_bits 0) ∷ xs) (shorter n m omega)
+
+pub joints-starts-loop-i-preserved {𝓁} : joints-starts-loop-i-preserved-goal {𝓁}
+joints-starts-loop-i-preserved k =
+    let js = k.args.joints.now in
+    let i = k.loop-i.i in
+    let j = k.element-joints.value in
+    let next : k.i.result ≡ suc i = omega only (k.i.is) in
+    let inv = k.loop-i.invariant in
+    let len = ap (λ n. length (members (drop n js))) next in
+    let inside : k.i.result ≤ length js = omega only (next, k.loop-i-test.is, k.len-2.ensures.value) in
+    elim k.if-grouped.branch [
+      | inl v ↦
+        let e = in-group js i j k.element-joints.is (sym k.grouped.ensures.value ∙ v.if-grouped.is) in
+        (inside, omega only (v.n-is, v.n.is, next, inv.1), omega only (v.n-is, v.n.is, len, inv.2, e))
+      | inr v ↦
+        let e = ap (λ xs. length (members xs)) (drop-at js i j k.element-joints.is) ∙ ap length (members-out j (drop (suc i) js) (sym k.grouped.ensures.value ∙ v.if-grouped.is)) in
+        (inside, omega only (v.n-is, next, inv.1), omega only (v.n-is, len, inv.2, e))
+    ]
+
+pub joints-starts-returns {𝓁} : joints-starts-returns-goal {𝓁}
+joints-starts-returns k =
+    let js = k.args.joints.now in
+    let end = drop-end js k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    let n = k.loop-i.n in
+    let many : n ≡ length (members js) = omega only (k.loop-i.invariant.2, ap (λ xs. length (members xs)) end) in
+    let none : k.args.waits.now ≡ [] = grind only (k.len.ensures.value, k.if-len-ne0.is) in
+    (omega only (many, members-few js, k.len-else-len-ne0.ensures.value, k.if-len-gt16.is), inr k.new.ensures.value,
+     grind only (no-delays js, none, many, append-nil (unwaited n), k.new.ensures.value))
+
+pub joints-delays-returns {𝓁} : joints-delays-returns-goal {𝓁}
+unfolding native.List.replicate
+joints-delays-returns k =
+    let n = k.args.starts.now.0 in
+    elim k.if-starts-ne0.branch [
+      | inl v ↦ grind only (v.if-starts-ne0.is, v.index.ensures.value, v.value-is, k.requires, shorter n 16 k.requires.0, append-nil (unwaited n))
+      | inr v ↦ grind only (v.if-starts-ne0.is, v.deref.ensures.value, v.value-is)
+    ]

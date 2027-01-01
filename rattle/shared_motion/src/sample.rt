@@ -11,6 +11,7 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 ghost { from Rattle.ramps.specs use counted as at_least };
 
 use crate::jerk::turning;
+ghost { from Rattle.shared_motion.specs.Jerk use Saved };
 use crate::phases::{Phase, Room, level, row, signed};
 use crate::quick;
 use motion::input::{Error, State};
@@ -158,17 +159,33 @@ pub fn mixed(out: &mut F, m: &F, x: &F, y: &F, t0: &mut F, t1: &mut F, t2: &mut 
     set_times(t0, m, y, work);
     set_plus(out, t2, t0, work);
 }
+#[total]
+// Save the phase for the jerk while the row is in hand. A switch belongs to the next phase.
+#[total]
+fn save(ps: &Room, n: usize, s: &F, want: bool, work: &mut u64) -> u32
+    requires { (n ≤ 7) × specs.Sized (take n ps.now) × specs.Moment s.now }
+    ensures { want ≡ true → result ≡ specs.coded (specs.strip (take n ps.now)) s.now.0 }
+    ensures steps { work.new ≤ work.old + 6371 }
+    ensures quiet { want ≡ false → work.new ≡ work.old }
+{
+    if !want { return 0; }
+    let mut left = blank();
+    let mut next = blank();
+    turning(ps, n, s, &mut left, &mut next, work)
+}
 
 #[total]
 fn blended(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
-        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64)
-    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, want: bool, work: &mut u64) -> (u32, u32, u64, bool)
+    requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now × (m.now.kind ≡ 0) }
     ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.blended m.now s.now.0) }
     ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
     ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
     ensures steps { work.new ≤ work.old + 1330939 }
     ensures grows { work.old ≤ work.new }
+    ensures saved { Saved m.now s.now.0 result }
+    ensures quiet { want ≡ false → result.2 ≡ 0 }
 {
     let mut ps: Room = [(blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0), (blank(), 0)];
     let mut b = blank();
@@ -195,7 +212,9 @@ fn blended(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     set_decode(&mut l2, m.l2, work);
     set_decode(&mut l3, m.l3, work);
     set_decode(&mut l4, m.l4, work);
+    let mut extra = 0;
     let low = row(&mut ps, true, m.l0, &l1, &l2, &l3, &l4, &b, &f, &all, k, ll, c, t0, t1, t2, work);
+    let low_code = save(&ps, low, s, want, &mut extra);
     scaled(&mut fx, &mut fw, &mut fq, j, m.rp, m.rv, m.ra, t0, t1, t2, work);
     after(&mut x0, &mut x1, &mut x2, &ps, low, s, &mut fx, &mut fw, &mut fq, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
     set_decode(&mut l1, m.h1, work);
@@ -203,12 +222,14 @@ fn blended(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     set_decode(&mut l3, m.h3, work);
     set_decode(&mut l4, m.h4, work);
     let high = row(&mut ps, false, m.h0, &l1, &l2, &l3, &l4, &b, &f, &all, k, ll, c, t0, t1, t2, work);
+    let high_code = save(&ps, high, s, want, &mut extra);
     scaled(&mut fx, &mut fw, &mut fq, j, m.rp, m.rv, m.ra, t0, t1, t2, work);
     after(&mut y0, &mut y1, &mut y2, &ps, high, s, &mut fx, &mut fw, &mut fq, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
     set_decode(&mut b, m.weight, work);
     mixed(ox, &b, &x0, &y0, t0, t1, t2, work);
     mixed(ow, &b, &x1, &y1, t0, t1, t2, work);
     mixed(oq, &b, &x2, &y2, t0, t1, t2, work);
+    (low_code, high_code, extra, want)
 }
 
 #[total]
@@ -343,16 +364,18 @@ fn gliding(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
 #[total]
 fn reference(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
-        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64)
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, want: bool, work: &mut u64) -> (u32, u32, u64, bool)
     requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
     ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.reference m.now s.now.0) }
     ensures size { (ox.new.1 ≤ 50000000000000) × (ow.new.1 ≤ 50000000000000) × (oq.new.1 ≤ 50000000000000) }
     ensures reach { specs.Near ox.new × specs.Near ow.new × specs.Near oq.new }
     ensures steps { work.new ≤ work.old + 1330939 }
     ensures grows { work.old ≤ work.new }
+    ensures saved { Saved m.now s.now.0 result }
+    ensures quiet { want ≡ false → result.2 ≡ 0 }
 {
     if m.kind == 0 {
-        blended(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+        return blended(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, want, work);
     } else if m.kind == 1 {
         levelled(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
     } else if m.kind == 2 {
@@ -362,6 +385,7 @@ fn reference(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     } else {
         gliding(ox, ow, oq, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
     }
+    (0, 0, 0, false)
 }
 
 #[total]
@@ -382,7 +406,7 @@ fn square(out: &mut F, j: &F, six: &mut F, both: &mut F, work: &mut u64)
 #[total]
 fn own(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
-        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64)
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, want: bool, work: &mut u64) -> (u32, u32, u64, bool)
     requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × specs.Moment s.now }
     ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.own m.now (specs.reference m.now s.now.0)) }
     ensures size { (ox.new.1 ≤ 60000000000000) × (ow.new.1 ≤ 60000000000000) × (oq.new.1 ≤ 60000000000000) }
@@ -391,11 +415,13 @@ fn own(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     }
     ensures steps { work.new ≤ work.old + 1379163 }
     ensures grows { work.old ≤ work.new }
+    ensures saved { Saved m.now s.now.0 result }
+    ensures quiet { want ≡ false → result.2 ≡ 0 }
 {
     let mut x0 = blank();
     let mut x1 = blank();
     let mut x2 = blank();
-    reference(&mut x0, &mut x1, &mut x2, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    let saved = reference(&mut x0, &mut x1, &mut x2, m, j, s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, want, work);
     let mut n = blank();
     set_decode(&mut n, m.num, work);
     square(ns, j, t0, t1, work);
@@ -410,6 +436,7 @@ fn own(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, s: &F,
     set_times(ow, &n, &x1, work);
     set_times(t0, &n, nw, work);
     set_plus(oq, nx, t0, work);
+    saved
 }
 
 // A state given by three words, times the denominator.
@@ -458,7 +485,7 @@ fn arrived(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F,
     let mut x1 = blank();
     set_decode(t0, m.t, work);
     set_times(&mut s, j, t0, work);
-    own(&mut x0, &mut x1, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    own(&mut x0, &mut x1, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, false, work);
 }
 
 // The state after a length l at the acceleration x, which stays.
@@ -492,7 +519,7 @@ fn drift(ow: &mut F, oq: &mut F, x: &F, w: &F, q: &F, l: &F, t0: &mut F, t1: &mu
 #[total]
 fn going(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
-        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64)
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, want: bool, work: &mut u64) -> (u32, u32, u64, bool)
     requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
     ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.going m.now t.now.0) }
     ensures size { (ox.new.1 ≤ 1000000000000000) × (ow.new.1 ≤ 1000000000000000) × (oq.new.1 ≤ 1000000000000000) }
@@ -501,6 +528,9 @@ fn going(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
     }
     ensures steps { work.new ≤ work.old + 1425610 + 1200 * (t.now.3 - 18) }
     ensures grows { work.old ≤ work.new }
+    ensures saved { Saved m.now (specs.value m.now.j ⊠ t.now.0) result }
+    ensures during { result.3 ≡ true → t.now.0 ≺ specs.value m.now.t }
+    ensures quiet { want ≡ false → result.2 ≡ 0 }
 {
     let mut end = blank();
     let mut s = blank();
@@ -512,10 +542,10 @@ fn going(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
         set_sub(t0, t, &end, work);
         set_times(&mut s, j, t0, work);
         drift(ow, oq, ox, &x1, &x2, &s, t0, t1, c, k, work);
-        return;
+        return (0, 0, 0, false);
     }
     set_times(&mut s, j, t, work);
-    own(ox, ow, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    own(ox, ow, oq, m, j, &s, ns, nx, nw, nq, k, ll, c, t0, t1, t2, want, work)
 }
 
 // Whether the acceleration of the motion may differ from a0 at the start: `specs.jumps`.
@@ -530,7 +560,7 @@ fn jumps(m: &Shared) -> bool
 #[total]
 fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
         ns: &mut F, nx: &mut F, nw: &mut F, nq: &mut F,
-        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, work: &mut u64)
+        k: &mut F, ll: &mut F, c: &mut F, t0: &mut F, t1: &mut F, t2: &mut F, want: bool, work: &mut u64) -> (u32, u32, u64, bool)
     requires { (j.now.0 ≡ specs.value m.now.j) × specs.Word j.now × (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
     ensures { specs.state-is ox.new.0 ow.new.0 oq.new.0 (specs.exact m.now t.now.0) }
     ensures size { (ox.new.1 ≤ 1000000000000000) × (ow.new.1 ≤ 1000000000000000) × (oq.new.1 ≤ 1000000000000000) }
@@ -539,10 +569,12 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
     }
     ensures steps { work.new ≤ work.old + 1439652 + 1300 * (t.now.3 - 18) }
     ensures grows { work.old ≤ work.new }
+    ensures saved { Saved m.now (specs.value m.now.j ⊠ t.now.0) result }
+    ensures during { result.3 ≡ true → t.now.0 ≺ specs.value m.now.t }
+    ensures quiet { want ≡ false → result.2 ≡ 0 }
 {
     if m.kind == 4 {
-        going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
-        return;
+        return going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, want, work);
     }
     let mut zero = blank();
     set_constant(&mut zero, 0, 0, work);
@@ -554,12 +586,12 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
             if !at_most(&end, &zero, work) {
                 let mut w = blank();
                 let mut q = blank();
-                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, false, work);
             }
         }
-        return;
+        return (0, 0, 0, false);
     }
-    going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+    going(ox, ow, oq, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, want, work)
 }
 
 #[total]
@@ -729,9 +761,6 @@ pub fn formed(m: &Shared) -> bool
     ensures { result ≡ true → specs.Formed m.now }
     ensures back { result ≡ false → ¬ (specs.Formed m.now) }
 {
-    if quick::formed(m) {
-        return true;
-    }
     let mut work = 0;
     formed_counted(m, &mut work)
 }
@@ -744,6 +773,9 @@ fn formed_counted(m: &Shared, work: &mut u64) -> bool
     ensures steps { work.new ≤ work.old + 36228 }
     ensures grows { work.old ≤ work.new }
 {
+    if quick::formed(m) {
+        return true;
+    }
     let mut number = blank();
     let mut zero = blank();
     named(m) && four(m.p0, m.v0, m.a0, m.pf) && four(m.vf, m.af, m.t, m.j) && four(m.weight, m.l0, m.l1, m.l2)
@@ -761,7 +793,7 @@ fn longer(x: u64, y: u64) -> u64
 }
 
 #[total]
-fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64)
+fn reading(m: &Shared, t: &F, want: bool, work: &mut u64) -> (Result<State, Error>, u64, u64, (u32, u32, u64, bool))
     requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
     ensures { specs.Read m.now t.now.0 result.0 }
     ensures most { result.1 ≤ 300 }
@@ -769,9 +801,12 @@ fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64
     ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) }
     ensures least { at_least work.old result.1 ≤ work.new }
     ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
+    ensures saved { Saved m.now (specs.value m.now.j ⊠ t.now.0) result.3 }
+    ensures during { result.3.3 ≡ true → t.now.0 ≺ specs.value m.now.t }
+    ensures quiet { want ≡ false → result.3.2 ≡ 0 }
 {
     if !formed_counted(m, work) {
-        return (Err(Error::InvalidInput), 0, 0);
+        return (Err(Error::InvalidInput), 0, 0, (0, 0, 0, false));
     }
     let mut j = blank();
     let mut den = blank();
@@ -792,7 +827,7 @@ fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64
     let mut t0 = blank();
     let mut t1 = blank();
     let mut t2 = blank();
-    exact(&mut x0, &mut x1, &mut x2, m, &j, t, &mut ns, &mut nx, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, work);
+    let saved = exact(&mut x0, &mut x1, &mut x2, m, &j, t, &mut ns, &mut nx, &mut nw, &mut nq, &mut k, &mut ll, &mut c, &mut t0, &mut t1, &mut t2, want, work);
     let longest = longer(longer(limbs(&x0), limbs(&x1)), limbs(&x2));
     let got_a = toward(&x0, &den, &mut k, &mut t0, &mut t1, &mut t2, work);
     set_times(&mut c, &den, &j, work);
@@ -805,17 +840,17 @@ fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64
     prove! { (steps ≤ args.work.old + 2432611 + 1300 * (args.t.now.3 - 18)) × (at_least args.work.old tried ≤ steps) };
     let a = match got_a.0 {
         Some(a) => a,
-        None => return (Err(Error::InvalidInput), tried, longest),
+        None => return (Err(Error::InvalidInput), tried, longest, saved),
     };
     let v = match got_v.0 {
         Some(v) => v,
-        None => return (Err(Error::InvalidInput), tried, longest),
+        None => return (Err(Error::InvalidInput), tried, longest, saved),
     };
     let p = match got_p.0 {
         Some(p) => p,
-        None => return (Err(Error::InvalidInput), tried, longest),
+        None => return (Err(Error::InvalidInput), tried, longest, saved),
     };
-    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried, longest)
+    (Ok(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried, longest, saved)
 }
 
 /// The state at the exact time t ≥ 0, each number rounded toward zero; the number of words that the three searches try; and the
@@ -832,7 +867,25 @@ pub fn read(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u6
     ensures least { at_least work.old result.1 ≤ work.new }
     ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
 {
-    reading(m, t, work)
+    let found = reading(m, t, false, work);
+    (found.0, found.1, found.2)
+}
+
+/// The same state with the two phase codes when the motion uses both rows. Their work is charged here.
+#[total]
+pub fn read_turns(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64, (u32, u32, u64, bool))
+    requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
+    ensures { specs.Read m.now t.now.0 result.0 }
+    ensures most { result.1 ≤ 300 }
+    ensures limbs { result.2 ≤ 336 }
+    ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) + result.3.2 }
+    ensures least { at_least work.old result.1 ≤ work.new }
+    ensures saved { Saved m.now (specs.value m.now.j ⊠ t.now.0) result.3 }
+    ensures during { result.3.3 ≡ true → t.now.0 ≺ specs.value m.now.t }
+{
+    let found = reading(m, t, true, work);
+    *work = work.saturating_add(found.3.2);
+    found
 }
 
 #[total]

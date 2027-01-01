@@ -8,6 +8,7 @@ from Rattle.motion.crate.needs use
     extended-no_more-returns-goal, extended-same-returns-goal, extended-same-returns-clause-back-goal, extended-usual_counted-returns-goal,
     extended-held-returns-goal, extended-held-returns-then-same-goal, extended-held-returns-then-not-joined-goal,
     extended-held-returns-then-not-limit-goal, extended-held-passing-requires-clause-some-goal, 
+    extended-ramp-single-requires-goal, extended-ramp-overflow_add-result-else-up-goal,
     extended-ramp-passing-requires-clause-some-goal, extended-ramp-overflow_add-result-goal, extended-ramp-returns-clause-row-goal,
     extended-opened-held-requires-goal, extended-opened-leaping-requires-clause-unnamed-2-goal,
     extended-leaping-returns-then-v-eq9218868437227405312-goal, extended-leaping-returns-then-still-goal,
@@ -180,30 +181,30 @@ extended-ramp-returns-clause-row k =
     let a-is = k.to_bits-a.ensures.value in
     let gain : k.sub_counted-gain.result.0 ≡ change i =
         k.sub_counted-gain.ensures.value
-        ∙ λ n. (k.decode_counted.ensures.value ∙ ap value k.to_bits.ensures.value) n ⊟ (k.decode_counted-2.ensures.value ∙ ap value k.to_bits-2.ensures.value) n in
+        ∙ λ n. (k.decode_counted.ensures.value ∙ ap value k.to_bits-2.ensures.value) n ⊟ (k.decode_counted-2.ensures.value ∙ ap value k.to_bits-3.ensures.value) n in
     let rate : k.decode_counted-3.result.0 ≡ a-limit i = k.decode_counted-3.ensures.value ∙ ap value a-is in
     let pass : Passing (change i) (a-limit i) k.passing.result = subst₂ (λ g r. Passing g r k.passing.result) gain rate k.passing.ensures.value in
     let none = k.constant_counted.ensures.value in
     elim k.match-passing.branch [
       | inl w ↦
-        let up : w.if-up.value ≡ signed-limit i = elim w.if-up.branch [
+        let up : w.if-up-in-Some.value ≡ signed-limit i = elim w.if-up-in-Some.branch [
             | inl u ↦
-              let le = k.at_most_counted-up.ensures.value u.if-up.is in
+              let le = k.at_most_counted-up.ensures.value u.if-up-in-Some.is in
               u.value-is ∙ a-is ∙ sym (ap (λ b. cond b (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit))
                 (leb_yes Q0 (change i) (lin (none & le & gain) (reify atom) unfold follows in tt)))
             | inr u ↦
-              let lt = k.at_most_counted-up.ensures.back u.if-up.is in
+              let lt = k.at_most_counted-up.ensures.back u.if-up-in-Some.is in
               u.value-is ∙ ap (λ m. m + sign-bit) a-is ∙ sym (ap (λ b. cond b (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit))
                 (leb_no Q0 (change i) (lin (none & lt & gain) (reify atom) unfold follows in tt)))
           ] in
-        let from : w.steady.result ≡ steady-on i (to_bits i.current.v) w.in-Some.field-0 =
-            w.steady.ensures.value ∙ ap (λ v. steady-on i v w.in-Some.field-0) w.to_bits-in-Some.ensures.value in
+        let from : w.steady-in-Some.result ≡ steady-on i (to_bits i.current.v) w.in-Some-passing.field-0 =
+            w.steady-in-Some.ensures.value ∙ ap (λ v. steady-on i v w.in-Some-passing.field-0) w.to_bits-in-Some.ensures.value in
         subst (Ramped i) (sym (w.value-is ∙ ap (λ (s : sample-Trajectory). Ok (record {
             row = s.row; flip = s.flip; p0 = s.p0; v0 = s.v0; a0 = s.a0; pf = s.pf; vf = s.vf; af = s.af; j = s.j; lim = s.lim;
-            w0 = w.if-up.value; w1 = s.w1; w2 = s.w2; w3 = s.w3; w4 = s.w4; })) from))
-          (k.requires.unnamed-1, (w.in-Some.field-0, subst (Passing (change i) (a-limit i)) w.in-Some.is pass,
-            ramp-words i w.if-up.value w.in-Some.field-0 is free up))
-      | inr w ↦ subst (Ramped i) (sym w.value-is) (k.requires.unnamed-1, subst (Passing (change i) (a-limit i)) w.in-None.is pass)
+            w0 = w.if-up-in-Some.value; w1 = s.w1; w2 = s.w2; w3 = s.w3; w4 = s.w4; })) from))
+          (k.requires.unnamed-1, (w.in-Some-passing.field-0, subst (Passing (change i) (a-limit i)) w.in-Some-passing.is pass,
+            ramp-words i w.if-up-in-Some.value w.in-Some-passing.field-0 is free up))
+      | inr w ↦ subst (Ramped i) (sym w.value-is) (k.requires.unnamed-1, subst (Passing (change i) (a-limit i)) w.in-None-passing.is pass)
     ]
 
 -- ---- With a zero limit, or where the speed may jump
@@ -749,3 +750,14 @@ extended-held-returns k =
         subst (Held i) (sym w.value-is)
           (T, first, less-of _ _ _ wide (λ back. far' (lin (back & size) (reify atom) unfold follows in tt)))
     ]
+
+pub extended-ramp-single-requires {𝓁} : extended-ramp-single-requires-goal {𝓁}
+extended-ramp-single-requires k =
+    let i = k.args.input.now in
+    let at : (s : reason-Rule) → HoldsFor false i s = λ s. subst (λ b. HoldsFor b i s) k.requires.asked.2 (k.requires.unnamed-1 s) in
+    (at CurrentVelocity, at TargetVelocity, ramp-limit i k.requires.unnamed-1 k.requires.asked.0 k.requires.asked.2)
+
+pub extended-ramp-overflow_add-result-else-up {𝓁} : extended-ramp-overflow_add-result-else-up-goal {𝓁}
+extended-ramp-overflow_add-result-else-up k =
+    let low = limit-low _ (ramp-limit k.args.input.now k.requires.unnamed-1 k.requires.asked.0 k.requires.asked.2) in
+    omega only (low, k.to_bits-a.ensures.value)

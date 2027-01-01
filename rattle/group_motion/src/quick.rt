@@ -116,6 +116,7 @@ fn spared(input: &Input, unit: f64) -> f64
 #[total]
 fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     requires { specs.Ready input.now }
+    ensures limits { specs.original result ≡ l.now }
     ensures { (k : ℕ) → Halved unit k → (specs.unlimited input.now ≡ false → Seconds input.now (nat (2 ^ k)) × Exactly input.now (nat (2 ^ k))) → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
 {
     let ((current, target), near) = if loose(input) {
@@ -393,6 +394,21 @@ fn apart(v_min: f64) -> bool
     ensures { result ≡ specs.two v_min }
 {
     v_min != 0.0
+}
+
+// Only the search for finite replacements needs a second copy of the limits.
+#[total]
+fn originals(plain: &[Asked]) -> Vec<Given>
+    ensures { result ≡ specs.originals plain.now }
+{
+    let mut limits = Vec::with_capacity(plain.len());
+    let mut i = 0;
+    while i < plain.len() {
+        let l = &plain[i].limits;
+        limits.push(Given { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min });
+        i += 1;
+    }
+    limits
 }
 
 // The limits in units of `unit` of the time.
@@ -830,7 +846,6 @@ fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, trial: bool, fo
         None => return Err(LATE),
     };
     let kind = kind_of(asked_by);
-    let mut limits = Vec::with_capacity(n);
     let mut plain = Vec::with_capacity(n);
     let mut free = false;
     let mut i = 0;
@@ -842,7 +857,6 @@ fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, trial: bool, fo
             return Err(LATE);
         }
         free = free || without(&l);
-        limits.push(l);
         plain.push(q);
         i += 1;
     }
@@ -855,6 +869,7 @@ fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, trial: bool, fo
             Err(_) => Err(LATE),
         };
     }
+    let limits = originals(&plain);
     let mut t = most(when.beat.least, when.beat.cycle);
     let mut i = 0;
     while i < n {
