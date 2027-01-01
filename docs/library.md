@@ -223,7 +223,7 @@ motion.plan((0, 0, 0), (100, 0, 0), v_max=100, a_max=200, j_max=1000, tolerance=
 - In Rust append `tolerance: f64` after `limits` in both input structs. Give it `0.0` for the default.
 - Recompile with the new headers and use matching bindings. The request layout changed, including the request kept by a controller.
 
-The distance must be between 0 and `1e41` inclusive (rule 21). A positive distance needs a finite `j_max` (rule 22).
+The distance must be between 0 and `1e9` inclusive (rule 21). A positive distance needs a finite `j_max` (rule 22).
 Velocity control and joints switched off ignore it. For different distances in a group use `plan_joints`. The shorter `plan_axes` interface always uses 0.
 
 Even an ordinary move can use up the whole distance. A joint already close enough with the right velocity and acceleration

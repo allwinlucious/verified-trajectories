@@ -400,7 +400,7 @@ class CInterface(unittest.TestCase):
 
     def test_distance_in_position_units(self):
         rest = (0., 0., 0.)
-        for p, speed, low, w in ((8e-9, 1e-4, None, 1.), (1e-20, 1., -2., 1.), (2.**135, 1., None, 1e41),
+        for p, speed, low, w in ((8e-9, 1e-4, None, 1.), (1e-20, 1., -2., 1.), (5e8, 1., None, 1e9),
                                  (.5, 0., None, 1.), (.5, 1., None, 1.)):
             with self.subTest(p=p, speed=speed):
                 args = rest, (p, 0., 0.), speed, 1., 1.
@@ -419,16 +419,16 @@ class CInterface(unittest.TestCase):
                 args = state, (state[0] + extra, *state[1:]), 1., 1., 1.
                 for low in (None, -.5):
                     with self.subTest(state=state, extra=extra, v_min=low):
-                        self.assertEqual(motion.plan(*args, v_min=low, tolerance=1e41).duration, 0.)
-                        joint = motion.Joint(*args, v_min=low, tolerance=1e41)
+                        self.assertEqual(motion.plan(*args, v_min=low, tolerance=1e9).duration, 0.)
+                        joint = motion.Joint(*args, v_min=low, tolerance=1e9)
                         self.assertEqual(motion.plan_joints([joint])[0].duration, 0.)
                         self.assertEqual(motion.plan_joints([joint], cycle=.001)[0].duration, 0.)
                         self.assertEqual(motion.plan_joints([joint, joint], cycle=.001)[0].duration, 0.)
                         self.assertEqual(motion.plan_joints([joint, joint])[0].duration, 0.)
                         for whole in (False, True):
-                            step = motion.Controller(.001).update(*args, v_min=low, tolerance=1e41, whole_cycles=whole)
+                            step = motion.Controller(.001).update(*args, v_min=low, tolerance=1e9, whole_cycles=whole)
                             self.assertTrue(step.finished)
-        line = motion.Joint((0., 0., 0.), (1., 0., 0.), 1., 1., 1., mode="line", tolerance=1e41)
+        line = motion.Joint((0., 0., 0.), (1., 0., 0.), 1., 1., 1., mode="line", tolerance=1e9)
         self.assertEqual(motion.plan_joints([line, line._replace(target=(2., 0., 0.))])[0].duration, 0.)
 
     def test_zero_limit_continues_from_the_last_phase(self):
@@ -475,7 +475,7 @@ class CInterface(unittest.TestCase):
             self.assertGreater(move.duration, 0.)
             self.assertAlmostEqual(move.sample(move.duration).p / 1e-61, 1.)
         joint = motion.Joint(*args, mode="time")
-        for w in (1., 1e41):
+        for w in (1., 1e9):
             exact, other = motion.plan_joints([joint, joint._replace(tolerance=w)])
             self.assertGreater(exact.duration, 0.)
             self.assertEqual(exact.duration, other.duration)
@@ -509,14 +509,14 @@ class CInterface(unittest.TestCase):
     def test_position_tolerance_errors(self):
         rest = (0., 0., 0.)
         for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (1., INF, 22),
-                              (math.nextafter(1e41, INF), 1., 21), (1e42, INF, 21), (2.**192, 1., 21),
+                              (math.nextafter(1e9, INF), 1., 21), (1e41, 1., 21), (1e42, INF, 21), (2.**192, 1., 21),
                               (1e60, 1., 21), (1e300, 1., 21)):
             with self.subTest(w=w):
                 args = (0., 1e10, 0.), rest, 1., 1., jerk
                 self.assertEqual(motion.check(*args, tolerance=w).rule, rule)
                 if jerk != INF:
                     self.assertEqual(motion.check(rest, rest, 1., 1., jerk, v_min=-.5, tolerance=w).rule, rule)
-                message = "tolerance.*1e41" if rule == 21 else "tolerance.*j_max"
+                message = "tolerance.*1e9" if rule == 21 else "tolerance.*j_max"
                 with self.assertRaisesRegex(motion.InvalidInput, message) as problem:
                     motion.plan(*args, tolerance=w)
                 self.assertEqual(problem.exception.reason.rule, rule)
