@@ -238,7 +238,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
 | motion | `src/reason.rt` | `broken_axis` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule |
 | motion | `src/reason.rt` | `check_axes` | loop | 1 | `length axes - i` | `n`, or up to the first joint that breaks a rule | one `broken_axis` |
-| motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
+| motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | one single-joint plan, one `search` of `src/sample.rt`, one `push` |
 | ffi | `src/phases.rt` | `listed` | loop | 1 | `length all - i` | at most 18, by the contract | one copy of a phase |
 | ffi | `src/more.rt` | `filled` | loop | 1 | `95 - i` | the length of the text, at most 95 | one byte |
 | ffi | `src/axes.rt` | `hand_over` | loop | 1 | `length planned - i` | `n` | one copy of a trajectory |

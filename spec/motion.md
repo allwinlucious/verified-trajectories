@@ -240,8 +240,8 @@ occurs. A program that uses the proved crates without the C interface is not che
 - **Proved** is that there is no false alarm: under the usual settings, the only ones that the logic of the proofs knows, the
   check passes (its clause in [`statements/ffi.txt`](../statements/ffi.txt) is `result ≡ true`), and the contracts of the C
   functions leave no room for this error.
-- **Tested, not proved:** that each of the 15 other combinations of rounding and flushing is noticed, by every function, and that
-  nothing is written ([test](../tests/interfaces/float_settings.c)).
+- **Tested, not proved:** that every function notices each of the 15 other combinations of rounding and flushing, and that the
+  only write is the no-joint marker where applicable ([test](../tests/interfaces/float_settings.c)).
 
 ### Promise: every call answers
 
@@ -259,7 +259,9 @@ Any thread may call the library, but a signal handler may not: one that interrup
 
 ### Promise: an error changes nothing
 
-A call that returns an error leaves what it was handed as it was: in C its output, and what a controller holds always. So a caller
+A call that returns an error leaves its output and the motion held by a controller as they were, with two exceptions in C.
+Calls with a joint output write which joint to blame or the no-joint marker. `motion_moves_sample` writes the states before the
+first joint with an error. So a caller
 whose new target is refused in the control loop can pass the old input again, and the old motion goes on. The memory of a
 controller for several joints also has room for the cycle that is being computed (chapter 6); that part may change, and means
 nothing between two calls.
@@ -780,12 +782,12 @@ The questions `extrema`, `first_time_at`, `first_time_at_speed` and `phases` ref
 
 ### Promise: several joints get back, then arrive together
 
-`plan_joints` does the same for each joint. Each has its own way back and its own `recovery`. Then the group arrives together, at
-the first instant `T` that leaves every joint a duration in which it has a motion from the end of its way back. `T` is a binary64
+`plan_joints` does the same for each joint. Each has its own way back and its own `recovery`. The group arrives together at a time
+`T` that leaves each joint time for its motion after recovery. `T` is a binary64
 number, or a whole number of cycles rounded up to one. Each joint ends at most one rounding of its own duration before `T` and
 never after it, and `duration` gives the same number for all joints of the group.
 
-- `T` is the first such instant as *no shorter common duration* in chapter 5 says it, for these ways back: whether slower ones would let
+- The bounds of *no shorter common duration* in chapter 5 apply to `T` for these ways back. Whether slower ones would let
   the group arrive sooner is left open.
 - `min_duration` and whole cycles count from the start of the whole motion, the way back included. A way back is never made
   longer.
@@ -856,16 +858,15 @@ then hold for the main parts.
 
 All joints of a group start in their own current state, keep to their own limits, and end at the same instant.
 
-- The duration is one binary64 number `T`, the same for all joints. In `plan_axes`, a joint that has a way to go takes `T` up to a share
-  of `2⁻⁴⁰`, by which phases may be made longer where rounding would pass a limit. So it is in `plan_joints` where all joints of the group are
-  ones that `plan_axes` takes, and no wait and no timing is asked for.
+- A group normally shares one binary64 duration `T`. In `plan_axes`, a joint that has a way to go takes `T` up to a share
+  of `2⁻⁴⁰`, by which phases may be made longer where rounding would pass a limit. So it is where `plan_joints` uses that planner for a
+  rest-to-rest group with zero tolerance, no wait and no timing, all sharing a line or all taking their own ways.
 - The limits hold as in chapter 3. In `plan_axes` the jerk limit is exact. In `plan_joints` the acceleration of
   each joint with a jerk limit changes within `s` seconds by at most `j_max·s`, on a line too, between two times after the start and
   before the end. Both ends are left out: there the states are the given one and the end state of chapter 3. If the limits of the group were raised
   (*a start next to a jump*, chapter 3), it is at most `j_max·(1 + 10⁻¹²)·s`.
-- When the motion ends, just before the target is held, it is off the target by at most what the rows *a group* of
-  [the table](#11-all-tolerances) say. With a jerk limit these errors are bounded by what an acceleration that the move needs gains, and by the
-  speeds that the joint has to do with at its ends, and not only by the limits.
+- When the phases end, the errors are those of the rows *a group* of [the table](#11-all-tolerances), or of the row
+  *plan_axes* for the rest-to-rest case above.
 - After the end each joint holds its target as in chapter 3.
 
 - **Contract:** `joint_modes plan_joints_at: planned, kept, bounded` (the jerk limit: `Jerks-shared` in `Keeps-shared`);
@@ -972,14 +973,15 @@ take this mode as well.
 ### Promise: the speed limit until the last joint ends
 
 A joint in position control with `af ≠ 0` keeps accelerating after its own end, while others may still move. If it would pass its
-speed limit by more than a share of `10⁻¹²` before the last joint ends, the call is refused with `SpeedLimit`. So in every answer
-each planned joint in position control keeps `|v| ≤ v_max·(1 + 2·10⁻¹²)` until the last joint has ended.
+speed limit by more than a share of `10⁻¹²` before the last joint ends, the call is refused with `SpeedLimit`. In every answer
+with equal limits, each planned joint in position control keeps `|v| ≤ v_max·(1 + 2·10⁻¹²)` until the last joint has ended.
+With limits per direction the allowance for either limit is `2·10⁻¹¹` times the larger speed limit in magnitude.
 
 - **Contract:** `joint_modes plan_joints_at: planned, bounded`.
 
 ### Promise: not before the minimum duration
 
-With `min_duration` the group arrives at the first possible time that is not before it: `min_duration ≤ T ≤ 7000 s`, exactly, and
+With `min_duration` the group arrives at a time `min_duration ≤ T ≤ 7000 s`, exactly.
 `T` is compared with every common duration from `min_duration` on, as in *no shorter common duration*. Because durations can be
 blocked, `T` can be much later than `min_duration`.
 
@@ -1117,7 +1119,7 @@ A request can have a **timing**, a minimum duration and whole cycles (below). Fo
 which has every clause that this chapter and the next cite of `update`.
 
 The controller is plain data that the caller holds. For several joints it is a **head** of 40 bytes and a list of **places**, one
-of 1,040 bytes for each joint. There may be more places than joints, so the number of joints can change while the loop runs. More
+of 1,088 bytes for each joint. There may be more places than joints, so the number of joints can change while the loop runs. More
 joints than places are `InvalidInput`. `now` in a place is what is held for that joint, with the state commanded last; the rest of
 a place is room for the cycle that is being computed.
 
@@ -1161,8 +1163,8 @@ first cycle on, also while it moves.
 ### Promise: a minimum duration and whole cycles in the loop
 
 In C the timing of one joint is an argument of `motion_controller_update_timed`; that of several is `min_duration` and `cycle` of
-the input, where `cycle` is 0 or the cycle time of the controller. The motion is the first one possible, as *not before the
-minimum duration* and *whole cycles* say.
+the input, where `cycle` is 0 or the cycle time of the controller. The motion keeps the timing with the duration bounds of
+*not before the minimum duration* and *whole cycles*.
 
 - **It counts for every joint that has to move**, not only for the group. A joint that waits for no other keeps to it by itself,
   planned as a group of one, so two such joints can end at different times. A joint that stands, or is off, does not read it.

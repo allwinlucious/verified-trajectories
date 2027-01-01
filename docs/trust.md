@@ -26,21 +26,23 @@ Not every promise is one of them: what is only tested is in [chapter 12](../spec
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
-- The motion keeps the limits at every instant, up to a `2⁻⁴³`th of the speed limit.
+- From within the limits, acceleration can exceed its limit by a share of `2·10⁻¹²`, and jerk by a share of `10⁻¹²`.
+  The speed allowance in position control is a share of `2·10⁻¹²`. Limits per direction have separate bounds.
 - It ends at the target within [the table of tolerances](../spec/motion.md#11-all-tolerances).
 - No motion that ends [close enough to the target to count](../spec/motion.md#promise-the-least-time-on-the-target) is shorter by more than what is said there.
-- It takes at most 7000 s.
+- The [duration cap](../spec/motion.md#promise-too-long-means-that-nothing-was-found) is 7000 s, with a separate cap for each part of an untimed single-joint move that starts outside the limits.
 
 It may also find no answer, and what it says then is no more than that. How rarely that happens is tested
 ([`stress_library.py`](../tests/random/stress_library.py), [`check_late_replans.py`](../tests/checks/check_late_replans.py)).
 
-With limits that differ by direction the planner promises the same, each limit in its own direction, for one joint ([contract](../rattle/fast/specs/Sided.antt)) and for joints in a
-group ([contract](../rattle/fast/specs/Paced.antt)). For one joint and with a jerk limit an error of the speed counts there by at most 16 times that of the smaller of the two speed limits.
+In position control with limits per direction, the endpoint allowance uses the larger speed limit for one joint and for a group.
+For the time comparison, the speed error that counts is at most `¾·2⁻³⁹` of the smaller speed limit. The position error that counts
+is at most that times the duration plus half the position tolerance and rounding allowance. [The bounds](../spec/motion.md#promise-the-library-takes-limits-per-direction)
+hold after any way back.
 
-**Joints without a jerk limit.** By position each may miss its target by `2⁻⁴⁸·V·T`, where `V` is its speed limit and `T` the time, and one that starts or ends in motion by a
-rounding of the two positions on top ([contract](../rattle/fast/specs/Parabola.antt), [why](math.md#next-to-a-tie-without-a-jerk-limit)). It is a share of the *limit*, so also a
-slow joint may use it. The planner uses it up where that saves more than a `2⁻³⁹`th of the time, but this is not proved. The speed at the end is that of the target, but for the rounding of the phases. An example: a joint goes from rest to
-rest in 2 s and at most at 1 m/s. It may miss its target by about `7·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`.
+**Joints without a jerk limit.** In a group under position control, the endpoint position allowance includes the caller's tolerance,
+`2⁻⁴⁸·V·T` for speed limit `V` and duration `T`, and the terms for rounding in the [table](../spec/motion.md#11-all-tolerances).
+The limit term applies even to a slow joint. The endpoint speed is the target speed.
 
 ## The statements
 
@@ -152,18 +154,19 @@ formalization of the same mathematics.
 - The default floating-point settings of the thread: round to nearest, subnormals kept, exceptions masked. A program can change them, for example by
   loading code built with `-ffast-math`, and no bound holds then.
   - **What is checked, and when:** every function of the C interface, and so every call from C++, Python and Rust, first checks the
-    rounding, flush-to-zero and denormals-are-zero. Under wrong settings it changes nothing and returns a reason of its own ([what is promised](../spec/motion.md#promise-changed-floating-point-settings-are-refused)).
+    rounding, flush-to-zero and denormals-are-zero. Under wrong settings it returns `FloatSettings`. Its only write is the no-joint marker where the call has a joint output ([what is promised](../spec/motion.md#promise-changed-floating-point-settings-are-refused)).
     The settings are in the control word `MXCSR`, which belongs to one thread, and a new thread takes over those of the one that starts it. So every call checks them: they can change between two calls, and a motion
     planned in one thread is sampled in another. Rattle cannot read `MXCSR`, and a C function that does would need an axiom for a contract. So the check [computes three sums](../rattle/ffi/src/settings.rt) whose results depend on the settings.
     That the compiler leaves them in the library is tested.
-  - **Proved** is only that there is no false alarm. Rattle's logic knows no other settings, so that wrong ones are noticed, and that the refused call changes nothing,
-    is [tested](../tests/interfaces/float_settings.c) on the library: every function under each of the 15 other combinations. No clause could say more: in that logic there is no refused call, so "a refused call changes nothing" would be true of every program.
+  - **Proved** is only that there is no false alarm. Rattle's logic knows only the usual settings. The refusal and its writes are
+    [tested](../tests/interfaces/float_settings.c) on the library for every function under each of the 15 other combinations.
   - **Still assumed:** the settings stay as they are during a call, which only a signal handler of the same thread could change. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
     The check itself raises "inexact" and "denormal operand".
     A Rattle program that uses the crates without the C interface is not checked.
-- **The same bits again.** `plan`, `plan_axes` and `plan_joints` use no table, clock or random number, so two calls on one processor give the same bits. That is
-  [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits), not proved: the contract of the planner allows more than one answer. The contracts of
-  `stop`, `sample` and `duration` name one answer for each input, and an `update` that follows its motions has one too, by [a theorem](../rattle/joint_loop/lemmas/OneCycle.antt).
+- **The same bits again.** For `plan` in velocity control from within the limits to a speed that is held, with nonzero jerk and acceleration limits,
+  repeatability is proved by [one-change](../rattle/outside/lemmas/OneStop.antt). For other plans and for `plan_axes` and `plan_joints` it is
+  [tested](determinism-and-running-time.md#when-two-calls-give-the-same-bits). The contracts of `stop`, `sample` and `duration` name one answer
+  for each input, and an `update` that follows its motions has one too, by [a theorem](../rattle/joint_loop/lemmas/OneCycle.antt).
 - **The number of steps.** `command` of `outside_joints::clock`, which reads the motion of a joint in a control cycle that follows it, returns a number of steps with an upper limit in its contract
   ([what a step is](determinism-and-running-time.md#a-following-cycle)). The number is one that the program reports: Rattle's logic has no steps in it, so no clause can say that a program did no more
   than it reports. That the loops add their steps is read from the bodies, and [the check of the costs](../tests/checks/check_cycle_cost.py) compares eight cycles.

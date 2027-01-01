@@ -66,7 +66,7 @@ The [spec](spec/motion.md) states each promise precisely and names its exception
 
 Tests cover how often motions are missed, repeatability of general plans, memory use in following cycles, and the
 built library and its wrappers.
-The guarantees rely on the spec, Lean, Rattle and the final linking step.
+The guarantees rely on the spec, Lean, Rattle and the final build that recompiles the crates together without checking proofs.
 The planner can miss a motion that exists, and no running time is proved ([trust notes](docs/trust.md),
 [chapter 12 of the spec](spec/motion.md#12-what-is-not-proved)).
 

@@ -375,7 +375,7 @@ and are counted:
 - **The speed limit after a joint's end.** In 119 calls Ruckig returns a motion in which a joint that has ended passes its
   speed limit before the last one ends. The library answers `SpeedLimit`.
 - **Who sets the duration.** In 128 calls an independent joint takes longer than the group. Ruckig stretches the group to
-  the end of that joint. The library gives the group its own least time.
+  the end of that joint. The library plans the group without waiting for that joint.
 
 For 143 of the 2,290 joints that are switched off Ruckig gave position 0 at the start and not the current one. A joint
 without a jerk limit whose acceleration is not a number is refused by Ruckig and not read here.
@@ -460,7 +460,7 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   the pull request has the label `slower-on-purpose`. A plan of one joint in motion, and a change of its speed also from rest, has a fixed limit too (`MOST` in the tool), which no label
   lifts: it fails if exact numbers run beside the planner in floating point. The same library gives the same count to the last instruction; its times differed by
   up to 3.4% in four runs on GitHub. If the calls of the tool do not build with the headers of `main`, nothing is compared, and the job fails
-  too without that label. All moves are in the least time and with the same limits both ways, and in position control, but for the plan of a change of the speed of one joint: velocity control of
+  too without that label. The calls ask for no minimum duration and use the same limits both ways. They use position control except for a change of the speed of one joint. Velocity control of
   groups and in cycles, minimum durations, lines, limits per direction, stops and the way back into the limits are not compared. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:
   `python3 tools/library_speed.py guard MAIN HERE`.
 

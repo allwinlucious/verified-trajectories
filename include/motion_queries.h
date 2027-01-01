@@ -37,9 +37,9 @@ typedef struct {
 
 /* The first time from `after` on at which the motion is at `position`, rounded down: at that time the motion may not be there
  * yet, but it is before the next double. That there is no such time is an answer, not an error: MOTION_OK with
- * found = 0. With tolerance 0, if `position` is the target of position control and the motion ends within rounding,
- * the end counts as being there. With a positive tolerance that position may never be reached. The rule for 0 is proved for the motions that take time: for every one of motion_plan_axes, for every one with a jerk
- * limit where neither that nor the acceleration limit is 0, and for every one without a jerk limit. For the
+ * found = 0. In position control with tolerance 0 and `after` at or before the end, the end can count as reaching the target position within the
+ * allowance in chapter 11 of spec/motion.md. This is proved for motions that take time: for motion_plan_axes, for moves with
+ * a jerk limit where neither that nor the acceleration limit is 0, and for moves without a jerk limit. For the
  * other planned motions it is tested only. MOTION_INVALID_INPUT is for words that are not a motion, a position that is not finite, a time `after` that is negative or not finite, and a first time too large for a double. */
 uint32_t motion_first_time_at(const motion_trajectory *MOTION_RESTRICT trajectory, double position, double after,
                               motion_instant *MOTION_RESTRICT out);
@@ -54,9 +54,8 @@ uint32_t motion_first_time_at_speed(const motion_trajectory *MOTION_RESTRICT tra
                                     motion_instant *MOTION_RESTRICT out);
 
 /* The same for a joint among several, from motion_plan_joints: for one with a trajectory of its own the answers are those of
- * the functions above. With tolerance 0 a joint that moves in a group is at its target at the end, as motion_move_sample says, so in position
- * control `position` equal to that target is always found at the end if not before. The end is that of this joint, not of
- * the last one. MOTION_INVALID_INPUT is also for a `shared` that is neither 0 nor 1. No motion without a way back that motion_plan_joints gave
+ * the functions above. In position control with tolerance 0, the end of a shared move counts as reaching the target position if `after` is at or before
+ * that joint's own end. MOTION_INVALID_INPUT is also for a `shared` that is neither 0 nor 1. No motion without a way back that motion_plan_joints gave
  * is refused, but the zeros after the last joint are. */
 uint32_t motion_move_extrema(const motion_move *MOTION_RESTRICT move, motion_range *MOTION_RESTRICT out);
 uint32_t motion_move_first_time_at(const motion_move *MOTION_RESTRICT move, double position, double after,
