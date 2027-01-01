@@ -1053,7 +1053,19 @@ def directed_group(rng):
     """(joints, their ratio on a line or None): up to four joints of one group, of which at least one has limits that differ, in states within them."""
     size = lambda low=-0.7, high=0.7: 10**rng.uniform(low, high)  # noqa: E731
     count = rng.choice((1, 2, 2, 3, 4))
-    if count > 1 and rng.random() < 0.4:
+    draw = rng.random() if count > 1 else 1.0
+    if count == 2 and draw >= 0.875:
+        # Settle just inside the speed limit, also backwards from the target.
+        a = rng.choice((10.0**rng.randint(-12, -3), math.nextafter(1., 0., steps=rng.randint(0, 100))))
+        v = toward(Q(1) - Q(a)**2/2)
+        v = math.nextafter(v, 0., steps=rng.randint(0, 100))
+        start, end = ((v, a), (0., 0.)) if rng.choice((True, False)) else ((0., 0.), (v, -a))
+        mode = rng.choice(("time", "line"))
+        one = Joint((0., *start), (2., *end), 1., 1., 1., "position", mode, -2., -2.)
+        if mode == "line":
+            return [one, one], [1., 1.]
+        return [one, one._replace(target=(math.nextafter(2., 3.), *end))], None
+    if draw < 0.4:
         return directed_line(rng, count)
     joints = []
     for i in range(count):
