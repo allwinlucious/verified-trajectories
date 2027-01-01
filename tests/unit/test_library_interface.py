@@ -469,6 +469,20 @@ class CInterface(unittest.TestCase):
             for joint, move in zip(joints, group):
                 self.assertLessEqual(abs(move.sample(move.duration).p - joint.target[0]), joint.tolerance)
 
+    def test_group_cruise_at_the_speed_limit(self):
+        # Settling the acceleration brings the speed just below 1. Rounding the
+        # remaining change of speed gives a peak slightly below the acceleration.
+        resting = motion.Joint((0., 0., 0.), (3., 0., 0.), 1., 1., 1.)
+        v = .9999999983333333
+        for start, end in (((0., v, 1e-4), (2., 0., 0.)), ((0., 0., 0.), (2., v, -1e-4))):
+            for low in (None, -1.25):
+                with self.subTest(start=start, end=end, low=low):
+                    moving = motion.Joint(start, end, 1., 10., 3., v_min=low)
+                    first, second = motion.plan_joints([moving, resting])
+                    self.assertAlmostEqual(first.duration, 5., delta=5 * 2**-38 + 2**-40)
+                    self.assertEqual(first.duration, second.duration)
+                    self.assertEqual(first.sample(first.duration), end)
+
     def test_tiny_way_beside_a_longer_motion(self):
         tiny = motion.Joint((0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.)
         self.assertEqual(motion.plan_joints([tiny], cycle=.001).cycles, 1)
