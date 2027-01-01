@@ -128,3 +128,15 @@ if __name__ == "__main__":
     sixth = F(2**55//6, 2**55)
     assert sixth < F(1, 6) < sixth+F(1, 2**55)
     print("rounded first position", sixth, "budget", 9*k)
+
+    # Chapter 9
+    h = F(1, 2)
+    assert slide(h) == (F(1, 48), F(1, 8), h)
+    assert slide(2*h) == (F(1, 6), h, 1)
+    assert 2*h+F(1, 4) == F(5, 4)
+    assert 9/h == 18 and slide(8*h) == (6, 3, 0)
+    brake = slide(8*h)
+    for j, length in phases[4:]:
+        brake = advance(brake, j, length)
+    assert brake == (12, 0, 0)
+    print("stop", *brake, "tick", 8+tau(3, 1)/h, "bound", 3+2)
