@@ -12,7 +12,10 @@ The second calculation needs no rounded copy of $1/48$.
 A controller holds the plan, the last command and the time on that
 plan. Give it the state just commanded as the next current state.
 If the request and its timing stay the same, this lets the controller
-recognize the expected input. It advances the clock and evaluates
+recognize the expected input. Here “same” means equal binary64
+numbers for the fields compared. There is no tolerance for a nearby
+measurement. Passing the returned state directly preserves those
+numbers. The controller advances the clock and evaluates
 the held plan. A changed target, relevant limit or unexpected state
 can require a new plan. In position control changing `tolerance`
 also changes the request. At the second tick the returned position is
@@ -26,10 +29,20 @@ ctl = motion.Controller(cycle=0.5)
 state = (0, 0, 0)
 while True:
     out = ctl.update(state, target=(15, 0, 0), v_max=3, a_max=1, j_max=1)
-    print(out.time, out.state, out.jerk, out.new_calculation, out.finished)
+    if out.time in (0.5, 1, 4, 4.5, 5) or out.finished:
+        print(out.time, out.state, out.jerk, out.new_calculation, out.finished)
     state = out.state
     if out.finished:
         break
+```
+
+```text
+0.5 State(p=0.020833333333333332, v=0.125, a=0.5) 1.0 True False
+1.0 State(p=0.16666666666666666, v=0.5, a=1.0) 0.0 False False
+4.0 State(p=6.0, v=3.0, a=0.0) 0.0 False False
+4.5 State(p=7.5, v=3.0, a=0.0) 0.0 False False
+5.0 State(p=9.0, v=3.0, a=0.0) -1.0 False False
+9.0 State(p=15.0, v=0.0, a=0.0) 0.0 False True
 ```
 
 This is a simulation. In a drive loop the command is `out.state`.
@@ -41,7 +54,8 @@ At a switch `jerk` describes the piece just beginning. A switch may
 fall inside a cycle, so holding this one jerk until the next tick
 need not reconstruct the motion.
 
-For an unchanged period the internal time at tick $n$ is the exact
+Count updates from one and call the count $n$. For an unchanged
+period the internal time at tick $n$ is the exact
 product $nh$. After `set_cycle` it is the exact sum of periods on
 the motion. The displayed time is rounded to nearest. Each state
 component is rounded towards zero. The jerk bound concerns the
@@ -53,19 +67,21 @@ dividing by a small period can give a different rate.
 Ordinarily the controller compares the exact clock with the end of
 the motion. A target at rest with zero position tolerance stays at
 its requested position. If the target is moving, after an extra
-$s$ seconds the velocity is $v_f+a_fs$ and the position advances
-by $v_fs+a_fs^2/2$ from the finish selected in Chapter 8. A nonzero
+$\Delta t$ seconds the velocity is $v_f+a_f\Delta t$ and the
+position advances by $v_f\Delta t+a_f(\Delta t)^2/2$ from the finish selected in Chapter 8. A nonzero
 $a_f$ can eventually drive the joint past its speed limit. Send the
 next request in time. A recovery ending exactly on a tick with no
-main motion has a [boundary exception](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#promise-finished-means-arrived).
+main motion has a boundary exception.
 On that tick the rounding step between parts can still show up.
 The usual end-state guarantee holds from the next tick.
 
 Pass `whole_cycles=True` when the end must coincide with a tick.
 The stored duration can round upwards, so the exact product on
-that tick can lie just below the stored duration. In this mode a
-time strictly above its preceding representable neighbour counts
-as reaching the end. Changing the period later can move the finish
+that tick can lie just below the stored duration. Call the stored duration $T$ and the largest
+binary64 number strictly below **that duration** $T^-$. For whole
+cycles, $T^-<nh\le T$ counts as reaching $T$. For example, with
+$T=9.5$ its neighbour is $9.5-2^{-49}$. The left endpoint itself
+is too early. Changing the period later can move the finish
 between ticks. A minimum duration counts from the update that plans.
 Keep it unchanged while following. Changing the requested minimum
 or the whole-cycle flag replans every joint. Changing the period
@@ -88,11 +104,18 @@ joint keeps its motion and clock if timing and list length stay fixed.
 The controller applies timing to every moving joint, treating each
 independent one as a separate group of one. Standing and switched-off
 joints ignore it. In a direct call to `plan_joints`, only the group
-uses the timing. The controller's [`plan_joints_each`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/outside_joints/src/timing.rt)
-makes this distinction. The theorem [`ends-in-its-cycle`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/joint_loop/proofs/Ends.antt)
-covers one moving joint over the loop with a fixed period and the
-command passed back. For every motion of a synchronized group the
-corresponding claim over the entire loop is tested.
+uses the timing. The proof checks that a moving joint on a fixed period with its
+command passed back finishes on its planned tick in whole-cycle
+mode. For every member of a synchronized group over the entire
+loop the corresponding claim is tested.
+
+A following cycle can choose which stored motion to read before
+decoding it. For a mixture it can use the same two rows to get
+both state and jerk. Near zero, a small velocity can be the
+difference of two much larger numbers. A tighter error interval
+often settles its rounding sooner. If the interval still straddles
+a rounding boundary, exact arithmetic can settle the result.
+These shortcuts save work without promising a deadline.
 
 ## Why keeping the remainder matters
 
@@ -103,22 +126,38 @@ takes a held trajectory, the count already commanded, a fixed nominal
 period and the request. Pass the exact sample returned at the
 floating-point product `count * cycle`. With the same request it
 keeps the remainder unless a new plan is strictly shorter. Reset the
-count only on replacement. In Python `new is followed` tells you
-that `motion.replan` returned the held object. For example, after
-two half-second commands the original plan has 8 s left. If a
-replacement is accepted, the next sample is half a second into that
-replacement. Otherwise sample the original at $3/2$ s.
+count only on replacement. After two half-second commands the original plan has
+$9-2(0.5)=8$ s left.
 
-The time left is then a quantity that decreases. One cycle consumes
-a period and replacement cannot add time back. The
-[`arrives` theorem](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/outside/proofs/Arrives.antt) counts
-recovery too. Its loop assumes successful samples, the same request,
-the proper count, the last command passed back and a fixed period.
-Within the count bound of $2^{53}$ cycles it gives arrival by the
-original schedule allowing one cycle for rounding. A changing measured
-state breaks the argument. For a controller following unchanged inputs,
-[`one-calculation` and `from-the-plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/joint_loop/proofs/Passed.antt)
-are the results to read.
+```python
+import motion
+
+target = (15, 0, 0)
+held = motion.plan((0, 0, 0), target, 3, 1, 1)
+state = held.sample(2 * 0.5)
+print(state, motion.plan(state, target, 3, 1, 1).duration)
+new = motion.replan(held, 2, 0.5, state, target, 3, 1, 1)
+print(new is held, new.sample(1.5 if new is held else 0.5))
+```
+
+```text
+State(p=0.16666666666666666, v=0.5, a=1.0) 8.0
+True State(p=0.5416666666666666, v=1.0, a=1.0)
+```
+
+The fresh call also reports 8 s. The identity test shows that
+the original object survives. Its next sample is at $3/2$ s.
+From the exact second command, another half second at acceleration
+1 adds $1/4+1/8$ m. The position is $1/6+3/8=13/24$ m and the
+velocity is 1 m/s. A replacement would have its own clock starting
+at zero, so the first sample on it would be at $1/2$ s.
+
+One cycle consumes a period and replacement cannot add time back.
+With successful samples, the same request, the proper count, the
+last command passed back and a fixed period, arrival stays within
+the original schedule plus one cycle for rounding, including
+recovery. The count bound is $2^{53}$ cycles. A changing measured
+state breaks the argument.
 
 ## Stop from the last command
 
@@ -133,6 +172,18 @@ import motion
 brake = motion.stop((6, 3, 0), 3, 1, 1)
 print(brake.duration, brake.sample(5))
 ```
+
+```text
+4.0 State(p=12.0, v=0.0, a=0.0)
+```
+
+The two ramps last $A/J=1$ s each, the hold $(3-A^2/J)/A=2$ s.
+To round a quotient down, the planner can test a proposed length
+directly. Multiply it and its next larger neighbour by the positive
+divisor. The first product must be at most the numerator and the
+second strictly greater. If the leading digits give too rough a
+guess, the remaining digits can refine it. This speeds up finding
+the same stop.
 
 For finite positive symmetric limits and an admissible state including
 its settled velocity, first removing acceleration and then braking
@@ -168,6 +219,15 @@ not check that a motor obeys them or provide certified protection.
 2. Eight more ticks give tick 16. The stop has its own clock,
    so `out.time` reads 4 s at that tick. The general bound is $3+2=5$ s,
    one second longer than this stop.
+
+## Where this is in the code
+
+[Passed.antt](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/joint_loop/proofs/Passed.antt) proves `one-calculation` and
+`from-the-plan`. See [ends-in-its-cycle](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/joint_loop/proofs/Ends.antt) for timing and
+[arrives](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/outside/proofs/Arrives.antt) for replanning.
+[swift.rt](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/motion/src/swift.rt) checks stop lengths.
+[sample.rt](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/shared_motion/src/sample.rt) and
+[quick.rt](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/shared_motion/src/quick.rt) handle shared samples.
 
 ---
 

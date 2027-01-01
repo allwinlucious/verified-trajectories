@@ -193,6 +193,7 @@ if __name__ == "__main__":
     print("rounded first position", sixth, "budget", 9*k)
 
     # Chapter 9
+    assert slide(F(3, 2)) == (F(13, 24), 1, 1)
     h = F(1, 2)
     assert slide(h) == (F(1, 48), F(1, 8), h)
     assert slide(2*h) == (F(1, 6), h, 1)
