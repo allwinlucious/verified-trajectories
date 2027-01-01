@@ -23,6 +23,7 @@ Newest first:
 
 | Date | Step |
 |---|---|
+| 2027-01-01 | A [shorter interval](../rattle/shared_motion/src/quick.rt) resolves more speeds near zero, and a [cycle](../rattle/joint_loop/src/several.rt) selects the place to read before decoding its motion. |
 | 2027-01-01 | [Stops](../rattle/motion/src/swift.rt) check the quotient before counting, [samples](../rattle/switches/src/shared.rt) can read the state alone, and [cycles](../rattle/shared_motion/src/sample.rt) use the same two rows for the state and the jerk. |
 | 2027-01-01 | Correcting the [ramp time](../rattle/fast/src/parabola_group.rt), the [fall from cruise and the bound on earlier arrivals](../rattle/fast/src/gaps.rt) recovered moves after a wait, at the speed limit and with short jerk ramps. |
 | 2027-01-01 | **Removed 47 unused proof modules** from the earlier planner’s fixed-time and least-time proofs. The [limit test with a jerk bound](../rattle/fast/src/one_check.rt) and [the one without](../rattle/fast/src/plain_check.rt) keep the same interval. Sharing the test cost up to 1.33% more instructions without a jerk bound. |
