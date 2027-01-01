@@ -547,7 +547,7 @@ followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/
 for the end of the whole rounded up, which only a motion in whole cycles needs. Before the main part up to 29,000 more tell whether that has ended, and after its start its times can be one limb longer, for 1,340.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,594 steps, or 3,150 with a timing (3,339 in a group), and a cycle on arbitrary words at most 6,825, or 15,150 for a shared motion.
+following cycle took at most 2,594 steps, or 2,930 with a timing (2,932 in a group), and a cycle on arbitrary words at most 6,825, or 15,150 for a shared motion.
 
 ### What these clauses do not say
 
@@ -556,7 +556,7 @@ following cycle took at most 2,594 steps, or 3,150 with a timing (3,339 in a gro
   [`tests/refused/cycle_refused.sh`](../tests/refused/cycle_refused.sh). Only the number of a search that returns a word is
   bound from both sides.
 - That the cycle's number of words is the sum of the searches for its state is read from
-  the bodies of `motion::sample::read` and `toward`, and for a shared motion of `shared_motion::sample::read` and its `toward`.
+  the bodies of `motion::sample::read` and `toward`, and for a shared motion of `shared_motion::sample::read_turns`, `reading` and `toward`.
 - The length that a cycle reports is that of the longest of its three results, not of the numbers on the way
   to them: those are bound by the buffer. It is 0 where floats answered, and also
   where exact numbers decided and all three results are 0.
