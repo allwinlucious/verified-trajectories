@@ -149,6 +149,8 @@ def short_moves():
             yield Request(0, State(0, u, b), target, Limits(3, 3, 1, -2.5, -2.5)), F(t)
             for low in (0., -3.):
                 yield Request(0, State(0, u, b), target, Limits(3, 3, 1, low, low)), F(t)
+        # With long acceleration holds the jerk ramps take only 10^-14 s each.
+        yield Request(0, State(0, 0, 0), State(sign * .0001, 0, 0), Limits(.001, 1e-6, 1e8, -.002, -2e-6)), F(21)
         # The lower bound from distance over speed is below 10^-20 s.
         yield Request(0, State(0, 0, 0), State(sign * 1.4e-20, 0, 0), Limits(2, 3, 50, -1, -2)), F(1e-6)
 

@@ -936,6 +936,27 @@ def fixed(planner):
         said, longest = judged(planner, asked, time)
         failed |= said != "right"
         print(f"{'ok' if said == 'right' else 'FAIL':5}{what}: {said}, {'no time' if longest is None else f'{float(longest):.6g} s'} where {float(time):.6g} s is enough")
+    # One ramp ends at 1. The other joint goes steadily for just the last 2^-30 s.
+    h = 2**-30
+    ramp = (0, 0, 0, .5, 1, 0, 2, 1, INF)
+    steady = (0, 1, 0, h, 1, 0, 2, 1, INF)
+    waited = on_pace(planner, [ramp, steady], .5, 0, F(1), [(0, 0), (1 - h, 0)])
+    if waited != ("right", 1):
+        print("FAIL the first shared time after a wait", waited)
+        failed = True
+
+    # The second joint ends at the speed limit with positive acceleration. Both joints must arrive without raising it.
+    pair = [(0.6787927257352804, 0.5205940723058127, 0., 0.6787933690388631, 0.5205940723414146, 0.,
+             0.520594072341428, 0.6911800672094686, 93.29589822816386),
+            (0., 3.319527809829119, 0., 4.101975511802959e-06, 3.319527809829174, 5.547379787152308e-07,
+             3.319527809829174, 1.9128745077673868, 1.5294787438985646)]
+    # The acceleration holds last nearly 10 s each. Each ramp takes only 10^-14 s.
+    wide = (0., 0., 0., .0001, 0., 0., .001, 1e-6, 1e8)
+    for asked, time in [(pair, 1.235710542823892e-6), ([wide, wide], 20.00000000000002)]:
+        said, _ = judged(planner, asked, F(time))
+        if said != "right":
+            print("FAIL shared arrival", said, asked)
+            failed = True
     return failed
 
 
