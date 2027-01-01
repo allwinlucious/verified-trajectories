@@ -549,7 +549,7 @@ Beside a slower joint in `plan_joints`, the allowance can cover the whole move. 
 below 0.11 pm for each second with a jerk limit, or 4 fm without one. Such a move may be left out.
 If any joint in a group has a positive position tolerance and a joint has less than `1e-50` to travel, the planner may find no answer.
 
-- **Contract:** `fast one::formula: progress` (`Travels`), `motion plan: late` and `outside plan: late` (`Made`),
+- **Contract:** `fast one::formula: progress` (`Travels`), `motion plan: late`, `outside plan: late` and `ffi motion_plan` (`Made`),
   `fast parabola_plan::resting: told` (`Bow-Progress`), `motion plan_axes: planned` (`Advances`).
   For the search, `motion plan: planned` and `group_motion together` use `Arrives-at` and `Drives` (`Closer`), or
   `Bow-Drives` and `Bow-Words` (`Bow-End`).
