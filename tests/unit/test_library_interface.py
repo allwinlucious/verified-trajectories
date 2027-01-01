@@ -457,6 +457,45 @@ class CInterface(unittest.TestCase):
                             expected = origin + 3 * elapsed + 9 * elapsed**2 / 2
                             self.assertEqual(move.sample(t).p, model.toward_zero(expected))
 
+    def test_short_row_leaves_room_for_an_earlier_arrival(self):
+        # The moving joint falls short of 3.4 at 5 s but is within its tolerance.
+        # The other needs 5 s to reach 3 exactly and can shorten its cruise.
+        moving = motion.Joint((0., .25, 0.), (3.4, 0., 0.), 1., 1., 1., tolerance=.2)
+        resting = motion.Joint((0., 0., 0.), (3., 0., 0.), 1., 1., 1., tolerance=2.5e-11)
+        for joints in ((moving, resting), (resting, moving)):
+            group = motion.plan_joints(joints)
+            self.assertLess(group[0].duration, 5.)
+            self.assertEqual(group[0].duration, group[1].duration)
+            for joint, move in zip(joints, group):
+                self.assertLessEqual(abs(move.sample(move.duration).p - joint.target[0]), joint.tolerance)
+
+    def test_group_cruise_at_the_speed_limit(self):
+        # Settling the acceleration brings the speed just below 1. Rounding the
+        # remaining change of speed gives a peak slightly below the acceleration.
+        resting = motion.Joint((0., 0., 0.), (3., 0., 0.), 1., 1., 1.)
+        v = .9999999983333333
+        for start, end in (((0., v, 1e-4), (2., 0., 0.)), ((0., 0., 0.), (2., v, -1e-4))):
+            for low in (None, -1.25):
+                with self.subTest(start=start, end=end, low=low):
+                    moving = motion.Joint(start, end, 1., 10., 3., v_min=low)
+                    first, second = motion.plan_joints([moving, resting])
+                    self.assertAlmostEqual(first.duration, 5., delta=5 * 2**-38 + 2**-40)
+                    self.assertEqual(first.duration, second.duration)
+                    self.assertEqual(first.sample(first.duration), end)
+
+    def test_group_hold_after_clamping_a_peak(self):
+        # A replan starts just inside the acceleration limit. Fitting the first peak
+        # to that acceleration leaves less time for the hold at the other peak.
+        resting = motion.Joint((0., 0., 0.), (.1, 0., 0.), 1., 1., 1.)
+        for sign in (1, -1):
+            start = (sign * 1.488764175052311, sign * .9375996635189344, -sign * .3516645764941157)
+            end = (sign * 2.7387554567228136, 0., -sign * .18669734836588298)
+            moving = motion.Joint(start, end, 18.508538273069817, .3516645764946233, 2.3421719609080505)
+            first, second = motion.plan_joints([moving, resting])
+            self.assertEqual(first.duration, second.duration)
+            self.assertEqual(first.sample(first.duration), end)
+            self.assertEqual(second.sample(second.duration), resting.target)
+
     def test_tiny_way_beside_a_longer_motion(self):
         tiny = motion.Joint((0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.)
         self.assertEqual(motion.plan_joints([tiny], cycle=.001).cycles, 1)
