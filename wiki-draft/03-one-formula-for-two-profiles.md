@@ -3,7 +3,9 @@
 **How much velocity can the slide gain in its first second if acceleration
 has to start at zero?** Let acceleration rise at 1 m/s² each second.
 The triangle under it has area $1/2$. The slide gains just $1/2$ m/s.
-The same area argument has moved up one row on the graph.
+By contrast, the first second in Chapter 1 bought a full 1 m/s.
+We now need two areas. The area under acceleration gives a change
+in velocity. The area under that velocity gives displacement.
 
 ## A change between two steady velocities
 
@@ -17,7 +19,9 @@ change.
 For a change of magnitude $x$ larger than that, hold $A$ for
 $(x-A^2e)/A$ between the ramps. For a smaller change let each ramp
 last $q$ seconds. Its height is $Jq$ and the two areas sum to $Jq^2=x$.
-The shortest time, called $\tau(x)$, follows by adding the lengths.
+So $q=\sqrt{xe}$. Above the threshold, the two ramps and the hold
+take $2Ae+(x-A^2e)/A=x/A+Ae$. Both calculations give $2Ae$ at
+the threshold. Write the shortest time as $\tau(x)$.
 
 $$
 \tau(x)=
@@ -35,11 +39,19 @@ zero acceleration at both ends.
 
 ## Join two changes
 
-On either change the acceleration graph is symmetric in time. The
-velocity gained in the first second equals that gained in the last
-second, and the same holds for any equal lengths cut from opposite
-ends. Velocities at paired times therefore sum to the two end velocities.
-The **mean velocity is their average**, even on a curved ramp.
+Let a change from $v_0$ to $w$ last $t_1$. Its acceleration graph
+is symmetric about the midpoint. The area gained in the first $s$
+seconds equals the area still to come in the last $s$ seconds, so
+
+$$
+v(s)-v_0=w-v(t_1-s).
+$$
+
+On the slide's rise from 0 to 3, the first and last seconds each
+add $1/2$ m/s. One second in, the velocity is $1/2$. One second
+before the end it is $5/2$. Pair every instant in the first half
+with its mirror in the second. Each pair sums to $v_0+w$, so the
+**mean velocity is $(v_0+w)/2$** even on a curved ramp.
 
 Change to an intermediate velocity $w$, cruise there for $c$ seconds
 and change to $v_f$. Call the two change times $t_1=\tau(|w-v_0|)$
@@ -50,14 +62,16 @@ T=t_1+c+t_2,\qquad
 D=\frac{v_0+w}{2}t_1+wc+\frac{w+v_f}{2}t_2 .
 $$
 
-For a shortest trip with zero endpoint accelerations try the direct
+For an exact target, zero endpoint accelerations and equal limits in
+both directions, try the direct
 change first. Compare $D$ with $(v_0+v_f)\tau(|v_f-v_0|)/2$.
 Equality gives the direct motion. For a larger displacement seek a peak
 above both velocities. Take the first peak that gives the required area
-without a cruise. If the limit comes first, cruise there to fill the
-shortfall. For a smaller displacement reflect the problem and seek a
+without a cruise. The first matters because raising the peak lengthens
+both changes, and extra time at negative velocities can initially
+*reduce* the area. If the speed limit comes first, set $w=V$ and
+divide the remaining displacement by $V$ to find $c$. For a smaller displacement reflect the problem and seek a
 trough. Chapter 4 explains why the search can be confined to these shapes.
-<!-- check at release: compare peak selection, direct ties and the reflected case with the final single-joint formula. -->
 
 For the slide, $J=1$, so $\tau(3)=3+1=4$ s. Each change covers
 $3\cdot4/2=6$ m. Cruise for $(15-12)/3=1$ s. The acceleration
@@ -76,7 +90,7 @@ Read the first ramp once more, this time for position. Starting at
 zero, acceleration is $t$ and velocity is the triangle area $t^2/2$.
 The area under that curve is $t^3/6$, since its rate of change is
 $t^2/2$ and it starts at zero. Thus at 1 s the slide is only $1/6$ m
-along the rail. With starting velocity $v_s$ and jerk $J$ the same
+along the rail. With starting velocity $v_s$, zero initial acceleration and jerk $J$ the same
 calculation gives displacement $v_s t+Jt^3/6$.
 
 Set **$e=0$** to permit acceleration jumps. The four ramps of
@@ -96,9 +110,12 @@ $$
 AD=w^2+A^2ew-\frac{v_0^2+v_f^2}{2}+A^2e\frac{v_0+v_f}{2}.
 $$
 
-[`OneIdea.way_held` and `way_free`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/OneIdea.lean)
-check this identity and its specialization. They do not by themselves
-show that the peak fits. Check the threshold for **each** change.
+[`OneIdea.way_held` and `way_free`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/OneIdea.lean)
+check the expansion and connect the $e=0$ expression to the
+straight ramps. For our smooth rest trip the equation with no cruise
+would read $15=w^2+w$. Even $w=3$ gives only 12. This is why we
+needed the cruise. Check the threshold for **each** change before
+using this equation.
 With different positive and negative acceleration capacities, use the
 capacity of each change in its own $\tau$. The interface requires finite
 positive limit magnitudes including $J$ for unequal directions.
@@ -112,7 +129,20 @@ for v0, vf in [(0, 0), (1, 2)]:
     trip = motion.plan((0, v0, 0), (15, vf, 0), 3, 1, 1)
     print(trip.duration, [(p.length, p.jerk) for p in trip.phases()])
 ```
-<!-- check at release: compare the returned phases for the cruise and the zero-length acceleration hold. -->
+
+The first call lists all seven phases. In the second, the last
+change loses just 1 m/s. Its two unit ramps supply the whole loss,
+so the negative acceleration hold has length zero. `phases()` skips
+it. The six lengths are $1,1,1,4/3,1,1$ s. The fourth piece is the
+cruise. The second also has zero jerk, but holds acceleration at 1.
+
+For one joint with equal limits and a jerk bound,
+[`one.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/one.rt)
+tries a rest formula for the first request, which has zero position
+tolerance. For the moving gates it tries a quick candidate and checks
+both its landing and whether a shorter motion counts. If that fails,
+the planner can use the same two extreme motions as a group. Chapter 6
+shows why a group can need both even when a single joint takes one.
 
 ## Exercises
 
