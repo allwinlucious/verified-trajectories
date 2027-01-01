@@ -76,6 +76,12 @@ if __name__ == "__main__":
         assert trip(15, 1, 3, 2, e)[2] == (F(35, 6), F(19, 3))[e]
         print("ramp, hold, cruise", e, 3-e, trip(15, 0, 3, 0, e)[0][1])
 
+    assert [length for _, length in phases] == [1, 2, 1, 1, 1, 2, 1]
+    for i in range(17):
+        t = F(i, 4)
+        assert slide(t)[1] + slide(4-t)[1] == 3
+    assert trip(15, 1, 3, 2, 1)[:2] == ((3, F(4, 3), 2), (6, 4, 5))
+
     # Chapter 4
     assert trip(6, 0, 2, 0, 1)[0] == (3, 0, 3)
     assert trip(12, 0, 3, 0, 1)[0] == (4, 0, 4)
@@ -83,6 +89,13 @@ if __name__ == "__main__":
     p, v, a = slide(1)
     assert (v+a*a/2, v-a*a/2) == (1, 0)
     assert 15-p+v*a-a**3/3 == 15 and slide(4) == (6, 3, 0)
+    assert tau(F(7, 2), 1) == F(9, 2)
+    a0, af = slide(F(3, 4))[2], slide(1)[2]
+    mean = (a0+af)/2
+    assert (a0-mean, af-mean) == (-F(1, 8), F(1, 8))
+    # Cutting off the last second gives a negative final acceleration.
+    p8, v8, a8 = slide(8)
+    assert 8-a8 == 9 and p8-v8*a8+a8**3/3 == 15
     print("remaining, correction", 15-p, v*a-a**3/3)
 
     # Chapter 5
@@ -125,6 +138,8 @@ if __name__ == "__main__":
     assert 1+trip(15-free[0], 3, 3, 0, 0)[2] == F(19, 3)
     print("recovery", *first, "then", *back)
 
+    assert 18*F(1, 2)-F(3, 2) == F(15, 2)
+
     # Chapter 8
     u = F(1, 2**53)
     k = F(3, 2**43)
@@ -133,6 +148,16 @@ if __name__ == "__main__":
     assert F(2)-2*u == F(2**53-1, 2**52)
     for d in (F(27, 2), 14, 15):
         print("position, duration, miss", d, trip(d, 0, 3, 0, 1)[2], 15-d)
+    for e, ticks in [(0, 15), (1, 17)]:
+        rate = F(3, 2**(43 if e else 48))
+        for d in (12, F(27, 2), 14):
+            time = trip(d, 0, 3, 0, e)[2]
+            allowed = 3 + rate*time
+            assert 15-d <= allowed
+            assert (2*(15-d) <= allowed) == (d != 12)
+            if d == F(27, 2):
+                assert time == F(ticks, 2)
+        assert trip(12, 0, 3, 0, e)[2] == 7+e
     sixth = F(2**55//6, 2**55)
     assert sixth < F(1, 6) < sixth+F(1, 2**55)
     print("rounded first position", sixth, "budget", 9*k)
@@ -142,6 +167,7 @@ if __name__ == "__main__":
     assert slide(h) == (F(1, 48), F(1, 8), h)
     assert slide(2*h) == (F(1, 6), h, 1)
     assert 2*h+F(1, 4) == F(5, 4)
+    assert 18*h < F(37, 4) <= 19*h and 10*h == 5
     assert 9/h == 18 and slide(8*h) == (6, 3, 0)
     brake = slide(8*h)
     for j, length in phases[4:]:
