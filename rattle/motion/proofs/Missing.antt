@@ -6,17 +6,19 @@ from Prim.Native.Nat use ℕ, ◌^◌
 from Rattle.fast.specs.Lemmas.Floats use added, eta, multiplied, plain, product, sizes, u
 from Rattle.fast.specs.Lemmas.Finite use finite_most, finite_sum, same
 from Rattle.fast.types use one_check-State, parabola-Near
+from Rattle.motion.crate.needs use checked-rounded_room-returns-then-abs-le-goal, checked-rounded_room-returns-then-allowed-eq0-goal, checked-rounded_room-returns-then-not-abs-le-goal, checked-rounded_room-returns-then-apart-gt-goal, checked-rounded_room-returns-goal
 from Rattle.motion.crate.needs use checked-plain_distance-returns-goal, checked-missed-returns-goal, checked-missed-returns-then-v-v-goal
 from Rattle.motion.crate.proofs.Places use is-exact
 from Rattle.motion.crate.proofs.Reaching use near-up, square-nonneg
 from Rattle.motion.crate.proofs.Wider use from-T, is-true, size-of
-from Rattle.motion.specs.Seen use Computed, Exactly-or-tiny, Missed
+from Rattle.motion.types use input-Input
+from Rattle.motion.specs.Seen use Chosen, Computed, Exactly-or-tiny, Missed
 from Rattle.pairs.specs use part, power, size
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use binary64, canonicalize, fin, Float, inf, nan, of_bits, rounded
 from RattleFloats.Proofs.ErrorFree use Good
 from RattleFloats.Proofs.Patterns use Good_in_range
-from RattleFloats.Proofs.FloatOps use eq_iff
+from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from RattleFloats.Support.Numbers use pow_pos
 from RattleFloats.Value use IsFinite, val
@@ -58,8 +60,8 @@ zeros x e = plain x (lin e (reify atom) unfold follows in tt) ∙ e
 abbrev NONE : parabola-Near
 NONE = record { apart = of_bits binary64 0; rate = of_bits binary64 0 }
 
-none : (r c : ℚ) (a b : one_check-State) → 𝟘 ≤ c → Computed r c a.p b.p a.v b.v (of_bits binary64 0) → Missed r c a b NONE
-none r c a b c0 why =
+none : (i : input-Input) (r c : ℚ) (a b : one_check-State) → 𝟘 ≤ c → Computed i r c a.p b.p a.v b.v (of_bits binary64 0) → Missed i r c a b NONE
+none i r c a b c0 why =
     let (_, _, a0) = sizes (val a.p) in
     let (_, _, b0) = sizes (val b.p) in
     let S : 𝟘 ≤ (nat 1 + part 50) * part 49 * (size (val a.p) + size (val b.p)) + part 1073 = lin (a0 & b0) (reify atom) unfold follows in tt in
@@ -76,10 +78,12 @@ in-units r c y z p {o} at y-is c0 less =
       | inr (_, s, t) ↦ lin ((sizes (val o)).0 & t & (sizes (r * (r * y))).1 & s & multiple (r * r) y-is & R ✕ c0 ✕ gap) (reify atom) unfold follows in tt
     ]
 
-below-top : (x a : Float) → a ≡ F.with_sign false x → F.le a (of_bits binary64 4741671816366391296) ≡ true → IsFinite x
-below-top (fin _ _ _) _ _ _ = tt
-below-top (inf _) a is h = absurd (false≢true (ap (λ a. F.le a (of_bits binary64 4741671816366391296)) (sym is) ∙ h))
-below-top (nan _ _ _) a is h = absurd (false≢true (ap (λ a. F.le a (of_bits binary64 4741671816366391296)) (sym is) ∙ h))
+below-top : (x a b : Float) → a ≡ F.with_sign false x → IsFinite b → F.le a b ≡ true → IsFinite x
+below-top (fin _ _ _) _ _ _ _ _ = tt
+below-top _ _ (inf _) _ B _ = absurd B
+below-top _ _ (nan _ _ _) _ B _ = absurd B
+below-top (inf _) a (fin u v w) is _ h = absurd (false≢true (ap (λ a. F.le a (fin u v w)) (sym is) ∙ h))
+below-top (nan _ _ _) a (fin u v w) is _ h = absurd (false≢true (ap (λ a. F.le a (fin u v w)) (sym is) ∙ h))
 
 low : (n : ℕ) → 𝟘 ≤ nat (2 ^ n)
 low n = lin (nat_mono 1 (2 ^ n) (pow_pos n)) (reify atom) unfold follows in tt
@@ -117,7 +121,7 @@ both false y h = absurd (false≢true h)
 pub checked-missed-returns-then-v-v {𝓁} : checked-missed-returns-then-v-v-goal {𝓁}
 checked-missed-returns-then-v-v k r n units halved =
     let (a, b) = both _ _ k.if-v-v.is in
-    none r (nat (2 ^ n)) k.args.start.now k.args.target.now (low n) (inl (zero-speed _ a, zero-speed _ b, nothing))
+    none k.args.input.now r (nat (2 ^ n)) k.args.start.now k.args.target.now (low n) (inl (zero-speed _ a, zero-speed _ b, nothing))
 
 pub checked-missed-returns {𝓁} : checked-missed-returns-goal {𝓁}
 checked-missed-returns k r n units halved =
@@ -126,18 +130,15 @@ checked-missed-returns k r n units halved =
     let still : IsFinite a.v → IsFinite b.v → val a.v ≡ 𝟘 → val b.v ≡ 𝟘 → ⊥ = λ V W v w.
           false≢true (sym k.if-v-v.is ∙ ap₂ (λ x y. x && y) (from-T _ ((eq_iff a.v _ V tt).1 (v ∙ sym nothing))) (from-T _ ((eq_iff b.v _ W tt).1 (w ∙ sym nothing)))) in
     let y = k.over-apart.result in
-    let flag = F.le (F.with_sign false y) (of_bits binary64 4741671816366391296) in
-    let same = ap (λ z. F.le z (of_bits binary64 4741671816366391296)) k.abs-3.ensures.value in
-    let computed : (d : Float) → ((flag ≡ true) × (d ≡ y)) ⊎ ((flag ≡ false) × (val d ≡ 𝟘)) → Computed r (nat (2 ^ n)) a.p b.p a.v b.v d = λ d h.
+    let computed : (d : Float) → Chosen k.args.input.now y d → Computed k.args.input.now r (nat (2 ^ n)) a.p b.p a.v b.v d = λ d h.
           inr (k.mul.result, k.mul-2.result, k.add.result, k.args.by.time, k.args.by.length, k.over.result, y, n,
             k.mul.ensures.value ∙ ap (λ z. F.mul binary64 (rounded binary64 SHARE) (rounded binary64 z)) k.abs.ensures.value,
             k.mul-2.ensures.value ∙ ap (λ z. F.mul binary64 (rounded binary64 SHARE) (rounded binary64 z)) k.abs-2.ensures.value,
             k.add.ensures.value, units, halved, refl, k.ranges.by-time.0, k.ranges.by-length.0,
             k.over.ensures.divisions.0 refl, k.over-apart.ensures.divisions.1 refl, h) in
-    elim k.if-abs-le.branch [
-      | inl w ↦
-        let y = k.over-apart.result in
-        let D = below-top y k.abs-3.result k.abs-3.ensures.value w.if-abs-le.is in
+    let selected = k.rounded_room.ensures.value in
+    (selected.0, elim selected.1 [
+      | inl ((D, lo), _) ↦
         let (O, o-is) = k.over-apart.ensures.value r units D in
         let (S, s-is) = k.over.ensures.value (nat (2 ^ n)) (inl (n, halved, refl)) O in
         let (M, N) = finite_sum k.mul.result k.mul-2.result k.add.result k.add.ensures.value S in
@@ -147,6 +148,35 @@ checked-missed-returns k r n units halved =
         let D' : val k.add.result ≤ (nat 1 + part 50) * part 49 * (size (val a.p) + size (val b.p)) + part 1073 =
               lin ((near-up _ _ q0 (added k.mul.result k.mul-2.result M' N' k.add.result k.add.ensures.value (lin (plain _ q0 & m2 & n2) (reify atom) unfold follows in tt))).1 & m1 & n1 & (sizes (val a.p)).2 & (sizes (val b.p)).2)
                 (reify atom) unfold follows in tt in
-        subst (Missed r (nat (2 ^ n)) a b) (sym w.value-is) ((D, in-units r (nat (2 ^ n)) (val k.over.result) (val k.add.result) _ o-is (is-exact n _ _ _ refl s-is) (low n) D', (tt, nothing), λ V W v w'. absurd (still V W v w'), computed y (inl (sym same ∙ w.if-abs-le.is, refl))))
-      | inr w ↦ subst (Missed r (nat (2 ^ n)) a b) (sym w.value-is) (none r (nat (2 ^ n)) a b (low n) (computed _ (inr (sym same ∙ w.if-abs-le.is, nothing))))
-    ]
+        lin (lo & in-units r (nat (2 ^ n)) (val k.over.result) (val k.add.result) _ o-is (is-exact n _ _ _ refl s-is) (low n) D') (reify atom) unfold follows in tt
+      | inr (lo, _) ↦
+        let R = square-nonneg r in
+        let S : 𝟘 ≤ (nat 1 + part 50) * part 49 * (size (val a.p) + size (val b.p)) + part 1073 = lin ((sizes (val a.p)).2 & (sizes (val b.p)).2) (reify atom) unfold follows in tt in
+        lin (R ✕ low n ✕ S & lo) (reify atom) unfold follows in tt
+    ], (tt, nothing), (λ V W v w. absurd (still V W v w)), computed _ selected)
+
+pub checked-rounded_room-returns-then-abs-le {𝓁} : checked-rounded_room-returns-then-abs-le-goal {𝓁}
+checked-rounded_room-returns-then-abs-le k =
+    let D = below-top _ _ (of_bits binary64 4741671816366391296) k.abs.ensures.value tt k.if-abs-le.is in
+    (D, inl ((D, lin nothing (reify atom) unfold follows in tt), inl refl))
+
+pub checked-rounded_room-returns-then-allowed-eq0 {𝓁} : checked-rounded_room-returns-then-allowed-eq0-goal {𝓁}
+checked-rounded_room-returns-then-allowed-eq0 k =
+    (tt, inr (lin nothing (reify atom) unfold follows in tt, inr
+      (ap (λ z. F.eq z (of_bits binary64 0)) (sym k.allowed.ensures.value) ∙ k.if-allowed-eq0.is,
+       ap (λ z. F.le z (of_bits binary64 4741671816366391296)) (sym k.abs.ensures.value) ∙ k.if-abs-le.is)))
+
+pub checked-rounded_room-returns-then-not-abs-le {𝓁} : checked-rounded_room-returns-then-not-abs-le-goal {𝓁}
+checked-rounded_room-returns-then-not-abs-le k =
+    (tt, inr (unfold val computes in tt, inl (λ h. absurd (unfold val computes in h))))
+
+pub checked-rounded_room-returns-then-apart-gt {𝓁} : checked-rounded_room-returns-then-apart-gt-goal {𝓁}
+checked-rounded_room-returns-then-apart-gt k =
+    let D = below-top _ _ (of_bits binary64 9218868437227405311) k.abs-2.ensures.value tt k.if-not-abs-le.is in
+    let less = (lt_iff (of_bits binary64 5525916742783598592) k.args.apart tt D).0 (is-true k.if-apart-gt.is) in
+    (tt, inl ((D, lin less (reify atom) unfold follows in tt), inr refl))
+
+pub checked-rounded_room-returns {𝓁} : checked-rounded_room-returns-goal {𝓁}
+checked-rounded_room-returns k =
+    let D = below-top _ _ (of_bits binary64 9218868437227405311) k.abs-2.ensures.value tt k.if-not-abs-le.is in
+    (D, inl ((D, lin nothing (reify atom) unfold follows in tt), inl refl))

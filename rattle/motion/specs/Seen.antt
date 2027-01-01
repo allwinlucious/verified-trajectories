@@ -602,27 +602,33 @@ Divisions x u n y = ((n ≡ 1) → Divided x u y) × ((n ≡ 2) → (z : Float) 
 abbrev pub Position-share : Float → Float → Type 0
 Position-share p x = canonicalize x ≡ F.mul binary64 (rounded binary64 (of_bits binary64 4386506037058863104)) (rounded binary64 (with_sign false p))
 
-abbrev pub Computed : (r c : ℚ) (p0 pf v0 vf d : Float) → Type 0
-Computed r c p0 pf v0 vf d =
+-- Twice the largest excursion and displacement in the comparison fit below 2^204.
+abbrev pub Chosen : input-Input → Float → Float → Type 0
+Chosen i b d = IsFinite d ×
+    (((IsFinite b × (val d ≤ val b)) × ((d ≡ b) ⊎ (d ≡ of_bits binary64 5525916742783598592)))
+     ⊎ ((val d ≤ 𝟘) × ((val d < 𝟘) ⊎ ((F.eq (allowance i.control i.tolerance) (of_bits binary64 0) ≡ true)
+                                      × (F.le (with_sign false b) (of_bits binary64 4741671816366391296) ≡ false)))))
+
+abbrev pub Computed : input-Input → (r c : ℚ) (p0 pf v0 vf d : Float) → Type 0
+Computed i r c p0 pf v0 vf d =
     ((val v0 ≡ 𝟘) × (val vf ≡ 𝟘) × (val d ≡ 𝟘))
     ⊎ ((x y s u h a b : Float) × (n : ℕ) × Position-share p0 x × Position-share pf y
         × (canonicalize s ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y))
         × In-units u r × Halved h n × (c ≡ nat (2 ^ n)) × T (fits binary64 u) × T (fits binary64 h)
         × Divided s h a × ((z : Float) × Divided a u z × Divided z u b)
-        × ((F.le (with_sign false b) (of_bits binary64 4741671816366391296) ≡ true) × (d ≡ b)
-           ⊎ ((F.le (with_sign false b) (of_bits binary64 4741671816366391296) ≡ false) × (val d ≡ 𝟘))))
+        × Chosen i b d)
 
 -- How far a joint may end from its place, in units in which all lengths are times r * r * c: the 2 ^ -49th of how far both places are from 0, up to
 -- the rounding of that, and nothing between two rests.
-abbrev pub Missed-by : (r c : ℚ) → (p0 pf v0 vf : Float) → parabola-Near → Type 0
-Missed-by r c p0 pf v0 vf k =
+abbrev pub Missed-by : input-Input → (r c : ℚ) → (p0 pf v0 vf : Float) → parabola-Near → Type 0
+Missed-by i r c p0 pf v0 vf k =
     IsFinite k.apart
     × (val k.apart ≤ r * r * c * ((nat 1 + part 50) * part 49 * (size (val p0) + size (val pf)) + part 1073) + part 799)
     × (IsFinite k.rate × (val k.rate ≡ 𝟘)) × (IsFinite v0 → IsFinite vf → val v0 ≡ 𝟘 → val vf ≡ 𝟘 → val k.apart ≡ 𝟘)
-    × Computed r c p0 pf v0 vf k.apart
+    × Computed i r c p0 pf v0 vf k.apart
 
-abbrev pub Missed : (r c : ℚ) → one_check-State → one_check-State → parabola-Near → Type 0
-Missed r c a b = Missed-by r c a.p b.p a.v b.v
+abbrev pub Missed : input-Input → (r c : ℚ) → one_check-State → one_check-State → parabola-Near → Type 0
+Missed i r c a b = Missed-by i r c a.p b.p a.v b.v
 
 -- What the words need of a motion.
 abbrev pub Sound : plain-Plan → Type 0
@@ -635,7 +641,7 @@ Ramped-by i u c s e l k q tr =
 
 -- What the request may miss.
 abbrev pub May-miss : input-Input → (r c : ℚ) → parabola-Near → Type 0
-May-miss i r c = Missed-by r c (place i.control i.current) (place i.control i.target) (speed i.control i.current) (speed i.control i.target)
+May-miss i r c = Missed-by i r c (place i.control i.current) (place i.control i.target) (speed i.control i.current) (speed i.control i.target)
 
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =

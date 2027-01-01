@@ -26,7 +26,7 @@ use crate::why;
 #[inline(always)]
 #[total]
 fn tolerance(p: &Plain, asked: Near, w: f64) -> Near
-    requires { specs.Sane p.now × specs.Apart asked.apart × specs.Apart w }
+    requires { specs.Sane p.now × specs.Position-rounding asked.apart × specs.Apart w }
     ensures rate { specs.Room-for w asked p.now result }
 {
     let least = by(3.5527136788006e-15, p.top);
@@ -44,7 +44,7 @@ fn tolerance(p: &Plain, asked: Near, w: f64) -> Near
 #[inline(always)]
 #[total]
 fn distance(w: f64, rounding: f64) -> f64
-    requires { specs.Apart w × specs.Apart rounding }
+    requires { specs.Apart w × specs.Position-rounding rounding }
     ensures { specs.Combined result × specs.Distance w rounding result }
 {
     if w == 0.0 { return rounding; }
@@ -54,13 +54,24 @@ fn distance(w: f64, rounding: f64) -> f64
 #[inline(never)]
 #[total]
 fn total(w: f64, rounding: f64) -> f64
-    requires { specs.Apart w × specs.Apart rounding × (specs.val w ≢ specs.nought) }
+    requires { specs.Apart w × specs.Position-rounding rounding × (specs.val w ≢ specs.nought) }
     ensures { specs.Combined result × specs.Distance w rounding result }
 {
     let s = two_sum(w, rounding);
     // When the sum rounded up, leave four units of 2^-53 for the two roundings. Neither addend can exceed the sum.
     let d = if s.low < 0.0 { by(0.9999999999999996, s.high) } else { s.high };
     larger(larger(w, rounding), d)
+}
+
+#[inline(always)]
+#[total]
+fn rounded(apart: f64) -> bool
+    ensures allowed { result ≡ true → specs.Position-rounding apart }
+{
+    if !(apart >= 0.0) {
+        return false;
+    }
+    apart <= 2.5711008708143844e+61
 }
 
 /// Whether a motion may miss its place by so much: nothing, or a distance of at most 1e9.
@@ -85,7 +96,7 @@ pub fn read(q: &Joint) -> Result<Arch, u32>
     if (q.mode != 0) | (q.control != 0) {
         return Err(why::INPUT);
     }
-    if !allowed(q.near.apart) || !allowed(q.limits.tolerance) {
+    if !rounded(q.near.apart) || !allowed(q.limits.tolerance) {
         return Err(why::INPUT);
     }
     if equal(&q.limits) {
@@ -99,7 +110,7 @@ pub fn read(q: &Joint) -> Result<Arch, u32>
 #[inline(never)]
 #[total]
 fn apart(q: &Joint) -> Result<Arch, u32>
-    requires { (q.now.mode ≡ 0) × (q.now.control ≡ 0) × specs.Apart q.now.near.apart × specs.Apart q.now.limits.tolerance × ¬ (specs.Equal-limits q.now.limits) }
+    requires { (q.now.mode ≡ 0) × (q.now.control ≡ 0) × specs.Position-rounding q.now.near.apart × specs.Apart q.now.limits.tolerance × ¬ (specs.Equal-limits q.now.limits) }
     ensures read { (x : _) → result ≡ Ok x → specs.Arch-Accepted q.now x }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
@@ -127,7 +138,7 @@ pub fn resting<level l>(q: &Joint) -> Option<Plan>
     ensures told { (r : _) → result ≡ Some r → specs.Bow-Told q.now r }
     ensures rest { (r : _) → result ≡ Some r → (specs.val q.now.current.v ≡ specs.nought) × (specs.val q.now.target.v ≡ specs.nought) }
 {
-    if !((q.mode == 0) & (q.control == 0) & (q.current.v == 0.0) & (q.target.v == 0.0)) || !allowed(q.near.apart) || !allowed(q.limits.tolerance) || !equal(&q.limits) {
+    if !((q.mode == 0) & (q.control == 0) & (q.current.v == 0.0) & (q.target.v == 0.0)) || !rounded(q.near.apart) || !allowed(q.limits.tolerance) || !equal(&q.limits) {
         return None;
     }
     let Ok(p) = plain_check::accept(&q.current, &q.target, &even(q).limits) else { return None };
@@ -146,7 +157,7 @@ fn alone<level l>(q: &Joint, near: &mut bool) -> Result<Turn, u32>
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     // The ordinary request first, with nothing that only others need.
-    if q.mode == 0 && q.control == 0 && allowed(q.near.apart) && allowed(q.limits.tolerance) && equal(&q.limits) {
+    if q.mode == 0 && q.control == 0 && rounded(q.near.apart) && allowed(q.limits.tolerance) && equal(&q.limits) {
         let p = plain_check::accept(&q.current, &q.target, &even(q).limits)?;
         let k = tolerance(&p, q.near, q.limits.tolerance);
         if let Some(m) = parabola::direct(&p, k) {

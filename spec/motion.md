@@ -460,6 +460,8 @@ The reason for the half: what an answer may miss and what counts against it have
 - **By position with a jerk limit**, with `x` as its miss of the position, `y` as that of the speed and `s` as its time, that is
   `|x| + |y|·s ≤ (w + k·s + r)/2` and `|y| ≤ k/2`.
 - **By position without a jerk limit** it is `|x| ≤ (w + k·s + r)/2`, and the speed at the end is the target's, exactly.
+  The limit of `10⁹` on `w` leaves room for `r` on top. The planner rounds their sum down for the end of the motion and allows for that rounding
+  in the comparison so that half the full sum counts.
 - **By velocity with a jerk limit, to a speed that is not held (`af ≠ 0`)** it is the same with accelerations in place of the speeds, and speeds in place of the positions.
 
 Without a jerk limit the returned motion takes at most `2⁻³⁹` of the time of such a motion longer, 1.8 ps in a second, and `k/(2·a_max)`, the time in which the speed changes by half of `k`:

@@ -1114,7 +1114,6 @@ impl<level l> Checks<l> for Arch
 == rattle/fast/src/parabola_plan.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_sum };
-use pairs::pair::below;
 use pairs::once::{ by, larger, minus, plus as sum };
 use crate::group_check::fair;
 use crate::pace::Pace;
@@ -1137,6 +1136,9 @@ use crate::why;
 #[inline(always)] #[total] pub fn resting<level l>(q: &Joint) -> Option<Plan>
   where l >= 1, logic l
   ensures told { (r : _) → result ≡ Some r → specs.Bow-Told q.now r }
+  ensures rest
+    { (r : _) → result ≡ Some r → (specs.val q.now.current.v ≡ specs.nought)
+  × (specs.val q.now.target.v ≡ specs.nought) }
 #[total] pub fn once<level l>(q: &Joint) -> Result<Plan, u32>
   where l >= 1, logic l
   ensures answers { (r : _) → result ≡ Ok r → specs.Bow-Told q.now r }
@@ -26126,10 +26128,10 @@ pub mod Allowances
 pub from Rattle.fast.specs.Clause use near-of
 pub from Rattle.fast.specs.Allowances use Allows-by, Allows-in
 pub mod Parabola
-pub from Rattle.fast.specs.Parabola use Apart, Hardly, Bow-Arrives, Bow-Closer, Bow-Nearer, Bow-Takes,
-  Bow-Brief, Bow-Close, Bow-Drives, Bow-Holds, Bow-Lands, Bow-Lasting, Bow-Least, Bow-Past, Bow-Seen, Bow-Short
-  , Bow-Shut, Bow-Sizes, Bow-Rests, Bow-Comes, Bow-First, Bow-Soon, Bow-Still, Bow-Sum, Bow-Tells, Counted-by,
-  Tolerance, lost-by, missing, nearer-by
+pub from Rattle.fast.specs.Parabola use Apart, Position-rounding, Combined, Hardly, Bow-Arrives, Bow-Closer,
+  Bow-Nearer, Bow-Takes, Bow-Brief, Bow-Close, Bow-Drives, Bow-Holds, Bow-Lands, Bow-Lasting, Bow-Least,
+  Bow-Past, Bow-Seen, Bow-Short, Bow-Shut, Bow-Sizes, Bow-Rests, Bow-Comes, Bow-First, Bow-Soon, Bow-Still,
+  Bow-Sum, Bow-Tells, Counted-by, Tolerance, lost-by, missing, nearer-by
 pub mod ParabolaGroup
 pub from Rattle.fast.specs.ParabolaGroup use leaning, Leaning-Accepted, Distance, Room-for, Arch-Accepted,
   Arch-Counts, Arch-Fits, Arch-Lands, Arch-Later, Arch-Least, Arch-Shut, Each-counts, Each-fits, Each-lands,
@@ -27350,12 +27352,22 @@ Apart e =
   IsFinite e
   × (𝟘 ≤ val e)
   × (val e ≤ power 30)
+abbrev pub Position-rounding : Float → Type 0
+Position-rounding d =
+  IsFinite d
+  × (𝟘 ≤ val d)
+  × (val d ≤ power 204)
+abbrev pub Combined : Float → Type 0
+Combined d =
+  IsFinite d
+  × (𝟘 ≤ val d)
+  × (val d ≤ power 205)
 abbrev pub Tolerance : plain_check-Plain → parabola-Near → Type 0
 Tolerance p k =
   IsFinite k.rate
   × (nat 32 * part 53 * val p.top ≤ val k.rate)
   × (val k.rate ≤ val p.top)
-  × Apart k.apart
+  × Combined k.apart
 abbrev pub missing : parabola-Near → ℚ
   × ℚ
 missing k =
@@ -27373,7 +27385,7 @@ abbrev pub Counted-by : (up down : ℚ) → ℚ
 Counted-by up down k q s =
   (x : ℝ)
   × ChangesIn (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real down) (real up) (real q.a) s
-  × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real ((1 // 2) * k.1)))
+  × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real (((1 // 2) + part 51) * k.1)))
 abbrev pub Bow-Shut : (up down : Float) → parabola-Near → Plain-Ask → (from to : Float) → Type 1
 Bow-Shut up down k q from to =
   (s : ℝ) → C.◌≤◌ (real (val from)) s → C.◌≤◌ s (real (val to)) → ¬ (Counted-by (val up) (val down) (missing k
@@ -27541,11 +27553,12 @@ Bow-Soon p k t =
 
 == rattle/fast/specs/ParabolaGroup.antt
 from RattleFloats.Ieee use Float, le, lt
-from RattleFloats.Value use val
+from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use List, Some, false, length, true, ◌≡◌
 from Rattle.fast.specs.Group use even
 from Rattle.fast.specs.PlainSided use Equal-limits, Sided-Ask, Sided-Asks
-from Rattle.fast.specs.Parabola use Apart, Bow-Lands, Bow-Shut, Counted-by, Tolerance, missing
+from Rattle.fast.specs.Parabola use Apart, Position-rounding, Bow-Lands, Bow-Shut, Counted-by, Tolerance,
+  missing
 from Rattle.fast.specs.Plain use Lasts, Plain-Accepted, Sane, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -27585,11 +27598,15 @@ Leaning-Accepted start target limits x =
 abbrev pub Distance : (w rounding d : Float) → Type 0
 Distance w rounding d =
   ((val w ≡ 𝟘)
-  × (d ≡ rounding))
+  × (d ≡ rounding)
+  × IsFinite w)
   ⊎ (Apart w
   × (𝟘 < val w)
   × (val w ≤ val d)
-  × (val d ≤ val w + val rounding))
+  × (val d ≤ val w + val rounding)
+  × (val rounding ≤ val d)
+  × (val w + val rounding ≤ (nat 1 + part 50) * val d)
+  × Position-rounding rounding)
 abbrev pub Room-for : Float → parabola-Near → plain_check-Plain → parabola-Near → Type 0
 Room-for w asked p k =
   Tolerance p k
