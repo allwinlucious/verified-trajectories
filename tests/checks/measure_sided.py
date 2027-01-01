@@ -56,11 +56,30 @@ def scaled(rng, index):
     return endpoints(rng, index, v, a, j, down, fall, rng.uniform(-3, 3) * v)
 
 
-def judge(x):
+def upper_displacement(u, w, hi, rise, fall):
+    """Upper bound on displacement by LONGEST, allowing instantaneous changes of acceleration.
+
+    At duration T the speed is at most min(hi, u + rise*t, w + fall*(T-t)).
+    Its integral is convex in T until the peak reaches hi and linear thereafter.
+    The maximum is therefore at the first possible duration or at LONGEST.
+    """
+    first = max((w-u)/rise, (u-w)/fall)
+    assert first <= LONGEST
+    peak = (rise*w + fall*u + rise*fall*LONGEST)/(rise+fall)
+    if peak >= hi:
+        last = hi*LONGEST - (hi-u)**2/(2*rise) - (hi-w)**2/(2*fall)
+    else:
+        last = peak*LONGEST - (peak-u)**2/(2*rise) - (peak-w)**2/(2*fall)
+    return max((u+w)*first/2, last)
+
+
+def judge(x, ramps=False):
     """Bounds valid for all earlier times, then a witness at the cutoff or a search including gaps."""
     d, u, _, w, _, lo, hi, n, p, _ = map(Fraction, x)
     if not (lo * LONGEST <= d <= hi * LONGEST and n * LONGEST <= w - u <= p * LONGEST):
         return "over by speed or acceleration"
+    if ramps and (d > upper_displacement(u, w, hi, p, -n) or -d > upper_displacement(-u, -w, -lo, -n, p)):
+        return "over by ramps"
     if exact.exact_motion(x, LONGEST):
         return "miss at cutoff"
     return "over by table" if exact.common([x], float(LONGEST), True) is None else "miss before gap"
@@ -73,13 +92,16 @@ def measure(library, draw, seed, requests):
         q = draw(rng, i)
         code = library.fast_sided(ctypes.byref(q), ctypes.byref(out))
         if not code:
+            broken = sided.fault(q, out)
+            if broken or library.fast_judge_sided(ctypes.byref(q), ctypes.byref(out)):
+                raise ValueError((draw.__name__, i, broken or "judge disagrees"))
             continue
         if code not in (TOO_LONG, NO_ANSWER):
             raise ValueError((i, code))
         statuses[code] += 1
         l = q.limits
         x = (q.target.p, q.current.v, q.current.a, q.target.v, q.target.a, l.v_min, l.v_max, l.a_min, l.a_max, l.j_max)
-        result = judge(x)
+        result = judge(x, ramps=draw is full)
         counts[result] += 1
         if result.startswith("miss"):
             misses.append((i, code, result))
