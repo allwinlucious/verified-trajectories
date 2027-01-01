@@ -15,7 +15,7 @@ from RattleSep.Proofs.Floats use rounded_same
 from RattleTriples.Tests use T
 from Rattle.motion.crate.needs use checked-placed-returns-clause-own-goal, checked-placed-returns-clause-way-goal, checked-sized-returns-clause-faint-goal, checked-sized-returns-clause-read-goal, checked-sized-returns-clause-clear-goal, checked-smoothly-returns-clause-found-goal
 from Rattle.fast.specs.Lemmas.Raised use any-tries, still-jerky
-from Rattle.fast.specs use Planned-found
+from Rattle.fast.specs use Planned-found, Sided-Planned-jerk
 from Rattle.fast.specs.Clause use Finite, Limit
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.types use reason-Reason
@@ -33,8 +33,8 @@ from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
-from Rattle.motion.crate.needs use checked-attempt-returns-then-time-eq0-clause-planned-goal
-from Rattle.fast.specs.Clause use Ask, missed, words, later, Arrives-at
+from Rattle.motion.crate.needs use checked-attempt-returns-then-time-eq0-clause-planned-goal, checked-attempt_sides-returns-then-time-eq0-clause-planned-goal
+from Rattle.fast.specs.Clause use Ask, missed, words, later, Arrives-at, Lands
 from Rattle.fast.specs.Near use Planned, forwards
 from Rattle.fast.specs.LeastTime.Contract use real, total
 from Rattle.fast.specs.LeastTime.Motion use Follows
@@ -258,14 +258,28 @@ shortest T J U s time large near nonneg =
         no (rlin (tiny &r rof time &r low ✕ up) (reify ratom) unfold rfollows in tt) in
     rlin (small &r nonneg) (reify ratom) unfold rfollows in tt
 
+far-valid : (w : Float) → IsFinite w → F.le FAR w ≡ true → IsFinite w × (𝟘 ≤ val w)
+far-valid w finite large =
+    let pos : 𝟘 ≤ val FAR = unfold val computes in tt in
+    (finite, lin ((le_iff FAR w tt finite).0 (is-true large) & pos) (reify atom) unfold follows in tt)
+
+abbrev allowing : Ask → ℚ → Ask
+allowing q r = record { d = q.d; u = q.u; b = q.b; w = q.w; f = q.f; v = q.v; a = q.a; j = q.j; r = r }
+
+lands-with-room : (q : Ask) (p : one-Plan) (r : ℚ) → q.r ≤ r →
+    Lands q (p.down, words (forwards p)) → Lands (allowing q r) (p.down, words (forwards p))
+lands-with-room q p r more lands =
+    let give : (t x u b : ℝ) → Arrives-at q t x u b → Arrives-at (allowing q r) t x u b = λ t x u b ((miss, speed), acc).
+        ((rlin (miss &r rat_mono _ _ more) (reify ratom) unfold rfollows in tt, speed), acc) in
+    let U = total p.down (words (forwards p)) (real q.b) (real q.f) in
+    (lands.0, λ i inv. into _ _ _ (give (i *' U)) _ _ _ (lands.1 i inv))
+
 wider-zero : (s e : one_check-State) (l : one_check-Limits) (p : one-Plan) → IsFinite l.tolerance × (𝟘 ≤ val l.tolerance) → val p.time ≡ 𝟘 →
     Planned s e (record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; tolerance = of_bits binary64 0 }) p → Planned s e l p
 wider-zero s e l p valid z ((q, asks, (lands, (T, time, short, _))), jerk, lasts) =
     let (S,E,V,A,J,vl,al,v,a,d,u,b,w,f,j,c,h,g,r,_) = asks in
-    let q' : Ask = record { d = q.d; u = q.u; b = q.b; w = q.w; f = q.f; v = q.v; a = q.a; j = q.j; r = missed s e l } in
+    let q' = allowing q (missed s e l) in
     let more : q.r ≤ q'.r = lin (r & none & valid.1) (reify atom) unfold follows in tt in
-    let give : (t x u b : ℝ) → Arrives-at q t x u b → Arrives-at q' t x u b = λ t x u b ((miss, speed), acc).
-        ((rlin (miss &r rat_mono _ _ more) (reify ratom) unfold rfollows in tt, speed), acc) in
     let U = total p.down (words (forwards p)) (real q.b) (real q.f) in
     let large : part 20 ≤ q.j = lin (j & J.1) (reify atom) unfold follows in tt in
     let near : abs (real 𝟘 *' real q.j -' U) ≤' rat (part 48) *' U +' rat (part 1000) =
@@ -274,7 +288,7 @@ wider-zero s e l p valid z ((q, asks, (lands, (T, time, short, _))), jerk, lasts
             (subst₂ (λ t j. abs (real t *' real j -' total p.down (words (forwards p)) (real (val s.a)) (real (val e.a)))
               ≤' rat (part 48) *' total p.down (words (forwards p)) (real (val s.a)) (real (val e.a)) +' rat (part 1000)) z (sym j) lasts.1) in
     ((q', (S,E,V,A,J,vl,al,v,a,d,u,b,w,f,j,c,h,g,refl,valid),
-       ((lands.0, λ i inv. into _ _ _ (give (i *' U)) _ _ _ (lands.1 i inv)),
+       (lands-with-room q p (missed s e l) more lands,
        (T, time, short, λ x y t m _. shortest T (real q.j) U t time (rat_mono _ _ large) near m.3))), jerk, lasts)
 
 pub checked-attempt-returns-then-time-eq0-clause-planned {𝓁} : checked-attempt-returns-then-time-eq0-clause-planned-goal {𝓁}
@@ -282,9 +296,33 @@ checked-attempt-returns-then-time-eq0-clause-planned k p is =
     let l = k.args.limits.now in
     let q = k.in_ok-p.field-0 in
     let finite = is-number _ (sym k.is_finite.ensures.value ∙ k.if-is_finite.is) in
-    let large = (le_iff (of_bits binary64 5504500338876674884) l.tolerance tt finite).0 (is-true k.if-tolerance-ge.is) in
-    let pos : 𝟘 ≤ val (of_bits binary64 5504500338876674884) = unfold val computes in tt in
     let zero = (equal-finite q.time (of_bits binary64 0) tt k.if-time-eq0.is).1 ∙ none in
     let same : q ≡ p = ap (λ r. elim r [ Ok z ↦ z | Err _ ↦ q ]) is in
     inl (inl (subst (Planned k.args.start.now k.args.target.now l) same
-        (wider-zero _ _ l q (finite, lin (large & pos) (reify atom) unfold follows in tt) zero (k.plan-p.ensures.planned _ k.in_ok-p.is))))
+        (wider-zero _ _ l q (far-valid l.tolerance finite k.if-tolerance-ge.is) zero (k.plan-p.ensures.planned _ k.in_ok-p.is))))
+
+-- The same argument applies with separate limits. The bounds on each phase do not depend on the allowed miss.
+wider-sides-zero : (s e : one_check-State) (l : one_check-Limits) (p : one-Plan) → IsFinite l.tolerance × (𝟘 ≤ val l.tolerance) → val p.time ≡ 𝟘 →
+    Sided-Planned-jerk s e (record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = l.v_min; a_min = l.a_min; tolerance = of_bits binary64 0 }) p → Sided-Planned-jerk s e l p
+wider-sides-zero s e l p valid z (inl (equal, planned)) =
+    inl (equal, wider-zero s e (record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0; tolerance = l.tolerance }) p valid z planned)
+wider-sides-zero s e l p valid z (inr (q, bounds, asks, (lands, stays, (T, time, short, _), jerk, lasts))) =
+    let (low,fall,limits,V,A,d,u,b,w,f,j,v,a,rise,drop,end,below,up,down,top,bot,first,last,r,_) = asks in
+    let q' = allowing q (missed s e l) in
+    let more : q.r ≤ q'.r = lin (r & none & valid.1) (reify atom) unfold follows in tt in
+    let U = total p.down (words (forwards p)) (real q.b) (real q.f) in
+    let large : part 20 ≤ q.j = lin (j & limits.4.1) (reify atom) unfold follows in tt in
+    let near = subst (λ t. abs (real t *' real q.j -' U) ≤' rat (part 48) *' U +' rat (part 1000)) z lasts.1 in
+    inr (q', bounds, (low,fall,limits,V,A,d,u,b,w,f,j,v,a,rise,drop,end,below,up,down,top,bot,first,last,refl,valid),
+        (lands-with-room q p (missed s e l) more lands, stays,
+         (T, time, short, λ x y t m _ _ _ _. shortest T (real q.j) U t time (rat_mono _ _ large) near m.3), jerk, lasts))
+
+pub checked-attempt_sides-returns-then-time-eq0-clause-planned {𝓁} : checked-attempt_sides-returns-then-time-eq0-clause-planned-goal {𝓁}
+checked-attempt_sides-returns-then-time-eq0-clause-planned k p is =
+    let l = k.args.limits.now in
+    let q = k.in_ok-p.field-0 in
+    let finite = is-number _ (sym k.is_finite.ensures.value ∙ k.if-is_finite.is) in
+    let zero = (equal-finite q.time (of_bits binary64 0) tt k.if-time-eq0.is).1 ∙ none in
+    let same : q ≡ p = ap (λ r. elim r [ Ok z ↦ z | Err _ ↦ q ]) is in
+    subst (Sided-Planned-jerk k.args.start.now k.args.target.now l) same
+        (wider-sides-zero _ _ l q (far-valid l.tolerance finite k.if-tolerance-ge.is) zero (k.plan-p.ensures.planned _ k.in_ok-p.is))
