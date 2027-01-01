@@ -62,8 +62,8 @@ underflow and missing limits. A missing limit cannot be replaced by zero.
 
 For a trip shorter than 7 ms with a moving end, the ordinary values
 of $r$ and $k$ are only tested. If planning in seconds fails, the
-contract permits time units as small as a fraction of a microsecond.
-Even 7000 units of $2^{-20}$ s give only 6.676 ms, hence the round
+contract allows a retry with a time unit of at most $2^{-20}$ s.
+Even 7000 units of $2^{-20}$ s give about 6.676 ms, hence the round
 cutoff of 7 ms. Positions can then be measured from the start.
 A tolerance below $10^{-60}$ in planner units can count as zero.
 
@@ -93,9 +93,10 @@ small move beside a slower joint.
 
 ## What must a competing motion achieve?
 
-Compare a successful jerk-limited answer of duration $T$ with an
+Compare a successful jerk-limited answer of duration $T$ with a
 rival of duration $s$ starting at the same state, obeying the
-limits throughout and ending with the prescribed acceleration. Let $x,y$ be the rival's signed position and velocity
+limits throughout and ending with the prescribed acceleration.
+Let $x,y$ be the rival's signed position and velocity
 errors. Its end must pass the backward settled-velocity check. The
 ordinary comparison uses a smaller allowance so the calculation has
 room for rounding.
@@ -120,9 +121,9 @@ example, at $s=9$ the pair $x=27/2^{44},y=0$ passes both inequalities,
 yet fails this test. It is the extra condition that excludes it.
 With $b>0$ the second choice already holds.
 
-The proof checks two different promises. The returned motion must
-land within its full budget. Against **each** rival that passes the
-stricter tests, its time must satisfy
+The proof checks the landing against the full budget and the time
+against **every** rival that passes the stricter tests. For each such
+rival the returned duration must satisfy
 
 $$
 T\le s+2^{-38}s+2^{-40}\ {\rm s}.
