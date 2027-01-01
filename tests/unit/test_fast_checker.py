@@ -1,7 +1,9 @@
 """The check of the fast planner next to ties follows motions in fractions, and finds an answer that is longer, wrong or missing."""
+import json
 import math
 import random
 import sys
+import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -401,6 +403,26 @@ class FastChecker(unittest.TestCase):
         for count in ("0", "-1"):
             with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):
                 check_fast.main()
+
+    def test_record_identifies_the_block_to_replay(self):
+        def each(_, jobs, chunk):
+            for name, *_, count in jobs:
+                if name.endswith(" 1"):
+                    yield {"refused": 1}, [(0, 0, "refused request", 1)]
+                else:
+                    yield {"right": count}, []
+
+        checks = {name: lambda *_: False for name in ("fixed", "tops", "allowed_times", "timed", "ending")}
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+            path = Path(folder) / "counts.json"
+            args = ["check_fast.py", "unused", str(check_fast.BLOCK + 1), "331", "--json", str(path)]
+            with patch.object(sys, "argv", args), patch.multiple(check_fast, Planner=lambda _: None, each=each, **checks):
+                self.assertTrue(check_fast.main())
+            text = path.read_text()
+            rows = json.loads(text)["results"]
+            self.assertEqual(len(text.splitlines()), len(rows) + 2)
+            self.assertEqual(rows[0]["right"], check_fast.BLOCK)
+            self.assertEqual(rows[0]["exceptions"], [1])
 
     def test_a_planner_that_never_answers_is_refused(self):
         class Never:

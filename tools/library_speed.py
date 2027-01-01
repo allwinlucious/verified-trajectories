@@ -79,9 +79,9 @@ def corpora():
 
 def slow_inputs():
     """The inputs that earlier random searches found to be slow, each a kind of its own."""
-    known = json.loads((ROOT / "docs/data/general-solver-native.json").read_text())["enclosures_same_slow_inputs_us"]["inputs"]
+    known = json.loads((ROOT / "docs/data/general-solver-native.json").read_text())
     for i, row in enumerate(known, 1):
-        d, v0, a0, vf, af, v_max, a_max, j_max = map(float, row["input"].split())
+        d, v0, a0, vf, af, v_max, a_max, j_max = map(float, row.split())
         yield i, f"slow_input_{i}", dict(control="position", current=(0, v0, a0), target=(d, vf, af), v_max=v_max, a_max=a_max,
                                          j_max=j_max)
 
@@ -336,6 +336,25 @@ def guard(folders, allowed, rounds, seed):
     return code
 
 
+def record(results):
+    """One line per measurement. Keep the rounds and load with the call they describe."""
+    def compact(value):
+        return json.dumps(value, separators=(",", ":"), allow_nan=False)
+
+    def row(value):
+        if isinstance(value, dict) and "kinds" in value:
+            fields = (f"{compact(k)}:{record(v).rstrip() if k == 'kinds' else compact(v)}" for k, v in value.items())
+            return "{" + ",\n".join(fields) + "}"
+        return compact(value)
+
+    def table(value):
+        if isinstance(value, list) and value:
+            return "[\n" + ",\n".join(map(row, value)) + "\n]"
+        return compact(value)
+
+    return "{\n" + ",\n".join(f"{compact(k)}: {table(v)}" for k, v in results.items()) + "\n}\n"
+
+
 def main():
     if sys.argv[1:2] == ["guard"]:
         p = argparse.ArgumentParser(prog="library_speed.py guard")
@@ -370,7 +389,7 @@ def main():
                "reps": args.reps, "commit": commit, **built,
                "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in packed},
                "next_to_ruckig": compared, "c_library": library, "python": python}
-    text = json.dumps(results, indent=1) + "\n"
+    text = record(results)
     if args.json:
         args.json.write_text(text)
     print(text)

@@ -82,12 +82,11 @@ def save(fig, filename, theme):
 
 
 def front_page_main():
-    """The speed figure of docs/performance.md, from docs/data/benchmark-native.json: the closed-form solvers. docs/performance.md says
-    which binaries were timed."""
+    """The closed-form solvers, using the medians on inputs both solvers answered."""
     results = json.loads((ROOT / "docs" / "data" / "benchmark-native.json").read_text())
     names = {"velocity": "Change of speed", "position": "Move, rest to rest", "scurve": "Change of speed, jerk limit",
              "position_jerk": "Move, rest to rest, jerk limit", "brake": "Emergency stop, jerk limit"}
-    rows = [(names[p["phase"]], *((p["both_solved"] or p)[k]["median_ns"] for k in ("rattle_solver", "ruckig_solver")))
+    rows = [(names[p["phase"]], p["rattle_ns"], p["ruckig_ns"])
             for p in results["phases"]]
     top = max(max(row[1:]) for row in rows)
     for name, theme in THEMES.items():

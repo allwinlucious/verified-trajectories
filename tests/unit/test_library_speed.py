@@ -17,6 +17,16 @@ def side(instructions=1000, ns=(100, 101, 140), answers=("a", "b"), all_refused=
     return {"instructions": instructions, "ns": list(ns), "answers": list(answers), "all_refused": all_refused}
 
 
+class Record(unittest.TestCase):
+    def test_rounds_stay_with_their_row(self):
+        data = {"next_to_ruckig": [{"ns": [1, 2]}, {"ns": [3, 4]}],
+                "c_library": [{"kinds": {"slow": {"cases": 1}, "rest": {"cases": 2}}, "attempt": 1}]}
+        text = library_speed.record(data)
+        self.assertEqual(json.loads(text), data)
+        self.assertIn('{"ns":[1,2]},\n{"ns":[3,4]}', text)
+        self.assertIn('"slow": {"cases":1},\n"rest": {"cases":2}', text)
+
+
 class Slower(unittest.TestCase):
     def test_instructions(self):
         self.assertIsNone(library_speed.judge(side(), side(1020)))
