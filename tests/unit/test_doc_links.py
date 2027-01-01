@@ -82,6 +82,34 @@ def anchors(page):
 
 
 class DocLinks(unittest.TestCase):
+    def test_call_map(self):
+        page = (ROOT / "docs/library.md").read_text()
+        section = page.split("## How a call is answered\n", 1)[1].split("\n## ", 1)[0]
+        names = re.findall(r"\[`(\w+)`\]\(\.\./rattle/ffi/src/(\w+\.rt)\) → "
+                           r"\[`(\w+)`\]\(\.\./rattle/ffi/specs/(\w+\.antt)\)", section)
+        headers = [name for p in (ROOT / "include").glob("*.h")
+                   for name in re.findall(r"^uint32_t motion_(\w+)\(", p.read_text(), re.M)]
+        self.assertCountEqual(headers, [name for name, *_ in names])
+        ffi = ROOT / "rattle/ffi"
+        for name, source, clause, spec in names:
+            with self.subTest(call=name):
+                code = (ffi / "src" / source).read_text()
+                head = re.search(rf'pub extern "C" fn motion_{name}\b(.*?)\n\{{', code, re.S)
+                self.assertIsNotNone(head)
+                self.assertRegex(head[1].split("ensures", 1)[1], rf"\b{clause}\b")
+                self.assertRegex((ffi / "specs" / spec).read_text(), rf"\bpub {clause} :")
+                if source == "lib.rt":
+                    self.assertEqual(spec, "Lib.antt")
+                else:
+                    self.assertRegex(code, rf"motion_ffi\.specs\.{Path(spec).stem} use\b[^}}]*\b{clause}\b")
+        functions = re.findall(r"\[`(\w+)/(\w+)\.(\w+)`\]\(\.\./rattle/\1/src/\2\.rt\)", section)
+        for crate, module, name in functions:
+            path = ROOT / "rattle" / crate / "src" / (module + ".rt")
+            self.assertTrue(re.search(rf"\bfn {name}\b", path.read_text()), f"{name} in {path}")
+        documented = ["motion_"] + [n for name, _, clause, _ in names for n in (name, clause)]
+        documented.extend(f"{crate}/{module}.{name}" for crate, module, name in functions)
+        self.assertCountEqual(re.findall(r"`([^`]+)`", section), documented)
+
     def test_relative_links_resolve(self):
         self.assertIn(ROOT / "README.md", PAGES)
         for page in PAGES:
