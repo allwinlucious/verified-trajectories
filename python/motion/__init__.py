@@ -338,26 +338,42 @@ def _differ(request):
     return limits.a_min not in (0, -limits.a_max) or (request.control == 0 and limits.v_min not in (0, -limits.v_max))
 
 
+def _too_narrow(limits):
+    """Compare the speed range exactly, since even the subtraction can round a smaller range up to equality."""
+    from fractions import Fraction
+
+    width = Fraction(limits.v_max) - Fraction(limits.v_min or -limits.v_max)
+    peak = Fraction(max(limits.a_max, -limits.a_min))
+    return 2 * Fraction(limits.j_max) * width < peak**2
+
+
 def _explained_stop(error, state, limits):
     """The error of a stop, saying why it was refused: for limits that `plan` does not take, v_max too, or a state that cannot come to rest under them."""
     requests = _Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits)
-    return _explained(error, *requests) if any(map(_differ, requests)) else _explained_start(error, *requests)
+    return _explained_start(error, *requests)
 
 
 def _explained_start(error, *requests):
     """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
-    if any(map(_differ, requests)):
-        explained = _explained(error, *requests)
-        if requests[0].control == 0 and explained.reason and explained.reason.rule in _STARTS_OUTSIDE:
-            explained.args = (f"{explained} (a return requires enough speed range to remove either limiting acceleration at full jerk)",)
-        return explained
-    explained = _explained(error, *map(_refused, requests))
-    if explained is error and any(_refused(request) is not request for request in requests):
+    outside = False
+    for request in requests:
+        checked = _refused(request)
+        if checked is not request:
+            outside = True
+            if request.control == 0 and _differ(request) and _too_narrow(request.limits):
+                explained = _explained(error, request)
+                explained.args = (f"{explained} (a return requires enough speed range to remove either limiting acceleration at full jerk)",)
+                return explained
+        explained = _explained(error, checked)
+        if explained is not error:
+            return explained
+    if outside:
         where = "" if error.joint is None else f"joint {error.joint}: "
         explained = InvalidInput(f"{where}the current state is outside the limits, and too far for a way back in numbers of binary64, or no "
                                  "motion within the limits leads from the end of the way back to the target")
         explained.joint = error.joint
-    return explained
+        return explained
+    return error
 
 
 class Trajectory:
@@ -578,6 +594,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
     same limits. Where one that is read differs, all limits have to be finite and not 0, j_max too, and no limit is raised as above.
     For differing limits in position control a return requires 2*j_max*(v_max - v_min) >= max(a_max**2, a_min**2), else InvalidInput.
+    In this test use -v_max for an omitted v_min and -a_max for an omitted a_min.
     After any recovery the acceleration passes them by at most 2e-12 of the larger
     one, and in position control, until the motion ends, the speed by 2e-11.
     """
