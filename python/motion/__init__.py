@@ -25,7 +25,6 @@ import itertools
 import math
 import os
 from collections.abc import Sized
-from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
@@ -353,7 +352,7 @@ def _explained_stop(error, state, limits):
     return _explained_start(error, *requests)
 
 
-def _explained_start(error, request, *others):
+def _explained_start(error, *requests):
     """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
     outside = False
     for request in requests:
@@ -429,7 +428,7 @@ class Trajectory:
     def first_time_at(self, position, after=0.0):
         """The first time from `after` on at which the motion is at `position`, rounded down, or None if there is none.
 
-        At that time the motion may not be there yet, but it is before the next float. With tolerance 0 the end can count as
+        At that time the motion may not be there yet, but it is before the next float. In position control with tolerance 0 the end can count as
         reaching the target position within the allowances of chapter 11 of spec/motion.md. With a positive tolerance it may never get there.
         """
         return queries.first_time("motion_first_time_at", self._raw, "position", position, after)
@@ -576,7 +575,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
 
     In position control, tolerance is the extra distance allowed at the end of each move. It must be between
     0 and 1e9 inclusive. The joint continues from the position reached.
-    control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
+    control="velocity" ignores tolerance and reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
     With finite v_max and both a_max and j_max infinite, a joint at rest within tolerance of a target at rest stays there.
@@ -597,7 +596,8 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
     same limits. Where one that is read differs, all limits have to be finite and not 0, j_max too, and no limit is raised as above.
     For differing limits in position control a return requires 2*j_max*(v_max - v_min) >= max(a_max**2, a_min**2), else InvalidInput.
-    In this test use -v_max for an omitted v_min and -a_max for an omitted a_min.
+    In this test an omitted or zero lower limit counts as the negative of its upper limit. In Python omit it or give the
+    negated limit when the upper limit is nonzero.
     After any recovery the acceleration passes them by at most 2e-12 of the larger
     one, and in position control, until the motion ends, the speed by 2e-11.
     """
@@ -619,7 +619,7 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     can be a detour, so the loop can fail to arrive. Each joint needs
     its own trajectory and count. The other arguments are those of `plan`, with the last commanded state as `current`.
 
-    The rest of the trajectory is kept if it was planned for the same control, target, tolerance and limits, `current` is
+    The rest of the trajectory is kept if the control and all fields read from the target, tolerance and limits agree, `current` is
     `trajectory.sample(count * cycle)`, and no plan is strictly shorter. Else there is a new motion from `current`, or the error
     of `plan`: a changed limit is never ignored, and a wrong count is not a jump. After an error `trajectory` is still the
     motion to follow, under the limits it was planned for: count one cycle more and sample it, or follow
@@ -731,7 +731,7 @@ def plan_axes(start, target, v_max, a_max, j_max, line=False):
     """A joint move from `start` to `target`: one Trajectory for each joint.
 
     Each argument except `line` has one entry for each joint. For the rest-to-rest planner, stretching can make the moving
-    joints' durations differ by up to a share of 2**-40.
+    joints' durations differ by up to 2**-39 of the common time.
     A joint that has almost nothing to move may stay still. With `line` the joints keep to the straight line
     between start and target. An argument of the wrong shape or type raises InvalidInput. At least one argument has to end,
     and no iterator may be given twice.
@@ -955,7 +955,7 @@ def span(motions):
     It is read to its end first, so an iterator has to end.
     `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
     is off or at its target already, which ends at 0. Group moves normally have one duration. In `plan_axes` and where
-    `plan_joints` uses that rest-to-rest planner, stretching can make the moving joints' durations differ by up to a share of 2**-40.
+    `plan_joints` uses that rest-to-rest planner, stretching can make the moving joints' durations differ by up to 2**-39 of the common time.
     The motions are compared exactly.
     """
     motions = _items("motions", motions)

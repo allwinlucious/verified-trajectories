@@ -206,7 +206,7 @@ Three errors belong to these limits, in C++ `no_motion`, `unbounded` and `limit_
 | `LimitRange` | `MOTION_LIMIT_RANGE` | No motion was found that needs only speeds and accelerations below 1e9 where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. In a group such a joint in its target state, which alone gets 0 s, is `InvalidInput` instead, if its acceleration is not 0 and below 1e-6, or its speed or acceleration is from 1e9 on. |
 
 With a zero limit whether there is a motion is decided exactly, without rounding. A target or a state that was computed with a rounding error can therefore be `NoMotion`.
-While the target, tolerance and limits stay the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller.
+While the request stays the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller. Velocity control ignores `tolerance`.
 A changed target is a new request: if it is `NoMotion`, both raise it, even if it differs only by a rounding error, and what is held stays as it was.
 **In a loop for several joints, a new target of one joint plans its whole group again**, also a joint with a zero limit whose own request stays the same. From its rounded state that joint is then often `NoMotion`,
 or the group `TrajectoryDuration`, and all joints go on with the motions that they have. Give such a joint the mode `independent` if the others get new targets on the way. The meaning of every combination is in the
@@ -313,7 +313,7 @@ slowing.recovery                                                      # 1.05 s, 
 - A start that is [too far outside](../spec/motion.md#what-is-refused) is refused as invalid.
 - The targets have to be within the limits as before. `Controller` and its `stop` take a start outside in the same way, so a limit can be lowered below the present speed while
   the loop runs.
-- `plan_joints` and `JointController` do the same for each joint, and then the group arrives together in the least common time that is left to all. Each joint has its own `recovery`. `plan_axes` does the same where it is given states
+- `plan_joints` and `JointController` do the same for each joint. The group then arrives together under the [common duration bounds](../spec/motion.md#promise-no-shorter-common-duration). Each joint has its own `recovery`. `plan_axes` does the same where it is given states
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
 - **With equal limits in both directions several joints on a line stay on it** on the way back, all with the same `recovery` ([the rules](../spec/motion.md#promise-several-joints-get-back-then-arrive-together)). So a
   limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
@@ -364,9 +364,8 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
   answers whether a motion passes a position limit, which `plan` does not know.
 - `phases` gives the pieces of constant jerk that take time, each number rounded toward zero. `sample` stays the way to get a state.
 - Times are rounded down. At the time of `first_time_at` the motion may not be there yet, but it is before the next double.
-- With `tolerance=0` a motion can miss its target by the [endpoint allowance](../spec/motion.md#11-all-tolerances). For the moves covered there, `first_time_at` counts the end as being at the target. `first_time_at_speed` counts the end as having the
-  target speed; `extrema` does not add the target to its range. For [some kinds of motion](../spec/motion.md#promise-the-first-time-at-a-position) it is proved that the end counts, for others only tested. With a jerk limit
-  and no limit of 0 it always counts, however far the errors of the end let it be off.
+- In position control with `tolerance=0` a motion can miss its target by the [endpoint allowance](../spec/motion.md#11-all-tolerances). For [the moves covered there](../spec/motion.md#promise-the-first-time-at-a-position), `first_time_at` counts the end as reaching the target if `after` is at or before the end. `extrema` uses the phases alone.
+- In both kinds of control, `first_time_at_speed` counts the target speed at the end if `after` is at or before it.
 - **Where the speed jumps** (neither an acceleration nor a jerk limit) the motion has one speed from its start to its end. `extrema` and `first_time_at` are those of that line, `phases` is one phase with that
   speed, and `first_time_at_speed` finds that speed at the start and the target speed at the end, but never a speed that a jump passes over. That the end counts as the target is proved
   if the motion takes time. One that takes no time has only the speed that `sample` gives at `0`, and the target speed, alone or in a group.
@@ -490,8 +489,8 @@ arm = motion.plan_joints([
 | `"independent"` | takes its own motion, with the bounds of `plan` |
 | `"off"` | is not planned, and goes on at its acceleration |
 
-The group arrives together. Its duration is compared with common durations that the timing allows and at which every joint can stay within its limits and end
-[close enough to count](../spec/motion.md#promise-no-shorter-common-duration). It can take up to `2⁻³⁸` of such a duration plus `2⁻⁴⁰ s` longer. The planner can miss a motion that exists.
+The planner looks for an allowed finishing time at which every joint can stay within its limits and end [close enough to count](../spec/motion.md#promise-no-shorter-common-duration).
+The group may finish up to `2⁻³⁸` of that time plus `2⁻⁴⁰ s` later. The planner can miss a motion that exists.
 Several joints with `"line"` stay on it also if they start or arrive moving, as after a replan on the way. For that their speeds, accelerations and ways have to be in one ratio, up to
 rounding; otherwise, or if the limits of all together leave no motion, the error is `motion.NoLine`. No joint is ever sent off a line that was asked for. If a joint ends with an
 acceleration and would pass its speed limit before the last joint ends, the error is `motion.SpeedLimit`. An error's `joint` is the place of a joint that
@@ -511,7 +510,7 @@ for k in range(1, arm.cycles + 1):
     states = [joint.sample(t) for joint in arm]
 ```
 
-Without a jerk limit, each joint may miss its target by its own `tolerance` plus `2⁻⁴⁸·V·T` and rounding ([the table](../spec/motion.md#11-all-tolerances)).
+In position control without a jerk limit, each joint may miss its target by its own `tolerance` plus `2⁻⁴⁸·V·T` and rounding ([the table](../spec/motion.md#11-all-tolerances)).
 Here `V` is its speed limit and `T` the duration. On a line the smallest distance after scaling sets the distance for the whole line.
 
 The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count
@@ -527,7 +526,7 @@ whole.last                 # the duration: from then on every joint has ended
 
 `first` is when the first joint ends. It is less than `last` where **joints arrive separately**: with `"independent"` or `"time_if_necessary"`, and for a joint that is off or
 at its target already, which ends at 0. Group moves normally have one duration. In `plan_axes` and where `plan_joints` uses that rest-to-rest planner,
-stretching the phases can make the durations of moving joints differ by up to a share of `2⁻⁴⁰`. Both times are the `duration` of their joint, which is rounded up
+stretching the phases can make the durations of moving joints differ by up to `2⁻³⁹` of the common time. Both times are the `duration` of their joint, which is rounded up
 after a start outside the limits and toward zero otherwise. So `first` can even be one rounding step more than `last`, where the two ends are that close. In C this is `motion_moves_duration`, for `motion_plan_joints`, and in
 C++ `Moves::duration()`.
 

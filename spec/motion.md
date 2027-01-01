@@ -782,12 +782,12 @@ The questions `extrema`, `first_time_at`, `first_time_at_speed` and `phases` ref
 
 ### Promise: several joints get back, then arrive together
 
-`plan_joints` does the same for each joint. Each has its own way back and its own `recovery`. Then the group arrives together, at
-the first instant `T` that leaves every joint a duration in which it has a motion from the end of its way back. `T` is a binary64
+`plan_joints` does the same for each joint. Each has its own way back and its own `recovery`. The group arrives together at a time
+`T` that leaves each joint time for its motion after recovery. `T` is a binary64
 number, or a whole number of cycles rounded up to one. Each joint ends at most one rounding of its own duration before `T` and
 never after it, and `duration` gives the same number for all joints of the group.
 
-- `T` is the first such instant as *no shorter common duration* in chapter 5 says it, for these ways back: whether slower ones would let
+- The bounds of *no shorter common duration* in chapter 5 apply to `T` for these ways back. Whether slower ones would let
   the group arrive sooner is left open.
 - `min_duration` and whole cycles count from the start of the whole motion, the way back included. A way back is never made
   longer.

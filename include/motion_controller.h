@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-/* When a motion may end. {0, 0} asks for the least time. */
+/* When a motion may end. {0, 0} gives the timing of motion_controller_update. */
 typedef struct {
     double min_duration;   /* seconds from the first cycle of the request, 0 to 7000: a joint that has to move ends then or later */
     uint64_t whole_cycles; /* 1: it ends exactly at the end of a control cycle; 0: anywhere */
@@ -91,8 +91,8 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
  * the request: it counts from the cycle in which the request is new, and while the request stays the same the motion is kept.
  * Another timing plans again from the current state, and min_duration then counts from there, as it does for a new target and
  * after a release. The way back counts toward min_duration and whole_cycles. With whole_cycles and a fixed cycle time, the planned
- * finishing cycle commands the end state within the requested tolerance plus the numerical endpoint allowance of chapter 11
- * of spec/motion.md. A joint left at rest on its target by recovery alone can finish early.
+ * finishing cycle commands the end state within the numerical endpoint allowance of chapter 11 of spec/motion.md.
+ * In position control the requested tolerance also counts. A joint left at rest on its target by recovery alone can finish early.
  *
  * A joint that is at rest at its target already has arrived: it reports `finished` in the first cycle, whatever the timing, also with a
  * min_duration above 7000. Any other joint is planned as a group of one in motion_plan_joints, so the limits are those of a group:
