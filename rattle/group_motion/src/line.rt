@@ -6,6 +6,7 @@ use crate::group::{Fault as Refusal, Pace, Plan, refused, together, unfit};
 use crate::steady::{inert, placed};
 use motion::axes::near;
 use motion::input::{Error as Why, Input, Limits, State};
+use motion::plan::zero;
 use motion::reason::check;
 use motion::sample::rounded;
 use motion::sides::{rate_low, sided, speed_low};
@@ -15,7 +16,9 @@ use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
 
 ghost { from native.List use get_elem? as item_at };
-ghost { from Rattle.motion.specs use infinity };
+ghost { from Rattle.motion.specs use infinity, zero? as motion_zero };
+ghost { from Rattle.group_motion.specs.Lines use allowance };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs use Each };
 
 const INFINITY: u64 = 9218868437227405312;
@@ -440,7 +443,8 @@ fn cap(down: bool, k: u64, input: &Input) -> u64
         if !placed(input) { return INFINITY; }
         return far(if down { speed_low(&input.limits) } else { input.limits.v_max.to_bits() });
     }
-    if k == 1 { far(if down { rate_low(&input.limits) } else { input.limits.a_max.to_bits() }) } else { input.limits.j_max.to_bits() }
+    if k == 1 { return far(if down { rate_low(&input.limits) } else { input.limits.a_max.to_bits() }); }
+    if k == 2 { input.limits.j_max.to_bits() } else if placed(input) { input.tolerance.to_bits() } else { 0 }
 }
 
 #[total]
@@ -508,9 +512,9 @@ fn downward(h: u64, l: u64) -> u64
 }
 
 #[total]
-fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64) -> Input
+fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64, w: u64) -> Input
     requires { (l ≤ infinity) × (b ≤ infinity) }
-    ensures { result ≡ specs.scaled r.now v l a b j }
+    ensures { result ≡ specs.scaled r.now v l a b j w }
 {
     Input {
         control: r.control,
@@ -520,6 +524,7 @@ fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64) -> Input
             v_max: f64::from_bits(upward(v, l)), a_max: f64::from_bits(upward(a, b)), j_max: f64::from_bits(j),
             v_min: f64::from_bits(downward(v, l)), a_min: f64::from_bits(downward(a, b)),
         },
+        tolerance: f64::from_bits(w),
     }
 }
 
@@ -546,6 +551,37 @@ fn downwards(members: &[Member], differ: bool, k: u64, c: u64, r: &Input, up: u6
     if differ { least(members, true, k, c, r) } else { up }
 }
 
+// A velocity request has no distance to divide among the joints.
+#[total]
+fn exact(input: &Input) -> bool
+    ensures { result ≡ motion_zero (allowance input.now) }
+    ensures wide { result ≡ false → (motion_zero (to_bits input.now.tolerance) ≡ false) × (specs.placed input.now ≡ true) }
+{
+    !placed(input) || input.tolerance.to_bits() % HIGH == 0
+}
+
+// Whether every joint on the line has a tolerance.
+#[total]
+fn tolerant(members: &[Member]) -> bool
+    ensures { result ≡ true → specs.All-tolerant members.now }
+    ensures none { result ≡ false → specs.Some-exact members.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && exact(&members[i].input) { return false; }
+        i += 1;
+    }
+    true
+}
+
+// How far the reference may end from its target.
+#[total]
+fn leeway(members: &[Member], c: u64, r: &Input, j: u64) -> u64
+    ensures { specs.Leeway members.now c r.now j result }
+{
+    if j == INFINITY || !tolerant(members) { 0 } else { least(members, false, 3, c, r) }
+}
+
 /// The reference under the limits that hold for all joints on the line, in each direction.
 #[total]
 pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
@@ -557,19 +593,23 @@ pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
     let differ = uneven(members);
     let b = downwards(members, differ, 1, c, r, a);
     let l = downwards(members, differ, 0, c, r, v);
-    scaled(r, opened(v), opened(l), opened_pull(a, j), opened_pull(b, j), j)
+    scaled(r, opened(v), opened(l), opened_pull(a, j), opened_pull(b, j), j, leeway(members, c, r, j))
 }
 
 #[total]
 fn copied(c: u64, r: &Input, input: &Input, g: &Shared) -> Shared
     ensures { result ≡ specs.copied c r.now input.now g.now }
 {
+    // Only the phases are shared. Each joint chooses its own position after the last phase.
+    let drift = placed(input) && !zero(input.tolerance.to_bits());
+    let down = if g.kind == 0 { if drift { 1 } else { 0 } } else { g.down };
+    let h0 = if g.kind == 0 { g.h0 } else if g.kind == 2 { if drift { 1 } else { 0 } } else { g.h0 };
     Shared {
-        kind: g.kind, down: g.down, t: g.t, j: g.j,
+        kind: g.kind, down, t: g.t, j: g.j,
         p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: marked(input),
         pf: if placed(input) { input.target.p.to_bits() } else { 0 }, vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
         weight: g.weight, l0: g.l0, l1: g.l1, l2: g.l2, l3: g.l3, l4: g.l4,
-        h0: g.h0, h1: g.h1, h2: g.h2, h3: g.h3, h4: g.h4,
+        h0, h1: g.h1, h2: g.h2, h3: g.h3, h4: g.h4,
         rp: g.rp, rv: g.rv, ra: g.ra, rvf: g.rvf, raf: g.raf, num: num(c, r, input), den: den(c, r, input),
     }
 }

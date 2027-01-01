@@ -129,7 +129,7 @@ def phases(tr):
         return [(j * w0, None, s), (j * w1, None, 0), (j * w2, None, -s)]
     if row == 2:
         return [(w0, s * x["lim"], 0), (w1, Q(0), 0), (w2, -s * x["lim"], 0)]
-    if row == 3:
+    if row in (3, 7):
         begin = [(w0 - s * x["a0"], None, s), (w2, None, 0)]
         final = (w1 + s * x["af"], None, s)
         if w4 <= 0:
@@ -145,7 +145,7 @@ def phases(tr):
 
 
 def wellformed(tr):
-    return tr["row"] in range(7) and tr["flip"] in (0, 1) and all(finite(tr[name]) for name in NAMES[2:])
+    return tr["row"] in range(8) and tr["flip"] in (0, 1) and all(finite(tr[name]) for name in NAMES[2:])
 
 
 def legs(tr):
@@ -535,12 +535,12 @@ def before(motion, x, lo, hi):
 
 def forged(rng):
     """Words of small round numbers, so that heights and times are often exact and often meet."""
-    row = rng.randrange(7)
+    row = rng.randrange(8)
     small = lambda lo, hi: rng.randrange(lo * 8, hi * 8 + 1) / 8
     x = dict(zip(NAMES, (row, rng.randrange(2))))
     for name in ("p0", "v0", "a0", "pf", "vf", "af", "lim"):
         x[name] = small(-3, 3)
-    x["j"] = rng.choice((1.0, 0.5, 2.0, 6.0, 0.1)) if row in (1, 3, 4, 6) else 1.0
+    x["j"] = rng.choice((1.0, 0.5, 2.0, 6.0, 0.1)) if row in (1, 3, 4, 6, 7) else 1.0
     for name in ("w0", "w1", "w2", "w3", "w4"):
         x[name] = rng.choice((0.0, 1.0, small(0, 3), small(0, 3), rng.uniform(0, 3)))
     if row == 0:
@@ -548,7 +548,7 @@ def forged(rng):
     if row in (5, 6):
         x["w1"] = 2 * x["w0"] + small(0, 2)
         x["w2"] = small(-3, 3)
-    if row == 3:
+    if row in (3, 7):
         s = -1 if x["flip"] else 1
         x["w0"] = max(x["w0"], s * x["a0"])
         x["w1"] = max(x["w1"], -s * x["af"])
@@ -629,7 +629,7 @@ def forged_cases(rng, count):
     for name in NAMES[2:]:
         for bad in (INF, INF | SIGN, INF | 1, 2 * SIGN - 1):
             yield {**rest, name: bad}, 1.0, 0.0
-    for changed in ({"row": 7}, {"row": 2**32 - 1}, {"flip": 2}, {"j": word(0.0)}, {"j": word(-1.0)}, {"w0": word(-1.0)},
+    for changed in ({"row": 8}, {"row": 2**32 - 1}, {"flip": 2}, {"j": word(0.0)}, {"j": word(-1.0)}, {"w0": word(-1.0)},
                     {"w4": word(-5e-324)}, {"w4": word(-0.0)}):
         yield {**rest, **changed}, 1.0, 0.0
     for index in range(count):

@@ -94,10 +94,11 @@ ghost
   { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group,
   Answers, Durations, Recoveries, JointsCall, Samples, Soon, Unfound, is-no-group as is_no_group, is-no-own as
   is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none
-  as no_setting, Read-so as Read_so, joint-code as joint_code, asked-joint as asked_joint, place }
+  as no_setting, Read-so as Read_so, joint-code as joint_code, asked-how as asked_how, asked-joint as
+  asked_joint, place }
   ;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Entry { pub mode: u32, pub control: u32, pub current: State
-  , pub target: State, pub limits: Limits, }
+  , pub target: State, pub limits: Limits, pub tolerance: f64, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Settings { pub min_duration: f64, pub cycle: f64, }
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Move { pub shared: u32, pub spare: u32, pub own: Trajectory
   , pub group: Shared, pub lead: Lead, }
@@ -125,6 +126,8 @@ pub(crate) const NO_LEAD: Lead =
   ensures { result ≡ joint_code error }
 #[total] pub(crate) fn place_of(joint: Option<usize>) -> u32
   ensures { result ≡ place joint }
+#[inline(always)] #[total] pub(crate) fn how_of(entry: &Entry) -> Option<(Mode, Control)>
+  ensures { result ≡ asked_how entry.now }
 #[total] pub(crate) fn joint_of(entry: &Entry) -> Option<Joint>
   ensures { result ≡ asked_joint entry.now }
 #[total] #[unsafe(no_mangle)] pub extern "C" fn motion_plan_joints<level l>(joints: &[Entry], settings: Option
@@ -183,9 +186,9 @@ use joint_modes::clock::Clock;
 use joint_modes::joints::{ Fault, Joint, Mode as Kind };
 use joint_modes::settle::{ arrives_moving, choice };
 use joint_modes::timing::{ LEAST_TIME, Timing };
-use motion::input::{ Control, Limits, State };
-use crate::joints::{ ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, joint_of, motion_of, none, packed,
-  place_of };
+use motion::input::{ Control, Input, Limits, State };
+use crate::joints::{ ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, how_of, joint_of, motion_of, none,
+  packed, place_of };
 use crate::online::{ Cycle, answer_of, high, low, passed_of, whole_of };
 use crate::settings::default_settings;
 use crate::{ FLOAT_SETTINGS, INVALID_INPUT, OK };
@@ -296,7 +299,7 @@ pub(crate) const INVALID_INPUT: u32 =
 pub(crate) const FLOAT_SETTINGS: u32 =
   9;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Request { pub control: u32, pub current: State, pub target:
-  State, pub limits: Limits, }
+  State, pub limits: Limits, pub tolerance: f64, }
 #[total] pub(crate) fn code(error: Error) -> u32
   ensures { result ≡ specs.code error }
 #[total] pub(crate) fn input_of(request: &Request) -> Option<Input>
@@ -348,7 +351,7 @@ pub(crate) const FLOAT_SETTINGS: u32 =
 #![dialect(Rust)]
 use std::mem::MaybeUninit;
 use motion::axes::Axis;
-use motion::reason::{ Reason, Rule, check, check_axes };
+use motion::reason::{ MOST_TOLERANCE, Reason, Rule, check, check_axes };
 use motion::times::shortest_times;
 use outside::jerk::jerk;
 use outside::parts::Motion;
@@ -356,7 +359,7 @@ use crate::joints::place_of;
 use crate::words::whole;
 use crate::settings::default_settings;
 use crate::{ FLOAT_SETTINGS, INVALID_INPUT, OK, Request, code, input_of };
-ghost { from Rattle.motion.specs.Reason use number };
+ghost { from Rattle.motion_ffi.specs.More use reported };
 ghost { from Rattle.motion_ffi.specs.More use CheckAxesCall, CheckCall, JerkCall, Tells, TimesCall, plain };
 ghost { from Rattle.joint_loop.specs.Places use mapped };
 ghost { from native.List use get_elem? };
@@ -763,24 +766,36 @@ asked-mode m =
 abbrev pub asked-control : ℕ → Option input-Control
 asked-control c =
   cond (eqb c 0) (Some Position) (cond (eqb c 1) (Some Velocity) None)
-abbrev pub given : joints-Entry → Option joints-Mode → Option input-Control → Option joints-Joint
-given e (Some m) (Some c) =
+abbrev pub both : Option joints-Mode → Option input-Control → Option (joints-Mode
+  × input-Control)
+both (Some m) (Some c) =
+  Some (m, c)
+both (Some m) None =
+  None
+both None (Some c) =
+  None
+both None None =
+  None
+abbrev pub asked-how : joints-Entry → Option (joints-Mode
+  × input-Control)
+asked-how e =
+  both (asked-mode e.mode) (asked-control e.control)
+abbrev pub given : Float → joints-Entry → Option (joints-Mode
+  × input-Control) → Option joints-Joint
+given w e (Some (m, c)) =
   Some (record { mode =
   m; input =
   record { control =
   c; current =
   e.current; target =
   e.target; limits =
-  e.limits }; })
-given e (Some m) None =
-  None
-given e None (Some c) =
-  None
-given e None None =
+  e.limits; tolerance =
+  w }; })
+given w e None =
   None
 abbrev pub asked-joint : joints-Entry → Option joints-Joint
 asked-joint e =
-  given e (asked-mode e.mode) (asked-control e.control)
+  given e.tolerance e (asked-how e)
 abbrev pub Asks : List joints-Entry → List joints-Joint → Type 0
 Asks [] [] =
   ⊤
@@ -1079,7 +1094,8 @@ entry j =
   control-code j.input.control; current =
   j.input.current; target =
   j.input.target; limits =
-  j.input.limits; }
+  j.input.limits; tolerance =
+  j.input.tolerance; }
 abbrev pub cell : several-Held → joints_online-Cell
 cell h =
   record { joint =
@@ -1423,6 +1439,7 @@ Reads q i =
   × (i.current ≡ q.current)
   × (i.target ≡ q.target)
   × (i.limits ≡ q.limits)
+  × (i.tolerance ≡ q.tolerance)
 abbrev pub Plans : Request → Option parts-Motion → Option parts-Motion → ℕ → Type 1
 Plans q old new status =
   ◌⊎◌ { 0, 1 } ((q.control ≢ 0)
@@ -1516,18 +1533,19 @@ ReplanCall (Some (old, new)) k δ (Some q) status =
   Replans k δ q old new status
 
 == rattle/ffi/specs/More.antt
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, [], length, take, ℕ, ◌∷◌,
-  ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use cond, leb, ltb, ◌&&◌, Err, Lift, List, None, Ok, Option, Result, Some, [],
+  length, take, ℕ, ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌, ◌≤◌
 from Prim.Native.Nat use suc, zero
 from RattleFloats.Ieee use Float
-from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.outside.specs use Jerks
 from Rattle.motion_ffi.specs.Words use Whole
 from Rattle.outside.types use parts-Motion
-from Rattle.motion.specs.Reason use Agrees, Agreed, Checked, Checks, number
+from Rattle.motion.specs.Rules use most-tolerance
+from Rattle.motion.specs.Reason use Agrees, Agreed, Checked, Checks, code as number
 from Rattle.motion.specs.Times use Alone, Alike
-from Rattle.motion.types use Control, Joints, Line, axes-Axis, input-Error, input-Input, reason-Reason,
-  reason-Rule
+from Rattle.motion.types use Tolerance, Control, Joints, Line, axes-Axis, input-Error, input-Input,
+  reason-Reason, reason-Rule
 from Rattle.motion_ffi.specs use Given, code
 from Rattle.motion_ffi.specs.Online use asked
 from Rattle.motion_ffi.specs.Axes use Asks
@@ -1556,6 +1574,11 @@ plain rule =
   rule; joint =
   0; value =
   from_bits 0 }
+abbrev pub reported : reason-Rule → Float → ℕ
+reported Tolerance x =
+  cond (ltb 0 (to_bits x) && leb (to_bits x) most-tolerance) 22 21
+reported r _ =
+  number r
 abbrev pub Tells : Option reason-Reason → more-Told → Type 0
 Tells None t =
   (t.rule ≡ 0)
@@ -1563,7 +1586,7 @@ Tells None t =
   × (t.value ≡ from_bits 0)
   × (get_elem? t.text 95 ≡ Some 0)
 Tells (Some r) t =
-  (t.rule ≡ number r.rule)
+  (t.rule ≡ reported r.rule r.value)
   × (t.joint ≡ place (Some r.joint))
   × (t.value ≡ r.value)
   × (get_elem? t.text 95 ≡ Some 0)
@@ -1671,7 +1694,8 @@ asked i =
   control-code i.control; current =
   i.current; target =
   i.target; limits =
-  i.limits; }
+  i.limits; tolerance =
+  i.tolerance; }
 abbrev pub given : answer-Output → online-Cycle
 given o =
   record { state =

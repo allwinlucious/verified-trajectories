@@ -15,15 +15,15 @@ from Rattle.fast.specs use Is-time, Planned, Planned-found
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.crate.proofs.Seen use no-more, served as planned-for
 from Rattle.ramps.specs use size as size'
-from Rattle.motion.crate.needs use checked-roomy-returns-goal, checked-sizing-returns-goal
+from Rattle.motion.crate.needs use checked-roomy-returns-goal, checked-sizing-returns-goal, checked-sizing-passed-requires-goal, checked-searched-passed-requires-goal
 from Rattle.motion.specs use Finite, extended, frozen, infinity, served, zero?, Limit as Word-limit
 from Rattle.motion.specs.Lemmas.Served use none-of, word-is
 from Rattle.motion.crate.proofs.Units use endless-is
 from Rattle.motion.specs.Lemmas.Allowing use halved-most, as-limit, taken-limit
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.specs.Special use Keeps-rules
-from Rattle.motion.types use AccelerationLimit, CurrentPosition, input-Input, JerkLimit, Position, SpeedLimit, TargetPosition, Velocity
-from Rattle.motion.specs.Rules use HoldsFor, Placed
+from Rattle.motion.types use AccelerationLimit, CurrentPosition, input-Input, JerkLimit, Position, SpeedLimit, TargetPosition, Tolerance, Velocity
+from Rattle.motion.specs.Rules use HoldsFor, Placed, Tolerable, unlimited
 from Rattle.motion.specs.Lemmas.Calm use finite-rates
 from Rattle.motion.specs.Lemmas.Ruled use frozen-is, usual-limits
 from Rattle.motion.specs.Lemmas.Facts use differ, which
@@ -32,7 +32,7 @@ from RattleTriples.Tests use T
 from Rattle.fast.specs.Lemmas.Floats use multiplied, plain, sizes
 from Rattle.motion.crate.proofs.Reaching use greater, near-up, square-nonneg
 from Rattle.motion.specs.Seen use
-    Allowed, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Any-rate, Roomy, Rate-close, Speed-near, Rate-free, Reaches, share, Shrinks, Speed-close,
+    Allowed, Passed-on, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Any-rate, Roomy, Rate-close, Speed-near, Rate-free, Reaches, share, Shrinks, Speed-close,
     Speed-free, Stands, Stands-even, Stands-top, Stood, Tight, Top-squared, Turning-up, Under
 from Rattle.pairs.specs use part, size
 from native.Rat use mul_nonneg, stable, total
@@ -322,6 +322,23 @@ mod _ (b f j v given-v : Float) (c : ℚ) (B : Ordinary b) (F' : Ordinary f) (J 
 abbrev pub Fits-request : input-Input → Type 0
 Fits-request i = T (F.fits binary64 i.current.p) × T (F.fits binary64 i.target.p) × T (F.fits binary64 i.limits.v_max) × T (F.fits binary64 i.limits.a_max)
 
+-- With a jerk limit the tolerance is a number.
+pub tolerated : (i : input-Input) → Keeps-rules i → i.control ≡ Position → to_bits i.limits.j_max ≢ infinity → T (F.fits binary64 i.tolerance) → IsFinite i.tolerance
+tolerated i rules control some fits =
+    let asked : Tolerable (unlimited i) (to_bits i.tolerance) =
+          subst (λ c. Placed c (Tolerable (unlimited i) (to_bits i.tolerance))) control (either (extended i) (rules Tolerance)) in
+    finite-is _ fits (subst (λ u. Tolerable u (to_bits i.tolerance)) (differ _ _ some) asked).0
+  where
+    either : (e : Bool) → HoldsFor e i Tolerance → Placed i.control (Tolerable (unlimited i) (to_bits i.tolerance))
+    either true h = h
+    either false h = h
+
+pub checked-sizing-passed-requires {𝓁} : checked-sizing-passed-requires-goal {𝓁}
+checked-sizing-passed-requires k = tolerated k.args.input.now k.requires.rules k.requires.asked.0 k.requires.asked.1 k.ranges.input-tolerance.0
+
+pub checked-searched-passed-requires {𝓁} : checked-searched-passed-requires-goal {𝓁}
+checked-searched-passed-requires k = tolerated k.args.input.now k.requires.rules k.requires.asked.0 k.requires.asked.1 k.ranges.input-tolerance.0
+
 pub reads-request : (i : input-Input) → Keeps-rules i → i.control ≡ Position → (extended i ≡ true → frozen i ≡ false) → Fits-request i
     → Allowed i.limits.v_max × Allowed i.limits.a_max × IsFinite i.current.p × IsFinite i.target.p
 reads-request i rules control thawed (fp, ft, fv, fa) =
@@ -501,12 +518,12 @@ pub zero-is : val (of_bits binary64 0) ≡ 𝟘
 zero-is = unfold val computes in refl
 
 -- `Limits-jerk` for the numbers, with the jerk limit apart.
-abbrev Limits-by : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → (top cap own j : Float) → Type 0
-Limits-by i r s e t top cap own j =
+abbrev Limits-by : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → (top cap own w j : Float) → Type 0
+Limits-by i r s e t top cap own w j =
     let given = i.limits in
     let free = Rate-free (val s.a) (val e.a) (val j) t given.v_max (r * r) in
     let close = Rate-close (val s.a) (val e.a) (val j) t given.v_max (r * r) in
-    (own ≡ given.j_max) × (val (of_bits binary64 0) ≡ 𝟘) × ((val (of_bits binary64 0) ≡ 𝟘) × (val (of_bits binary64 0) ≡ 𝟘))
+    (own ≡ given.j_max) × (val (of_bits binary64 0) ≡ 𝟘) × ((val (of_bits binary64 0) ≡ 𝟘) × Passed-on i.tolerance r w)
     × Stands given.a_max r cap free Any-rate
     × Stands-top given.v_max (r * r) top (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g ⊎ free g))
         (Speed-near (val s.v) (val e.v) (val s.a) (val e.a) (val j) t (λ g. Limited given.a_max r g ⊎ close g))
@@ -518,7 +535,7 @@ checked-sizing-returns known q is fits =
     let asked = known.requires.asked in
     let R = known.ranges in
     let (V, A, P, Q) = reads-request i known.requires.rules asked.0 asked.2 (R.input-current-p.0, R.input-target-p.0, R.input-limits-v_max.0, R.input-limits-a_max.0) in
-    let (k, halved, seconds) = known.requires.unit in
+    let (k, halved, seconds, exactly) = known.requires.unit in
     let r = nat (2 ^ k) in
     let some : ¬ (given.j_max ≡ inf false) = λ e. asked.1 (ap to_bits e) in
     let l = known.shrunk-l.result in
@@ -599,8 +616,8 @@ checked-sizing-returns known q is fits =
     let speeds =
           (speed b f l.j_max l.v_max given.v_max (r * r) B F' J' SV given.a_max l.a_max r SA t t8 T' s.v e.v U W given.v_max l.v_max SV
             known.stands-top.result known.climb-need-2.result g1 r1 top-limit top-under top-does N taken1 R1 near-speed) in
-    let limits : Limits-jerk i r s e (val t) (record { v_max = known.stands-top.result; a_max = known.instead-cap.result; j_max = l.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0; tolerance = of_bits binary64 0 }) =
-          subst (λ j. Limits-by i r s e (val t) known.stands-top.result known.instead-cap.result l.j_max j) SJ (SJ, zero-is, (zero-is, zero-is), rates, speeds) in
+    let limits : Limits-jerk i r s e (val t) (record { v_max = known.stands-top.result; a_max = known.instead-cap.result; j_max = l.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0; tolerance = known.passed.result }) =
+          subst (λ j. Limits-by i r s e (val t) known.stands-top.result known.instead-cap.result l.j_max known.passed.result j) SJ (SJ, zero-is, (zero-is, known.passed.ensures.value k halved exactly), rates, speeds) in
     let rates' = finite-rates i known.requires.rules (differ _ _ asked.1) R.input-current-a.0 R.input-target-a.0 in
     subst (λ q. Smooth i q.motion) inj
       (val known.args.unit, r, s, e, _, plan, ((halved.2, (k, inr refl)), halved-most _ k halved), sees, limits, (m, worded, holding, planned), known.smooth.ensures.value k s e m halved rates'.0 rates'.1 sees (inl planned))

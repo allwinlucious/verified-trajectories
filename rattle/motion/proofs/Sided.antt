@@ -6,17 +6,21 @@ from Prim.Native.Nat use ℕ, ◌^◌
 from RattleFloats.Ieee use Float, binary64, eq, fin, fits, inf, lt, nan, neg as fneg, of_bits
 from RattleFloats.Proofs.FloatOps use neg_val
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
-from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Support.Numbers use T, pow_pos
 from RattleFloats.Value use IsFinite, val
 from RattleFloats.Proofs.Compare use eq_iff
 from RattleGenerated.Prelude use false, true, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Rules use Placed, Tolerable
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use Tolerance
 from Rattle.fast.specs use Sided-Planned-jerk
 from Rattle.fast.specs.Clause use Finite as Finite-state, Limit
 from Rattle.fast.specs.Lemmas.Floats use both, sizes
 from Rattle.fast.specs.PlainSided use Below
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.crate.proofs.Sizing use side, zero-is
-from Rattle.motion.crate.needs use
+from Rattle.motion.crate.needs use checked-sizing_sides-passed-requires-goal, checked-uneven-passed-requires-goal,
     checked-turned-returns-clause-found-goal, checked-uneven-returns-in-Ok-goal, checked-uneven-turned-requires-goal,
     checked-sizing_sides-returns-goal, checked-sizing_sides-turned-q-requires-goal
 from Rattle.motion.specs.Lemmas.Uneven use Read-sides, equal-finite, nought, reads-sides
@@ -108,11 +112,11 @@ checked-uneven-turned-requires k =
     let R = k.ranges in
     let ((V, Vl, A, Al, J), _, _) = reads-sides i k.requires.rules k.requires.asked (R.input-current-p.0, R.input-target-p.0, R.input-current-a.0, R.input-target-a.0)
           (R.input-limits-v_max.0, R.input-limits-v_min.0, R.input-limits-a_max.0, R.input-limits-a_min.0, R.input-limits-j_max.0) in
-    (V, subst (λ x. Limit (fneg (fneg x))) (sym k.below.ensures.value) (turned-limit _ Vl).0, A, subst (λ x. Limit (fneg (fneg x))) (sym k.below-2.ensures.value) (turned-limit _ Al).0, inl J, zero-is)
+    (V, subst (λ x. Limit (fneg (fneg x))) (sym k.below.ensures.value) (turned-limit _ Vl).0, A, subst (λ x. Limit (fneg (fneg x))) (sym k.below-2.ensures.value) (turned-limit _ Al).0, inl J)
 
 -- The answer in the units of the program: 1 is r.
 pub smooth-sides : (i : input-Input) (tr : sample-Trajectory) (k : ℕ) (unit : Float) (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → i.control ≡ Position
-    → Keeps-sided i → Halved unit k → Sees-jerk i (nat (2 ^ k)) s e → Limits-jerk-sides i.limits (nat (2 ^ k)) s e (val q.time) l
+    → Keeps-sided i → Halved unit k → Sees-jerk i (nat (2 ^ k)) s e → Limits-jerk-sides i (nat (2 ^ k)) s e (val q.time) l
     → (m : one_check-Limits) × Held-sides s l m × Sided-Planned-jerk s e m q → Words-jerk i (val unit) (nat (2 ^ k)) q tr → Smooth-sides i tr
 smooth-sides i tr k unit s e l q by-place rules halved sees limits (m, held, planned) words =
     (val unit, nat (2 ^ k), s, e, l, m, q, ((halved.2, (k, inr refl)), halved-most _ k halved), sees, limits, held, planned, words)
@@ -141,7 +145,7 @@ checked-uneven-returns-in-Ok k =
     let as-is = λ (x : Float) (X : IsFinite x). let it : IsFinite x × (val x ≡ nat (2 ^ 0) * val x) = (X, lin (sizes (val x)).2 (reify atom) unfold follows in tt) in it in
     (k.requires.rules, subst (λ c. Found-sides c i k.smooth.result) (sym k.requires.asked)
       (smooth-sides i k.smooth.result 0 _ k.seen-start.result.0 k.seen-start.result.1 _ q k.requires.asked k.requires.rules one-unit sees
-        (refl, inl (as-is _ A.0), low-as-is (free (val q.time)) Any-rate _ _ k.below-2.ensures.value Al, inl (as-is' _ V.0), low-as-is' (free' (val q.time)) (close' (val q.time)) _ _ _ k.below.ensures.value Vl)
+        (refl, k.passed.ensures.value 0 one-unit (inl refl), inl (as-is _ A.0), low-as-is (free (val q.time)) Any-rate _ _ k.below-2.ensures.value Al, inl (as-is' _ V.0), low-as-is' (free' (val q.time)) (close' (val q.time)) _ _ _ k.below.ensures.value Vl)
         found (k.smooth.ensures.value 0 _ _ _ one-unit B F' sees (inr found.2))))
   where
     as-is' : (x : Float) → IsFinite x → IsFinite x × (val x ≡ nat (2 ^ 0) * nat (2 ^ 0) * val x)
@@ -167,9 +171,9 @@ none-over (nan _ _ _) none = absurd none
 Placed-limits : (x y : Float) → Type 0
 Placed-limits x y = Limit y × Under x y
 
-serves-of : (up low rise fall j : Float) → Limit up → Limit low → Limit rise → Limit fall → Allowed j
-    → Serves-both (record { v_max = up; a_max = rise; j_max = j; v_min = fneg low; a_min = fneg fall; tolerance = of_bits binary64 0 })
-serves-of up low rise fall j U L R F' J = (U, (turned-limit _ L).0, R, (turned-limit _ F').0, J, zero-is)
+serves-of : (up low rise fall j w : Float) → Limit up → Limit low → Limit rise → Limit fall → Allowed j
+    → Serves-both (record { v_max = up; a_max = rise; j_max = j; v_min = fneg low; a_min = fneg fall; tolerance = w })
+serves-of up low rise fall j w U L R F' J = (U, (turned-limit _ L).0, R, (turned-limit _ F').0, J)
 
 -- What the program has read before it plans.
 sized-limits : (i : input-Input) (k : ℕ) (l : input-Limits) → Read-sides i → Shrunk-sides (nat (2 ^ k)) i.limits l
@@ -186,16 +190,27 @@ shrunk-by i k unit l ((V, Vl, A, Al, J), _, _) halved made two =
     let (v-two, a-two) = two k halved all in
     (v, a, subst (Shrinks _ _) (ap (λ b. cond b l.v_max (fneg l.v_min)) v-two) v', subst (Shrinks _ _) (ap (λ b. cond b l.a_max (fneg l.a_min)) a-two) a', j)
 
+-- With limits by direction the tolerance is a number too.
+tolerated-sides : (i : input-Input) → Keeps-sided i → i.control ≡ Position → T (fits binary64 i.tolerance) → IsFinite i.tolerance
+tolerated-sides i rules asked fits =
+    finite-is _ fits (subst (λ c. Placed c (Tolerable false (to_bits i.tolerance))) asked (rules Tolerance)).0
+
+pub checked-sizing_sides-passed-requires {𝓁} : checked-sizing_sides-passed-requires-goal {𝓁}
+checked-sizing_sides-passed-requires k = tolerated-sides k.args.input.now k.requires.rules k.requires.asked k.ranges.input-tolerance.0
+
+pub checked-uneven-passed-requires {𝓁} : checked-uneven-passed-requires-goal {𝓁}
+checked-uneven-passed-requires k = tolerated-sides k.args.input.now k.requires.rules k.requires.asked k.ranges.input-tolerance.0
+
 pub checked-sizing_sides-turned-q-requires {𝓁} : checked-sizing_sides-turned-q-requires-goal {𝓁}
 checked-sizing_sides-turned-q-requires k =
     let i = k.args.input.now in
     let R = k.ranges in
     let read = reads-sides i k.requires.rules k.requires.asked (R.input-current-p.0, R.input-target-p.0, R.input-current-a.0, R.input-target-a.0)
           (R.input-limits-v_max.0, R.input-limits-v_min.0, R.input-limits-a_max.0, R.input-limits-a_min.0, R.input-limits-j_max.0) in
-    let (n, halved, _) = k.requires.unit in
+    let (n, halved, _, _) = k.requires.unit in
     let l = k.shrunk_sides-l.result in
     let (V, Vl, A, Al, J) = sized-limits i n l read (shrunk-by i n k.args.unit l read halved k.shrunk_sides-l.ensures.jerk k.shrunk_sides-l.ensures.two) in
-    serves-of _ _ _ _ _ (k.stood.ensures.value V Vl).0 (k.stood-2.ensures.value Vl V).0 (k.instead.ensures.value A).0 (k.instead-2.ensures.value Al).0 (inl J)
+    serves-of _ _ _ _ _ k.passed.result (k.stood.ensures.value V Vl).0 (k.stood-2.ensures.value Vl V).0 (k.instead.ensures.value A).0 (k.instead-2.ensures.value Al).0 (inl J)
 
 -- `Limits-jerk-sides` for the numbers, with the jerk limit apart.
 abbrev Limits-by : input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → (up rise down drop own j : Float) → Type 0
@@ -229,7 +244,7 @@ checked-sizing_sides-returns known q is fits =
     let read = reads-sides i known.requires.rules known.requires.asked (R.input-current-p.0, R.input-target-p.0, R.input-current-a.0, R.input-target-a.0)
           (R.input-limits-v_max.0, R.input-limits-v_min.0, R.input-limits-a_max.0, R.input-limits-a_min.0, R.input-limits-j_max.0) in
     let ((GV, GVl, GA, GAl, GJ), (P, Q), (Ba, Fa)) = read in
-    let (k, halved, seconds) = known.requires.unit in
+    let (k, halved, seconds, exactly) = known.requires.unit in
     let r = nat (2 ^ k) in
     let r1 = nat_mono 1 (2 ^ k) (pow_pos k) in
     let rr1 : nat 1 ≤ r * r = lin (r1 ✕ r1 & r1) (reify atom) unfold follows in tt in
@@ -330,5 +345,5 @@ checked-sizing_sides-returns known q is fits =
           subst (λ j. Limits-by g r s e (val t) up rise down drop l.j_max j) SJ (SJ, rises, falls, ups, downs) in
     subst (λ q. Smooth-sides i q.motion) inj
       (smooth-sides i known.smooth.result k known.args.unit s e _ plan known.requires.asked known.requires.rules halved sees
-        (limits.0, limits.1, stands-turned _ _ _ free Any-rate drop-limit limits.2, limits.3, sides-turned _ _ _ _ free-speed close-speed down-limit limits.4) found
+        (limits.0, known.passed.ensures.value k halved exactly, limits.1, stands-turned _ _ _ free Any-rate drop-limit limits.2, limits.3, sides-turned _ _ _ _ free-speed close-speed down-limit limits.4) found
         (known.smooth.ensures.value k s e _ halved Ba Fa sees (inr found.2)))

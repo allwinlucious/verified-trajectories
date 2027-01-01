@@ -13,9 +13,9 @@ use joint_modes::clock::Clock;
 use joint_modes::joints::{Fault, Joint, Mode as Kind};
 use joint_modes::settle::{arrives_moving, choice};
 use joint_modes::timing::{LEAST_TIME, Timing};
-use motion::input::{Control, Limits, State};
+use motion::input::{Control, Input, Limits, State};
 
-use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, joint_of, motion_of, none, packed, place_of};
+use crate::joints::{ALL_IF_MOVING, Entry, Move, NOWHERE, Settings, code, how_of, joint_of, motion_of, none, packed, place_of};
 use crate::online::{Cycle, answer_of, high, low, passed_of, whole_of};
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK};
@@ -74,7 +74,7 @@ fn entry_of(joint: &Joint) -> Entry
         Control::Position => 0,
         Control::Velocity => 1,
     };
-    Entry { mode, control, current: joint.input.current, target: joint.input.target, limits: joint.input.limits }
+    Entry { mode, control, current: joint.input.current, target: joint.input.target, limits: joint.input.limits, tolerance: joint.input.tolerance }
 }
 
 #[total]
@@ -93,10 +93,18 @@ pub(crate) fn held_of(it: &Cell) -> Option<Held>
     if it.joint.mode == ALL_IF_MOVING {
         return None;
     }
-    match (joint_of(&it.joint), motion_of(&it.motion)) {
-        (Some(joint), Some(motion)) => Some(Held { joint, motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } }),
-        _ => None,
-    }
+    // The joint is put together last: before that its numbers would only be carried along beside those of the motion.
+    let (mode, control) = match how_of(&it.joint) {
+        Some(how) => how,
+        None => return None,
+    };
+    let motion = match motion_of(&it.motion) {
+        Some(motion) => motion,
+        None => return None,
+    };
+    let e = &it.joint;
+    let input = Input { control, current: e.current, target: e.target, limits: e.limits, tolerance: e.tolerance };
+    Some(Held { joint: Joint { mode, input }, motion, clock: Clock { count: it.count, passed: passed_of(it.passed_low, it.passed_high) } })
 }
 
 impl Keep for Cell {
@@ -110,7 +118,10 @@ impl Keep for Cell {
 
     #[total]
     fn request(&self) -> Option<Joint> {
-        if self.joint.mode == ALL_IF_MOVING { None } else { joint_of(&self.joint) }
+        if self.joint.mode == ALL_IF_MOVING {
+            return None;
+        }
+        joint_of(&self.joint)
     }
 
     #[total]

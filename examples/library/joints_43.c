@@ -15,7 +15,7 @@ int main(void) {
     uint32_t joint = MOTION_NO_JOINT, code;
     int i, cycles = 0;
     for (i = 0; i < JOINTS; i++) {
-        motion_joint one = {MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {0, 0, 0}, {1, 4, 30, 0, 0}};
+        motion_joint one = {MOTION_TIME, MOTION_POSITION, {0, 0, 0}, {0, 0, 0}, {1, 4, 30, 0, 0}, 0};
         one.target.p = 0.02 * (i + 1);
         joints[i] = one;
     }

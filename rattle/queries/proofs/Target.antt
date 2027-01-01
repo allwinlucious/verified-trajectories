@@ -11,7 +11,7 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.joint_modes.specs use AloneAs
 from Rattle.joint_modes.specs.Lemmas.Origin use Origin, at-once-early, origin-at
 from Rattle.joint_modes.types use IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Mode, motion-Motion
-from Rattle.motion.specs use Scale, Size, Zero, a-start, a-target, displacement, p-start, p-target, v-start, v-target
+from Rattle.motion.specs use Scale, Size, Zero, a-start, a-target, p-start, p-target, v-start, v-target
 use Rattle.motion.specs as P
 use Rattle.motion.specs.Answer as R
 from Rattle.motion.specs.Seen use Plainly
@@ -115,18 +115,18 @@ neither tr n is a b h = other-row tr n is a b h.0
 
 abbrev Words-of : ℕ → input-Input → ℕ → ℕ → sample-Trajectory → Type 0
 Words-of row i v w tr =
-    P.Holds tr row 0 (to_bits i.current.p) v (bent i) (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) P.one 0 0 w 0 0 0
+    P.Holds tr row 0 (to_bits i.current.p) v (bent i) (Z.final-place i Position) (to_bits i.target.v) (to_bits i.target.a) P.one (cond (unlimited i) 0 (cond (P.zero? (to_bits i.tolerance)) 0 (to_bits i.target.p))) 0 w 0 0 0
 
 spelled : (i : input-Input) (v w : ℕ) (tr : sample-Trajectory) (b : Bool) → tr ≡ steady-on i v w → i.control ≡ Position → unlimited i ≡ b
-    → Words-of (Z.rows Position b) i v w tr
+    → Words-of (Z.rows (Z.coast-control Position b (P.zero? (to_bits i.tolerance))) b) i v w tr
 spelled i v w tr b is con free =
-    (ap (λ x. x.row) is ∙ (λ n. Z.rows (con n) (free n)), ap (λ x. x.flip) is, ap (λ x. x.p0) is, ap (λ x. x.v0) is, ap (λ x. x.a0) is,
-     ap (λ x. x.pf) is ∙ ap (Z.ends-at i) con, ap (λ x. x.vf) is, ap (λ x. x.af) is, ap (λ x. x.j) is, ap (λ x. x.lim) is,
+    (ap (λ x. x.row) is ∙ (λ n. Z.rows (Z.coast-control (con n) (free n) (P.zero? (to_bits i.tolerance))) (free n)), ap (λ x. x.flip) is, ap (λ x. x.p0) is, ap (λ x. x.v0) is, ap (λ x. x.a0) is,
+     ap (λ x. x.pf) is ∙ ap (Z.final-place i) con, ap (λ x. x.vf) is, ap (λ x. x.af) is, ap (λ x. x.j) is, ap (λ x. x.lim) is ∙ ap (λ c. cond (unlimited i) 0 (cond (P.zero? (to_bits i.tolerance)) 0 (Z.ends-at i c))) con,
      ap (λ x. x.w0) is, ap (λ x. x.w1) is, ap (λ x. x.w2) is, ap (λ x. x.w3) is, ap (λ x. x.w4) is)
 
 -- In velocity control its row has no target position.
 speedy : (i : input-Input) (v w : ℕ) (tr : sample-Trajectory) → tr ≡ steady-on i v w → i.control ≡ Velocity → Asked-of tr → ⊥
-speedy i v w tr is con asked = pick (unlimited i) (ap (λ x. x.row) is ∙ (λ n. Z.rows (con n) (unlimited i)))
+speedy i v w tr is con asked = pick (unlimited i) (ap (λ x. x.row) is ∙ (λ n. Z.rows (Z.coast-control (con n) (unlimited i) (P.zero? (to_bits i.tolerance))) (unlimited i)))
   where
     pick : (b : Bool) → tr.row ≡ Z.rows Velocity b → ⊥
     pick true h = neither tr 0 h refl refl asked
@@ -158,8 +158,8 @@ held-rest i T con free (T0, same, room', speeds, place, nil) v0 a0 =
     let gone : v-start i ⊠ T ≡ Q0 = ap (λ z. z ⊠ T) v0 ∙ ring (reify atom) (unfold alike in tt) in
     let bend : c ⊠ (T ⊠ T) ≡ Q0 = ap (λ z. z ⊠ (T ⊠ T)) c0 ∙ ring (reify atom) (unfold alike in tt) in
     let at = subst (λ z. Placed-at z i T) con place in
-    let nowhere : displacement i ≡ Q0 = sym at.1 ∙ (λ n. gone n ⊞ (1 // 2) ⊠ bend n) ∙ ring (reify atom) (unfold alike in tt) in
-    let here : v-start i ⊠ Q0 ⊞ (1 // 2) ⊠ (c ⊠ (Q0 ⊠ Q0)) ≡ displacement i = ring (reify atom) (unfold alike in tt) ∙ sym nowhere in
+    let nowhere : Z.held-way i ≡ Q0 = sym at.1 ∙ (λ n. gone n ⊞ (1 // 2) ⊠ bend n) ∙ ring (reify atom) (unfold alike in tt) in
+    let here : v-start i ⊠ Q0 ⊞ (1 // 2) ⊠ (c ⊠ (Q0 ⊠ Q0)) ≡ Z.held-way i = ring (reify atom) (unfold alike in tt) ∙ sym nowhere in
     let calm : v-start i ⊞ c ⊠ Q0 ≡ v-target i = ring (reify atom) (unfold alike in tt) ∙ (λ n. v-start i ⊞ sym still' n) ∙ speeds in
     (lin tt (reify atom) unfold follows in tt, same, room', calm, subst (λ z. Placed-at z i Q0) (sym con) (at.0, here), λ _ _. refl)
 
@@ -173,7 +173,11 @@ held-near i tr sv sa (T, (going, least), brief, (w, near, low, is)) asked = elim
     let round = G.rounded w (1 // 1) T (lin tt (reify atom) unfold follows in tt) going.0 (lin brief (reify atom) unfold follows in tt) near in
     elim (which (unlimited i)) [
       | inr free ↦
-        let h = spelled i _ w tr false is con free in
+        let words = spelled i _ w tr false is con free in
+        let h : Words-of 4 i (to_bits i.current.v) w tr = elim (which (P.zero? (to_bits i.tolerance))) [
+          | inl z ↦ subst (λ b. Words-of (Z.rows (Z.coast-control Position false b) false) i (to_bits i.current.v) w tr) z words
+          | inr z ↦ absurd (neither tr 1 (words.0 ∙ ap (λ b. Z.rows (Z.coast-control Position false b) false) z) refl refl asked)
+        ] in
         let quiet = quiet-start tr h.0 asked.0 in
         let v0 = ap value (sym h.3) ∙ zero-of tr.v0 sv quiet.0 in
         let a0 = ap value (sym (h.4 ∙ ap (λ b. cond b 0 (to_bits i.current.a)) free)) ∙ zero-of tr.a0 sa quiet.1 in
@@ -200,13 +204,20 @@ ok-not tr e h = absurd (grind_qf only (h))
 plainly-not : (i : input-Input) (tr : sample-Trajectory) → tr.lim < 2 ^ 64 → Plainly i tr → Asked-of tr → ⊥
 plainly-not i tr sl h asked = elim (pulled i tr h) [ | inl one ↦ neither tr 1 one refl refl asked | inr (two, _) ↦ neither tr 2 two refl refl asked ]
 
+row-not : (i : input-Input) (tr : sample-Trajectory) → tr.row ≡ P.Seen.row-for i → Asked-of tr → ⊥
+row-not i tr row asked = by (P.zero? (to_bits i.tolerance)) row
+  where
+    by : (b : Bool) → tr.row ≡ cond b 3 7 → ⊥
+    by true three = neither tr 3 three refl refl asked
+    by false seven = neither tr 7 seven refl refl asked
+
 found-not : (c : input-Control) (b : Bool) (i : input-Input) (tr : sample-Trajectory) → tr.lim < 2 ^ 64 → i.control ≡ c → R.Found-at c b i tr → Asked-of tr → ⊥
-found-not Position false i tr sl con (_, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) asked = neither tr 3 words.0 refl refl asked
+found-not Position false i tr sl con (_, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) asked = row-not i tr words.0 asked
 found-not Position true i tr sl con h asked = plainly-not i tr sl h asked
 found-not Velocity b i tr sl con h asked = plainly-not i tr sl h asked
 
 found-sides-not : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → i.control ≡ c → Found-sides c i tr → Asked-of tr → ⊥
-found-sides-not Position i tr con (_, _, _, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) asked = neither tr 3 words.0 refl refl asked
+found-sides-not Position i tr con (_, _, _, _, _, _, _, _, _, _, _, _, (_, _, _, _, _, _, _, _, _, _, _, _, words)) asked = row-not i tr words.0 asked
 found-sides-not Velocity i tr con (_, _, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, _, words)) asked =
     neither tr 1 (subst (λ c. Ramp-words c i w w0 w1 w2 tr q.down) con words).0 refl refl asked
 

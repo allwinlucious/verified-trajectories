@@ -13,6 +13,7 @@ from Rattle.motion.types use
 from Rattle.motion.specs.Answer use Always, Jerk-on, Planned, Safe
 from Rattle.motion.specs.Sides use Directed
 from Rattle.motion.specs use value, infinity, velocity_row, Finite, Sampled, Scale, Proper, length-of
+from std.Bool use cond
 
 -- ---- One call.
 
@@ -40,7 +41,7 @@ same x y =
     && (not position || eq x.target.p y.target.p) && eq x.target.v y.target.v && eq x.target.a y.target.a
     && (not position || eq x.limits.v_max y.limits.v_max) && eq x.limits.a_max y.limits.a_max
     && eq x.limits.j_max y.limits.j_max
-    && (not position || eq x.limits.v_min y.limits.v_min) && eq x.limits.a_min y.limits.a_min
+    && (not position || eq x.limits.v_min y.limits.v_min) && eq x.limits.a_min y.limits.a_min && (not position || eq x.tolerance y.tolerance)
 
 -- The time of the state that was commanded last: k·δ rounded to nearest, as `count as f64 * cycle` computes it here and
 -- `count * cycle` in C and Python.
@@ -53,11 +54,17 @@ here free x y = eq x.p y.p && eq x.v y.v && (free || eq x.a y.a)
 
 -- The words held are of a motion under the control c to the target of the input i, word for word. The limits that a motion
 -- was planned under cannot be read from its words, so the input it was planned for is held with it.
+-- The rows of velocity control.
+abbrev pub turns : ℕ → Bool
+turns row = cond (RattleGenerated.Prelude.ltb row 2) true (eqb row 6)
+
 abbrev pub aims-at : input-Control → input-Input → sample-Trajectory → Bool
 aims-at c i held =
     let position = is-position c in
-    std.Bool.beq position (not (velocity_row held.row))
-    && (not position || eqb held.pf (to_bits i.target.p)) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a)
+    cond (position && eqb held.row 1)
+      (not (Rattle.motion.specs.zero? (to_bits i.tolerance)) && eqb held.lim (to_bits i.target.p) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a))
+      (std.Bool.beq position (not (turns held.row))
+    && (not position || eqb held.pf (to_bits i.target.p)) && eqb held.vf (to_bits i.target.v) && eqb held.af (to_bits i.target.a))
 
 abbrev pub aims : input-Input → sample-Trajectory → Bool
 aims i held = aims-at i.control i held
@@ -114,7 +121,7 @@ Replanned held k δ now (Err e) =
 
 -- The request i from the state s.
 abbrev pub from-state : input-Input → input-State → input-Input
-from-state i s = record { control = i.control; current = s; target = i.target; limits = i.limits; }
+from-state i s = record { control = i.control; current = s; target = i.target; limits = i.limits; tolerance = i.tolerance }
 
 -- What is followed after a call: the same motion one cycle later, or the fresh one in its first cycle.
 abbrev pub motion-after : {H : Type 0} → Result (Option H) input-Error → H → H

@@ -20,7 +20,7 @@ from Rattle.motion.types use
     input-Control, input-Input, Position, Velocity, reason-Rule,
     Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
     CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
-    TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+    TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable, Tolerance
 from Rattle.outside.specs use Out, starts-past
 from Rattle.pairs.specs use part
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
@@ -42,13 +42,13 @@ abbrev pub Orderly : input-Input → Bool → Type 0
 Orderly i free =
     (i.control ≡ Position) × (sided i ≡ false) × (unlimited i ≡ free) × (Limit (to_bits i.limits.v_max) × Limit (to_bits i.limits.a_max))
     × (Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (to_bits i.target.p) × Finite (to_bits i.target.v))
-    × Within (to_bits i.target.v) (to_bits i.limits.v_max) × Numbers i free
+    × Within (to_bits i.target.v) (to_bits i.limits.v_max) × Numbers i free × Rattle.motion.specs.Rules.Tolerable (unlimited i) (to_bits i.tolerance)
 
 served-is : (w : ℕ) → Limit w → served w ≡ true
 served-is w L = or-true (special w) (usual w) (limit-usual w L)
 
 in-order : (i : input-Input) (free : Bool) → Orderly i free → extended i ≡ false
-in-order i free (con, _, is, (LV, LA), _, _, numbers) =
+in-order i free (con, _, is, (LV, LA), _, _, numbers, _) =
     ap (λ c. extended-at c v a j) con ∙ (λ n. ((finite-word v LV n || some-word v LV n) || ((finite-word a LA n || some-word a LA n) || at free is numbers n)) && (served v && (served a && served j)))
   where
     v : ℕ
@@ -62,7 +62,7 @@ in-order i free (con, _, is, (LV, LA), _, _, numbers) =
     at false is (L, _, _, _) = some-word j L
 
 -- The rules before those of the start.
-first-rules : (i : input-Input) (free : Bool) → Orderly i free → (s : reason-Rule) → number s < 17 → HoldsEven i s
+first-rules : (i : input-Input) (free : Bool) → Orderly i free → (s : reason-Rule) → number s < 18 → HoldsEven i s
 first-rules i free h s small = subst (λ e. HoldsFor e i s) (sym (in-order i free h)) (each s small)
   where
     placed : {Q : Type 0} → Q → Placed i.control Q
@@ -82,7 +82,7 @@ first-rules i free h s small = subst (λ e. HoldsFor e i s) (sym (in-order i fre
     kept : (free : Bool) → Numbers i free → Jerking free (Within (to_bits i.target.a) (to_bits i.limits.a_max))
     kept true _ = tt
     kept false (_, _, _, w) = w
-    each : (s : reason-Rule) → number s < 17 → HoldsFor false i s
+    each : (s : reason-Rule) → number s < 18 → HoldsFor false i s
     each Control _ = tt
     each Line _ = tt
     each Joints _ = tt
@@ -103,6 +103,7 @@ first-rules i free h s small = subst (λ e. HoldsFor e i s) (sym (in-order i fre
     each CurrentPastAcceleration less = absurd (omega only (less))
     each NoStop less = absurd (omega only (less))
     each TargetUnreachable less = absurd (omega only (less))
+    each Tolerance _ = placed h.7
 
 outside-within : (x l : ℕ) → Limit l → Beyond (value x) (value l) → ¬ (Within x l)
 outside-within x l L (inl up) (_, w, _, _) = limit-pos l L (lin (up & w) (reify atom) unfold follows in tt)
@@ -120,7 +121,7 @@ named-by P r s same h = subst P (sym (one r s same)) h
     one r s same = sym (back s) ∙ ap rule same ∙ back r
       where
         rule : ℕ → reason-Rule
-        rule n = cond (eqb n 1) Control (cond (eqb n 2) Line (cond (eqb n 3) Joints (cond (eqb n 4) SpeedLimit (cond (eqb n 5) AccelerationLimit (cond (eqb n 6) JerkLimit (cond (eqb n 7) CurrentPosition (cond (eqb n 8) CurrentVelocity (cond (eqb n 9) CurrentAcceleration (cond (eqb n 10) TargetPosition (cond (eqb n 11) TargetVelocity (cond (eqb n 12) TargetAcceleration (cond (eqb n 13) Distance (cond (eqb n 14) TargetNotHeld (cond (eqb n 15) TargetPastSpeed (cond (eqb n 16) TargetPastAcceleration (cond (eqb n 17) CurrentPastSpeed (cond (eqb n 18) CurrentPastAcceleration (cond (eqb n 19) NoStop (TargetUnreachable)))))))))))))))))))
+        rule n = cond (eqb n 1) Control (cond (eqb n 2) Line (cond (eqb n 3) Joints (cond (eqb n 4) SpeedLimit (cond (eqb n 5) AccelerationLimit (cond (eqb n 6) JerkLimit (cond (eqb n 7) CurrentPosition (cond (eqb n 8) CurrentVelocity (cond (eqb n 9) CurrentAcceleration (cond (eqb n 10) TargetPosition (cond (eqb n 11) TargetVelocity (cond (eqb n 12) TargetAcceleration (cond (eqb n 13) Distance (cond (eqb n 14) TargetNotHeld (cond (eqb n 15) TargetPastSpeed (cond (eqb n 16) TargetPastAcceleration (cond (eqb n 17) Tolerance (cond (eqb n 18) CurrentPastSpeed (cond (eqb n 19) CurrentPastAcceleration (cond (eqb n 20) NoStop TargetUnreachable)))))))))))))))))))
         back : (s : reason-Rule) → rule (number s) ≡ s
         back Control = refl
         back Line = refl
@@ -142,6 +143,7 @@ named-by P r s same h = subst P (sym (one r s same)) h
         back CurrentPastAcceleration = refl
         back NoStop = refl
         back TargetUnreachable = refl
+        back Tolerance = refl
 
 broken : (i : input-Input) (free : Bool) (h : Orderly i free) (r : reason-Rule) → starts-past r ≡ true → ((s : reason-Rule) → number s < number r → HoldsEven i s) → ¬ (HoldsFor false i r) → Out i
 broken i free h r past before kept =
@@ -176,7 +178,7 @@ fast-start i free h past =
 pub steep-start : (i : input-Input) → Orderly i false → to_bits i.current.v < 2 ^ 64 → Within (to_bits i.current.v) (to_bits i.limits.v_max)
     → Beyond (value (to_bits i.current.a)) (value (to_bits i.limits.a_max)) → Out i
 steep-start i h small v past =
-    broken i false h CurrentPastAcceleration refl (up-to (HoldsEven i) CurrentPastSpeed 17 refl (first-rules i false h) (keeping i h small v)) (λ holds.
+    broken i false h CurrentPastAcceleration refl (up-to (HoldsEven i) CurrentPastSpeed 18 refl (first-rules i false h) (keeping i h small v)) (λ holds.
       let A = to_bits i.current.a in
       let L = to_bits i.limits.a_max in
       let (r, relaxed, _, w) = subst (λ u. Jerking u ((r : ℕ) × Relaxed A L r × Limit r × Within A r)) h.2 holds in
@@ -195,7 +197,7 @@ pub bent-start : (i : input-Input) → Orderly i false → to_bits i.current.v <
          → (l * j * (nat 1 ⊞ part 32) ≼ s) ⊎ (s ≼ neg (l * j * (nat 1 ⊞ part 32)))) → Out i
 bent-start i h small v a past =
     broken i false h NoStop refl
-      (up-to (HoldsEven i) CurrentPastAcceleration 18 refl (up-to (HoldsEven i) CurrentPastSpeed 17 refl (first-rules i false h) (keeping i h small v))
+      (up-to (HoldsEven i) CurrentPastAcceleration 19 refl (up-to (HoldsEven i) CurrentPastSpeed 18 refl (first-rules i false h) (keeping i h small v))
         (subst (λ e. HoldsFor e i CurrentPastAcceleration) (sym (in-order i false h))
           (subst (λ u. Jerking u ((r : ℕ) × Relaxed A LA r × Limit r × Within A r)) (sym h.2) (LA, inl (a, refl), h.3.1, a))))
       (λ holds.

@@ -110,7 +110,9 @@ typedef struct motion_limits {
 } motion_limits;
 
 /* Every value that is read must be finite, except the limits, which may be INFINITY as motion_limits says.
- * MOTION_VELOCITY does not read target.p.
+ * In position control tolerance is an extra distance allowed at the end of each move, in the unit of p.
+ * It must be between 0 and 1e9 inclusive, and 0 without a jerk limit. Initialize the whole request to get 0 by default.
+ * MOTION_VELOCITY does not read target.p or tolerance.
  * |target.a| must be at most a_max and, in position control, |target.v| at most v_max; with v_min and a_min, target.a and target.v must be between
  * the two limits, and so must each speed below. In position control
  * with a jerk limit, the speed at which the acceleration could be 0 before the target must be within v_max too:
@@ -131,10 +133,15 @@ typedef struct motion_limits {
  *   - in position control with a finite v_max above 999999999: give INFINITY there if no speed limit is meant,
  *   - for one joint with a limit of 0. In a group that limit stays 0, and the other limits are still raised.
  * In every cycle use motion_replan or a controller, not motion_plan: each plan uses up some of that room. */
-typedef struct {
+typedef struct motion_input {
     uint32_t control;
     motion_state current, target;
     motion_limits limits;
+#if defined(__cplusplus) && __cplusplus >= 201402L
+    double tolerance = (0);
+#else
+    double tolerance;
+#endif
 } motion_input;
 
 /* A planned motion. Plain data to copy and keep; only motion_plan, motion_plan_axes
@@ -169,7 +176,7 @@ typedef struct {
  *
  * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is compared with every motion that ends within
  * half of what an end may miss, so a short motion that ends that near is not passed over for a detour. In position control
- * it is a share of v_max, so give the speed limit that the joint has, or INFINITY for none, and no large number in place of one. With a jerk limit, from rest to
+ * the error includes tolerance and a share of v_max times the duration, so give the speed limit that the joint has, or INFINITY for none, and no large number in place of one. With a jerk limit and tolerance 0, from rest to
  * rest only a motion to exactly the target counts: "Promise: the least time, on the target" in spec/motion.md. The limits may be raised by a hair to save a detour.
  * What is proved and tested of this is in "What is missing" in docs/library.md. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
@@ -196,8 +203,8 @@ typedef struct {
  * every call then plans afresh, and one joint can be sent the state of another.
  *
  * It keeps the rest of the motion held only when all of this holds:
- *   *input has the control, target and limits that the motion was planned for, as numbers and in every
- *     field that is read. So a changed target or limit always gives a new motion, or an error;
+ *   *input has the control, target, tolerance and limits that the motion was planned for, as numbers and in every
+ *     field that is read. So a changed target, tolerance or limit always gives a new motion, or an error;
  *   the current state is what motion_sample gives for the motion held at (double)count * cycle, the
  *     product rounded to nearest, and count is at most 2^53. A state that differs at all from the
  *     commanded one, such as a measured one, is a new state;
@@ -218,8 +225,8 @@ typedef struct {
  * motion_replan wrote *held (MOTION_VELOCITY does not read v_max). It is also proved that a loop which passes the
  * commanded state back and changes nothing else, and in which motion_sample answers in every cycle, has less time
  * left after every cycle, by at least `cycle`, and so its motion ends. motion_sample gives no state if one is too
- * large for a double. From the end on the motion is the target: at rest it stands there, and a target in motion
- * goes on, so a sample after the end can be past target.p. The theorem is `arrives`: in
+ * large for a double. With positive tolerance the joint continues from the position reached.
+ * A sample after the end can be past target.p. The theorem is `arrives`: in
  * rattle/motion/proofs/Arrives.antt for motions without a way back into the limits, and in
  * rattle/outside/proofs/Arrives.antt for all, the way back counted in the time left. The end is met by
  * count * cycle, exactly. Where the rounded product is less, the state commanded there can still be a rounding
@@ -252,7 +259,7 @@ uint32_t motion_recovery(const motion_trajectory *MOTION_RESTRICT trajectory, do
  * into the limits it is j_max with its sign, and 0 while the joint only waits for its speed to come down. */
 uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double t, double *MOTION_RESTRICT jerk);
 
-/* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in this order. "Past a limit" is by
+/* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in the order written here. "Past a limit" is by
  * more than motion_input allows. A motion longer than 7000 s breaks none of them,
  * nor does an input that gets MOTION_NO_MOTION, MOTION_UNBOUNDED or MOTION_LIMIT_RANGE. */
 #define MOTION_RULE_NONE 0 /* the input is accepted */
@@ -272,6 +279,8 @@ uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double
 #define MOTION_RULE_TARGET_NOT_HELD 14 /* no jerk limit, and target.a is not 0: the target cannot be held */
 #define MOTION_RULE_TARGET_PAST_SPEED 15 /* |target.v| is past v_max */
 #define MOTION_RULE_TARGET_PAST_ACCELERATION 16 /* |target.a| is past a_max */
+#define MOTION_RULE_TOLERANCE 21 /* tolerance must be between 0 and 1e9 inclusive */
+#define MOTION_RULE_TOLERANCE_WITHOUT_JERK 22 /* a positive position tolerance requires a finite j_max */
 #define MOTION_RULE_CURRENT_PAST_SPEED 17 /* |current.v| is past v_max */
 #define MOTION_RULE_CURRENT_PAST_ACCELERATION 18 /* |current.a| is past a_max */
 #define MOTION_RULE_NO_STOP 19 /* removing current.a at j_max takes the speed past v_max */
@@ -364,10 +373,15 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
 
 #define MOTION_NO_JOINT UINT32_MAX /* what motion_plan_joints writes to `joint` when it names none */
 
-typedef struct {
+typedef struct motion_joint {
     uint32_t mode, control;
     motion_state current, target;
     motion_limits limits;
+#if defined(__cplusplus) && __cplusplus >= 201402L
+    double tolerance = (0);
+#else
+    double tolerance;
+#endif
 } motion_joint;
 
 /* The two settings are about the group, and are not read if there is none. 0 is no setting. With one, the group arrives at

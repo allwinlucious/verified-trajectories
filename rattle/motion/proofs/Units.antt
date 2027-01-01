@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Units ⦃this_target : ThisTarget⦄ where
 
+from Rattle.motion.crate.proofs.Places use reads
+from Rattle.motion.specs.Seen use Passed-on
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
 use Prim.Native.Nat as N
 from RattleFloats.Ieee use Float, binary64, canonicalize, eq, fin, inf, lt, nan, of_bits, rounded, with_sign
@@ -15,7 +17,7 @@ from RattleFloats.Value use fl, IsFinite, signed, val
 from RattleTriples.Tests use T
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
 from Rattle.fast.specs.Lemmas.Floats use divided, divided_by_one, divided_far, eta, off, operand, plain, product, sizes, triangle, u
-from Rattle.motion.crate.needs use checked-fine-returns-goal, checked-moves-returns-goal, checked-finer_unit-returns-goal, checked-uneven-sizing_sides-requires-clause-unit-goal, checked-unit_below-returns-goal, checked-over-returns-clause-full-goal, checked-over-returns-clause-half-goal, checked-over-returns-clause-one-goal, checked-over-returns-goal, checked-shrunk-returns-clause-jerk-goal, checked-shrunk-returns-clause-plain-goal
+from Rattle.motion.crate.needs use checked-fine-returns-goal, checked-moves-returns-goal, checked-passed-returns-goal, checked-finer_unit-returns-goal, checked-uneven-sizing_sides-requires-clause-unit-goal, checked-unit_below-returns-goal, checked-over-returns-clause-full-goal, checked-over-returns-clause-half-goal, checked-over-returns-clause-one-goal, checked-over-returns-goal, checked-shrunk-returns-clause-jerk-goal, checked-shrunk-returns-clause-plain-goal
 from RattleFloats.Proofs.Fractions use //_same
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-of_bits
 from Rattle.motion.specs use Finite, infinity
@@ -27,7 +29,7 @@ from Rattle.motion.specs.Lemmas.Uneven use equal-finite
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.specs.Lemmas.Words use mag-of, magnitude-spelled, spelled, value-of_bits
 from native.Nat use one-mul, pow-add
-from Rattle.motion.specs.Seen use Allowed, Shrunk-jerk, Shrunk-plain, counted, Shrinks, Exactly-or-tiny, Halved, In-units, scaled, Scales, Seconds
+from Rattle.motion.specs.Seen use Allowed, Shrunk-jerk, Shrunk-plain, counted, Shrinks, Exactly-or-tiny, Halved, In-units, scaled, Scales, Seconds, Exactly
 from Rattle.pairs.specs use part, size
 from RattleFloats.Proofs.Rounding use reach, step-suc
 from native.Rat use //-mul, mul-inv, nat_mono, stable, total
@@ -445,7 +447,7 @@ checked-fine-returns k n halved = elim k.if-unit-gt.branch [
        lin (less ✕ nat_mono 0 (2 ^ n) omega & halved.2) (reify atom) unfold follows in tt)
   ]
 
-rests : (x : Float) → eq x (of_bits binary64 0) ≡ true → val x ≡ 𝟘
+pub rests : (x : Float) → eq x (of_bits binary64 0) ≡ true → val x ≡ 𝟘
 rests x is = (equal-finite x (of_bits binary64 0) tt is).1 ∙ (let z : val (of_bits binary64 0) ≡ 𝟘 = unfold val computes in refl in z)
 
 pub checked-moves-returns {𝓁} : checked-moves-returns-goal {𝓁}
@@ -454,18 +456,30 @@ checked-moves-returns k none = elim k.after-if-v-ne0.branch [
     | inr w ↦ (rests _ w.if-v-ne0.is, rests _ w.if-a-ne0.is, rests _ w.if-v-ne0-else-a-ne0.is, rests _ w.if-a-ne0-else-v-ne0.is)
   ]
 
+pub checked-passed-returns {𝓁} : checked-passed-returns-goal {𝓁}
+checked-passed-returns k n halved _ =
+    let i = k.args.input.now in
+    let r = nat (2 ^ n) in
+    elim k.if-tolerance-eq0.branch [
+      | inl w ↦ inl (rests _ w.if-tolerance-eq0.is, ap val w.value-is ∙ (let z : val (of_bits binary64 0) ≡ 𝟘 = unfold val computes in refl in z))
+      | inr w ↦ subst (Passed-on i.tolerance r) (sym w.value-is) (inr ((λ none.
+          let z : val (of_bits binary64 0) ≡ 𝟘 = unfold val computes in refl in
+          absurd (subst T w.if-tolerance-eq0.is ((eq_iff i.tolerance (of_bits binary64 0) k.requires tt).1 (none ∙ sym z)))), λ Y.
+          let M = w.sized.ensures.past Y in
+          reads ((w.over.ensures.value r (inl (n, halved, refl)) M).1) M Y w.sized.ensures.faint (w.sized.ensures.clear Y)))
+    ]
+
 pub checked-finer_unit-returns {𝓁} : checked-finer_unit-returns-goal {𝓁}
-checked-finer_unit-returns k = let (n, halved) = k.unit_below-unit.ensures.value in elim k.if-moves.branch [
-    | inl w ↦ let (m, small, less) = w.fine.ensures.value n halved in
-      subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n))) (sym w.value-is) (m, small, inr (inr less))
-    | inr w ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n))) (sym w.value-is) (n, halved, inr (inl (k.moves.ensures.value w.if-moves.is)))
+checked-finer_unit-returns k =
+    let i = k.args.input.now in
+    let P = λ (u : Float). (n : ℕ) × Halved u n × Seconds i (nat (2 ^ n)) × Exactly i (nat (2 ^ n)) in
+    let (n, halved) = k.unit_below-unit.ensures.value in elim k.after-if-moves.branch [
+    | inl w ↦ let (m, small, less) = w.fine.ensures.value n halved in subst P (sym w.value-is) (m, small, inr (inr less), inr (inr less))
+    | inr w ↦ subst P (sym w.value-is) (n, halved, inr (inl (k.moves.ensures.value w.if-moves.is)), inr (inl (rests _ w.if-tolerance-ne0.is)))
   ]
 
 pub checked-uneven-sizing_sides-requires-clause-unit {𝓁} : checked-uneven-sizing_sides-requires-clause-unit-goal {𝓁}
-checked-uneven-sizing_sides-requires-clause-unit k = elim k.if-left-le4.branch [
-    | inl w ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n))) (sym w.unit-is) w.finer_unit-unit.ensures.value
-    | inr w ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n))) (sym w.unit-is) (elim w.if-moves-else-left-le4.branch [
-        | inl v ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n))) (sym v.unit-is) (0, one-unit, inl refl)
-        | inr v ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n))) (sym v.unit-is) v.finer_unit-unit-else-moves.ensures.value
-      ])
+checked-uneven-sizing_sides-requires-clause-unit k = elim k.after-if-left-gt4.branch [
+    | inl w ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n)) × Exactly k.args.input.now (nat (2 ^ n))) (sym w.unit-is) (0, one-unit, inl refl, inl refl)
+    | inr w ↦ subst (λ u. (n : ℕ) × Halved u n × Seconds k.args.input.now (nat (2 ^ n)) × Exactly k.args.input.now (nat (2 ^ n))) (sym w.unit-is) w.finer_unit-unit.ensures.value
   ]

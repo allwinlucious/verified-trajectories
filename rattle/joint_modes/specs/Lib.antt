@@ -10,9 +10,9 @@ from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤,
     ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use
+from Rattle.motion.specs use zero?,
     value, Finite, Zero, Size, Scale, Timely, Wellformed, exact, length-of, one, infinity, over, six-jj, j-limit, v-limit, v-target,
-    a-target, p-target, p-start, v-start, At-place, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
+    a-target, p-target, p-start, v-start, At-place, settles, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
     Lasts as LastsOwn, extended, frozen
 from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Answer use Always, Planned as Solved, Safe
@@ -140,9 +140,9 @@ abbrev pub members : List joints-Joint → List axes-Axis
 members [] = []
 members (j ∷ js) = cond (grouped j) [ axis j.input ] [] ++ members js
 
--- From rest to rest in position control, with a jerk limit, and no limit that is infinite, zero or another one in the other direction.
+-- From rest to rest in position control, with a jerk limit, and no limit that is infinite, zero or another one in the other direction, and without a tolerance.
 abbrev pub resting : input-Input → Bool
-resting i = is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && (not (extended i) && not (sided i))))
+resting i = is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && (not (extended i) && (not (sided i) && zero i.tolerance))))
 
 abbrev pub is-line : joints-Mode → Bool
 is-line Line = true
@@ -548,7 +548,7 @@ Keeps-own i tr =
     × (is-position i.control ≡ true
        → (value tr.af ≡ a-target i)
          × (Zero (to_bits i.target.a) ⊎ Target-within i))
-    × Directed i tr
+    × Directed i tr × Rattle.motion.specs.Continues i tr
 
 -- The bounds of a motion in a group in each direction, as `Rates-in` and `Speeds-in` of a motion of its own.
 abbrev pub Rates-shared : sample-Shared → ℚ → ℚ → Type 0
@@ -563,15 +563,21 @@ Sides-shared i m =
     (Positive (a-sides i.limits) × Rates-shared m (a-sides i.limits).0 (a-sides i.limits).1)
     × (i.control ≡ Position → Positive (v-sides i.limits) × Speeds-shared m (v-sides i.limits).0 (v-sides i.limits).1)
 
+-- After its end a joint of a group is at its target. With a tolerance it can go on from the place that it reached.
+abbrev pub Aimed-shared : input-Input → sample-Shared → Type 0
+Aimed-shared i m =
+    ((S.has-target m ≡ true) ⊎ (zero? (to_bits i.tolerance) ≡ false))
+    × (zero? (to_bits i.tolerance) ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false → S.has-target m ≡ false)
+
 -- What a motion in a group keeps, for the same request: the limits of `plan` from the first instant on, the speed limit until the end or as
--- long as nothing accelerates it, and its own target, which is held from the end on. Its speed jumps only without both other limits. Limits that differ by direction
+-- long as nothing accelerates it, and its own target, which is held from the end on (`Aimed-shared`). Its speed jumps only without both other limits. Limits that differ by direction
 -- hold each by itself, as for `plan`. While the motion lasts, the acceleration changes no faster than the jerk limit allows, with the room of `Always`.
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
     S.Formed m × Accelerates (Shared m) (a-room i)
     × (is-position i.control ≡ true
        → Speeds (Shared m) (v-room i) × (Q0 ≼ v-room i) × Size (v-target i) (v-room i)
-         × (S.has-target m ≡ true) × (value m.pf ≡ p-target i))
+         × Aimed-shared i m × (value m.pf ≡ p-target i))
     × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i)
     × (m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity) × (to_bits i.limits.j_max ≡ infinity))
     × (sided i ≡ true → Sides-shared i m)
@@ -636,4 +642,4 @@ At-target i out =
     (value (to_bits out.a) ≡ a-target i)
     × (a-target i ≡ Q0
        → (value (to_bits out.v) ≡ v-target i)
-         × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+         × (v-target i ≡ Q0 → At-place (settles i) (value (to_bits out.p)) (p-target i)))

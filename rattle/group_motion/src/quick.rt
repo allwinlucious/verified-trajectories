@@ -21,6 +21,7 @@ use fast::raise::{even, raised};
 use fast::why;
 use motion::checked::{self, Units, about, brief, fine, moves, brought, faint, given, given_sides, missed, most, over, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
+use motion::plan::zero;
 use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
 use shared_motion::build::{HIGH, Row, add_level, blend, levelled};
@@ -29,10 +30,11 @@ use shared_motion::sample::{Shared, formed};
 use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
+ghost { from Rattle.motion.specs use zero? as motion_zero };
 ghost { from native.List use get_elem? as item_at };
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.fast.specs.Clause use Limit };
-ghost { from Rattle.motion.specs.Seen use Halved, Seconds };
+ghost { from Rattle.motion.specs.Seen use Halved, Seconds, Exactly, Passed-on as Passed_on };
 ghost { from Rattle.shared_motion.specs use Formed };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -71,6 +73,7 @@ pub fn seen(input: &Input) -> Input
     Input {
         control: Control::Position, current: At { p: s.v, v: s.a, a: 0.0 }, target: At { p: e.v, v: e.a, a: 0.0 },
         limits: Given { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: if sided(input) { l.a_min } else { 0.0 }, a_min: 0.0 },
+        tolerance: 0.0,
     }
 }
 
@@ -97,11 +100,22 @@ pub fn beat(pace: Pace, first: f64) -> Beat
     }
 }
 
+// The tolerance of a joint with a jerk limit, in the same units as its positions.
+#[inline(always)]
+#[total]
+fn spared(input: &Input, unit: f64) -> f64
+    requires { specs.unlimited input.now ≡ false → IsFinite input.now.tolerance }
+    ensures none { specs.unlimited input.now ≡ true → result ≡ from_bits 0 }
+    ensures some { (k : ℕ) → specs.unlimited input.now ≡ false → Halved unit k → Exactly input.now (nat (2 ^ k)) → Passed_on input.now.tolerance (nat (2 ^ k)) result }
+{
+    if loose(input) { 0.0 } else { checked::passed(input, unit) }
+}
+
 // The joint in units of `unit` of the time (`motion::checked::shrunk`), under these limits.
 #[total]
 fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     requires { specs.Ready input.now }
-    ensures { (k : ℕ) → Halved unit k → (specs.unlimited input.now ≡ false → Seconds input.now (nat (2 ^ k))) → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
+    ensures { (k : ℕ) → Halved unit k → (specs.unlimited input.now ≡ false → Seconds input.now (nat (2 ^ k)) × Exactly input.now (nat (2 ^ k))) → specs.Asked-by input.now l.now ((2 ^ k) // 1) result }
 {
     let ((current, target), near) = if loose(input) {
         let (s, e) = (&input.current, &input.target);
@@ -113,7 +127,7 @@ fn asked(input: &Input, l: &Given, unit: f64) -> Asked
     };
     Asked {
         mode: 0, control: 0, current, target,
-        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min, tolerance: 0.0 },
+        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min, tolerance: spared(input, unit) },
         near,
     }
 }
@@ -184,6 +198,15 @@ fn left_out(input: &Input, unit: f64) -> f64 {
     4.0 * (b + f) / input.limits.j_max
 }
 
+// Whether the joint goes on after its end from the place that it reached: it has a tolerance.
+#[inline(always)]
+#[total]
+fn drifts(input: &Input) -> bool
+    ensures { result ≡ not (motion_zero (to_bits input.now.tolerance)) }
+{
+    !zero(input.tolerance.to_bits())
+}
+
 // The row of the planner is that of the motion where its numbers are the words: in seconds, for the time that the planner gave the joint, and with both ends
 // read in full.
 #[total]
@@ -200,7 +223,7 @@ fn smooth<level l>(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64, out
     let (s, e) = (&input.current, &input.target);
     let low = if m.mix < 1.0 { row(&m.low, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
     let high = if m.mix > 0.0 { row(&m.high, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
-    let motion = blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e));
+    let motion = blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e), drifts(input));
     if (unit == 1.0 && time.to_bits() == m.time.to_bits() && q.current.a == s.a && q.target.a == e.a) || formed(&motion) {
         out.push(motion);
         true
@@ -376,8 +399,10 @@ fn in_units(own: &Input, unit: f64) -> Given
 #[total]
 fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits
     ensures { specs.Stood l.now result }
+    ensures same { result.tolerance ≡ q.now.limits.tolerance }
 {
-    if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
+    let used = if apart(l.v_min) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) };
+    Limits { tolerance: q.limits.tolerance, ..used }
 }
 
 // Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that, where the errors are a share of them.
@@ -407,6 +432,17 @@ struct When {
     late: bool,
 }
 
+ghost { from Rattle.group_motion.specs.Seen use At-place as At_place };
+
+#[inline(always)]
+#[total]
+fn there(input: &Input) -> bool
+    ensures { result ≡ true → At_place input.now }
+    ensures back { result ≡ false → IsFinite input.now.current.p → IsFinite input.now.target.p → ¬ (At_place input.now) }
+{
+    input.current.p == input.target.p || motion::extended::covers(input)
+}
+
 // None if a wait leaves nothing of 7000 s.
 #[total]
 fn when(joints: &[Asking], pace: &Beat, unit: f64) -> Option<When>
@@ -425,7 +461,7 @@ fn when(joints: &[Asking], pace: &Beat, unit: f64) -> Option<When>
         };
         let (s, e) = (&joints[i].input.current, &joints[i].input.target);
         late = late || wait.high != 0.0 || wait.low != 0.0;
-        moves = moves || !(s.p == e.p && s.v == e.v && (loose(&joints[i].input) || s.a == e.a));
+        moves = moves || !(there(&joints[i].input) && s.v == e.v && (loose(&joints[i].input) || s.a == e.a));
         waits.push(Pair { high: over(wait.high, unit, 1), low: over(wait.low, unit, 1) });
         i += 1;
     }
@@ -720,24 +756,43 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat, found: &mut Answers) -> R
 {
     let unit = unit_of(asked_by, most(pace.least, pace.cycle));
     // First in seconds: in units of so short a time a given speed limit is past the range of the planner, and the end may miss a share of it.
-    if unit < 1.0 && some_moves(asked_by) {
-        if let Ok(r) = plan_in(asked_by, pace, 1.0, found) {
+    let mut resting = false;
+    if unit < 1.0 && some_moves(asked_by, &mut resting) {
+        // At rest a tolerance alone can cause this trial. Keep the shorter unit available for any uncovered way.
+        if let Ok(r) = plan_in(asked_by, pace, 1.0, resting, found) {
             return Ok(r);
         }
-        return plan_in(asked_by, pace, fine(unit), found);
+        // At rest keep the distance allowed on another joint within the range of the search.
+        let scale = if resting { 1.0 } else { unit };
+        return plan_in(asked_by, pace, fine(scale), resting, found);
     }
-    plan_in(asked_by, pace, unit, found)
+    plan_in(asked_by, pace, unit, false, found)
 }
 
-// Whether a joint with a jerk limit starts or ends in motion.
+// Whether the planner would use the short unit first with zero tolerances.
 #[total]
-fn some_moves(joints: &[Asking]) -> bool
+fn all_still(joints: &[Asking]) -> bool {
+    let mut i = 0;
+    while i < joints.len() {
+        let own = &joints[i].input;
+        if !loose(own) && moves(&own.current, &own.target) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// Whether a joint with a jerk limit starts or ends in motion or allows a miss.
+#[total]
+fn some_moves(joints: &[Asking], resting: &mut bool) -> bool
     ensures { result ≡ false → specs.All-rest joints.now }
 {
     let mut i = 0;
     while i < joints.len() {
         let own = &joints[i].input;
-        if !loose(own) && moves(&own.current, &own.target) {
+        if !loose(own) && (moves(&own.current, &own.target) || own.tolerance != 0.0) {
+            *resting = own.tolerance != 0.0 && all_still(joints);
             return true;
         }
         i += 1;
@@ -747,7 +802,7 @@ fn some_moves(joints: &[Asking]) -> bool
 
 // `plan` in units of `unit`.
 #[total]
-fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, found: &mut Answers) -> Result<(f64, u64, Found), Fault>
+fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, trial: bool, found: &mut Answers) -> Result<(f64, u64, Found), Fault>
     where l >= 1, logic l
     requires some { 0 < length asked_by.now }
     requires ready { specs.All-ready asked_by.now }
@@ -769,6 +824,9 @@ fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, found: &mut Ans
         let own = &asked_by[i].input;
         let l = in_units(own, unit);
         let q = asked(own, &l, unit);
+        if (trial || own.tolerance != 0.0) && q.current.p == q.target.p && own.current.p != own.target.p && !moves(&own.current, &own.target) && !loose(own) && !motion::extended::covers(own) {
+            return Err(LATE);
+        }
         free = free || without(&l);
         limits.push(l);
         plain.push(q);

@@ -2,7 +2,7 @@
 // motion_queries.h, which say what each call means. It decides nothing about a motion: the C functions do. No proof covers this header (docs/trust.md).
 //
 //     #include <motion.hpp>
-//     const motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20}};  // control, current, target, limits
+//     const motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 3, 20}, 0};  // control, current, target, limits, tolerance
 //     const motion::Trajectory move = motion::plan(input).value();
 //     const motion::State state = move.sample(0.5).value();                          // p, v, a
 //
@@ -36,10 +36,10 @@ namespace motion {
 
 using State = motion_state;        // p, v, a
 using Limits = motion_limits;      // v_max, a_max, j_max, and v_min, a_min: 0 for the same in both directions
-using Input = motion_input;        // control, current, target, limits
+using Input = motion_input;        // control, current, target, limits, tolerance
 using Output = motion_output;      // state, time, finished, new_calculation, jerk
 using Timing = motion_timing;      // min_duration, whole_cycles
-using Joint = motion_joint;        // mode, control, current, target, limits
+using Joint = motion_joint;        // mode, control, current, target, limits, tolerance
 using Reason = motion_reason;      // rule (0: accepted), joint, value, text
 using Range = motion_range;        // least, least_at, greatest, greatest_at
 using Instant = motion_instant;    // found (0: never), time

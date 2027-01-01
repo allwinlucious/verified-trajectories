@@ -53,13 +53,13 @@ The library keeps nothing between calls. [What is accepted](../spec/motion.md#wh
 
 **Python:**
 
-`plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
+`plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None, tolerance=0.0)` returns a `Trajectory`. It raises
 `motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that no motion of at most 7000 s was found: every motion takes longer or, rarely, the library [missed one](../spec/motion.md#2-inputs-limits-and-errors); a joint with an infinite or a zero limit has
 [three more](#a-joint-without-a-limit-or-with-a-limit-of-zero).
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans any number of joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
 `plan_joints(joints, min_duration=None, cycle=None)` plans any number of `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
-mode="time")`, each with its own mode, and returns one motion for each, to sample like a `Trajectory`. It can also raise `motion.NoLine` and
+mode="time", v_min=None, a_min=None, tolerance=0.0)`, each with its own mode, and returns one motion for each, to sample like a `Trajectory`. It can also raise `motion.NoLine` and
 `motion.SpeedLimit`: [Several joints](#several-joints).
 `motion.replan(trajectory, count, cycle, ...)`, with the arguments of `plan` after these, is for a loop that plans in every cycle:
 [a loop without a controller](#a-loop-without-a-controller).
@@ -202,11 +202,34 @@ Three errors belong to these limits, in C++ `no_motion`, `unbounded` and `limit_
 | `LimitRange` | `MOTION_LIMIT_RANGE` | No motion was found that needs only speeds and accelerations below 1e9 where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. In a group such a joint in its target state, which alone gets 0 s, is `InvalidInput` instead, if its acceleration is not 0 and below 1e-6, or its speed or acceleration is from 1e9 on. |
 
 With a zero limit whether there is a motion is decided exactly, without rounding. A target or a state that was computed with a rounding error can therefore be `NoMotion`.
-While the target and the limits stay the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller.
+While the target, tolerance and limits stay the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller.
 A changed target is a new request: if it is `NoMotion`, both raise it, even if it differs only by a rounding error, and what is held stays as it was.
 **In a loop for several joints, a new target of one joint plans its whole group again**, also a joint with a zero limit whose own request stays the same. From its rounded state that joint is then often `NoMotion`,
 or the group `TrajectoryDuration`, and all joints go on with the motions that they have. Give such a joint the mode `independent` if the others get new targets on the way. The meaning of every combination is in the
 [spec](../spec/motion.md#promise-a-missing-limit-is-no-limit).
+
+## Allowing a position error
+
+In position control, `tolerance` allows an extra distance on either side of the target. Give it in the unit of the position.
+For example, with positions in millimetres this move can stop 0.01 mm short of 100 mm.
+
+```python
+motion.plan((0, 0, 0), (100, 0, 0), v_max=100, a_max=200, j_max=1000, tolerance=0.01)
+```
+
+- In Python use `tolerance=` in `plan`, `replan`, `check`, `Controller.update` or each `Joint`. Leave it out for 0.
+- In C set the last field of `motion_input` or `motion_joint`, for example `input.tolerance = 0.01;`. In C++ these are
+  `motion::Input` and `motion::Joint`. An aggregate initializer that ends with the limits gives 0. If you assign fields individually, zero-initialize the struct first.
+- In Rust append `tolerance: f64` after `limits` in both input structs. Give it `0.0` for the default.
+- Recompile with the new headers and use matching bindings. The request layout changed, including the request kept by a controller.
+
+The distance must be between 0 and `1e9` inclusive (rule 21). A positive distance needs a finite `j_max` (rule 22).
+Velocity control and joints switched off ignore it. For different distances in a group use `plan_joints`. The shorter `plan_axes` interface always uses 0.
+
+Even an ordinary move can use up the whole distance. A joint already close enough with the right velocity and acceleration
+can take no time. After the end it goes on from where it arrived, so `first_time_at` can miss the requested target.
+Keep giving the same target in a loop. Adding each new distance to the last position reached can accumulate the errors.
+See [the position tolerance](../spec/motion.md#the-tolerance).
 
 ## Limits for each direction
 
@@ -331,7 +354,7 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
   answers whether a motion passes a position limit, which `plan` does not know.
 - `phases` gives the pieces of constant jerk that take time, each number rounded toward zero. `sample` stays the way to get a state.
 - Times are rounded down. At the time of `first_time_at` the motion may not be there yet, but it is before the next double.
-- A motion ends near its target, up to rounding. `first_time_at` counts that end as being at the target, and `first_time_at_speed` as having the
+- With `tolerance=0` a motion ends near its target, up to rounding. `first_time_at` counts that end as being at the target, and `first_time_at_speed` as having the
   target speed; `extrema` does not add the target to its range. For [some kinds of motion](../spec/motion.md#promise-the-first-time-at-a-position) it is proved that the end counts, for others only tested. With a jerk limit
   and no limit of 0 it always counts, however far the errors of the end let it be off.
 - **Where the speed jumps** (neither an acceleration nor a jerk limit) the motion has one speed from its start to its end. `extrema` and `first_time_at` are those of that line, `phases` is one phase with that
@@ -394,7 +417,7 @@ while True:
 ### A loop without a controller
 
 A loop that plans in every cycle calls [`replan`](../rattle/outside/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
-never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is [proved](../spec/motion.md#promise-planning-in-every-cycle-arrives) that then the motion ends, for up to `2⁵³` cycles, if the caller passes the commanded state back, keeps the target, the limits and one nominal cycle time from `1e-6` to `1e3` s (`replan` refuses any other as invalid), and gets a state from `sample` in every cycle. The motion is held together with the input it was planned for
+never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is [proved](../spec/motion.md#promise-planning-in-every-cycle-arrives) that then the motion ends, for up to `2⁵³` cycles, if the caller passes the commanded state back, keeps the target, tolerance, limits and one nominal cycle time from `1e-6` to `1e3` s (`replan` refuses any other as invalid), and gets a state from `sample` in every cycle. The motion is held together with the input it was planned for
 (`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit gives a new motion or an error. That is about the numbers that the control reads:
 velocity control reads neither the target position nor `v_max` and `v_min`, so a change of those alone can keep the motion.
 Each joint needs its own held motion and its own count. After an error the motion

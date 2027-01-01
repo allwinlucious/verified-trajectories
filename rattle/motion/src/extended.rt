@@ -11,8 +11,8 @@ use crate::plan::{INFINITY, near, relaxed, settled};
 use crate::sample::{Trajectory, rounded_counted};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Special use Both-within as Both_within, Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
-ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+ghost { from Rattle.motion.specs.Special use covers as covered, resting-place as resting, Both-within as Both_within, Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
+ghost { from reals.Rational.Rat use leb as at_most_q, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
 
@@ -145,6 +145,39 @@ fn positive(x: &D) -> bool
     !at_most(x, &constant(0, 0))
 }
 
+#[total]
+fn no_more(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ at_most_q x.now.0 y.now.0 }
+{
+    at_most(x, y)
+}
+
+/// Whether the caller's distance alone covers the gap.
+#[total]
+pub fn covers(input: &Input) -> bool
+    ensures { result ≡ covered input.now }
+{
+    if nought(input.tolerance.to_bits()) { return false; }
+    let w = decode(input.tolerance.to_bits());
+    let p = decode(input.current.p.to_bits());
+    let q = decode(input.target.p.to_bits());
+    no_more(&difference(&q, &p), &w) && no_more(&difference(&p, &q), &w)
+}
+
+/// The position to hold when a zero limit prevents any motion.
+#[total]
+pub fn resting_place(input: &Input) -> u64
+    ensures { result ≡ resting input.now }
+    ensures either { (result ≡ to_bits input.now.current.p) ⊎ (result ≡ to_bits input.now.target.p) }
+{
+    if nought(input.current.v.to_bits()) && nought(bent(input)) && covers(input) {
+        input.current.p.to_bits()
+    } else {
+        input.target.p.to_bits()
+    }
+}
+
 // The motion that keeps the acceleration and, but for that, the speed `v` for the time `t`, a word: up to then nothing else changes.
 #[total]
 pub(crate) fn steady(input: &Input, v: u64, t: u64) -> Trajectory
@@ -152,12 +185,15 @@ pub(crate) fn steady(input: &Input, v: u64, t: u64) -> Trajectory
 {
     let jerked = input.limits.j_max.to_bits() != INFINITY;
     let a0 = if jerked { input.current.a.to_bits() } else { 0 };
-    let (row, pf) = match input.control {
-        Control::Position => (if jerked { 4 } else { 2 }, input.target.p.to_bits()),
-        Control::Velocity => (if jerked { 1 } else { 0 }, 0),
+    let (row, pf, lim) = match input.control {
+        // With positive tolerance row 1 continues the coast without a step and keeps the requested position in lim for replan.
+        Control::Position => if jerked {
+            if nought(input.tolerance.to_bits()) { (4, input.target.p.to_bits(), 0) } else { (1, resting_place(input), input.target.p.to_bits()) }
+        } else { (2, input.target.p.to_bits(), 0) },
+        Control::Velocity => (if jerked { 1 } else { 0 }, 0, 0),
     };
     Trajectory {
-        row, flip: 0, p0: input.current.p.to_bits(), v0: v, a0, pf, vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: ONE, lim: 0,
+        row, flip: 0, p0: input.current.p.to_bits(), v0: v, a0, pf, vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: ONE, lim,
         w0: 0, w1: t, w2: 0, w3: 0, w4: 0,
     }
 }
@@ -218,7 +254,7 @@ fn way(input: &Input) -> D
     ensures limbs { result.2 ≤ 18 }
 {
     match input.control {
-        Control::Position => difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())),
+        Control::Position => difference(&decode(resting_place(input)), &decode(input.current.p.to_bits())),
         Control::Velocity => constant(0, 0),
     }
 }
@@ -264,7 +300,7 @@ fn joined(input: &Input) -> bool
     ensures back { result ≡ false → ¬ (Joined input.now) }
 {
     let (v, w) = (decode(input.current.v.to_bits()), decode(input.target.v.to_bits()));
-    let d = difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits()));
+    let d = difference(&decode(resting_place(input)), &decode(input.current.p.to_bits()));
     same(&times(&constant(2, 0), &times(&decode(input.current.a.to_bits()), &d)), &sub(&times(&w, &w), &times(&v, &v)))
 }
 

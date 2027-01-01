@@ -296,7 +296,7 @@ class CInterface(unittest.TestCase):
                                     motion._Limits(v, a, j))
             for at in range(0, 168, 8):
                 memory = (ctypes.c_double * 48)()
-                ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), 80)
+                ctypes.memmove(ctypes.byref(memory, 48), ctypes.byref(request), ctypes.sizeof(request))
                 out = motion._Trajectory.from_buffer(memory, at)
                 self.assertEqual(lib.motion_plan(motion._Input.from_buffer(memory, 48), out), 0)
                 self.assertEqual(bytes(out), bytes(raw))
@@ -397,6 +397,151 @@ class CInterface(unittest.TestCase):
         calls(50000)
         threads(500)
         self.assertLess(resident() - before, 2**20)
+
+    def test_distance_in_position_units(self):
+        rest = (0., 0., 0.)
+        for p, speed, low, w in ((8e-9, 1e-4, None, 1.), (1e-20, 1., -2., 1.), (5e8, 1., None, 1e9),
+                                 (.5, 0., None, 1.), (.5, 1., None, 1.)):
+            with self.subTest(p=p, speed=speed):
+                args = rest, (p, 0., 0.), speed, 1., 1.
+                move = motion.plan(*args, v_min=low, tolerance=w)
+                self.assertEqual(move.duration, 0.)
+                self.assertEqual(move.sample(1.), rest)
+                joint = motion.Joint(*args, v_min=low, tolerance=w)
+                group = motion.plan_joints([joint, joint], cycle=1.)
+                self.assertEqual(group.cycles, 0)
+                for other in group:
+                    self.assertEqual(other.sample(1.), rest)
+
+    def test_largest_position_tolerance(self):
+        for state in ((0., 0., 0.), (2., .3, .1)):
+            for extra in (0., .5):
+                args = state, (state[0] + extra, *state[1:]), 1., 1., 1.
+                for low in (None, -.5):
+                    with self.subTest(state=state, extra=extra, v_min=low):
+                        self.assertEqual(motion.plan(*args, v_min=low, tolerance=1e9).duration, 0.)
+                        joint = motion.Joint(*args, v_min=low, tolerance=1e9)
+                        self.assertEqual(motion.plan_joints([joint])[0].duration, 0.)
+                        self.assertEqual(motion.plan_joints([joint], cycle=.001)[0].duration, 0.)
+                        self.assertEqual(motion.plan_joints([joint, joint], cycle=.001)[0].duration, 0.)
+                        self.assertEqual(motion.plan_joints([joint, joint])[0].duration, 0.)
+                        for whole in (False, True):
+                            step = motion.Controller(.001).update(*args, v_min=low, tolerance=1e9, whole_cycles=whole)
+                            self.assertTrue(step.finished)
+        line = motion.Joint((0., 0., 0.), (1., 0., 0.), 1., 1., 1., mode="line", tolerance=1e9)
+        self.assertEqual(motion.plan_joints([line, line._replace(target=(2., 0., 0.))])[0].duration, 0.)
+
+    def test_zero_limit_continues_from_the_last_phase(self):
+        args = (0., 3., 0.), (10., 3., 0.), 10., 0., 10.
+        move = motion.plan(*args, tolerance=1.)
+        self.assertEqual(move.sample(move.duration).p, model.toward_zero(3 * Fraction(move.duration)))
+        self.assertLess(move.sample(move.duration).p, 10.)
+        joint = motion.Joint((0., 0., 1.), (.5, 1., 1.), 10., 10., 0., tolerance=1.)
+        for m in motion.plan_joints([joint, joint]):
+            self.assertEqual(m.sample(2.), (2., 2., 1.))
+
+    def test_group_coasts_from_each_joints_own_endpoint(self):
+        # A third of a second rounds up for the group. The last phase passes zero by a small, measurable distance.
+        joint = motion.Joint((-.5, 0., 9.), (0., 3., 9.), 10., 10., 0.)
+        for mode in ("time", "line"):
+            for tolerances in ((1., 0.), (0., 1.)):
+                with self.subTest(mode=mode, tolerances=tolerances):
+                    group = motion.plan_joints([joint._replace(mode=mode, tolerance=w) for w in tolerances])
+                    end = model.upward(Fraction(1, 3))
+                    reached = (9 * Fraction(end)**2 - 1) / 2
+                    for move, w in zip(group, tolerances):
+                        self.assertEqual(move.duration, end)
+                        origin = reached if w else 0
+                        for t in (end, math.nextafter(end, INF)):
+                            elapsed = Fraction(t) - Fraction(end)
+                            expected = origin + 3 * elapsed + 9 * elapsed**2 / 2
+                            self.assertEqual(move.sample(t).p, model.toward_zero(expected))
+
+    def test_tiny_way_beside_a_longer_motion(self):
+        tiny = motion.Joint((0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.)
+        self.assertEqual(motion.plan_joints([tiny], cycle=.001).cycles, 1)
+        self.assertEqual(motion.plan_joints([tiny], min_duration=1.)[0].duration, 1.)
+        moving = motion.Joint((0., .5, 0.), (1., 0., 0.), 1., 1., 1.)
+        for w in (0., .1):
+            first, second = motion.plan_joints([tiny, moving._replace(tolerance=w)])
+            self.assertEqual(first.duration, second.duration)
+            self.assertGreater(first.duration, 0.)
+            self.assertEqual(first.sample(first.duration).p, 1e-61)
+
+    def test_tiny_way_outside_the_tolerance(self):
+        args = (0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.
+        for low in (None, -.5):
+            move = motion.plan(*args, v_min=low, tolerance=1e-200)
+            self.assertGreater(move.duration, 0.)
+            self.assertAlmostEqual(move.sample(move.duration).p / 1e-61, 1.)
+        joint = motion.Joint(*args, mode="time")
+        for w in (1., 1e9):
+            exact, other = motion.plan_joints([joint, joint._replace(tolerance=w)])
+            self.assertGreater(exact.duration, 0.)
+            self.assertEqual(exact.duration, other.duration)
+            self.assertEqual(exact.sample(exact.duration).p, 1e-61)
+
+    def test_each_joint_has_its_own_distance(self):
+        joint = motion.Joint((0., 0., 0.), (1., 0., 0.), 1., 1., 1., tolerance=.1, mode="line")
+        far = joint._replace(target=(2., 0., 0.), tolerance=.05)
+        first, second = motion.plan_joints([joint, far])
+        p, q = (m.sample(m.duration + 1).p for m in (first, second))
+        self.assertAlmostEqual(2 * p, q)
+        self.assertGreaterEqual(q, 1.95)
+        self.assertLess(q, 2.)
+        first, second = motion.plan_joints([joint, far._replace(tolerance=0.)])
+        self.assertEqual(second.sample(second.duration + 1).p, 2.)
+        held = joint._replace(mode="time", v_max=0., tolerance=1.)
+        first, second = motion.plan_joints([held, joint._replace(mode="time", tolerance=0.)], min_duration=4.)
+        self.assertEqual(first.duration, second.duration)
+        self.assertEqual(first.sample(5.).p, 0.)
+        self.assertEqual(second.sample(5.).p, 1.)
+
+    def test_velocity_line_ignores_position_tolerance(self):
+        joint = motion.Joint((0., 0., 0.), (0., 1., 0.), 10., 2., 10., control="velocity", mode="line")
+        expected = motion.plan_joints([joint, joint])
+        for w in (-1., math.nan):
+            pair = [joint._replace(tolerance=w)] * 2
+            for move, baseline in zip(motion.plan_joints(pair), expected):
+                self.assertEqual(move.duration, baseline.duration)
+                self.assertEqual(move.sample(move.duration), baseline.sample(baseline.duration))
+
+    def test_position_tolerance_errors(self):
+        rest = (0., 0., 0.)
+        for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (1., INF, 22),
+                              (math.nextafter(1e9, INF), 1., 21), (1e41, 1., 21), (1e42, INF, 21), (2.**192, 1., 21),
+                              (1e60, 1., 21), (1e300, 1., 21)):
+            with self.subTest(w=w):
+                args = (0., 1e10, 0.), rest, 1., 1., jerk
+                self.assertEqual(motion.check(*args, tolerance=w).rule, rule)
+                if jerk != INF:
+                    self.assertEqual(motion.check(rest, rest, 1., 1., jerk, v_min=-.5, tolerance=w).rule, rule)
+                message = "tolerance.*1e9" if rule == 21 else "tolerance.*j_max"
+                with self.assertRaisesRegex(motion.InvalidInput, message) as problem:
+                    motion.plan(*args, tolerance=w)
+                self.assertEqual(problem.exception.reason.rule, rule)
+                with self.assertRaisesRegex(motion.InvalidInput, message) as problem:
+                    motion.Controller(.001).update(rest, rest, 1., 1., jerk, tolerance=w, whole_cycles=True)
+                self.assertEqual(problem.exception.reason.rule, rule)
+                held = motion.Joint(rest, rest, 0., 1., jerk, tolerance=w)
+                with self.assertRaisesRegex(motion.InvalidInput, "tolerance") as problem:
+                    motion.plan_joints([held, held])
+                self.assertEqual(problem.exception.reason.rule, rule)
+
+    def test_sample_and_change_tolerance(self):
+        args = (0., 0., 0.), (1., 0., 0.), 1., 1., 1.
+        exact = motion.plan(*args)
+        move = motion.plan(*args, tolerance=.1)
+        self.assertLess(move.duration, exact.duration)
+        end = move.sample(move.duration)
+        self.assertGreaterEqual(end.p, .9)
+        self.assertLessEqual(end.p, .95)
+        self.assertEqual(move.sample(move.duration + 1), end)
+        self.assertIsNone(move.first_time_at(1.))
+        self.assertEqual(motion.replan(move, 0, .001, *args).duration, exact.duration)
+        loop = motion.Controller(.001)
+        self.assertTrue(loop.update(*args, tolerance=1.).finished)
+        self.assertTrue(loop.update(*args).new_calculation)
 
     def test_the_least_time_jumps(self):
         """A little less to go, and the fastest motion turns back first: 6 s, not 2 s. Within the end tolerance of the

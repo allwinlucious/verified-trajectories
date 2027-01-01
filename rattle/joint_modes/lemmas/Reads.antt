@@ -1,6 +1,8 @@
 -- What a sample of a motion in a group keeps, at any time: the time need not be that of a cycle.
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
-from Rattle.joint_modes.specs use Accelerates, At-target, Keeps-shared, Speeds, Unramped, is-position
+from Rattle.motion.specs use settles-as, settles
+from Rattle.motion.specs.Lemmas.Finish use settled
+from Rattle.joint_modes.specs use Aimed-shared, Accelerates, At-target, Keeps-shared, Speeds, Unramped, is-position
 from Rattle.joint_modes.specs.Lemmas.Slower use Stored
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs use Fit-target, At-place, Toward, p-target, value
@@ -12,11 +14,11 @@ use Rattle.shared_motion.specs as S
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring
-from RattleGenerated.Prelude use Err, Ok, Result, true, ℕ, ⊤, ◌≡◌
+from RattleGenerated.Prelude use inl, inr, Err, Ok, Result, true, ℕ, ⊤, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 from native.Rat use mul-pos
 from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from std.Bool use cond
+from std.Bool use false≢true, cond
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- From its end on the target is held.
@@ -53,14 +55,25 @@ bounds-at m t (Ok out) t0 (formed, g) =
     (λ A h. bounded out.a g.2 _ _ A g.8 g.5 formed.9 (h t t0),
      λ V h un. bounded out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h t t0 un))
 
+-- A joint that is held at its target has no tolerance.
+aimed-at : (i : input-Input) (m : sample-Shared) → settles i ≡ Position → Aimed-shared i m → S.has-target m ≡ true
+aimed-at i m at (inl on, _) = on
+aimed-at i m at (inr some, _) = by i.control at
+  where
+    velocity≢position : ¬ (Velocity ≡ Position)
+    velocity≢position e = false≢true (ap is-position e)
+    by : (c : input-Control) → settles-as c (to_bits i.tolerance) ≡ Position → S.has-target m ≡ true
+    by Position at = absurd (velocity≢position (ap (λ b. cond b Position Velocity) (sym some) ∙ at))
+    by Velocity at = absurd (velocity≢position at)
+
 -- At the time t past the end, τ later in units of the walk.
 place : (m : sample-Shared) (i : input-Input) (t τ : ℚ) (w : ℕ) (x : Float) → 𝟘 < value m.den → 𝟘 < value m.j → Stored i.target.p
     → S.exact m t ≡ S.advance 𝟘 τ (S.arrived m) → Toward w (value m.den * S.square m) (S.exact m t).2 → x ≡ from_bits w
-    → (is-position i.control ≡ true → (S.has-target m ≡ true) × (value m.pf ≡ p-target i)) → value m.af ≡ 𝟘 → value m.vf ≡ 𝟘
-    → (c : input-Control) → c ≡ i.control → At-place c (value (to_bits x)) (p-target i)
+    → (settles i ≡ Position → (S.has-target m ≡ true) × (value m.pf ≡ p-target i)) → value m.af ≡ 𝟘 → value m.vf ≡ 𝟘
+    → (c : input-Control) → c ≡ settles i → At-place c (value (to_bits x)) (p-target i)
 place m i t τ w x d0 j0 fit state toward x-is held still rest Velocity is = tt
 place m i t τ w x d0 j0 fit state toward x-is held still rest Position is =
-    let h = held (ap is-position (sym is)) in
+    let h = held (sym is) in
     let d = value m.den in
     let j = value m.j in
     let end = six * (j * j * value m.pf) in
@@ -89,4 +102,4 @@ arrives-at m t out t0 past (formed, g) = λ i fits held.
            ∙ ap (λ a. d * j * value m.vf + d * a * τ) still ∙ ring (reify atom) (unfold alike in tt)
            ∙ ap (λ v. d * j * v) held.4) g.7,
         λ rest.
-          place m i t τ g.0 out.p d0 j0 fits.0 state g.3 g.6 (λ at. let h = held.2 at in (h.3, h.4)) still (held.4 ∙ rest) i.control refl))
+          place m i t τ g.0 out.p d0 j0 fits.0 state g.3 g.6 (λ at. let h = held.2 (ap is-position (settled i at)) in (aimed-at i m at h.3, h.4)) still (held.4 ∙ rest) (settles i) refl))

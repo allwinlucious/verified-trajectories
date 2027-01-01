@@ -13,8 +13,9 @@ from Rattle.joint_modes.specs.Lemmas.Slower use at-position, is-zero, zero-float
 from Rattle.joint_modes.specs.Lemmas.Speed use Stored-all, crowd-stored
 from Rattle.joint_modes.specs.Timing use Apart, Timed, by-itself, single, single-as
 from Rattle.joint_modes.types use IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Joint, joints-Mode, joints-Plan, motion-Motion
+from Rattle.motion.types use Velocity
 from Rattle.motion.specs use
-    Accelerates, At-place, Holds-exact, Holds-target, Moved-on, Sampled, Scale, Size, Speeds, Zero, a-limit, a-target, exact, frozen, j-limit, length-of, over, p-target, six-jj,
+    Accelerates, At-place, settles, settles-as, zero?, Holds-exact, Holds-target, Moved-on, Sampled, Scale, Size, Speeds, Zero, a-limit, a-target, exact, frozen, j-limit, length-of, over, p-target, six-jj,
     v-limit, v-target, value
 from Rattle.motion.specs.Answer use Planned as Solved, Planned-even, Safe-even
 from Rattle.motion.specs.Apart use Found-sides, Sided
@@ -38,6 +39,7 @@ from native.Rat use total
 from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
+from Rattle.motion.specs.Lemmas.Aims use plan-continues
 from std.Bool use cond, false≢true, not
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -71,7 +73,7 @@ fastest-target i tr position (solved, (always, more')) = elim (which (sided i)) 
 fastest-keeps : (i : input-Input) (tr : sample-Trajectory) → Fastest i (Ok tr) → Keeps-own i tr
 fastest-keeps i tr f =
     (f.1.0, λ position. let aim = fastest-target i tr (at-position i.control position) f in (aim.0, inr aim.1),
-     λ uneven. (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) uneven f.1.1).0)
+     λ uneven. (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) uneven f.1.1).0, plan-continues i tr f.0)
 
 alone-keeps : (j : joints-Joint) (tr : sample-Trajectory) → Alone j (Ok tr) → Keeps j (Own tr)
 alone-keeps j tr h = at j.mode h
@@ -128,25 +130,28 @@ Held-at p v a tr =
        → (value (to_bits out.a) ≡ a)
          × (a ≡ 𝟘 → (value (to_bits out.v) ≡ v) × (v ≡ 𝟘 → value (to_bits out.p) ≡ p)))
 
-both-at : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → Held-at (p-target i) (v-target i) (a-target i) tr → Holds-exact i tr × Holds-target i tr
-both-at i tr position h =
+both-at : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → zero? (to_bits i.tolerance) ≡ true → Held-at (p-target i) (v-target i) (a-target i) tr → Holds-exact i tr × Holds-target i tr
+both-at i tr position none h =
     ((λ t τ start done at.
         let e = h.0 t τ start done at in
-        (e.0, e.1, subst (λ c. Moved-on c i tr τ (exact tr t).2) (sym position) e.2)),
+        (e.0, e.1, at-end (λ c. Moved-on c i tr τ (exact tr t).2) e.2)),
      (λ t out sampled start done.
         let e = h.1 t out sampled start done in
         (e.0, λ none. ((e.1 none).0, λ rest.
-            subst (λ c. At-place c (value (to_bits out.p)) (p-target i)) (sym position) ((e.1 none).1 rest)))))
+            at-end (λ c. At-place c (value (to_bits out.p)) (p-target i)) ((e.1 none).1 rest)))))
+  where
+    at-end : (P : input-Control → Type 0) → P Position → P (settles i)
+    at-end P held = subst P (sym (ap (λ c. settles-as c (to_bits i.tolerance)) position ∙ ap (λ b. cond b Position Velocity) none)) held
 
-parts : (a b c d e f g h : Bool) → (a && ((b && (c && (d && e))) && (f && (g && not h)))) ≡ true → (a ≡ true) × (d ≡ true) × (e ≡ true) × (h ≡ false)
-parts a b c d e f g h r = grind_qf only r
+parts : (a b c d e f g h w : Bool) → (a && ((b && (c && (d && e))) && (f && (g && (not h && w))))) ≡ true → (a ≡ true) × (d ≡ true) × (e ≡ true) × (h ≡ false) × (w ≡ true)
+parts a b c d e f g h w r = grind_qf only r
 
 nothing : value (to_bits (from_bits 0)) ≡ 𝟘
 nothing = zero-// (2 ^ 1074)
 
 axis-keeps : (i : input-Input) (tr : sample-Trajectory) → Fit i → resting i ≡ true → Safe (axis i) tr → Keeps-own i tr
 axis-keeps i tr fit rest (jp, acc, speed, jerk, _, _, _, holds, target, formed, timely, named) =
-    let q = parts _ _ _ _ _ _ _ _ rest in
+    let q = parts _ _ _ _ _ _ _ _ _ rest in
     let even = q.3 in
     let position = at-position i.control q.0 in
     let still : value tr.af ≡ 𝟘 = ap value named.6 ∙ zero-// (2 ^ 1074) in
@@ -155,9 +160,9 @@ axis-keeps i tr fit rest (jp, acc, speed, jerk, _, _, _, holds, target, formed, 
     let ends : Held-at (p-target i) (v-target i) (a-target i) tr =
         subst (λ a. Held-at (p-target i) (v-target i) a tr) (nothing ∙ sym a-is)
           (subst (λ v. Held-at (p-target i) v (value (to_bits (from_bits 0))) tr) (nothing ∙ sym v-is) (holds, target)) in
-    let both = both-at i tr position ends in
+    let both = both-at i tr position q.4 ends in
     ((jp, subst (Accelerates tr) (a-even i even) (accelerates tr _ acc), (λ _. subst (Speeds tr) (v-even i even) (speeds tr _ jp still speed)), (λ some. loose-jerks tr _ jerk), both.0, both.1, formed, timely),
-     (λ _. (still ∙ sym a-is, inl (is-zero _ q.2))), λ uneven. absurd (false≢true (sym even ∙ uneven)))
+     (λ _. (still ∙ sym a-is, inl (is-zero _ q.2))), (λ uneven. absurd (false≢true (sym even ∙ uneven))), λ _ _ some. absurd (false≢true (sym some ∙ q.4)))
 
 -- A joint of a group is one that is planned.
 of-group : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → grouped-as o i ≡ true → Keeps-motion i m → Keeps-as o i m

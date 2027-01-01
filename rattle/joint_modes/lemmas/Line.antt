@@ -3,10 +3,10 @@ from Prim.Native.Nat use suc, zero as nought, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use
     Arranged-as, head-or, inputs, other-waits, others, tail, Together-as, woven,
-    AllOn, bare, cap, copied, den, downward, facing, far, flip, given, inert, jerky, key, leads, Least, marked, num, OnLine, opened, opened-pull, part, placed, scaled, Share, some-jerky, start, Taken, upward, way
+    AllOn, bare, cap, copied, den, downward, facing, far, flip, given, inert, jerky, key, leads, Least, Leeway, marked, num, OnLine, opened, opened-pull, part, placed, scaled, Share, some-jerky, start, Taken, upward, way
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
 from Rattle.group_motion.specs.Lemmas.Taken use coasts-of, ruled-of, sided-of
-from Rattle.group_motion.specs.Lines use is-placed
+from Rattle.group_motion.specs.Lines use follows-on, is-placed
 from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Rates-shared, Speeds, Speeds-shared
 from Rattle.joint_modes.specs.Lemmas.Capped use end-of-range
 from Rattle.joint_modes.specs.Lemmas.Coast use size-bare, serves-jerk, serves-pull, serves-speed
@@ -199,11 +199,46 @@ marked-finite i given = pick (eqb (to_bits i.limits.j_max) infinity) given
     pick true _ = omega
     pick false a = other (eqb (to_bits i.current.a) 9223372036854775808) a
 
+abbrev branch : Bool → ℕ → (r i : input-Input) → sample-Shared → sample-Shared
+branch b c r i g = record {
+  kind = g.kind; down = cond b (cond (follows-on i) 1 0) g.down; t = g.t; j = g.j;
+  p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = marked i;
+  pf = cond (placed i) (to_bits i.target.p) 0; vf = to_bits i.target.v; af = to_bits i.target.a;
+  weight = g.weight; l0 = g.l0; l1 = g.l1; l2 = g.l2; l3 = g.l3; l4 = g.l4;
+  h0 = cond b g.h0 (cond (eqb g.kind 2) (cond (follows-on i) 1 0) g.h0); h1 = g.h1; h2 = g.h2; h3 = g.h3; h4 = g.h4;
+  rp = g.rp; rv = g.rv; ra = g.ra; rvf = g.rvf; raf = g.raf; num = num c r i; den = den c r i;
+}
+
+-- Only an unused word changes. The reference motion and the phases are identical.
+abbrev follow : Bool → sample-Shared → ℚ → S.State3
+follow b m t = cond b (S.blended m t) (cond (eqb m.kind 1) (S.levelled m t) (cond (eqb m.kind 2) (S.sped m t) (cond (eqb m.kind 3) (S.pulled m t) (S.gliding m t))))
+
+pub same-path : (c : ℕ) (r i : input-Input) (g : sample-Shared) (t : ℚ) → S.reference (copied c r i g) t ≡ S.reference g t
+same-path c r i g t = by (eqb g.kind 0)
+  where
+    by : (b : Bool) → follow b (branch b c r i g) t ≡ follow b g t
+    by true = refl
+    by false = refl
+
+abbrev fills : Bool → ℕ → sample-Shared → Type 0
+fills b k m =
+    cond b (S.Fills (S.whole m) (S.low m) × S.Fills (S.whole m) (S.high m))
+      (cond (eqb k 1) (S.Fills (S.whole m) (S.level (S.is-down m) (value m.l0) (value m.ra) (value m.raf) (S.whole m)))
+        (cond (eqb k 2) ((S.whole m ≼ value m.l0) ⊎ S.Fills (S.whole m) (S.level (S.is-down m) (value m.l0) (value m.rv) (value m.rvf) (S.whole m))) ⊤))
+
+same-rows : (c : ℕ) (r i : input-Input) (g : sample-Shared) → S.Rows-fill g.kind g → S.Rows-fill g.kind (copied c r i g)
+same-rows c r i g = by (eqb g.kind 0)
+  where
+    by : (b : Bool) → fills b g.kind g → fills b g.kind (branch b c r i g)
+    by true h = h
+    by false h = h
+
 copied-formed : (c : ℕ) (r i : input-Input) (g : sample-Shared) → Fit i → Fine i → Words r → OnLine c r i → Formed g → Formed (copied c r i g)
 copied-formed c r i g s f wr on h =
     let w = words i s f (way-word c r i on) in
     let d = den-word c r i wr in
-    (h.0, (f.0, f.1, marked-finite i f.3, goal-word c r i on), (f.2, f.4, h.2.2, h.2.3), h.3, h.4, h.5, (h.6.0, h.6.1, h.6.2, (num-word c r i w).0), d.0.0, h.8, d.1, h.10, h.11)
+    let named : S.Named (copied c r i g) = (h.0.0, grind (h.0.1), grind (h.0.2), h.0.3) in
+    (named, (f.0, f.1, marked-finite i f.3, goal-word c r i on), (f.2, f.4, h.2.2, h.2.3), h.3, h.4, h.5, (h.6.0, h.6.1, h.6.2, (num-word c r i w).0), d.0.0, h.8, d.1, h.10, same-rows c r i g h.11)
 
 
 le-trans : {x y z : ℕ} → x ≤ₙ y → y ≤ₙ z → x ≤ₙ z
@@ -436,9 +471,9 @@ served-limits i fit taken even = pick (inert i) refl
         let all : Keeps-rules i = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken moves).0 s) in
         (all AccelerationLimit, (λ is. at-place i _ is (all SpeedLimit)), all JerkLimit)
 
-ahead : (r : input-Input) (v l a b j : ℕ) (g : sample-Shared) → v ≤ₙ infinity → l ≤ₙ infinity → a ≤ₙ infinity → b ≤ₙ infinity
-    → let i = scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in Fit i → Taken i → Closely i g → Ahead (placed i) v l a b g
-ahead r v l a b j g sv sl sa sb fit taken (keeps, close, below, itself) = elim (which (sided i)) [
+ahead : (r : input-Input) (v l a b j u : ℕ) (g : sample-Shared) → v ≤ₙ infinity → l ≤ₙ infinity → a ≤ₙ infinity → b ≤ₙ infinity
+    → let i = scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j u in Fit i → Taken i → Closely i g → Ahead (placed i) v l a b g
+ahead r v l a b j u g sv sl sa sb fit taken (keeps, close, below, itself) = elim (which (sided i)) [
     | inl uneven ↦
       let rules = (sided-of i taken uneven).2 in
       let A = rules AccelerationLimit in
@@ -466,7 +501,7 @@ ahead r v l a b j g sv sl sa sb fit taken (keeps, close, below, itself) = elim (
   ]
   where
     i : input-Input
-    i = scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j
+    i = scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j u
     pull : ℕ → ℕ
     pull x = opened-pull x j
     stands : ℕ → ℕ
@@ -499,7 +534,8 @@ behind c v l a b k r i ms m g at lv ll la lb is-m on it nw dp same ready lead fo
              (subst (λ z. Share (cap (facing (num c r z) true) 1 z) (num c r z) (den c r z) down.0) it down.1) down.2
              (subst (λ z. Share (cap (facing (num c r z) false) 1 z) (num c r z) (den c r z) up.0) it up.1) up.2 xl yh x1 y1 in
        let k' = turns U (value (bare N)) (value D) _ _ _ _ _ _ _ N0 al (keeps t t0 t1) in
-       subst (λ z. Inside (z ⊠ (S.reference g (value g.j ⊠ t)).0) (value D ⊠ (a-sides i.limits).0) (value D ⊠ (a-sides i.limits).1)) (sym (turned-bare N nw)) k'),
+       subst (λ u. Inside (value N ⊠ u.0) (value D ⊠ (a-sides i.limits).0) (value D ⊠ (a-sides i.limits).1)) (sym (same-path c r i g (value g.j ⊠ t)))
+       (subst (λ z. Inside (z ⊠ (S.reference g (value g.j ⊠ t)).0) (value D ⊠ (a-sides i.limits).0) (value D ⊠ (a-sides i.limits).1)) (sym (turned-bare N nw)) k')),
      λ here. speeds-along o _ _ form (ready.2 here).2 (λ t t0 t1.
        let (x, y, xl, yh, x1, y1, keeps) = lead.1 (sym same ∙ here) in
        let down = least-in true 0 c r ms l ll k m is-m on in
@@ -517,8 +553,9 @@ behind c v l a b k r i ms m g at lv ll la lb is-m on it nw dp same ready lead fo
        let keeps' = keeps t t0 t1 in
        let k' = turns U (value (bare N)) (value D) _ _ _ _ _ _ u N0 wide'
              (lin keeps'.0 (reify atom) unfold follows in tt, lin keeps'.1 (reify atom) unfold follows in tt) in
-       subst (λ z. Inside (z ⊠ u) (value D ⊠ J ⊠ (v-near i.limits).0) (value D ⊠ J ⊠ (v-near i.limits).1)) (sym (turned-bare N nw))
-         (lin k'.0 (reify atom) unfold follows in tt, lin k'.1 (reify atom) unfold follows in tt)))
+       subst (λ x. Inside (value N ⊠ x.1) (value D ⊠ J ⊠ (v-near i.limits).0) (value D ⊠ J ⊠ (v-near i.limits).1)) (sym (same-path c r i g (value g.j ⊠ t)))
+       (subst (λ z. Inside (z ⊠ u) (value D ⊠ J ⊠ (v-near i.limits).0) (value D ⊠ J ⊠ (v-near i.limits).1)) (sym (turned-bare N nw))
+         (lin k'.0 (reify atom) unfold follows in tt, lin k'.1 (reify atom) unfold follows in tt))))
   where
     o : sample-Shared
     o = copied c r i g
@@ -589,8 +626,31 @@ served-jerk i fit taken some = elim (which (sided i)) [
         (top-word _ (to_bits-lt binary64 _ fit.8) (served-limits i fit taken even).2)
   ]
 
+-- Where the reference goes on from the place that it reached, each joint on the line has a tolerance.
+tolerant : (c j u k : ℕ) (r : input-Input) (ms : List line-Member) (m : line-Member) {h : Bool} → Leeway ms c r j u → get_elem? ms k ≡ Some m → m.line ≡ true
+    → (h ≡ true) ⊎ (zero? (to_bits (from_bits u)) ≡ false) → (h ≡ true) ⊎ (zero? (to_bits m.input.tolerance) ≡ false)
+tolerant c j u k r ms m lee at on (inl aimed) = inl aimed
+tolerant c j u k r ms m (inl (none, _)) at on (inr drifts) = absurd (false≢true (sym drifts ∙ ap (λ u. zero? (to_bits (from_bits u))) none))
+tolerant c j u k r ms m (inr (_, all, _)) at on (inr drifts) = inr (all k m at on).0
+
+-- Every follower with a positive tolerance continues from its own endpoint.
+copied-aim : (c : ℕ) (r i : input-Input) (g : sample-Shared) → g.kind ≢ 4 → placed i ≡ true → (S.has-target g ≡ true) ⊎ (zero? (to_bits i.tolerance) ≡ false)
+    → Rattle.joint_modes.specs.Aimed-shared i (copied c r i g)
+copied-aim c r i g four on h = elim h [
+    | inl yes' ↦ (inl-or-wide yes', λ wide _. off wide)
+    | inr wide ↦ (inr wide, λ _ _. off wide)
+  ]
+  where
+    off : zero? (to_bits i.tolerance) ≡ false → S.has-target (copied c r i g) ≡ false
+    off wide = grind (on, four, wide)
+    inl-or-wide : S.has-target g ≡ true → (S.has-target (copied c r i g) ≡ true) ⊎ (zero? (to_bits i.tolerance) ≡ false)
+    inl-or-wide yes' = elim (which (zero? (to_bits i.tolerance))) [
+        | inl z ↦ inl (grind (on, z, yes'))
+        | inr some ↦ inr some
+      ]
+
 -- What such bounds and its own target give for a joint that follows.
-follower : (c : ℕ) (r i : input-Input) (g : sample-Shared) → placed i ≡ placed r → g.kind ≢ 4 → (placed r ≡ true → S.has-target g ≡ true) → Formed (copied c r i g)
+follower : (c : ℕ) (r i : input-Input) (g : sample-Shared) → placed i ≡ placed r → g.kind ≢ 4 → (placed r ≡ true → (S.has-target g ≡ true) ⊎ (zero? (to_bits i.tolerance) ≡ false)) → Formed (copied c r i g)
     → (Q0 ≼ value (a-low i.limits)) × (Q0 ≼ value (to_bits i.limits.a_max)) → (placed i ≡ true → (Q0 ≼ value (v-low i.limits)) × (Q0 ≼ value (to_bits i.limits.v_max)) × Inside (v-target i) (v-near i.limits).0 (v-near i.limits).1)
     → Rates-shared (copied c r i g) (a-sides i.limits).0 (a-sides i.limits).1 × (placed i ≡ true → Speeds-shared (copied c r i g) (v-near i.limits).0 (v-near i.limits).1)
     → (eqb (to_bits i.limits.j_max) infinity ≡ false → S.Jerks-shared (copied c r i g) (over 1 (10 ^ 12) (j-limit i))) → Keeps-shared i (copied c r i g)
@@ -607,7 +667,7 @@ follower c r i g same four target form (al0, ah0) speeds0 (rates, speeds) jerks 
          let up' = larger-right (value (to_bits i.limits.v_max)) (value (v-low i.limits)) in
          (speeds-both i o uneven d0 j0 (speeds-wide i o d0 j0 W0 (speeds there)), subst (λ x. Q0 ≼ x) room (lin W0 (reify atom) unfold follows in tt),
           subst (Size (v-target i)) room (lin (aim.0 & up' & W0) (reify atom) unfold follows in tt, lin (aim.1 & up & W0) (reify atom) unfold follows in tt),
-          target (sym same ∙ there), goal there)),
+          copied-aim c r i g four there (target (sym same ∙ there)), goal there)),
        refl, refl, (λ k. absurd (four k)),
        (λ _.
          let A0 : Q0 ≼ a-most i.limits = lin (larger-left (value (to_bits i.limits.a_max)) (value (a-low i.limits)) & ah0) (reify atom) unfold follows in tt in
@@ -628,7 +688,7 @@ follower c r i g same four target form (al0, ah0) speeds0 (rates, speeds) jerks 
          let dj : Q0 ≼ value o.den ⊠ value o.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
          let aim' = level (v-target i) _ _ (1 // 1) (lin tt (reify atom) unfold follows in tt) vh0 same (lin aim.0 (reify atom) unfold follows in tt, lin aim.1 (reify atom) unfold follows in tt) in
          (subst (Speeds (Shared o)) (v-even i even) (λ t t0 un. level _ _ _ _ dj vh0 same (speeds there t t0 un)), subst (λ x. Q0 ≼ x) (v-even i even) (lin vh0 (reify atom) unfold follows in tt),
-          subst (Size (v-target i)) (v-even i even) (lin aim'.0 (reify atom) unfold follows in tt, lin aim'.1 (reify atom) unfold follows in tt), target (sym same' ∙ there), goal there)),
+          subst (Size (v-target i)) (v-even i even) (lin aim'.0 (reify atom) unfold follows in tt, lin aim'.1 (reify atom) unfold follows in tt), copied-aim c r i g four there (target (sym same' ∙ there)), goal there)),
        refl, refl, (λ k. absurd (four k)), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
   ]
   where
@@ -663,21 +723,21 @@ copied-eased c j k r i ms m g lj at on it nw dp some J0 range ones keeps =
     let up = least-in false 2 c r ms j lj k m at on in
     let share = subst (λ z. Share (to_bits z.limits.j_max) (num c r z) (den c r z) up.0) it up.1 in
     let less = follower-limit (to_bits i.limits.j_max) (num c r i) (den c r i) up.0 j some J0 dp share up.2 range in
-    followed-keeps g (copied c r i g) (value (bare (num c r i))) (over 1 (10 ^ 12) (value j)) (over 1 (10 ^ 12) (value (to_bits i.limits.j_max))) (λ l. refl) (refl, refl) ones (size-bare _ nw)
+    followed-keeps g (copied c r i g) (value (bare (num c r i))) (over 1 (10 ^ 12) (value j)) (over 1 (10 ^ 12) (value (to_bits i.limits.j_max))) (same-path c r i g) (refl, refl) ones (size-bare _ nw)
       (lin less (reify atom) unfold follows in tt) keeps
 
 -- Every joint on the line, with the motion of the reference at its ratio.
-pub copies-kept : (c n : ℕ) (r : line-Member) (ms : List line-Member) (v l a b j : ℕ) → Least false 0 c r.input ms v → Least true 0 c r.input ms l → Least false 1 c r.input ms a → Least true 1 c r.input ms b
-    → Least false 2 c r.input ms j → get_elem? ms n ≡ Some r → AllOn ms c r.input → leads (some-jerky ms) r ≡ true
+pub copies-kept : (c n : ℕ) (r : line-Member) (ms : List line-Member) (v l a b j u : ℕ) → Least false 0 c r.input ms v → Least true 0 c r.input ms l → Least false 1 c r.input ms a → Least true 1 c r.input ms b
+    → Least false 2 c r.input ms j → Leeway ms c r.input j u → get_elem? ms n ≡ Some r → AllOn ms c r.input → leads (some-jerky ms) r ≡ true
     → ((k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → Fit m.input × Taken m.input) → (g : sample-Shared)
-    → let i = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in Fit i → Taken i → Closely i g
+    → let i = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j u in Fit i → Taken i → Closely i g
     → (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Keeps-shared m.input (copied c r.input m.input g)
-copies-kept c n r ms v l a b j lv ll la lb lj at all leading each g fit taken close = λ k m at' on'.
+copies-kept c n r ms v l a b j u lv ll la lb lj lu at all leading each g fit taken close = λ k m at' on'.
     let keeps = close.0 in
     let on : r.line ≡ true = grind (leading) in
     let (fr, tr) = each n r at in
     let wr = words r.input fr (ready-of r.input fr tr).0 (way-word c r.input r.input (all n r at on)) in
-    let lead = ahead r.input v l a b j g (least-small false 0 c r.input ms v lv) (least-small true 0 c r.input ms l ll) (least-small false 1 c r.input ms a la) (least-small true 1 c r.input ms b lb) fit taken close in
+    let lead = ahead r.input v l a b j u g (least-small false 0 c r.input ms v lv) (least-small true 0 c r.input ms l ll) (least-small false 1 c r.input ms a la) (least-small true 1 c r.input ms b lb) fit taken close in
     let (fm, tm) = each k m at' in
     let o = all k m at' on' in
     let ready = ready-of m.input fm tm in
@@ -686,7 +746,7 @@ copies-kept c n r ms v l a b j lv ll la lb lj at all leading each g fit taken cl
     let nw = (num-word c r.input m.input (words m.input fm ready.0 (way-word c r.input m.input o))).1 in
     let near = behind c v l a b k r.input m.input ms m g (placed r.input) lv ll la lb at' on' refl nw d.1 o.0 ready lead form in
     let js = least-small false 2 c r.input ms j lj in
-    follower c r.input m.input g o.0 (λ four. let e = keeps.5 four in held-pull a b j (least-small false 1 c r.input ms a la) js e.0 e.1) (λ there. (keeps.2 (ap is-position (control-of r.input.control true there))).3) form
+    follower c r.input m.input g o.0 (λ four. let e = keeps.5 four in held-pull a b j (least-small false 1 c r.input ms a la) js e.0 e.1) (λ there. tolerant c j u k r.input ms m lu at' on' ((keeps.2 (ap is-position (control-of r.input.control true there))).3.0)) form
       (ready.1.0, ready.1.1) ready.2 near
       (λ limited.
         let some : to_bits m.input.limits.j_max ≢ infinity = λ e. false≢true (sym limited ∙ ap (λ w. eqb w infinity) e) in
@@ -700,7 +760,7 @@ copies-kept c n r ms v l a b j lv ll la lb lj at all leading each g fit taken cl
               let le = own.2 in omega (top', le) in
         let word : to_bits (from_bits j) ≡ j = word-bits j (omega (j-real)) in
         let apart : to_bits (from_bits j) ≢ infinity = λ e. omega (word, e, j-real) in
-        let range = subst (λ w. (Q0 ≼ value w) × (value w ≼ 1000000000 // 1)) word (served-jerk (scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j) fit taken apart) in
+        let range = subst (λ w. (Q0 ≼ value w) × (value w ≼ 1000000000 // 1)) word (served-jerk (scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j u) fit taken apart) in
         copied-eased c j k r.input m.input ms m g lj at' on' refl nw d.1 some J0 range (close.3.5, close.3.6) (subst (λ w. S.Jerks-shared g (over 1 (10 ^ 12) (value w))) word (keeps.7 (differ _ _ apart))))
 
 -- ---- All joints
@@ -747,8 +807,8 @@ input-at [] k m at = absurd (none-ne-some _ at)
 input-at (x ∷ ms) nought m at = ap (λ m. Some m.input) (some-injective _ _ at)
 input-at (x ∷ ms) (suc k) m at = input-at ms k m at
 
-scaled-words : (r : input-Input) (v l a b j : ℕ) → Fit r → Fit (scaled r v l a b j) × Lows (scaled r v l a b j)
-scaled-words r v l a b j f =
+scaled-words : (r : input-Input) (v l a b j u : ℕ) → Fit r → Fit (scaled r v l a b j u) × Lows (scaled r v l a b j u)
+scaled-words r v l a b j u f =
     ((f.0, f.1, of_bits-fits binary64 (start r), f.3, f.4, f.5, of_bits-fits binary64 (upward v l), of_bits-fits binary64 (upward a b), of_bits-fits binary64 j),
      (of_bits-fits binary64 (downward v l), of_bits-fits binary64 (downward a b)))
 
@@ -768,15 +828,15 @@ early-at (x ∷ ws) (suc n) w (h, hs) at = early-at ws n w hs at
 
 pub arranged-kept : (raised : Bool) (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (plan : group-Plan) → All-words (inputs ms) → Not-early ws → Arranged-as raised ms ws pace plan → All-shared (inputs ms) plan.motions
 arranged-kept raised ms ws pace plan fits early (inl (_, together)) = plainly-kept _ _ (together-kept raised (inputs ms) ws pace plan fits early together)
-arranged-kept raised ms ws pace plan fits early (inr (c, n, r, is, w, (_, all-taken, leads', all-on, (i, (v, l, a, b, j, lv, ll, la, lb, lj, i-is), is-is)), at-w, _, (g, gs, together, woven-is))) =
+arranged-kept raised ms ws pace plan fits early (inr (c, n, r, is, w, (_, all-taken, leads', all-on, (i, (v, l, a, b, j, u, lv, ll, la, lb, lj, lu, i-is), is-is)), at-w, _, (g, gs, together, woven-is))) =
     let at = leads'.0.0 in
     let f = word-at ms fits n r at in
-    let I = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in
+    let I = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j u in
     let list : is ≡ I ∷ others ms = is-is ∙ ap (λ i. i ∷ others ms) i-is in
-    let new-words = scaled-words r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j f in
+    let new-words = scaled-words r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j u f in
     let small : group-Plan = record { cycles = plan.cycles; duration = plan.duration; motions = g ∷ gs } in
     let together' = subst (λ is. Together-as raised is (Rattle.group_motion.specs.behind w ms ws) pace small) list together in
     let (first, rest) = together-kept raised (I ∷ others ms) (Rattle.group_motion.specs.behind w ms ws) pace small (new-words, others-words ms fits) (early-at ws n w early at-w, early-others ms ws early) together' in
     subst (All-shared (inputs ms)) (sym woven-is)
       (woven-kept c r.input g ms gs
-        (copies-kept c n r ms v l a b j lv ll la lb lj at all-on leads'.0.1 (λ k m at. (word-at ms fits k m at, all-taken k m.input (input-at ms k m at))) g new-words.0 (together'.0.0 0 I refl) first) rest)
+        (copies-kept c n r ms v l a b j u lv ll la lb lj lu at all-on leads'.0.1 (λ k m at. (word-at ms fits k m at, all-taken k m.input (input-at ms k m at))) g new-words.0 (together'.0.0 0 I refl) first) rest)

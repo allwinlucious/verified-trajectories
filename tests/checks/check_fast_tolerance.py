@@ -92,18 +92,18 @@ def judged(planner, joints, tolerances, time, sides=None):
     return "longer" if longest > fast.allowed(time) else "shorter" if longest < time * F(999, 1000) else "right", longest
 
 
-def block(name, path, kind, n, count):
+def block(name, path, kind, n, count, offset=0):
     rng, planner, counts, worst = random.Random(name), Planner(path), Counter(), []
-    for _ in range(count):
+    for index in range(count):
         joints, tolerances, time = asked(rng, kind.removesuffix(SIDED), n)
         sides = None
         if kind.endswith(SIDED):
             joints, sides = zip(*(by_direction(rng, x) for x in joints))
         word, longest = judged(planner, joints, tolerances, time, sides)
         counts[word] += 1
-        if word not in ("right", "shorter"):
-            worst.append((word, joints, sides, tolerances, float(time), longest and float(longest)))
-    return counts, worst[:1]
+        if not worst and word not in ("right", "shorter"):
+            worst.append((offset + index + 1, word, joints, sides, tolerances, float(time), longest and float(longest)))
+    return counts, worst
 
 
 def refused(planner):
@@ -119,7 +119,7 @@ def main():
     failed = refused(Planner(sys.argv[1]))
     print(f"{'FAIL' if failed else 'ok':5}{failed} of 4 tolerances that are none are taken")
     parts = [min(BLOCK, count - at) for at in range(0, count, BLOCK)]
-    found = each(block, [(f"{seed} {kind} {n} {i}", sys.argv[1], kind, n, part) for kind, n in ROWS for i, part in enumerate(parts)], 1)
+    found = each(block, [(f"{seed} {kind} {n} {i}", sys.argv[1], kind, n, part, i * BLOCK) for kind, n in ROWS for i, part in enumerate(parts)], 1)
     for kind, n in ROWS:
         counts, worst = Counter(), []
         for _ in parts:
@@ -130,7 +130,12 @@ def main():
         failed += bad
         print(f"{'FAIL' if bad else 'ok':5}{kind:45}{n:2} joint{'s' if n > 1 else ' '} {dict(counts)}", flush=True)
         if worst:
-            print("       ", worst[0])
+            request, word, joints, sides, tolerances, time, longest = worst[0]
+            print(f"        seed {seed}, request {request}", (word, joints, sides, tolerances, time, longest))
+            if word == "refused":
+                # With the same shifted targets the original time need no longer be possible.
+                status, duration = judged(Planner(sys.argv[1]), joints, [0.] * n, time, sides)
+                print("        same targets with zero tolerances:", status if duration is None else float(duration))
     return bool(failed)
 
 

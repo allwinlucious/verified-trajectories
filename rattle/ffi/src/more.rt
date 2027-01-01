@@ -5,7 +5,7 @@
 use std::mem::MaybeUninit;
 
 use motion::axes::Axis;
-use motion::reason::{Reason, Rule, check, check_axes};
+use motion::reason::{MOST_TOLERANCE, Reason, Rule, check, check_axes};
 use motion::times::shortest_times;
 use outside::jerk::jerk;
 use outside::parts::Motion;
@@ -15,7 +15,7 @@ use crate::words::whole;
 use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, Request, code, input_of};
 
-ghost { from Rattle.motion.specs.Reason use number };
+ghost { from Rattle.motion_ffi.specs.More use reported };
 ghost { from Rattle.motion_ffi.specs.More use CheckAxesCall, CheckCall, JerkCall, Tells, TimesCall, plain };
 ghost { from Rattle.joint_loop.specs.Places use mapped };
 ghost { from native.List use get_elem? };
@@ -58,8 +58,8 @@ pub extern "C" fn motion_jerk(trajectory: Option<&Motion>, t: f64, out: Option<&
 
 // The number of the rule in include/motion.h.
 #[total]
-fn number(rule: Rule) -> u32
-    ensures { result ≡ number rule }
+fn number(rule: Rule, value: f64) -> u32
+    ensures { result ≡ reported rule value }
 {
     match rule {
         Rule::Control => 1,
@@ -82,13 +82,14 @@ fn number(rule: Rule) -> u32
         Rule::CurrentPastAcceleration => 18,
         Rule::NoStop => 19,
         Rule::TargetUnreachable => 20,
+        Rule::Tolerance => if value.to_bits() > 0 && value.to_bits() <= MOST_TOLERANCE { 22 } else { 21 },
     }
 }
 
 // Each text is at most 95 bytes; `filled` would cut a longer one.
 // For `motion_plan_axes` the limits are the same in both directions.
 #[total]
-fn words(rule: Rule, together: bool) -> &'static [u8] {
+fn words(rule: Rule, together: bool, value: f64) -> &'static [u8] {
     match rule {
         Rule::Control => b"control is neither MOTION_POSITION nor MOTION_VELOCITY",
         Rule::Line => b"line is neither 0 nor 1",
@@ -118,6 +119,11 @@ fn words(rule: Rule, together: bool) -> &'static [u8] {
         Rule::CurrentPastAcceleration => b"the current acceleration is past the acceleration limit",
         Rule::NoStop => b"no stop is possible within the limits from the current velocity and acceleration",
         Rule::TargetUnreachable => b"the target velocity and acceleration cannot be reached within the limits",
+        Rule::Tolerance => if value.to_bits() > 0 && value.to_bits() <= MOST_TOLERANCE {
+            b"a positive position tolerance requires a finite j_max"
+        } else {
+            b"tolerance must be between 0 and 1e9 inclusive"
+        },
     }
 }
 
@@ -140,7 +146,7 @@ fn told(reason: Option<Reason>, together: bool) -> Told
 {
     match reason {
         None => Told { rule: 0, joint: 0, value: f64::from_bits(0), text: [0; 96] },
-        Some(r) => Told { rule: number(r.rule), joint: place_of(Some(r.joint)), value: r.value, text: filled(words(r.rule, together)) },
+        Some(r) => Told { rule: number(r.rule, r.value), joint: place_of(Some(r.joint)), value: r.value, text: filled(words(r.rule, together, r.value)) },
     }
 }
 

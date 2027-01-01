@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, 
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.group_motion.types use line-Member
-from Rattle.motion.specs use infinity, Rounded, Size, value
+from Rattle.motion.specs use infinity, Rounded, Size, value, zero?
 from Rattle.motion.specs.Axes use Near
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity
@@ -172,11 +172,15 @@ Astray ms n =
 abbrev pub far : ℕ → ℕ
 far w = cond (eqb w infinity) 9218868437227405311 w
 
--- The speed limit, which velocity control does not have, the acceleration limit, or the jerk limit: the size of the one in the negative direction if `down`.
+-- A velocity request has no position tolerance.
+abbrev pub allowance : input-Input → ℕ
+allowance i = cond (placed i) (to_bits i.tolerance) 0
+
+-- The speed limit, acceleration limit, jerk limit or tolerance in the requested direction.
 abbrev pub cap : Bool → ℕ → input-Input → ℕ
 cap down k i =
     cond (eqb k 0) (cond (placed i) (far (cond down (v-low i.limits) (to_bits i.limits.v_max))) infinity)
-      (cond (eqb k 1) (far (cond down (a-low i.limits) (to_bits i.limits.a_max))) (to_bits i.limits.j_max))
+      (cond (eqb k 1) (far (cond down (a-low i.limits) (to_bits i.limits.a_max))) (cond (eqb k 2) (to_bits i.limits.j_max) (allowance i)))
 
 -- The direction of a joint with the ratio n where the reference goes down or not: the other one if n is negative.
 abbrev pub facing : ℕ → Bool → Bool
@@ -224,9 +228,22 @@ upward h l = cond (eqb l 0) 0 h
 abbrev pub downward : (h l : ℕ) → ℕ
 downward h l = cond (eqb l h || eqb l 0) 0 (l + 9223372036854775808)
 
--- The reference with the speed limits v up and l down, the acceleration limits a and b, and the jerk limit j.
-abbrev pub scaled : input-Input → (v l a b j : ℕ) → input-Input
-scaled r v l a b j = record {
+-- Every joint on the line has a tolerance.
+abbrev pub All-tolerant : List line-Member → Type 0
+All-tolerant ms = (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true → (zero? (to_bits m.input.tolerance) ≡ false) × (placed m.input ≡ true)
+
+-- Some joint on the line asks for no distance, including every joint in velocity control.
+abbrev pub Some-exact : List line-Member → Type 0
+Some-exact ms = (n : ℕ) × (m : line-Member) × (get_elem? ms n ≡ Some m) × (m.line ≡ true) × (zero? (allowance m.input) ≡ true)
+
+-- The tolerance w of the reference with the jerk limit j: what every joint on the line allows. None without a jerk limit, or if some joint has none.
+abbrev pub Leeway : List line-Member → ℕ → input-Input → (j w : ℕ) → Type 0
+Leeway ms c r j w =
+    ((w ≡ 0) × ((j ≡ infinity) ⊎ Some-exact ms)) ⊎ ((j ≢ infinity) × All-tolerant ms × Least false 3 c r ms w)
+
+-- The reference with the speed limits v up and l down, the acceleration limits a and b, the jerk limit j, and the tolerance w.
+abbrev pub scaled : input-Input → (v l a b j w : ℕ) → input-Input
+scaled r v l a b j w = record {
   control = r.control;
   current = record { p = r.current.p; v = r.current.v; a = from_bits (start r) };
   target = r.target;
@@ -234,14 +251,15 @@ scaled r v l a b j = record {
     v_max = from_bits (upward v l); a_max = from_bits (upward a b); j_max = from_bits j;
     v_min = from_bits (downward v l); a_min = from_bits (downward a b);
   };
+  tolerance = from_bits w;
 }
 
 -- i is the reference r under the limits that hold for all joints on the line.
 abbrev pub Shared-limits : List line-Member → ℕ → (r i : input-Input) → Type 0
 Shared-limits ms c r i =
-    (v : ℕ) × (l : ℕ) × (a : ℕ) × (b : ℕ) × (j : ℕ)
-    × Least false 0 c r ms v × Least true 0 c r ms l × Least false 1 c r ms a × Least true 1 c r ms b × Least false 2 c r ms j
-    × (i ≡ scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j)
+    (v : ℕ) × (l : ℕ) × (a : ℕ) × (b : ℕ) × (j : ℕ) × (w : ℕ)
+    × Least false 0 c r ms v × Least true 0 c r ms l × Least false 1 c r ms a × Least true 1 c r ms b × Least false 2 c r ms j × Leeway ms c r j w
+    × (i ≡ scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j w)
 
 -- ---- The motions
 
@@ -253,13 +271,16 @@ marked i =
       (cond (eqb (to_bits i.current.a) 9223372036854775808) 0 (to_bits i.current.a))
 
 -- The motion g of the reference, times num/den, from where the joint i is to where it has to be.
+abbrev pub follows-on : input-Input → Bool
+follows-on i = placed i && not (zero? (to_bits i.tolerance))
+
 abbrev pub copied : ℕ → (r i : input-Input) → sample-Shared → sample-Shared
 copied c r i g = record {
-  kind = g.kind; down = g.down; t = g.t; j = g.j;
+  kind = g.kind; down = cond (eqb g.kind 0) (cond (follows-on i) 1 0) g.down; t = g.t; j = g.j;
   p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = marked i;
   pf = cond (placed i) (to_bits i.target.p) 0; vf = to_bits i.target.v; af = to_bits i.target.a;
   weight = g.weight; l0 = g.l0; l1 = g.l1; l2 = g.l2; l3 = g.l3; l4 = g.l4;
-  h0 = g.h0; h1 = g.h1; h2 = g.h2; h3 = g.h3; h4 = g.h4;
+  h0 = cond (eqb g.kind 0) g.h0 (cond (eqb g.kind 2) (cond (follows-on i) 1 0) g.h0); h1 = g.h1; h2 = g.h2; h3 = g.h3; h4 = g.h4;
   rp = g.rp; rv = g.rv; ra = g.ra; rvf = g.rvf; raf = g.raf; num = num c r i; den = den c r i;
 }
 
