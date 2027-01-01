@@ -149,7 +149,7 @@ def comparisons():
     for limits in ("jerk", "nojerk"):
         for n in (1, 2, 3, 6, 7, 16):
             cases = 20000 if n == 1 else 2000
-            for what in ("plan", "sided"):
+            for what in (("plan", "sided") if limits == "jerk" else ("plan",)):
                 for start in ("rest", "moving", "through"):
                     yield what, n, start, limits, cases
             yield "sample", n, "moving", limits, cases
@@ -158,9 +158,22 @@ def comparisons():
             yield "loop", n, "rest", limits, 1500 if n == 1 else 300
             if n in (1, 7):
                 yield "outside", n, "moving", limits, 2000
+                yield "changed", n, "rest", limits, 300
+                yield "back", n, "moving", limits, 300
+            if n == 7:
+                yield "simpleloop", n, "rest", limits, 300
+                for digits in ("", "simple"):
+                    for call in ("sample", "batch"):
+                        for start in ("rest", "moving", "own", "outside"):
+                            for window in ("", "first"):
+                                what = digits + window + call
+                                if (what, start) not in (("sample", "moving"), ("batch", "moving")):
+                                    yield what, n, start, limits, cases
             if n == 1:
                 for what in ("stop", "extrema", "position", "speed"):
                     yield what, n, "moving", limits, cases
+        for n in (32, 43, 128):
+            yield "many", n, "rest", limits, 300
 
 
 def next_to_ruckig(work, rounds, seed, core):
