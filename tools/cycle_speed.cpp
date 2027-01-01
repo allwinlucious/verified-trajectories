@@ -2,7 +2,7 @@
 //     cycle_speed RUNS [CALLS [warm]] < cases
 // The cases are those of tests/checks/check_cycle_cost.py. Read here: `follow` and `brake` (a controller that plans
 // once and then follows for the given number of cycles; only the updates that follow are timed; a `brake`
-// then stops under its limits and the same number of updates after the stop are timed as `after`), `sample`
+// times the protective stop as `stop` and the same number of updates after the stop as `after`), `sample`
 // (a planned motion sampled from its start to twice its duration, and as `move` the motions that three such joints
 // share when they are to arrive together, the second and third half and a third of the way), `words` (motion_sample on
 // words that motion_plan need not have made) and `share` (as `move_words`, a shared motion of arbitrary words). Every call is made RUNS times, in RUNS passes over all cases.
@@ -114,7 +114,15 @@ int main(int argc, char **argv) {
                 }
                 if (kind == "brake") {
                     const motion_limits within{number(f, 14), number(f, 15), number(f, 16)};
-                    if (motion_controller_stop(&c, &within) != MOTION_OK) continue;
+                    if (warm) {
+                        motion_controller again = c;
+                        motion_controller_stop(&again, &within);
+                    }
+                    const double begin = now();
+                    const uint32_t status = motion_controller_stop(&c, &within);
+                    const double end = now();
+                    if (status != MOTION_OK) continue;
+                    parts["stop"].add(end - begin, f[0]);
                     for (uint64_t i = 0; i < steps; i++) {
                         if (warm) {
                             motion_controller again = c;

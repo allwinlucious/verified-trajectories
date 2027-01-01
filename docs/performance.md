@@ -1,237 +1,484 @@
 # Performance: how long a call takes, and how accurate the answers are
 
-Times first, then what differs from Ruckig, an independent time-optimal trajectory generator.
-
-**The tables of the library are from before the planner in floating point.** They were measured on 2026-12-27 with exact planners, which are gone. A plan, a stop and an
-`update` that plans take a fraction of these times now; [a job of CI](#measuring-again) compares every change with `main`. Samples and cycles that follow a motion
-are as they were.
-
-| Call | Library | Ruckig |
-|---|---:|---:|
-| [`plan`](#plan) for one joint with a jerk limit, by kind of start and end | 0.34–7.03 µs | 0.11–0.36 µs |
-| The same for seven joints that arrive together | 8.29–222 µs | 1.40–4.83 µs |
-| [A control cycle](#the-control-loop) that follows a motion, one joint / seven | 0.76 / 34.4 µs | 0.045 / 0.092 µs |
-
-**Every call of the library in these tables is slower than Ruckig:** with a jerk
-limit a `plan` takes 3 to 7 times as long from rest to rest and 19 to 55 times from a state in motion. Without one, joints that arrive
-together take 237 to 539 times as long, and a sample of seven joints that share a motion about 1,000 times. These are times on ordinary
-generated cases. None is a bound: [what the numbers do not show](#what-the-numbers-do-not-show).
-
 ## The machine and the method
 
-Measured on 2026-12-27 on an AMD Ryzen 7 9850X3D (8 cores, 16 threads), Linux 6.6 under WSL2, in Docker, on one core of a machine that
-was otherwise idle. Everything is x86-64 without emulation, and other machines are named where their numbers are.
+2027-01-01 · AMD Ryzen 7 9850X3D · 8 cores, 16 threads · x86-64 Linux 6.6.114.1 under WSL2. The package at
+`5c4ba00ddc0ef1882922bba25e2d61bce3a71b12` used the shared proof cache. The library and the separate local build both have
+SHA-256 starting with `f8397f5e9e62`. Ruckig at `4b30fdc917360740092b6a07baa263876d9ba15d` runs through its public C++ interface.
+The comparison uses C++17, optimization level 3 and assertions off, compiler version 13.3.
 
-- **The library** is the one in the package `motion-0.1.0-linux-x86_64.tar.gz` (`17f30be9ce16`) that
-  [`release.py`](../packaging/release.py) built at `e6e4481a`, where `rattle/` is the same, with every proof made anew: `libmotion.so` `84d97d1ac082`.
-- **Ruckig** is commit `4b30fdc917360740092b6a07baa263876d9ba15d`, built with `-std=c++17 -O3 -DNDEBUG`: in
-  [the harness](../tests/ruckig/harness.cpp) (`0ce712c91970`) by g++ 12, next to the library by g++ 13.3.
-- **Rounds** alternate between the two after a warm-up. A number followed by two in parentheses is the median over the rounds, with the
-  least and the greatest round; what the others are is said at their tables.
-- **The clock** is the raw one of the machine. WSL ran the usual one 7 to 8% too fast that day, so times measured on this PC before may be
-  too large by as much. The ratios are not affected.
+[Every round, input counts, errors and load](data/library-speed.json) include the one-, five- and fifteen-minute load averages
+and the idle share before each run. No other workload was running. The host was 97.3–100% idle at the checks.
+On logical processor 4, a run is repeated if other work on the core takes more than both 2% and 0.03 s.
+The clock is monotonic raw. Paired reads estimate its cost. A zero after subtraction means below clock resolution.
 
 ## The library next to Ruckig
 
-[`tools/library_speed.cpp`](../tools/library_speed.cpp) calls the C interface of the library and the C++ interface of Ruckig (`Ruckig<N>`,
-the number of joints known to the compiler) in one process, with no text in between ([every round](data/library-speed.json)). Both get the
-same seeded moves: ways of up to 6, speed limits from 0.5 to 3, acceleration limits from 1 to 10, jerk limits from 10 to 100. A joint in
-motion has up to 80% of its limits.
+[The comparison](../tools/library_speed.cpp) runs both interfaces in one process, alternating after a warm-up, seed 1.
+Call times are **µs per call**. The ratios divide library time by Ruckig time. A ratio above 1 means the library takes longer, below 1 means Ruckig takes longer. A dash means no matching call or a zero denominator.
 
-- **Mean:** of a round over all cases, the median of 7 rounds with the least and the greatest.
-- **Median:** the middle call of a round, the median of 7 rounds.
-- **99% and slowest:** over the calls, each at its fastest round, so an interruption by the machine does not count. The slowest call
-  observed took longer, up to 0.92 ms for a `plan` of seven joints (`slowest_seen_ns` in the data). The clock steps by 0.01 µs.
-- **Answers:** neither refused a case or gave an error. The durations of the timed plans agree to `3e-15` of themselves.
-- **Quiet:** a run counts only if other work took at most 2% of the core, or 0.03 s in a short run, since the system counts in steps of
-  0.01 s. All did at once; [each has its share](data/library-speed.json).
+- **Mean** is the median of seven round means with the range in parentheses. Plans and samples use a separate pass for the means.
+- **Median** is the median of the seven middle calls. **p99 and slowest** use each input's minimum over the seven rounds.
+  The data also give the largest individual observation, including interruptions, as `slowest_seen_ns`.
+- **Answers** use the same requests. Both answered all 180,000 ordinary plans, 90,000 directional plans, 8,000 starts beyond
+  the speed limit and 40,000 stops. For the ordinary plans the largest relative duration difference was `8.59e-12`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/calls-dark.png">
+  <img src="media/calls-light.png" alt="Median and 99th percentile for plans, cycles and samples of one and seven joints with a jerk limit. The tables below give the values.">
+</picture>
 
 ### `plan`
 
-20,000 cases for one joint (`motion_plan`) and 2,000 for several (`motion_plan_joints`, all `MOTION_TIME`), against `calculate`.
+20,000 moves for one joint, 2,000 for each group. Positions are in [−3, 3], speed limits in [0.5, 3],
+acceleration limits in [1, 10] and finite jerk limits in [10, 100]. Moving starts use up to 80% of the limits,
+with settled speed at most 99% of its limit. A moving target has zero acceleration.
+The calls are `motion_plan` or `motion_plan_joints` with common arrival, and `calculate`.
 
-With a jerk limit:
+#### With a jerk limit
 
-| Joints | Start → end | Library, mean [µs] | median / 99% / slowest | Ruckig, mean [µs] | median / 99% / slowest | Library / Ruckig |
-|---:|---|---:|---:|---:|---:|---:|
-| 1 | rest → rest | 0.34 (0.34–0.35) | 0.10 / 2.52 / 3.03 | 0.11 (0.11–0.12) | 0.070 / 0.25 / 0.27 | 3.0× |
-| 1 | moving → rest | 2.90 (2.90–2.92) | 2.85 / 3.30 / 3.80 | 0.13 (0.13–0.13) | 0.070 / 0.37 / 0.52 | 23× |
-| 1 | moving → moving | 7.03 (7.00–7.20) | 6.82 / 7.78 / 9.29 | 0.36 (0.36–0.38) | 0.34 / 0.47 / 0.67 | 19× |
-| 3 | rest → rest | 3.63 (3.58–3.64) | 2.83 / 7.72 / 10.5 | 0.55 (0.55–0.56) | 0.54 / 0.87 / 0.95 | 6.6× |
-| 3 | moving → rest | 52.3 (49.4–52.5) | 44.7 / 107 / 130 | 1.13 (1.08–1.16) | 1.05 / 2.06 / 2.83 | 46× |
-| 3 | moving → moving | 104 (103–107) | 92.3 / 226 / 277 | 1.90 (1.85–1.93) | 1.80 / 2.88 / 3.35 | 55× |
-| 6 | rest → rest | 7.55 (7.53–7.57) | 5.90 / 13.0 / 16.1 | 1.22 (1.21–1.23) | 1.16 / 1.55 / 1.72 | 6.2× |
-| 6 | moving → rest | 87.6 (86.9–91.9) | 81.4 / 142 / 183 | 2.54 (2.51–2.56) | 2.46 / 3.90 / 4.85 | 35× |
-| 6 | moving → moving | 188 (185–195) | 178 / 298 / 461 | 4.15 (4.02–4.36) | 3.92 / 5.56 / 6.73 | 45× |
-| 7 | rest → rest | 8.29 (8.21–8.33) | 8.63 / 13.8 / 16.3 | 1.40 (1.39–1.43) | 1.36 / 1.82 / 2.01 | 5.9× |
-| 7 | moving → rest | 100 (99.1–103) | 94.6 / 156 / 199 | 3.00 (2.95–3.09) | 2.89 / 4.56 / 5.63 | 33× |
-| 7 | moving → moving | 222 (213–224) | 212 / 328 / 472 | 4.83 (4.67–4.97) | 4.62 / 6.27 / 7.37 | 46× |
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 · rest → rest | 0.0337 (0.0331–0.0338) | 0.03 / 0.04 / 0.05 | 0.115 (0.113–0.116) | 0.06 / 0.25 / 0.28 | 0.5× | 0.2936× |
+| 1 · moving → rest | 0.219 (0.219–0.223) | 0.21 / 0.29 / 3.56 | 0.127 (0.126–0.128) | 0.07 / 0.37 / 0.5 | 3× | 1.734× |
+| 1 · moving → moving | 0.222 (0.221–0.224) | 0.21 / 0.3 / 2.18 | 0.361 (0.359–0.376) | 0.34 / 0.47 / 0.71 | 0.6176× | 0.6151× |
+| 2 · rest → rest | 0.265 (0.253–0.281) | 0.23 / 0.29 / 0.33 | 0.344 (0.337–0.346) | 0.33 / 0.59 / 0.65 | 0.697× | 0.7689× |
+| 2 · moving → rest | 0.791 (0.783–0.796) | 0.72 / 1.11 / 1.27 | 0.619 (0.605–0.634) | 0.58 / 1.34 / 1.69 | 1.241× | 1.278× |
+| 2 · moving → moving | 0.874 (0.848–0.897) | 0.75 / 1.65 / 6.84 | 1.19 (1.16–1.23) | 1.11 / 1.94 / 2.64 | 0.6757× | 0.735× |
+| 3 · rest → rest | 0.363 (0.341–0.379) | 0.33 / 0.45 / 0.52 | 0.549 (0.531–0.577) | 0.53 / 0.85 / 0.94 | 0.6226× | 0.6612× |
+| 3 · moving → rest | 1.01 (0.982–1.02) | 0.93 / 1.43 / 2.24 | 1.11 (1.09–1.19) | 1.07 / 2.1 / 2.8 | 0.8692× | 0.9055× |
+| 3 · moving → moving | 1.08 (1.02–1.09) | 0.94 / 1.8 / 5.3 | 1.94 (1.86–1.98) | 1.87 / 2.91 / 3.37 | 0.5027× | 0.5553× |
+| 6 · rest → rest | 0.716 (0.7–0.729) | 0.67 / 0.97 / 1.09 | 1.18 (1.16–1.18) | 1.14 / 1.53 / 1.71 | 0.5877× | 0.6085× |
+| 6 · moving → rest | 1.44 (1.43–1.49) | 1.34 / 2.04 / 2.87 | 2.55 (2.52–2.58) | 2.45 / 3.88 / 4.84 | 0.5469× | 0.5656× |
+| 6 · moving → moving | 1.5 (1.48–1.51) | 1.35 / 2.48 / 6.69 | 3.99 (3.97–4.03) | 3.85 / 5.45 / 6.68 | 0.3506× | 0.376× |
+| 7 · rest → rest | 0.825 (0.816–0.838) | 0.78 / 1.11 / 1.2 | 1.41 (1.4–1.42) | 1.39 / 1.84 / 2 | 0.5612× | 0.584× |
+| 7 · moving → rest | 1.56 (1.55–1.57) | 1.48 / 2.21 / 2.92 | 3.03 (2.99–3.1) | 2.93 / 4.56 / 5.81 | 0.5051× | 0.5144× |
+| 7 · moving → moving | 1.62 (1.6–1.64) | 1.49 / 2.29 / 7.7 | 4.75 (4.73–4.99) | 4.63 / 6.3 / 7.36 | 0.3218× | 0.3404× |
+| 16 · rest → rest | 1.89 (1.83–1.9) | 1.78 / 2.48 / 2.78 | 3.31 (3.25–3.55) | 3.19 / 3.85 / 4.17 | 0.558× | 0.5702× |
+| 16 · moving → rest | 2.88 (2.88–2.9) | 2.68 / 3.88 / 4.89 | 7.59 (7.54–7.65) | 7.29 / 9.55 / 10.7 | 0.3678× | 0.3802× |
+| 16 · moving → moving | 2.91 (2.89–3.55) | 2.71 / 4.09 / 15 | 11.1 (11.1–11.2) | 10.9 / 13.6 / 14.9 | 0.2486× | 0.2609× |
 
-Without one:
+#### Without a jerk limit
 
-| Joints | Start → end | Library, mean [µs] | median / 99% / slowest | Ruckig, mean [µs] | median / 99% / slowest | Library / Ruckig |
-|---:|---|---:|---:|---:|---:|---:|
-| 1 | rest → rest | 0.14 (0.14–0.14) | 0.080 / 0.75 / 0.81 | 0.060 (0.060–0.061) | 0.050 / 0.060 / 0.12 | 2.3× |
-| 1 | moving → rest | 0.79 (0.79–0.80) | 0.77 / 0.91 / 1.21 | 0.060 (0.060–0.061) | 0.050 / 0.060 / 0.13 | 13× |
-| 1 | moving → moving | 2.25 (2.23–2.26) | 2.19 / 2.44 / 2.94 | 0.066 (0.066–0.067) | 0.060 / 0.090 / 0.12 | 34× |
-| 3 | rest → rest | 56.5 (56.1–57.6) | 55.5 / 84.4 / 86.3 | 0.23 (0.22–0.23) | 0.22 / 0.23 / 0.25 | 248× |
-| 3 | moving → rest | 68.3 (67.8–70.1) | 66.1 / 107 / 133 | 0.24 (0.24–0.25) | 0.23 / 0.27 / 0.31 | 280× |
-| 3 | moving → moving | 149 (148–150) | 146 / 237 / 294 | 0.28 (0.26–0.29) | 0.26 / 0.31 / 0.35 | 539× |
-| 6 | rest → rest | 113 (111–115) | 109 / 196 / 224 | 0.47 (0.47–0.49) | 0.45 / 0.47 / 0.54 | 237× |
-| 6 | moving → rest | 129 (128–131) | 125 / 223 / 264 | 0.52 (0.50–0.54) | 0.50 / 0.56 / 0.58 | 247× |
-| 6 | moving → moving | 285 (284–302) | 279 / 510 / 602 | 0.59 (0.58–0.62) | 0.57 / 0.70 / 0.76 | 480× |
-| 7 | rest → rest | 132 (130–135) | 129 / 238 / 312 | 0.55 (0.53–0.56) | 0.53 / 0.55 / 0.56 | 241× |
-| 7 | moving → rest | 151 (150–159) | 145 / 264 / 322 | 0.63 (0.59–0.65) | 0.59 / 0.65 / 0.70 | 240× |
-| 7 | moving → moving | 333 (330–340) | 321 / 583 / 862 | 0.70 (0.67–0.73) | 0.67 / 0.81 / 0.93 | 478× |
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 · rest → rest | 0.0318 (0.0302–0.0319) | 0.02 / 0.04 / 0.04 | 0.0589 (0.0583–0.0622) | 0.05 / 0.05 / 0.13 | 0.4× | 0.5394× |
+| 1 · moving → rest | 0.0489 (0.0481–0.05) | 0.04 / 0.1 / 0.16 | 0.0594 (0.0587–0.0835) | 0.05 / 0.06 / 0.08 | 0.8× | 0.8226× |
+| 1 · moving → moving | 0.0494 (0.0483–0.0508) | 0.04 / 0.1 / 0.14 | 0.0665 (0.0655–0.0699) | 0.06 / 0.09 / 0.12 | 0.6667× | 0.742× |
+| 2 · rest → rest | 0.224 (0.22–0.254) | 0.21 / 0.29 / 0.35 | 0.139 (0.138–0.14) | 0.14 / 0.15 / 0.16 | 1.5× | 1.614× |
+| 2 · moving → rest | 0.236 (0.23–0.243) | 0.21 / 0.34 / 0.36 | 0.151 (0.148–0.155) | 0.15 / 0.17 / 0.18 | 1.4× | 1.557× |
+| 2 · moving → moving | 0.24 (0.234–0.246) | 0.21 / 0.35 / 0.41 | 0.166 (0.162–0.187) | 0.16 / 0.2 / 0.25 | 1.312× | 1.444× |
+| 3 · rest → rest | 0.291 (0.287–0.306) | 0.28 / 0.33 / 0.5 | 0.217 (0.211–0.25) | 0.21 / 0.23 / 0.24 | 1.333× | 1.341× |
+| 3 · moving → rest | 0.315 (0.303–0.333) | 0.3 / 0.46 / 0.49 | 0.243 (0.228–0.257) | 0.23 / 0.27 / 0.31 | 1.304× | 1.296× |
+| 3 · moving → moving | 0.311 (0.302–0.329) | 0.29 / 0.49 / 0.55 | 0.279 (0.272–0.288) | 0.26 / 0.31 / 0.36 | 1.115× | 1.115× |
+| 6 · rest → rest | 0.531 (0.505–0.551) | 0.49 / 0.56 / 1.05 | 0.466 (0.443–0.485) | 0.44 / 0.46 / 0.5 | 1.114× | 1.139× |
+| 6 · moving → rest | 0.546 (0.51–0.58) | 0.51 / 0.92 / 1.03 | 0.511 (0.496–0.543) | 0.49 / 0.55 / 0.6 | 1.041× | 1.067× |
+| 6 · moving → moving | 0.559 (0.535–0.589) | 0.51 / 0.96 / 1.1 | 0.619 (0.597–0.624) | 0.57 / 0.7 / 0.77 | 0.8947× | 0.9031× |
+| 7 · rest → rest | 0.608 (0.558–0.629) | 0.55 / 0.59 / 1.13 | 0.542 (0.529–0.555) | 0.53 / 0.55 / 0.56 | 1.038× | 1.122× |
+| 7 · moving → rest | 0.626 (0.608–0.657) | 0.58 / 1.08 / 1.27 | 0.624 (0.606–0.644) | 0.58 / 0.65 / 0.69 | 1× | 1.004× |
+| 7 · moving → moving | 0.604 (0.594–0.641) | 0.58 / 1.08 / 1.23 | 0.689 (0.679–0.701) | 0.66 / 0.79 / 0.86 | 0.8788× | 0.8761× |
+| 16 · rest → rest | 1.19 (1.18–1.2) | 1.16 / 1.22 / 2.65 | 1.25 (1.25–1.27) | 1.22 / 1.26 / 1.3 | 0.9508× | 0.9475× |
+| 16 · moving → rest | 1.21 (1.19–1.22) | 1.17 / 2.13 / 2.37 | 1.43 (1.41–1.44) | 1.39 / 1.49 / 1.54 | 0.8417× | 0.8423× |
+| 16 · moving → moving | 1.22 (1.21–1.23) | 1.17 / 2.2 / 2.43 | 1.65 (1.64–1.69) | 1.59 / 1.92 / 2.14 | 0.7358× | 0.7366× |
 
-From rest to rest with a jerk limit `motion_plan_axes` is faster: 2.31 µs for 3, 4.82 µs for 6, 5.47 µs for 7 joints.
+#### Limits per direction
+
+Each negative speed and acceleration limit has a magnitude drawn independently from one to three times the positive one.
+The [interface](../include/motion.h) requires a finite jerk limit for these requests.
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 · rest → rest | 0.844 (0.835–0.858) | 0.79 / 1.4 / 1.75 | 0.138 (0.137–0.142) | 0.08 / 0.24 / 0.27 | 9.875× | 6.098× |
+| 1 · moving → rest | 1.03 (1.02–1.05) | 0.94 / 1.75 / 4.16 | 0.152 (0.151–0.157) | 0.09 / 0.37 / 0.48 | 10.44× | 6.779× |
+| 1 · moving → moving | 1.06 (1.05–1.08) | 0.98 / 1.78 / 3.93 | 0.374 (0.373–0.38) | 0.35 / 0.49 / 0.72 | 2.8× | 2.827× |
+| 2 · rest → rest | 1.72 (1.67–1.76) | 1.58 / 1.89 / 2.05 | 0.515 (0.492–0.531) | 0.45 / 0.89 / 0.96 | 3.511× | 3.333× |
+| 2 · moving → rest | 1.81 (1.74–1.89) | 1.65 / 2.33 / 2.9 | 0.768 (0.744–0.785) | 0.71 / 1.45 / 2.02 | 2.324× | 2.353× |
+| 2 · moving → moving | 2.41 (2.33–2.46) | 2.24 / 3.25 / 4.89 | 1.26 (1.22–1.27) | 1.17 / 1.92 / 2.46 | 1.915× | 1.918× |
+| 3 · rest → rest | 2.31 (2.18–2.33) | 2.14 / 2.61 / 2.87 | 0.846 (0.822–0.87) | 0.78 / 1.37 / 1.58 | 2.744× | 2.73× |
+| 3 · moving → rest | 2.48 (2.43–2.59) | 2.27 / 3.13 / 4.91 | 1.4 (1.36–1.46) | 1.31 / 2.24 / 2.76 | 1.733× | 1.775× |
+| 3 · moving → moving | 3.11 (3.08–3.16) | 2.93 / 4.3 / 6.03 | 2.04 (2.01–2.1) | 1.95 / 2.92 / 3.58 | 1.503× | 1.524× |
+| 6 · rest → rest | 3.75 (3.71–3.91) | 3.59 / 4.4 / 4.72 | 1.79 (1.78–1.82) | 1.73 / 2.53 / 2.81 | 2.075× | 2.096× |
+| 6 · moving → rest | 3.92 (3.88–3.94) | 3.74 / 4.88 / 6 | 2.95 (2.91–2.99) | 2.88 / 4.21 / 5 | 1.299× | 1.33× |
+| 6 · moving → moving | 4.97 (4.94–4.99) | 4.72 / 6.57 / 8.01 | 4.36 (4.36–4.41) | 4.24 / 5.73 / 6.66 | 1.113× | 1.138× |
+| 7 · rest → rest | 4.28 (4.26–4.32) | 4.12 / 5.02 / 5.71 | 2.18 (2.16–2.19) | 2.12 / 2.97 / 3.37 | 1.943× | 1.962× |
+| 7 · moving → rest | 4.46 (4.45–4.61) | 4.29 / 5.44 / 7.2 | 3.61 (3.56–3.64) | 3.49 / 4.99 / 5.51 | 1.229× | 1.235× |
+| 7 · moving → moving | 5.63 (5.6–5.69) | 5.37 / 7.29 / 8.46 | 5.32 (5.26–5.49) | 5.12 / 6.71 / 7.69 | 1.049× | 1.058× |
+| 16 · rest → rest | 8.29 (8.29–8.32) | 8.1 / 9.24 / 10.3 | 4.79 (4.78–4.82) | 4.68 / 6.09 / 6.67 | 1.731× | 1.732× |
+| 16 · moving → rest | 9 (8.96–9.16) | 8.54 / 10.6 / 12.8 | 8.93 (8.8–9.03) | 8.5 / 10.6 / 11.8 | 1.005× | 1.008× |
+| 16 · moving → moving | 10.8 (10.8–10.8) | 10.4 / 13.2 / 15.7 | 12.2 (12.2–12.4) | 12 / 14.2 / 15.3 | 0.8651× | 0.8821× |
+
+#### Other plans
+
+`motion_plan_axes` uses the same rest cases with a jerk limit. For a way back, every joint starts 1–50% above its positive
+speed limit. The time includes the move to the target.
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Axes · 2 | 0.217 (0.204–0.221) | 0.2 / 0.26 / 0.29 | 0.344 (0.337–0.346) | 0.33 / 0.59 / 0.65 | 0.6061× | 0.6292× |
+| Axes · 3 | 0.313 (0.304–0.332) | 0.29 / 0.41 / 0.46 | 0.549 (0.531–0.577) | 0.53 / 0.85 / 0.94 | 0.5472× | 0.57× |
+| Axes · 6 | 0.639 (0.633–0.654) | 0.61 / 0.9 / 1.04 | 1.18 (1.16–1.18) | 1.14 / 1.53 / 1.71 | 0.5351× | 0.5438× |
+| Axes · 7 | 0.754 (0.733–0.766) | 0.72 / 1.04 / 1.14 | 1.41 (1.4–1.42) | 1.39 / 1.84 / 2 | 0.518× | 0.5339× |
+| Axes · 16 | 1.74 (1.71–1.75) | 1.64 / 2.33 / 2.7 | 3.31 (3.25–3.55) | 3.19 / 3.85 / 4.17 | 0.5141× | 0.5254× |
+| Way back · jerk · 1 | 0.642 (0.626–0.65) | 0.61 / 0.7 / 1.92 | 0.141 (0.136–0.156) | 0.09 / 0.39 / 0.43 | 6.778× | 4.564× |
+| Way back · jerk · 7 | 4.64 (4.44–4.79) | 4.32 / 5.16 / 6.24 | 2.63 (2.52–2.89) | 2.48 / 3.83 / 4.34 | 1.742× | 1.767× |
+| Way back · nojerk · 1 | 0.168 (0.162–0.177) | 0.16 / 0.22 / 0.23 | 0.0655 (0.0654–0.0657) | 0.06 / 0.07 / 0.08 | 2.667× | 2.563× |
+| Way back · nojerk · 7 | 3.12 (3.09–3.17) | 2.93 / 3.23 / 3.37 | 0.629 (0.614–0.642) | 0.6 / 0.66 / 0.68 | 4.883× | 4.96× |
 
 ### The control loop
 
-A motion with a jerk limit is planned from rest and followed in cycles of 5 ms. After every 20 cycles that follow, all joints get new
-targets, and one cycle plans again from the state in motion. 1,500 moves for one joint and 300 for several, five new targets each.
-The library runs `motion_controller_update` or `motion_joints_controller_update`, Ruckig `update` and `pass_to_input`. A sample is taken at
-a random time of a motion that starts moving.
+A plan from rest, then 20 updates at 5 ms followed by a new target for every joint, five times per move.
+There are 1,500 moves for one joint, 300 for each other size. Each controller receives its own output on the next cycle.
+The calls include passing back the state. Waiting joints can follow different paths. In a separate check from the same
+state, 29,898 of 30,000 new durations agreed to `1e-9` relative. The data list the other 102 pairs under `differing`.
+No update failed or changed its expected role.
 
-| Call | Joints | Library, mean [µs] | median / 99% / slowest | Ruckig, mean [µs] | median / 99% / slowest | Library / Ruckig |
+**With a jerk limit**
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
 |---|---:|---:|---:|---:|---:|---:|
-| one sample | 1 | 0.51 (0.51–0.51) | 0.47 / 0.72 / 0.85 | 0.019 (0.018–0.020) | 0.010 / 0.020 / 0.040 | 27× |
-| one sample | 7 | 46.9 (46.6–48.3) | 46.0 / 49.6 / 53.1 | 0.048 (0.043–0.075) | 0.040 / 0.070 / 0.080 | 976× |
-| a cycle that follows | 1 | 0.76 (0.75–0.76) | 0.72 / 0.92 / 1.40 | 0.045 (0.045–0.047) | 0.040 / 0.050 / 0.070 | 17× |
-| a cycle that follows | 3 | 14.4 (14.4–14.9) | 16.8 / 17.8 / 19.0 | 0.059 (0.058–0.060) | 0.060 / 0.070 / 0.090 | 245× |
-| a cycle that follows | 6 | 29.6 (29.3–30.0) | 34.3 / 35.3 / 36.5 | 0.087 (0.085–0.090) | 0.080 / 0.11 / 0.15 | 340× |
-| a cycle that follows | 7 | 34.4 (34.3–34.8) | 40.2 / 41.3 / 42.7 | 0.092 (0.089–0.094) | 0.090 / 0.12 / 0.15 | 375× |
-| a cycle that plans again | 1 | 4.08 (4.02–4.32) | 3.82 / 4.73 / 11.0 | 0.20 (0.20–0.21) | 0.14 / 0.53 / 0.85 | 20× |
-| a cycle that plans again | 3 | 73.1 (72.4–83.0) | 69.4 / 110 / 147 | 1.33 (1.32–1.35) | 1.25 / 2.44 / 3.02 | 55× |
-| a cycle that plans again | 6 | 140 (138–150) | 138 / 172 / 202 | 2.94 (2.87–3.07) | 2.81 / 4.49 / 5.53 | 48× |
-| a cycle that plans again | 7 | 162 (159–166) | 159 / 197 / 222 | 3.45 (3.38–3.61) | 3.36 / 4.93 / 5.79 | 47× |
+| Follow · 1 | 0.122 (0.122–0.122) | 0.11 / 0.14 / 5.41 | 0.0451 (0.0449–0.0455) | 0.04 / 0.05 / 0.08 | 2.75× | 2.703× |
+| Follow · 2 | 0.266 (0.263–0.274) | 0.2 / 0.87 / 8.54 | 0.0513 (0.0501–0.0549) | 0.05 / 0.06 / 0.08 | 4× | 5.184× |
+| Follow · 3 | 0.269 (0.267–0.275) | 0.22 / 0.84 / 12.4 | 0.0598 (0.0571–0.0612) | 0.06 / 0.08 / 0.11 | 3.667× | 4.502× |
+| Follow · 6 | 0.46 (0.456–0.468) | 0.38 / 1.36 / 13.6 | 0.0811 (0.0805–0.0847) | 0.08 / 0.11 / 0.15 | 4.75× | 5.67× |
+| Follow · 7 | 0.46 (0.457–0.467) | 0.39 / 1.13 / 14.1 | 0.0881 (0.0877–0.091) | 0.08 / 0.12 / 0.15 | 4.875× | 5.217× |
+| Follow · 16 | 0.898 (0.895–0.905) | 0.8 / 1.83 / 14.2 | 0.144 (0.143–0.156) | 0.14 / 0.19 / 0.23 | 5.714× | 6.224× |
+| Replan · 1 | 0.613 (0.61–0.622) | 0.51 / 1.29 / 3.34 | 0.19 (0.189–0.201) | 0.13 / 0.52 / 0.81 | 3.923× | 3.223× |
+| Replan · 2 | 1.42 (1.35–1.46) | 1.18 / 2.27 / 4.77 | 0.791 (0.761–0.799) | 0.73 / 1.63 / 2.09 | 1.616× | 1.79× |
+| Replan · 3 | 1.61 (1.57–1.73) | 1.42 / 2.4 / 5.61 | 1.34 (1.27–1.36) | 1.25 / 2.36 / 2.89 | 1.136× | 1.203× |
+| Replan · 6 | 2.53 (2.5–2.61) | 2.26 / 3.52 / 5.53 | 2.83 (2.8–2.88) | 2.72 / 4.38 / 5.31 | 0.8309× | 0.8942× |
+| Replan · 7 | 2.77 (2.72–2.82) | 2.49 / 3.63 / 5.28 | 3.42 (3.38–3.56) | 3.33 / 4.83 / 5.81 | 0.7477× | 0.808× |
+| Replan · 16 | 5.26 (5.24–5.3) | 4.85 / 6.39 / 14 | 7.96 (7.8–8.3) | 7.79 / 10.3 / 11.9 | 0.6226× | 0.6613× |
 
-**The motions of seven joints are not the same ones.** Their durations agree, but on the way the positions sampled from the two are up to
-4.5 apart, since joints that wait for the slowest one can do so in many ways. The 976× thus compares two forms of a motion, not two ways to
-sample one. For one joint the positions agree to `6e-15`.
+**Without a jerk limit**
 
-Asked for the same state, both gave the same duration for all 12,000 new targets but two ([recorded](data/library-speed.json) under
-`differing`). There the speed of one joint would pass its limit by less than `1e-16` while its acceleration runs out, and Ruckig's motion
-takes about twice as long. After that the two loops are in different states.
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Follow · 1 | 0.0562 (0.0559–0.0576) | 0.05 / 0.08 / 4.2 | 0.0445 (0.0444–0.0474) | 0.04 / 0.04 / 0.08 | 1.25× | 1.262× |
+| Follow · 2 | 0.149 (0.148–0.151) | 0.12 / 0.14 / 6.29 | 0.0522 (0.0492–0.0534) | 0.05 / 0.05 / 0.08 | 2.4× | 2.856× |
+| Follow · 3 | 0.162 (0.161–0.164) | 0.13 / 0.15 / 6.98 | 0.0551 (0.0546–0.0556) | 0.05 / 0.06 / 0.081 | 2.6× | 2.944× |
+| Follow · 6 | 0.278 (0.276–0.282) | 0.23 / 0.48 / 9.26 | 0.0758 (0.0745–0.0813) | 0.07 / 0.1 / 0.12 | 3.286× | 3.661× |
+| Follow · 7 | 0.307 (0.306–0.311) | 0.25 / 3.19 / 15.4 | 0.0857 (0.0838–0.0862) | 0.08 / 0.1 / 0.13 | 3.125× | 3.579× |
+| Follow · 16 | 0.587 (0.586–0.59) | 0.5 / 3.48 / 15.4 | 0.137 (0.137–0.139) | 0.13 / 0.17 / 0.23 | 3.846× | 4.28× |
+| Replan · 1 | 0.211 (0.21–0.217) | 0.2 / 0.27 / 0.52 | 0.104 (0.104–0.113) | 0.1 / 0.11 / 0.15 | 2× | 2.026× |
+| Replan · 2 | 0.655 (0.628–0.665) | 0.63 / 0.87 / 0.99 | 0.213 (0.207–0.215) | 0.21 / 0.23 / 0.25 | 3× | 3.078× |
+| Replan · 3 | 0.808 (0.796–0.818) | 0.76 / 1.11 / 1.42 | 0.304 (0.301–0.311) | 0.3 / 0.34 / 0.38 | 2.533× | 2.662× |
+| Replan · 6 | 1.33 (1.3–1.37) | 1.25 / 1.8 / 1.95 | 0.613 (0.607–0.619) | 0.6 / 0.67 / 0.73 | 2.083× | 2.169× |
+| Replan · 7 | 1.56 (1.53–1.57) | 1.41 / 2.12 / 2.64 | 0.74 (0.716–0.758) | 0.701 / 0.78 / 0.84 | 2.011× | 2.107× |
+| Replan · 16 | 3.02 (3–3.14) | 2.88 / 4.08 / 4.55 | 1.61 (1.6–1.63) | 1.59 / 1.7 / 1.8 | 1.811× | 1.869× |
 
-A motion that joints share is sampled on [pairs of floats](math.md#decide-exactly-round-once), and on exact numbers only where those cannot tell. These times are from before that.
-A cycle of 7 joints that arrive together thus takes 4% of a period of 1 ms, and one that plans again 16%.
-The slowest such cycle observed took 40% (401 µs). The 222 µs in the table, 22%, are the slowest cycle when each counts at its fastest round.
+#### First cycle and the following hundred
 
-**On the way back into the limits, and after a change of the cycle time,** a cycle that follows took enclosures by 128-bit integers until 2026-12-29.
-Random loops of the library before and after in turns, all bits equal, 26,000 to 60,000 cycles in each row, median / 99% in µs (AMD Ryzen 7 9850X3D):
+Each row uses 300 moves. In the large groups three out of every four joints arrive together and every fourth
+joint is independent. A change of cycle halves the period just after the first update. The way back uses the same
+range of starting speeds as above. Short decimal limits are 1.5, 5 and 10. Throughout the tables, `jerk` means
+a finite jerk limit and `nojerk` means none.
 
-| Joints | Jerk limit | The motion | Before | After |
-|---:|---|---|---:|---:|
-| 1 | yes | with a way back | 1.47 / 4.69 | 0.23 / 0.59 |
-| 1 | yes | cycle time changed | 1.18 / 2.37 | 0.26 / 0.51 |
-| 1 | no | with a way back | 0.79 / 2.40 | 0.12 / 0.19 |
-| 1 | no | cycle time changed | 1.00 / 2.09 | 0.10 / 0.25 |
-| 7 | yes | with a way back | 8.46 / 17.7 | 2.01 / 4.79 |
-| 7 | yes | cycle time changed | 7.34 / 15.7 | 1.66 / 4.05 |
-| 7 | no | with a way back | 4.12 / 8.83 | 0.86 / 1.73 |
-| 7 | no | cycle time changed | 3.75 / 7.38 | 0.82 / 1.58 |
+**First cycle**
 
-One cycle in 1000 took 5 to 35 µs before, and 0.8 to 16 µs after. These are mostly the last few cycles before the end. There the speed is so close to 0 that its last digit is
-finer than the bound.
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Cycle changed · jerk · 1 | 0.303 (0.295–0.313) | 0.28 / 0.29 / 0.29 | 0.181 (0.179–0.217) | 0.13 / 0.38 / 0.51 | 2.154× | 1.672× |
+| Way back · jerk · 1 | 1.08 (1.05–1.18) | 0.94 / 1.64 / 3.52 | 0.226 (0.214–0.235) | 0.15 / 0.55 / 0.76 | 6.267× | 4.782× |
+| Cycle changed · jerk · 7 | 1.76 (1.72–1.83) | 1.63 / 2.03 / 2.28 | 1.6 (1.56–1.64) | 1.55 / 1.95 / 1.99 | 1.052× | 1.101× |
+| Way back · jerk · 7 | 6.39 (6.27–6.43) | 5.61 / 8.24 / 8.44 | 3.02 (2.97–3.09) | 2.9 / 4.35 / 4.66 | 1.934× | 2.111× |
+| Short decimals · jerk · 7 | 1.94 (1.88–2.08) | 1.7 / 1.75 / 1.75 | 1.86 (1.77–1.93) | 1.72 / 2.02 / 2.27 | 0.9884× | 1.044× |
+| Large group · jerk · 32 | 7.39 (7.31–8.22) | 6.99 / 8.28 / 8.88 | 6.72 (6.6–7.08) | 6.55 / 7.39 / 7.77 | 1.067× | 1.099× |
+| Large group · jerk · 43 | 10.9 (10.7–11.1) | 10.2 / 11.8 / 12 | 9.43 (9.2–9.47) | 9.13 / 10 / 10.8 | 1.115× | 1.154× |
+| Large group · jerk · 128 | 43.2 (42.8–43.6) | 42.8 / 46.2 / 46.8 | 27.9 (27.6–28.3) | 27.2 / 28.9 / 31.3 | 1.569× | 1.548× |
+| Cycle changed · nojerk · 1 | 0.222 (0.191–0.27) | 0.18 / 0.19 / 0.2 | 0.114 (0.112–0.115) | 0.1 / 0.11 / 0.12 | 1.8× | 1.955× |
+| Way back · nojerk · 1 | 0.462 (0.446–0.489) | 0.41 / 0.47 / 0.48 | 0.114 (0.11–0.12) | 0.11 / 0.12 / 0.12 | 3.727× | 4.034× |
+| Cycle changed · nojerk · 7 | 1.43 (1.4–1.52) | 1.33 / 1.35 / 2.26 | 0.66 (0.647–0.699) | 0.64 / 0.66 / 0.7 | 2.078× | 2.167× |
+| Way back · nojerk · 7 | 3.99 (3.94–4.03) | 3.71 / 3.98 / 4.02 | 0.741 (0.722–0.832) | 0.71 / 0.77 / 0.82 | 5.225× | 5.377× |
+| Short decimals · nojerk · 7 | 1.38 (1.38–1.42) | 1.31 / 1.32 / 1.35 | 0.647 (0.637–0.679) | 0.63 / 0.66 / 0.7 | 2.079× | 2.139× |
+| Large group · nojerk · 32 | 8.46 (8.36–8.53) | 7.81 / 7.93 / 8.48 | 3.02 (2.95–3.06) | 2.94 / 3.08 / 3.1 | 2.656× | 2.803× |
+| Large group · nojerk · 43 | 11.9 (11.7–11.9) | 10.9 / 11 / 11.1 | 4.26 (4.2–4.28) | 4.17 / 4.25 / 4.29 | 2.624× | 2.786× |
+| Large group · nojerk · 128 | 46.2 (45.6–47) | 47 / 46.9 / 47.2 | 12.8 (12.5–12.8) | 12.5 / 12.7 / 12.7 | 3.768× | 3.622× |
 
-**Four joints side by side.** Since 2026-12-30 a sample of a plan for several joints, and a cycle for several that follows, first sum over the switches of the motion, four joints at once
-in a cycle ([how](math.md#decide-exactly-round-once)). Seven joints that arrive together, random moves, the library before and after in turns with equal bits, µs for all seven
-(AMD Ryzen 7 9850X3D). Limits of few digits, such as 1.5, 5 and 10, take longer than those with random digits, because more numbers on the way are a float exactly. In whole cycles each joint is read by itself. The table is without them:
+**Following cycles**
 
-| Limits | Jerk limit | Samples before | Samples after | Samples in one call | Cycle before | Cycle after |
-|---|---|---:|---:|---:|---:|---:|
-| random digits | yes | 1.26–1.68 | 0.53–0.77 | 0.20–0.35 | 1.75–1.77 | 0.65–0.77 |
-| few digits | yes | 1.34–1.71 | 0.66–0.89 | 0.31–0.41 | 1.87–1.94 | 0.71–0.93 |
-| random digits | no | 0.59 | 0.27 | 0.15–0.17 | 0.74–0.75 | 0.38 |
-| few digits | no | 0.67–0.68 | 0.43–0.46 | 0.20–0.32 | 0.78–0.82 | 0.43–0.45 |
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Cycle changed · jerk · 1 | 0.126 (0.125–0.127) | 0.12 / 0.15 / 0.26 | 0.0457 (0.0451–0.0462) | 0.04 / 0.05 / 0.07 | 3× | 2.748× |
+| Way back · jerk · 1 | 0.127 (0.126–0.128) | 0.12 / 0.15 / 0.25 | 0.045 (0.0448–0.0479) | 0.04 / 0.05 / 0.07 | 3× | 2.824× |
+| Cycle changed · jerk · 7 | 0.351 (0.349–0.354) | 0.34 / 0.39 / 0.89 | 0.0851 (0.0839–0.0883) | 0.08 / 0.11 / 0.13 | 4.25× | 4.126× |
+| Way back · jerk · 7 | 0.862 (0.861–0.865) | 0.85 / 0.98 / 1.8 | 0.081 (0.0803–0.0813) | 0.07 / 0.12 / 0.15 | 12.14× | 10.64× |
+| Short decimals · jerk · 7 | 0.347 (0.345–0.348) | 0.33 / 0.37 / 1.13 | 0.09 (0.0888–0.0903) | 0.08 / 0.11 / 0.13 | 4.125× | 3.86× |
+| Large group · jerk · 32 | 1.38 (1.37–1.41) | 1.34 / 1.57 / 2.01 | 0.265 (0.262–0.271) | 0.25 / 0.36 / 0.43 | 5.36× | 5.187× |
+| Large group · jerk · 43 | 1.89 (1.88–1.91) | 1.84 / 2.1 / 14.4 | 0.389 (0.385–0.393) | 0.37 / 0.51 / 0.59 | 4.973× | 4.856× |
+| Large group · jerk · 128 | 5.64 (5.6–5.65) | 5.5 / 5.88 / 14.2 | 1.08 (1.07–1.08) | 1.01 / 1.37 / 1.57 | 5.446× | 5.243× |
+| Cycle changed · nojerk · 1 | 0.0593 (0.0575–0.0687) | 0.06 / 0.06 / 0.1 | 0.0462 (0.0444–0.0474) | 0.04 / 0.04 / 0.06 | 1.5× | 1.285× |
+| Way back · nojerk · 1 | 0.0626 (0.0616–0.0643) | 0.06 / 0.09 / 0.13 | 0.0454 (0.0446–0.0463) | 0.04 / 0.05 / 0.06 | 1.5× | 1.381× |
+| Cycle changed · nojerk · 7 | 0.26 (0.259–0.284) | 0.25 / 0.3 / 10.2 | 0.079 (0.0785–0.0797) | 0.08 / 0.1 / 0.12 | 3.125× | 3.288× |
+| Way back · nojerk · 7 | 0.409 (0.407–0.41) | 0.41 / 0.44 / 10.4 | 0.0786 (0.078–0.0788) | 0.07 / 0.1 / 0.12 | 5.857× | 5.199× |
+| Short decimals · nojerk · 7 | 0.244 (0.244–0.247) | 0.24 / 0.28 / 9.6 | 0.079 (0.0782–0.0795) | 0.08 / 0.1 / 0.12 | 3× | 3.092× |
+| Large group · nojerk · 32 | 1.59 (1.59–1.6) | 1.56 / 1.72 / 11.6 | 0.243 (0.241–0.244) | 0.23 / 0.3 / 0.36 | 6.783× | 6.554× |
+| Large group · nojerk · 43 | 2.15 (2.14–2.16) | 2.11 / 2.3 / 12.3 | 0.366 (0.361–0.367) | 0.35 / 0.43 / 0.5 | 6.029× | 5.871× |
+| Large group · nojerk · 128 | 6.53 (6.49–6.54) | 6.37 / 6.81 / 16.8 | 1.01 (0.994–1.02) | 0.98 / 1.18 / 1.28 | 6.501× | 6.432× |
 
-These cycles read the motion of each joint twice, once only to compare its request. Without that a cycle that follows takes about 5 ns less for each joint, 2 to 9%.
+#### Samples
 
-In whole cycles the same joints took 206–236 ns each before and 148–149 after, and 107–132 and 79–99 without a jerk limit. A cycle of the controller for one joint
-planned with a least duration, which follows a motion of a group too, took 207–234 ns before and 150–156 after, and 108–109 and 82–83 without a jerk limit.
+One random time per motion from a moving start. “Each” calls `motion_sample` for one joint or `motion_move_sample` for each.
+“Batch” calls `motion_moves_sample` once. Ruckig uses one `at_time` in both tables. All times cover every joint.
 
-The first 5 ms are what a loop asks for if it plans in every cycle. For these times, and for any time of a motion with a way back, one sample of one
-joint takes, in ns, before and after:
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Each · jerk · 1 | 0.173 (0.172–0.176) | 0.16 / 0.22 / 0.24 | 0.0191 (0.0183–0.0204) | 0.01 / 0.02 / 0.04 | 16× | 9.06× |
+| Each · jerk · 2 | 0.22 (0.213–0.234) | 0.21 / 0.411 / 1.19 | 0.0172 (0.015–0.0185) | 0.02 / 0.03 / 0.04 | 10.5× | 12.79× |
+| Batch · jerk · 2 | 0.142 (0.141–0.147) | 0.13 / 0.34 / 1.05 | 0.0163 (0.0153–0.0193) | 0.02 / 0.03 / 0.03 | 6.5× | 8.743× |
+| Each · jerk · 3 | 0.335 (0.324–0.338) | 0.31 / 0.52 / 6.32 | 0.0244 (0.0224–0.0266) | 0.02 / 0.03 / 0.05 | 15.5× | 13.69× |
+| Batch · jerk · 3 | 0.159 (0.154–0.163) | 0.15 / 0.35 / 5.13 | 0.0205 (0.0187–0.0216) | 0.02 / 0.03 / 0.05 | 7.5× | 7.735× |
+| Each · jerk · 6 | 0.648 (0.642–0.672) | 0.62 / 0.88 / 8.61 | 0.039 (0.0365–0.0444) | 0.03 / 0.06 / 0.07 | 20.67× | 16.61× |
+| Batch · jerk · 6 | 0.29 (0.279–0.296) | 0.25 / 0.51 / 6.13 | 0.0418 (0.0404–0.046) | 0.03 / 0.05 / 0.06 | 8.333× | 6.925× |
+| Each · jerk · 7 | 0.748 (0.743–0.774) | 0.72 / 0.99 / 7.65 | 0.0485 (0.0457–0.0545) | 0.03 / 0.06 / 0.09 | 24× | 15.45× |
+| Batch · jerk · 7 | 0.29 (0.27–0.297) | 0.26 / 0.53 / 7.06 | 0.0561 (0.0511–0.0777) | 0.04 / 0.06 / 0.08 | 6.5× | 5.172× |
+| Each · jerk · 16 | 1.75 (1.74–1.76) | 1.65 / 2.44 / 8.18 | 0.0863 (0.083–0.108) | 0.07 / 0.12 / 0.14 | 23.57× | 20.31× |
+| Batch · jerk · 16 | 0.596 (0.591–0.622) | 0.51 / 1.2 / 6.63 | 0.0861 (0.08–0.0957) | 0.07 / 0.11 / 0.16 | 7.286× | 6.923× |
+| Each · nojerk · 1 | 0.0819 (0.0792–0.085) | 0.08 / 0.09 / 0.1 | 0.0115 (0.0111–0.0126) | 0.01 / 0.01 / 0.02 | 8× | 7.139× |
+| Each · nojerk · 2 | 0.0862 (0.0849–0.101) | 0.08 / 0.09 / 0.1 | 0.0165 (0.0161–0.0167) | 0.01 / 0.02 / 0.02 | 8× | 5.217× |
+| Batch · nojerk · 2 | 0.0722 (0.0716–0.0821) | 0.07 / 0.08 / 0.08 | 0.0147 (0.0143–0.0168) | 0.01 / 0.02 / 0.03 | 7× | 4.916× |
+| Each · nojerk · 3 | 0.132 (0.129–0.137) | 0.12 / 0.13 / 0.16 | 0.0259 (0.0249–0.0272) | 0.02 / 0.03 / 0.03 | 6× | 5.108× |
+| Batch · nojerk · 3 | 0.0789 (0.0784–0.0864) | 0.07 / 0.08 / 0.08 | 0.0266 (0.026–0.0276) | 0.02 / 0.03 / 0.03 | 3.5× | 2.969× |
+| Each · nojerk · 6 | 0.252 (0.251–0.261) | 0.25 / 0.28 / 0.3 | 0.0342 (0.0338–0.0419) | 0.03 / 0.05 / 0.06 | 8.333× | 7.372× |
+| Batch · nojerk · 6 | 0.134 (0.132–0.154) | 0.13 / 0.14 / 0.15 | 0.0335 (0.0331–0.0409) | 0.03 / 0.05 / 0.06 | 4.333× | 4.002× |
+| Each · nojerk · 7 | 0.311 (0.307–0.326) | 0.28 / 0.31 / 8.87 | 0.05 (0.0485–0.0533) | 0.03 / 0.05 / 0.07 | 9.333× | 6.216× |
+| Batch · nojerk · 7 | 0.151 (0.145–0.195) | 0.13 / 0.14 / 4.49 | 0.0499 (0.0475–0.0529) | 0.03 / 0.05 / 0.06 | 4.333× | 3.03× |
+| Each · nojerk · 16 | 0.67 (0.652–0.701) | 0.64 / 0.7 / 0.78 | 0.108 (0.0839–0.116) | 0.07 / 0.11 / 0.13 | 9.143× | 6.216× |
+| Batch · nojerk · 16 | 0.262 (0.257–0.274) | 0.25 / 0.27 / 0.44 | 0.0817 (0.0796–0.0855) | 0.07 / 0.11 / 0.13 | 3.571× | 3.207× |
 
-| Motion | Limits | Jerk limit | First 5 ms, from rest | First 5 ms, moving | With a way back |
-|---|---|---|---:|---:|---:|
-| in a group | random digits | yes | 161 / 104 | 173 / 169 | 446 / 339 |
-| in a group | few digits | yes | 163 / 104 | 187 / 175 | 462 / 355 |
-| in a group | random digits | no | 84 / 55 | 90 / 61 | 176 / 148 |
-| in a group | few digits | no | 140 / 60 | 89 / 55 | 184 / 165 |
-| its own | random digits | yes | 160 / 105 | 161 / 107 | 212 / 186 |
-| its own | few digits | yes | 188 / 109 | 168 / 108 | 281 / 274 |
-| its own | random digits | no | 97 / 43 | 93 / 41 | 106 / 102 |
-| its own | few digits | no | 112 / 59 | 95 / 42 | 115 / 114 |
+<details>
+<summary>Seven joints by start, sample window and digits of the limits</summary>
 
-The one call is `motion_moves_sample`, or `plan.sample` in C++, which makes it for up to 64 joints. In the first 5 ms it takes 0.16–0.37 µs for all seven, before 0.55–1.3. Seven joints that
-each have their own motion take 0.58–0.71 µs with a jerk limit and 0.18–0.23 without one, before 1.3–1.4 and 0.64–0.72. With limits of few digits they take 0.72–1.2 and 0.23–0.32, and
-seven calls 0.93–1.4 and 0.34–0.41.
+“Own” gives each joint an independent motion. “Outside” includes the way back. The window is either
+the first 5 ms, capped at the end of the move, or the whole motion. The seven calls in “each” include all seven states.
 
-**Hard cases.** [`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times the cases of
-[the allocator test](determinism-and-running-time.md#the-allocator-counted), some of which need the exact numbers. µs a call, each at
-its fastest of five passes, the range of three runs:
+**jerk · random digits**
 
-| Call | Calls | Median | 99% | Slowest |
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Rest · first · each | 0.584 (0.579–0.596) | 0.57 / 0.59 / 0.78 | 0.0366 (0.0357–0.0498) | 0.03 / 0.04 / 0.06 | 19× | 15.96× |
+| Rest · first · batch | 0.206 (0.201–0.216) | 0.19 / 0.2 / 0.22 | 0.0446 (0.0436–0.0518) | 0.04 / 0.05 / 0.07 | 4.75× | 4.632× |
+| Rest · whole · each | 0.517 (0.51–0.547) | 0.49 / 0.58 / 1.15 | 0.0422 (0.042–0.0439) | 0.03 / 0.06 / 0.07 | 16.33× | 12.26× |
+| Rest · whole · batch | 0.189 (0.185–0.2) | 0.17 / 0.2 / 0.65 | 0.0402 (0.0386–0.0528) | 0.03 / 0.06 / 0.09 | 5.667× | 4.696× |
+| Moving · first · each | 0.796 (0.786–0.815) | 0.77 / 0.91 / 1.3 | 0.0365 (0.0353–0.0489) | 0.03 / 0.04 / 0.06 | 25.67× | 21.84× |
+| Moving · first · batch | 0.291 (0.282–0.307) | 0.27 / 0.46 / 0.64 | 0.0406 (0.0379–0.0428) | 0.03 / 0.04 / 0.05 | 9× | 7.172× |
+| Moving · whole · each | 0.748 (0.743–0.774) | 0.72 / 0.99 / 7.65 | 0.0485 (0.0457–0.0545) | 0.03 / 0.06 / 0.09 | 24× | 15.45× |
+| Moving · whole · batch | 0.29 (0.27–0.297) | 0.26 / 0.53 / 7.06 | 0.0561 (0.0511–0.0777) | 0.04 / 0.06 / 0.08 | 6.5× | 5.172× |
+| Own · first · each | 0.587 (0.577–0.607) | 0.57 / 0.67 / 0.77 | 0.0368 (0.0364–0.04) | 0.03 / 0.04 / 0.06 | 19× | 15.95× |
+| Own · first · batch | 0.202 (0.2–0.207) | 0.19 / 0.28 / 0.41 | 0.0376 (0.0372–0.0427) | 0.03 / 0.04 / 0.05 | 6.333× | 5.367× |
+| Own · whole · each | 0.794 (0.788–0.802) | 0.82 / 1 / 1.12 | 0.0622 (0.0608–0.0671) | 0.06 / 0.09 / 0.1 | 13.67× | 12.77× |
+| Own · whole · batch | 0.623 (0.615–0.642) | 0.69 / 0.98 / 1.1 | 0.0596 (0.0591–0.0685) | 0.06 / 0.09 / 0.1 | 11.5× | 10.45× |
+| Outside · first · each | 0.873 (0.867–0.881) | 0.85 / 0.88 / 0.94 | 0.0197 (0.0186–0.021) | 0.01 / 0.02 / 0.03 | 85× | 44.25× |
+| Outside · first · batch | 0.865 (0.859–0.874) | 0.83 / 0.86 / 1.16 | 0.0195 (0.0182–0.0207) | 0.01 / 0.02 / 0.03 | 83× | 44.4× |
+| Outside · whole · each | 1.07 (1.05–1.14) | 1.01 / 1.36 / 7.28 | 0.0499 (0.0458–0.059) | 0.04 / 0.07 / 0.08 | 25.25× | 21.33× |
+| Outside · whole · batch | 1.05 (1.04–1.07) | 0.99 / 1.32 / 8.04 | 0.0499 (0.0473–0.0545) | 0.04 / 0.07 / 0.09 | 24.75× | 21.12× |
+
+**jerk · short decimals**
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Rest · first · each | 0.603 (0.595–0.616) | 0.58 / 0.59 / 0.64 | 0.0318 (0.0309–0.039) | 0.03 / 0.03 / 0.03 | 19.33× | 18.96× |
+| Rest · first · batch | 0.206 (0.205–0.222) | 0.2 / 0.2 / 0.23 | 0.034 (0.0326–0.0393) | 0.03 / 0.03 / 0.03 | 6.667× | 6.067× |
+| Rest · whole · each | 0.597 (0.584–0.613) | 0.5 / 0.92 / 1.08 | 0.0489 (0.0467–0.0496) | 0.03 / 0.06 / 0.07 | 16.67× | 12.2× |
+| Rest · whole · batch | 0.254 (0.25–0.272) | 0.18 / 0.6 / 0.73 | 0.0499 (0.0484–0.0699) | 0.04 / 0.06 / 0.07 | 4.5× | 5.092× |
+| Moving · first · each | 0.803 (0.782–0.824) | 0.79 / 0.82 / 1.7 | 0.0341 (0.0334–0.0416) | 0.03 / 0.04 / 0.06 | 26.33× | 23.53× |
+| Moving · first · batch | 0.291 (0.285–0.299) | 0.27 / 0.28 / 0.91 | 0.0367 (0.0357–0.0479) | 0.03 / 0.03 / 0.04 | 9× | 7.932× |
+| Moving · whole · each | 0.939 (0.918–0.948) | 0.76 / 1.44 / 4.43 | 0.0434 (0.0417–0.05) | 0.04 / 0.07 / 0.07 | 19× | 21.65× |
+| Moving · whole · batch | 0.441 (0.433–0.464) | 0.28 / 0.96 / 3.46 | 0.0532 (0.0509–0.0563) | 0.04 / 0.06 / 0.08 | 7× | 8.296× |
+| Own · first · each | 0.602 (0.596–0.628) | 0.57 / 0.67 / 1.21 | 0.0366 (0.0362–0.039) | 0.03 / 0.04 / 0.04 | 19× | 16.46× |
+| Own · first · batch | 0.211 (0.205–0.219) | 0.19 / 0.29 / 0.44 | 0.0437 (0.0421–0.0449) | 0.03 / 0.04 / 0.05 | 6.333× | 4.822× |
+| Own · whole · each | 1.25 (1.24–1.27) | 1.19 / 2.12 / 2.87 | 0.0621 (0.0619–0.0799) | 0.06 / 0.08 / 0.1 | 19.83× | 20.07× |
+| Own · whole · batch | 1.08 (1.07–1.11) | 1.08 / 1.82 / 2.4 | 0.0807 (0.074–0.0934) | 0.06 / 0.08 / 0.1 | 18× | 13.39× |
+| Outside · first · each | 0.879 (0.878–0.884) | 0.86 / 1.02 / 1.49 | 0.0288 (0.0278–0.0293) | 0.03 / 0.03 / 0.04 | 28.67× | 30.5× |
+| Outside · first · batch | 0.86 (0.853–0.863) | 0.84 / 1 / 1.43 | 0.0191 (0.0188–0.0193) | 0.01 / 0.01 / 0.02 | 84× | 45.02× |
+| Outside · whole · each | 1.19 (1.18–1.2) | 1.03 / 1.84 / 8.16 | 0.0512 (0.0486–0.0534) | 0.04 / 0.07 / 0.09 | 25.75× | 23.21× |
+| Outside · whole · batch | 1.2 (1.19–1.24) | 1 / 1.9 / 12.9 | 0.062 (0.0563–0.0676) | 0.04 / 0.07 / 0.09 | 25× | 19.38× |
+
+**nojerk · random digits**
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Rest · first · each | 0.326 (0.322–0.334) | 0.31 / 0.31 / 0.33 | 0.0454 (0.0442–0.0568) | 0.04 / 0.06 / 0.07 | 7.75× | 7.175× |
+| Rest · first · batch | 0.154 (0.148–0.183) | 0.14 / 0.14 / 0.16 | 0.0401 (0.0389–0.0461) | 0.03 / 0.04 / 0.04 | 4.667× | 3.842× |
+| Rest · whole · each | 0.294 (0.287–0.318) | 0.28 / 0.31 / 0.32 | 0.044 (0.0416–0.0508) | 0.03 / 0.05 / 0.05 | 9.333× | 6.689× |
+| Rest · whole · batch | 0.143 (0.139–0.144) | 0.13 / 0.14 / 0.15 | 0.0439 (0.0437–0.0577) | 0.03 / 0.05 / 0.06 | 4.333× | 3.261× |
+| Moving · first · each | 0.326 (0.319–0.334) | 0.32 / 0.32 / 0.34 | 0.0342 (0.0333–0.0396) | 0.03 / 0.04 / 0.06 | 10.67× | 9.517× |
+| Moving · first · batch | 0.151 (0.15–0.157) | 0.14 / 0.14 / 0.17 | 0.0398 (0.0373–0.043) | 0.03 / 0.03 / 0.04 | 4.667× | 3.811× |
+| Moving · whole · each | 0.311 (0.307–0.326) | 0.28 / 0.31 / 8.87 | 0.05 (0.0485–0.0533) | 0.03 / 0.05 / 0.07 | 9.333× | 6.216× |
+| Moving · whole · batch | 0.151 (0.145–0.195) | 0.13 / 0.14 / 4.49 | 0.0499 (0.0475–0.0529) | 0.03 / 0.05 / 0.06 | 4.333× | 3.03× |
+| Own · first · each | 0.236 (0.234–0.24) | 0.23 / 0.25 / 0.27 | 0.0332 (0.033–0.0451) | 0.03 / 0.04 / 0.07 | 7.667× | 7.103× |
+| Own · first · batch | 0.19 (0.19–0.207) | 0.19 / 0.21 / 0.23 | 0.0328 (0.0326–0.0339) | 0.03 / 0.04 / 0.06 | 6.333× | 5.786× |
+| Own · whole · each | 0.273 (0.268–0.289) | 0.26 / 0.35 / 0.38 | 0.0537 (0.0521–0.0556) | 0.05 / 0.07 / 0.09 | 5.2× | 5.085× |
+| Own · whole · batch | 0.216 (0.211–0.23) | 0.21 / 0.27 / 0.31 | 0.0535 (0.0522–0.0656) | 0.05 / 0.07 / 0.09 | 4.2× | 4.041× |
+| Outside · first · each | 0.444 (0.436–0.446) | 0.43 / 0.45 / 0.47 | 0.0201 (0.0199–0.0214) | 0.01 / 0.02 / 0.03 | 43× | 22.11× |
+| Outside · first · batch | 0.418 (0.418–0.425) | 0.41 / 0.43 / 0.46 | 0.02 (0.0194–0.0212) | 0.01 / 0.02 / 0.03 | 41× | 20.89× |
+| Outside · whole · each | 0.534 (0.528–0.537) | 0.53 / 0.55 / 0.64 | 0.053 (0.052–0.0556) | 0.04 / 0.06 / 0.08 | 13.25× | 10.07× |
+| Outside · whole · batch | 0.503 (0.496–0.513) | 0.49 / 0.51 / 0.71 | 0.0529 (0.0508–0.059) | 0.04 / 0.06 / 0.07 | 12.25× | 9.511× |
+
+**nojerk · short decimals**
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Rest · first · each | 0.312 (0.308–0.326) | 0.3 / 0.301 / 0.32 | 0.0427 (0.039–0.0443) | 0.03 / 0.04 / 0.05 | 10× | 7.311× |
+| Rest · first · batch | 0.146 (0.142–0.163) | 0.13 / 0.15 / 0.16 | 0.0399 (0.0337–0.0428) | 0.03 / 0.04 / 0.05 | 4.333× | 3.649× |
+| Rest · whole · each | 0.375 (0.365–0.392) | 0.28 / 1.63 / 1.96 | 0.0437 (0.0406–0.0749) | 0.03 / 0.05 / 0.07 | 9.333× | 8.591× |
+| Rest · whole · batch | 0.234 (0.226–0.244) | 0.13 / 1.5 / 1.76 | 0.0447 (0.0434–0.0539) | 0.03 / 0.05 / 0.06 | 4.333× | 5.229× |
+| Moving · first · each | 0.345 (0.34–0.354) | 0.32 / 0.81 / 1.42 | 0.0341 (0.0334–0.0343) | 0.03 / 0.04 / 0.05 | 10.67× | 10.11× |
+| Moving · first · batch | 0.174 (0.172–0.177) | 0.14 / 0.62 / 1.19 | 0.0393 (0.0385–0.0445) | 0.03 / 0.03 / 0.04 | 4.667× | 4.425× |
+| Moving · whole · each | 0.398 (0.396–0.408) | 0.28 / 1.64 / 1.88 | 0.0421 (0.0359–0.0463) | 0.03 / 0.05 / 0.06 | 9.333× | 9.465× |
+| Moving · whole · batch | 0.239 (0.231–0.254) | 0.14 / 1.51 / 1.76 | 0.0378 (0.037–0.0384) | 0.03 / 0.05 / 0.07 | 4.667× | 6.305× |
+| Own · first · each | 0.248 (0.243–0.257) | 0.23 / 0.35 / 0.5 | 0.0331 (0.0327–0.0368) | 0.03 / 0.04 / 0.05 | 7.667× | 7.478× |
+| Own · first · batch | 0.192 (0.192–0.217) | 0.18 / 0.27 / 0.39 | 0.0394 (0.0387–0.0446) | 0.03 / 0.04 / 0.05 | 6× | 4.884× |
+| Own · whole · each | 0.333 (0.329–0.342) | 0.32 / 0.51 / 0.56 | 0.0515 (0.0509–0.0541) | 0.05 / 0.07 / 0.08 | 6.4× | 6.466× |
+| Own · whole · batch | 0.295 (0.283–0.302) | 0.26 / 0.45 / 0.49 | 0.0532 (0.0508–0.0655) | 0.05 / 0.06 / 0.07 | 5.2× | 5.541× |
+| Outside · first · each | 0.444 (0.44–0.456) | 0.43 / 0.45 / 0.57 | 0.0208 (0.0192–0.0261) | 0.01 / 0.02 / 0.03 | 43× | 21.42× |
+| Outside · first · batch | 0.434 (0.428–0.458) | 0.43 / 0.44 / 0.62 | 0.0183 (0.0169–0.0187) | 0.01 / 0.02 / 0.03 | 43× | 23.69× |
+| Outside · whole · each | 0.622 (0.61–0.639) | 0.53 / 1.49 / 2.23 | 0.051 (0.0508–0.0524) | 0.04 / 0.06 / 0.07 | 13.25× | 12.18× |
+| Outside · whole · batch | 0.58 (0.569–0.602) | 0.49 / 1.45 / 2.16 | 0.0494 (0.0448–0.0525) | 0.04 / 0.06 / 0.08 | 12.25× | 11.75× |
+
+</details>
+
+#### Stops and questions
+
+20,000 moving starts per row. A stop uses `motion_stop` and a velocity request for zero speed and acceleration.
+The position question asks for the first visit to the midpoint between the two positions, the speed question for half
+the initial speed. Both start looking at time zero. Extrema ask for the position range. The public interface used here
+has no matching speed question. These timings count successful calls, including a search with no hit.
+
+| Call · joints | Library mean | Median / p99 / slowest | Ruckig mean | Median / p99 / slowest | Median ratio | Mean ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| Stop · jerk | 0.144 (0.142–0.146) | 0.11 / 0.7 / 0.95 | 0.0633 (0.0619–0.0645) | 0.05 / 0.06 / 0.07 | 2.2× | 2.275× |
+| Extrema · jerk | 24 (23.9–24.5) | 23.6 / 26.1 / 30.5 | 0.0337 (0.0293–0.0384) | 0.03 / 0.05 / 0.07 | 788× | 712.1× |
+| Position · jerk | 11.9 (11.8–12.3) | 10.7 / 16.5 / 18.7 | 0.0783 (0.0766–0.0812) | 0.06 / 0.15 / 0.2 | 177.8× | 152.5× |
+| Speed · jerk | 12.1 (11.7–12.2) | 11 / 16.4 / 17.3 | — | — | — | — |
+| Stop · nojerk | 0.197 (0.196–0.202) | 0.19 / 0.2 / 0.24 | 0.0284 (0.0277–0.029) | 0.02 / 0.02 / 0.03 | 9.5× | 6.93× |
+| Extrema · nojerk | 20.4 (20.3–21.1) | 20.1 / 21.3 / 22.2 | 0.00647 (0.00507–0.00733) | 0 / 0 / 0.02 | — | 3154× |
+| Position · nojerk | 9.43 (9.35–9.71) | 8.29 / 14.1 / 15.4 | 0.022 (0.0194–0.0238) | 0.01 / 0.03 / 0.04 | 829× | 428.1× |
+| Speed · nojerk | 8.93 (8.91–9.18) | 8.59 / 9.56 / 9.85 | — | — | — | — |
+
+#### Hard cases
+
+[The allocator cases](determinism-and-running-time.md#the-allocator-counted), library only. Each call counts at the
+minimum of five passes. The table gives the range over three runs. “Words” uses supplied trajectories.
+
+| Call | Calls | Median | p99 | Slowest |
 |---|---:|---:|---:|---:|
-| `motion_controller_update` that follows | 200,598 | 0.85 | 1.45–1.46 | 6.94–7.02 |
-| the same after a protective stop | 71,480 | 0.76 | 1.90–1.91 | 3.24–4.42 |
-| `motion_sample` | 75,540 | 0.43 | 0.80 | 5.88–6.81 |
-| `motion_move_sample` of a motion that three joints share | 201,960 | 2.99–3.04 | 6.58–6.62 | 9.88–10.6 |
-| `motion_duration` | 1,259 | 0.31–0.35 | 0.83–0.87 | 1.55–1.96 |
+| after | 71,480 | 0.12 | 0.2–0.22 | 3.7–3.87 |
+| duration | 1,259 | 0.1–0.11 | 1–1.22 | 1.66–1.91 |
+| follow | 200,598 | 0.13–0.14 | 2–2.01 | 4.22–6.12 |
+| move | 201,960 | 0.07 | 3.96–4.01 | 12.2–14.5 |
+| move_words | 5,405 | 1.63–1.65 | 4.63–4.74 | 12.9–13.1 |
+| sample | 75,540 | 0.15 | 1.74–1.78 | 6.3–6.33 |
+| sample_words | 2,000 | 0.02 | 0.02–0.03 | 0.07–0.15 |
 
-**Many joints,** three of four in one group, the median of one `motion_joints_controller_update` in µs, measured on the same PC with an
-earlier version and the usual clock:
-
-| Joints | 32 | 43 | 128 |
-|---|---:|---:|---:|
-| A cycle that follows a motion from rest | 22 | 29 | 86 |
-| A cycle that plans all joints from rest | 50 | 68 | 205 |
-
-`motion_controller_stop` took 0.26 µs at the 99th percentile (2026-12-25, the same PC under other load).
-
-Plans that take longer have their times where they are explained: [limits per direction](library.md#limits-for-each-direction), [a new target for a group](library.md#several-joints),
-[a detour that is avoided](library.md#a-start-that-misses-a-limit-by-its-rounding).
+The protective stop itself, `motion_controller_stop`, in three additional runs of the same cases
+(1,906 calls per pass), took 0.28–0.29 µs at the median, 1.33–1.35 µs at p99 and 2.92–3.16 µs at the slowest input.
 
 ### By kind of motion
 
-The library alone, on the motions of [`check_library.py`](../tests/checks/check_library.py) and
-[`range_test.py`](https://github.com/allwinlucious/verified-trajectories/blob/3027e4a3/tests/random/range_test.py), one joint. Each call is repeated 20 times, which is kinder to the caches than the tables
-above; median of 7 runs of the mean, with the slowest input at its fastest run:
+[Library cases](../tests/checks/check_library.py), [range cases](../tests/random/range_test.py) and
+[four inputs from earlier searches](data/general-solver-native.json), one joint. Only plans with answers enter this table.
+Each call is repeated 20 times. The numbers are the median and range of seven round means, and the slowest plan
+with each input at its minimum round mean.
 
-| Motion | Cases | `plan` [µs] | Slowest `plan` [µs] | `sample` [µs] |
+| Motion | Cases | Plan | Slowest plan | Sample |
 |---|---:|---:|---:|---:|
-| velocity, no jerk limit | 150 | 0.42 (0.41–0.42) | 0.47 | 0.26 (0.26–0.28) |
-| velocity, jerk limit | 150 | 0.86 (0.86–0.86) | 0.92 | 0.36 (0.35–0.36) |
-| velocity, jerk limit, any state | 150 | 2.12 (2.11–2.23) | 2.36 | 0.35 (0.35–0.35) |
-| rest to rest | 150 | 0.067 (0.066–0.069) | 0.096 | 0.37 (0.37–0.37) |
-| position, no jerk limit, moving | 150 | 1.98 (1.97–2.01) | 2.26 | 0.30 (0.30–0.31) |
-| position, jerk limit, moving | 150 | 6.09 (5.91–6.12) | 6.65 | 0.41 (0.40–0.41) |
-| position, jerk limit, any state | 137 | 7.24 (7.01–7.26) | 13.4 | 0.46 (0.45–0.47) |
-| position, start away from 0 | 150 | 2.04 (2.03–2.06) | 6.65 | 0.39 (0.39–0.39) |
-| position, jerk limit, any state, generated | 3,019 | 6.92 (6.86–7.07) | 30.6 | 0.44 (0.43–0.44) |
-| the same over the whole range | 1,650 | 5.34 (5.32–5.43) | 23.1 | 0.38 (0.38–0.39) |
-| the same at the edges of the range | 13,865 | 6.76 (6.73–6.88) | 61.1 | 0.41 (0.41–0.41) |
+| Generated | 3019 | 0.316 (0.316–0.32) | 1.92 | 0.156 (0.156–0.159) |
+| Edges | 13914 | 0.558 (0.557–0.573) | 27.3 | 0.329 (0.327–0.332) |
+| Whole range | 1643 | 0.52 (0.517–0.521) | 9.97 | 0.273 (0.273–0.274) |
+| Velocity without jerk limit | 150 | 0.0216 (0.0208–0.0216) | 0.285 | 0.0617 (0.0613–0.0621) |
+| Velocity with jerk limit | 150 | 0.0413 (0.0411–0.0451) | 0.766 | 0.133 (0.132–0.135) |
+| Position, any state | 137 | 0.386 (0.382–0.392) | 2.07 | 0.151 (0.151–0.152) |
+| Moving with jerk limit | 150 | 0.171 (0.169–0.173) | 0.233 | 0.15 (0.149–0.151) |
+| Rest to rest | 150 | 0.0286 (0.0284–0.0314) | 0.092 | 0.109 (0.109–0.11) |
+| Moving without jerk limit | 150 | 0.0547 (0.0543–0.0568) | 0.088 | 0.0691 (0.0688–0.0701) |
+| Start away from zero | 150 | 0.0778 (0.0775–0.081) | 0.734 | 0.109 (0.109–0.112) |
+| slow input 1 | 1 | 0.0555 (0.054–0.0665) | 0.054 | 0.148 (0.148–0.149) |
+| slow input 2 | 1 | 0.182 (0.178–0.187) | 0.178 | 0.155 (0.154–0.155) |
+| slow input 3 | 1 | 0.133 (0.13–0.167) | 0.13 | 1.79 (1.79–2) |
+| slow input 4 | 1 | 0.133 (0.132–0.134) | 0.132 | 1.35 (1.34–1.49) |
+| Velocity, any state | 150 | 0.0665 (0.0662–0.0732) | 0.0975 | 0.134 (0.133–0.135) |
 
-**A start outside the limits** costs the way back and then a plan from its end. The way back alone takes 0.59–0.68 µs a joint, or 0.22 µs without a jerk
-limit; on exact numbers alone, as before, it took 2.7–3.1 and 1.6 µs. A whole plan from 1% to 50% past the speed limit, before and after in turns, 2,000 random
-moves, median of 41 rounds (2026-12-28, AMD Ryzen 7 9850X3D):
+The Python wrapper, 20,000 calls per round on one move from rest to rest, took 3.17 (3.14–3.18) µs for a plan and 1.14 (1.14–1.15) µs for a sample.
 
-| Joints | Jerk limit | On exact numbers [µs] | On pairs of floats first [µs] |
-|---:|---|---:|---:|
-| 1 | yes | 6.15 | 3.82 |
-| 7, arriving together | yes | 137 | 121 |
-| 1 | no | 2.31 | 0.82 |
-| 7, arriving together | no | 32.6 | 22.1 |
+## Requests with a known motion
 
-**Slow inputs.** Four inputs known from earlier random searches, with speeds or accelerations down to `5e-324`, take 8, 185, 657 and 710 µs.
-A short random search misses such inputs.
+[The check](../tests/checks/check_fast.py) draws a motion and replays it and the answer in fractions.
+A detour exceeds the known time by more than `2⁻³⁸` of that time plus `2⁻⁴⁰` s. Restarts for which the
+generator could not establish a remaining motion do not count as refusals. The [counts and inputs](data/planner-checks.json)
+use blocks of 25, seed 331, with the same block names as the check. Jumps, starts and ends at the acceleration limit and round phases use one joint with a jerk limit.
+The other draws use one, two, three and seven joints, except that waits use two and seven. Each wait population includes
+minimum times, whole cycles and both, with jerk limits, without them and with a random choice per joint.
 
-Where the target may lie just past a [jump of the least time `T*`](math.md#4-where-the-least-time-jumps), the solvers solve more than once.
-On inputs chosen there `plan` took two to three times as long as on ordinary ones (up to 17 µs in the mean, 2026-12-25, under other load).
+| Population | Draws | Known | Refused | Detours | Wrong |
+|---|---:|---:|---:|---:|---:|
+| After waits | 6,750 | 6,750 | 0 | 0 | 0 |
+| At a tie | 22,000 | 22,000 | 0 | 0 | 0 |
+| At the acceleration limit | 10,000 | 10,000 | 0 | 0 | 0 |
+| At the speed limit | 22,000 | 22,000 | 1 | 0 | 0 |
+| Ending at the acceleration limit | 10,000 | 10,000 | 0 | 0 | 0 |
+| In round phases | 10,000 | 10,000 | 0 | 0 | 0 |
+| Next to a jump | 10,000 | 10,000 | 0 | 0 | 0 |
+| One joint waits | 6,750 | 6,750 | 35 | 0 | 0 |
+| Restarted | 22,000 | 17,084 | 0 | 0 | 0 |
+| Restarted far away | 11,000 | 8,005 | 0 | 0 | 0 |
+| Tiny move | 22,000 | 22,000 | 0 | 0 | 0 |
+| Waits at rest | 6,750 | 6,750 | 0 | 0 | 0 |
 
-From Python, `motion.plan` takes 3.14 µs for a move from rest to rest, and `sample` 1.29 µs. Nearly all of the first is the wrapper.
+Of the 151,339 known requests, 36 had no answer. One was a pair at the speed limit with a jerk limit.
+The other 35 had exactly one wait and a minimum duration without whole cycles. Without jerk limits there were
+13 refusals for two joints and eight for seven. With limits chosen per joint there were eight and six.
+The short check with seed 1 also fails on this population, with 12 refusals. The check allows none.
+
+### Seven joints in the check
+
+Times in µs include the foreign call to the planner with inputs already prepared. One warm-up, then each answered
+request at its minimum of five calls. The load averages and the location of each slowest group are in the data above.
+
+| Population | Jerk limit | Answers | Median | p99 | Slowest | Slowest observed |
+|---|---:|---:|---:|---:|---:|---:|
+| After waits | no | 750 | 1.59 | 1.9 | 2.56 | 51.5 |
+| After waits | mixed draw | 750 | 2.54 | 4.33 | 4.97 | 41.6 |
+| After waits | yes | 750 | 3.45 | 5.76 | 6.24 | 59.8 |
+| At a tie | no | 2000 | 0.65 | 0.89 | 1.15 | 25.8 |
+| At a tie | yes | 2000 | 4.35 | 5.43 | 5.79 | 36.1 |
+| At the speed limit | no | 2000 | 0.66 | 0.78 | 1.17 | 28.3 |
+| At the speed limit | yes | 2000 | 4.23 | 5.3 | 5.69 | 55.8 |
+| One joint waits | no | 742 | 1.51 | 1.79 | 1.87 | 40.5 |
+| One joint waits | mixed draw | 744 | 2.23 | 4.01 | 4.19 | 67.6 |
+| One joint waits | yes | 750 | 3.2 | 5.64 | 6.07 | 36.4 |
+| Restarted | no | 671 | 0.64 | 0.75 | 0.82 | 43.6 |
+| Restarted | yes | 1566 | 3.15 | 4.42 | 4.87 | 43.3 |
+| Restarted far away | yes | 1540 | 3.2 | 4.39 | 5.01 | 32.1 |
+| Tiny move | no | 2000 | 0.66 | 0.76 | 0.981 | 25.1 |
+| Tiny move | yes | 2000 | 4 | 5.19 | 5.72 | 29.9 |
+| Waits at rest | no | 750 | 0.84 | 0.88 | 1.26 | 11.9 |
+| Waits at rest | mixed draw | 750 | 2.04 | 2.74 | 3.48 | 36.0 |
+| Waits at rest | yes | 750 | 2.58 | 3.04 | 3.37 | 45.4 |
+
+### One joint with unequal limits
+
+[The three draws](../tests/checks/measure_sided.py) allow ratios up to 100,000 in speed and acceleration.
+The first draws endpoint speeds and accelerations within the smaller magnitudes and alternates the three kinds of plan.
+The second uses the whole interval and cycles through the five starts and ends of [the directional check](../tests/checks/check_fast_sided.py).
+The third uses the first endpoint rule with positive speed limit `v` from 10⁻⁵ to 10³, acceleration
+`max(10⁻⁶, v × 10^U)` for U uniform on [−2, 2], and jerk from 10 to `10^8.99`. Speed, jerk and the
+two negative-direction multipliers from 1 to 100,000 are log uniform. Negative magnitudes are capped at
+9.9 × 10⁸. Displacement is uniform from −3v to 3v. The refusal rate depends on the draw.
+
+| Draw | Requests | Refused | Examined in order | Over 7000 s by a bound | Over 7000 s by the table | Misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Smaller magnitudes | 60,000 | 3,916 (6.53%) | 3,916 | 3,442 | 474 | 0 |
+| Whole interval | 60,000 | 17,405 (29.0%) | 2,000 | 647 | 1,353 | 0 |
+| Varying scale | 600,000 | 2,925 (0.488%) | 2,925 | 0 | 1,549 | 1,376 |
+
+An exact bound compares displacement and velocity change with the directional limits times 7000 s.
+For the remainder the [exact table](../tests/checks/check_moving_directional.py) tests the cutoff and searches
+earlier durations using the roots of the comparison polynomials. This includes openings before gaps.
+Of 8,841 examined refusals, 7,465 returned status 8 and have no exact arrival at a binary64 duration
+through 7000 s. All 1,376 status 9 refusals admit an exact motion at 7000 s. They comprise 273 rest to rest,
+532 moving to rest and 571 moving to moving. [The record](data/planner-checks.json) gives the inputs.
+In every miss the positive acceleration limit was below 0.000402 and the jerk limit above 3.69 million.
+The 15,405 unexamined refusals in the second draw returned status 8.
 
 ## Where Ruckig differs from the spec
 
@@ -251,8 +498,7 @@ In a run of 2026-12-24 over the whole input range, on the inputs of [`range_test
   `94.8 s` against `112.0 s`, and position from any state, `5,523 s` against `6,686 s`. One at ordinary values:
   `D = -0.3483986019214131`, `v0 = -0.9128849666323201`, `vf = -0.33874036823985954`, `V = 0.926743814363771`,
   `A = 1.0380834777363195`, `J = 1536.9999199969097` takes `0.55578 s`, and Ruckig returns `0.55924 s`.
-- **Shorter than `T*`.** 4,712 cases. These are not faster answers to the same problem, which the Lean proofs rule
-  out: in 4,711 of them, replayed exactly, Ruckig's profile keeps the limits and ends within `1e-8` of the
+- **Shorter than `T*`.** 4,712 cases. In 4,711 of them, replayed exactly, Ruckig's profile keeps the limits and ends within `1e-8` of the
   target without reaching it exactly. At such inputs `T*` jumps: a target a rounding error away is much quicker to reach, or a change
   of `5e-324` needs a long swing while Ruckig returns `0 s`. For practical use Ruckig's answer is often the more useful
   one, so since 2026-12-24 the specs allow a short motion too: the direct motion, and since 2026-12-25 for position from any state also the
@@ -274,19 +520,20 @@ that is 2 units of `2⁻⁵²` for velocity, and `2⁻¹⁰⁷⁴ s` more for ti
 two problems `scurve` and `velocity_state` (velocity with a jerk limit) and for position from rest to rest without
 one, a relative `1e-10` for a given duration, and 1,000 units for the other rows. That is more than the differences
 seen, so a run that passes does not show the agreement of the table: that column is the largest difference of this
-run. The counts are from a run on x86-64 on 2026-12-27.
+run. The counts are from the x86-64 run of 2027-01-01. The table counts generated inputs, including those outside 7000 s.
 
 | Problem | Cases | Largest difference otherwise | Known differences |
 |---|---:|---|---:|
 | Velocity | 81,079 | within 0.92 ulp | 6 empty profiles; 13,962 requests of a duration |
-| Velocity, jerk limit | 20,063 | within 1.54 ulp | 2 |
-| Position, jerk limit, rest to rest | 20,069 | within 3.35 ulp; 3.22 in another run | 0 |
-| Velocity, any state | 20,310 | within 1.82 ulp of `T* + (abs a0 + abs af)/j` | 3, and 6 by cancellation |
-| Position, any state | 20,352 | within 133 ulp | 555 |
-| Position, any state, given duration | 1,513 | within a relative `1.22e-15` | 0 |
-| Position, jerk limit, moving states | 20,046 | within a relative `9.4e-15` | 4 |
-| Position, jerk limit, any state | 20,019 | within a relative `1.4e-15` | 1 |
-| Synchronized axes | 10,000 | within a relative `9.9e-16` | 3 |
+| Position, rest to rest | 20,063 | 3.50e-16 relative | 6 outside the range |
+| Velocity, jerk limit | 20,063 | 3.42e-16 relative | 6 outside the range |
+| Position, jerk limit, rest to rest | 20,090 | 7.14e-16 relative | 21 outside the range |
+| Velocity, any state | 20,310 | 1.68e-15 relative | 3, and 6 by cancellation |
+| Position, any state | 20,352 | 2.96e-14 relative | 555 |
+| Position, any state, given duration | 1,513 | 1.23e-15 relative | 0 |
+| Position, jerk limit, moving states | 20,046 | 9.40e-15 relative | 4 |
+| Position, jerk limit, any state | 20,019 | 1.39e-15 relative | 1 |
+| Synchronized axes | 10,000 | 9.86e-16 relative | 3 |
 
 Most of them have one cause: `T*` [jumps](math.md#4-where-the-least-time-jumps) where the direct motion between the two
 states ends. A target within a rounding error of that end is on one side for the exact comparison and on the other for a
@@ -296,8 +543,6 @@ tolerance.
   short. For a change of one smallest number, `5e-324`, it returns a profile of no time, which does not move. A
   profile between equal velocities may have any acceleration, since it takes no time. 17,484 inputs that need more than
   7000 s are not compared.
-- **Velocity, jerk limit.** Where the change of velocity is just `a_max²/j_max`, Ruckig's peak acceleration is above `a_max`
-  by about `1e-13`, more than the programs here may be. It is within the `1e-12` that Ruckig documents.
 - **Velocity, any state.**
   - *At the jump* (2 cases): from `(0, 0.5)` to `(float(1/3), 1.5)` with the limits `a = 2`, `j = 3` the least time is 1 s and
     Ruckig takes 1/3 s. From `(2⁻²⁰⁰, 2)` to `(1.5, 1)` with `a = 10`, `j = 1` it is 5 s against 1 s.
@@ -327,87 +572,81 @@ tolerance.
 
 ### Joints in one given duration
 
-Ruckig, asked through its public interface for the same moves. Of the 19,975 valid ones of the seeds 41 to 45:
+The [group generator](https://github.com/allwinlucious/verified-trajectories/blob/9038cbaf/tests/checks/check_moving_axes_general.py)
+at `9038cbaf`, 4,000 draws for each seed from 41 to 45. The 19,975 valid groups went to `motion.plan_joints` and the
+[public harness](../tests/ruckig/harness.cpp) on 2027-01-01. The comparison uses the latest arrival in the group and the
+generator's test of the final state. A duration refusal alone does not establish that the request requires more than 7000 s.
 
-| Cases | |
-|---:|---|
-| 14,577 | the same duration to `10⁻⁹` of it |
-| 571 | the duration here is shorter |
-| 667 | Ruckig's is shorter, and its trajectory misses a target, an end speed or an end acceleration by more than an answer here may |
-| 2 | Ruckig's is shorter by about `10⁻⁹` and `10⁻⁸` of it. Its trajectory misses the target by less than that, and it is shown on fractions that no motion that ends exactly on target is so short |
-| 2,564 | Ruckig has an error, and there is an answer here |
-| 1,138 | Ruckig has an error, and here the duration is refused as more than 7000 s |
-| 456 | refused here, and Ruckig takes more than 7000 s |
+| Result | Groups |
+|---|---:|
+| Same duration to `1e-9` relative | 12,746 |
+| Library duration shorter | 2,716 |
+| Ruckig duration shorter and a final state outside the check's tolerance | 356 |
+| Ruckig error, library plan | 2,564 |
+| Ruckig error, library duration refusal | 1,138 |
+| Library duration refusal, Ruckig above 7000 s | 451 |
+| Library duration refusal, exact motion by 7000 s | 4 |
 
-No case is left that these don't explain. The cases are chosen to be hard, so the shares say nothing of ordinary moves.
+The four [missed requests](data/planner-checks.json) have equal limits in both directions. The exact table gives
+arrival times of 590.714, 4.1334, 1,231.182 and 3,234.293 s, rounded here. Three have one joint and one has three.
 
 ### Minimum durations and whole cycles
 
-Ruckig's `minimum_duration` and `DurationDiscretization::Discrete`, through its public interface, on the same cases. A joint without a jerk limit is given to it with an infinite one, and a
-velocity-controlled joint with a jerk limit as the position problem of the same shape. A velocity-controlled joint without a jerk limit has no such form, so cases with one are left out, and 9,384
-remain. The cases lean to hard inputs (gaps, small moves, limits from `1e-6` to `9.9e8`), so the shares say nothing about everyday moves. An end counts as missed if it is off by more
-than `1e-9` of what the motion itself covers.
+The [duration generator](https://github.com/allwinlucious/verified-trajectories/blob/9038cbaf/tests/checks/check_durations.py)
+at the same revision, 12,000 draws with seed 1. The 9,394 comparable inputs use the generator's position form on both sides.
+A jerk limit may be infinite. A minimum of zero is omitted. The cycle setting uses the requested period on both sides.
+The end test uses `1e-9` of the motion's scale. An error on either side takes precedence over the time and end tests.
 
-| Ruckig next to the answer here | minimum | cycles |
+| Result | Minimum | Cycles |
 |---|---:|---:|
-| gives an error, and here too: more than 7000 s | 372 | 443 |
-| gives an error, and here there is a checked motion | 555 | 556 |
-| its duration is not a whole number of cycles | 0 | 17 |
-| misses an end | 407 | 425 |
-| gives a duration, refused here because it is above 7000 s | 72 | 62 |
-| the same duration to `1e-9` | 3,266 | 3,079 |
-| longer than the answer here | 40 | 45 |
-| shorter, by rounding: `k δ` is just below `t_min` | 0 | 27 |
-| shorter, by rounding: its duration is not possible, but one within `1e-12` of it is | 0 | 6 |
-| shorter, by rounding: its duration is only possible to the ends that it reaches, with limits larger by `1e-12` of themselves | 11 | 1 |
-| shorter, and its duration is possible | 0 | 0 |
-
-At the edge of a gap the shortest duration is very sensitive: raising the limits by `1e-12` of themselves can shorten it by a percent. So those 12 cases are compared through the limits and not through the duration.
+| Ruckig error, library duration refusal | 392 | 500 |
+| Ruckig error, library plan | 546 | 565 |
+| Library duration refusal, Ruckig above 7000 s | 57 | 41 |
+| Library duration refusal, Ruckig reports 7000 s but the exact cycle product exceeds it | 0 | 20 |
+| Ruckig duration off the cycle grid | 0 | 32 |
+| Ruckig misses an end | 451 | 396 |
+| Same duration to `1e-9` relative | 3,148 | 3,025 |
+| Library duration shorter | 133 | 52 |
+| Ruckig duration shorter, exact cycle product below the minimum | 0 | 36 |
+| Total | 4,727 | 4,667 |
 
 ### The modes of several joints
 
-[`tests/checks/check_joint_modes.py`](../tests/checks/check_joint_modes.py) gives the library and Ruckig the same calls. In 1,447 calls with
-1 to 32 joints 1,027 durations and 30,024 positions agree, the positions to `6.2e-13` (2026-12-25). Three things differ
-and are counted:
+[`tests/checks/check_joint_modes.py`](../tests/checks/check_joint_modes.py) gives the library and Ruckig the same calls. The 1,461 calls of seed 23 on 2027-01-01 gave the following counts.
 
-- **The line.** In 301 of 387 calls with several joints on a line, Ruckig's joints are at different shares of their ways
-  at the same time, by more than `1e-6` of the way. In 191 of these they arrive earlier than any motion on the line.
-- **The speed limit after a joint's end.** In 119 calls Ruckig returns a motion in which a joint that has ended passes its
-  speed limit before the last one ends. The library answers `SpeedLimit`.
-- **Who sets the duration.** In 128 calls an independent joint takes longer than the group. Ruckig stretches the group to
-  the end of that joint. The library gives the group its own least time.
-
-For 143 of the 2,290 joints that are switched off Ruckig gave position 0 at the start and not the current one. A joint
-without a jerk limit whose acceleration is not a number is refused by Ruckig and not read here.
+| Check | Count |
+|---|---:|
+| Durations compared | 1,058 |
+| Sampled positions compared | 30,660 |
+| Largest difference divided by the greater of 1 and the magnitude of the reference position | 1.1e-11 |
+| Calls in which the reference leaves the line | 286 |
+| Calls past the speed limit after a joint ends | 117 |
+| Calls where an independent joint sets the reference group duration | 135 |
+| Disabled joints with initial reference position zero instead of the current position | 142 |
+| Unexplained differences | 0 |
 
 ### The way back from outside the limits
 
 Ruckig has no call for the way back alone. [`tests/checks/check_recovery.py`](../tests/checks/check_recovery.py) gives it the state as the start of a
 move and samples from when on speed, acceleration and settled speed stay within the limits. 3,814 states with limits
-from `1e-2` to `1e3` and a way back of 1 ms to 100 s, each with a target far ahead and one far behind (2026-12-24):
+from `1e-2` to `1e3` and a way back of 1 ms to 100 s, each with a target far ahead and one far behind (2027-01-01):
 
 | What is outside | Runs | Within the limits from the least time on | Outside by less than the sampling sees | Error `-110` |
 |---|---:|---:|---:|---:|
-| the acceleration | 5,480 | 5,100 | 88 | 292 |
-| the speed, not the acceleration | 1,722 | 1,613 | 44 | 65 |
-| only the settled speed | 426 | 128 | 280 | 18 |
+| the acceleration | 5,480 | 5,092 | 90 | 298 |
+| the speed, not the acceleration | 1,722 | 1,613 | 43 | 66 |
+| only the settled speed | 426 | 128 | 281 | 17 |
 
-Wherever Ruckig returned a trajectory, it begins with a fastest way back, as far as the samples show: none is back
-earlier, and none later. For 375 runs (4.9 %) it returned an error where `recovery` has an answer; why was not examined.
-A stretch outside the limits that is shorter than a thousandth of the time passed can be missed. Speed ranges too narrow for
-`recovery` were not compared.
+The 7,628 runs include 381 errors and 7,247 trajectories. Sampling can miss an excursion shorter than a thousandth
+of the elapsed time. Speed ranges too narrow for `recovery` were excluded.
 
 ## Other comparisons (specs against Ruckig)
 
 | Problem | Cases | What the tests found |
 |---|---:|---|
 | Velocity control, `with_duration` | 60,782 inputs, 47,537 in range | Ruckig met the requested time within the checker's tolerance on **33,575** inputs. On **13,962** it returned a longer profile because it treats the request as a minimum. |
-| Braking, proved bound and optimal stop | 24,749 states that can stop, 4,749 of them slowing down already | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **100.0000%**. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 24,749 states, with a worst relative difference of **4.2 × 10⁻⁹**. |
+| Braking, proved bound and optimal stop | 24,749 states that can stop, 4,749 of them slowing down already | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 24,749 states, with a worst relative difference of **4.21 × 10⁻⁹**. |
 | Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes, drawn limits from 0.3 to 20 only | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained above](#known-differences-that-the-checks-accept). |
-
-The modes of several joints are compared [above](#the-modes-of-several-joints).
-
-The comparisons from any state, each with its known differences, are [above](#known-differences-that-the-checks-accept).
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
@@ -438,6 +677,14 @@ such as that the inputs of the velocity spec allowed durations of `2e12` s where
 
 ## Measuring again
 
+The exact directional sample and the groups use the test program built by [the build script](../tests/programs/build.sh).
+Run `python3 tests/checks/measure_sided.py build/fast_any_shared` and
+`python3 tests/checks/check_fast.py build/fast_any_shared short`. For the larger counts, pass the recorded
+kind, jerk setting and joint count to `block` for each block index starting at zero, seed 331.
+The seven-joint timings use the same draws, excluding unknown restarts and refusals, with argument arrays prepared before timing.
+The hard cases run three times as described [with the allocator test](determinism-and-running-time.md#the-allocator-counted).
+Host load readings and these separate checks supplement the paired run.
+
 Timings need an x86-64 Linux host; under x86-64 emulation on a Mac the binaries are slowed and Ruckig need not be, so
 such times do not compare the two. Rattle is built [as described here](reproduce.md#the-rattle-binaries). Nothing else may run meanwhile.
 
@@ -448,7 +695,8 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   ```sh
   git=$(git rev-parse --path-format=absolute --git-common-dir)  # a worktree has it outside the checkout
   docker compose run --rm -v "$git:$git" rattle python3 packaging/release.py
-  docker compose run --rm rattle python3 tools/library_speed.py --json build/library-speed.json
+  docker compose run --rm rattle python3 tools/library_speed.py --json docs/data/library-speed.json
+  docker compose run --rm py python tools/benchmark.py performance
   ```
 
 - **A pull request next to `main`:** the job `slower` of [`rattle.yml`](../.github/workflows/rattle.yml) runs the library of the pull request

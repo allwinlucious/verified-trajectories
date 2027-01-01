@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
+from measure_sided import judge
 from check_fast import (FIXED, INF, LAST, LONGEST, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged, last,
                         last_steep, may_ask, mix_to, on_pace, one, reach, repaired, spare, table, through, up, whole)
 
@@ -30,6 +31,15 @@ def time_of(phases):
 
 
 class FastChecker(unittest.TestCase):
+    def test_exact_cutoff_and_earlier_opening(self):
+        def rest(distance):
+            return (distance, 0., 0., 0., 0., -2., 1., -1., 1., 1.)
+
+        self.assertEqual(judge(rest(6998.)), "miss at cutoff")
+        self.assertEqual(judge(rest(6998.1)), "over by table")
+        self.assertEqual(judge(rest(7001.)), "over by speed or acceleration")
+        self.assertEqual(judge((0., 1., 0., 1., 0., -1e-6, 1., -1e-6, 1., 1.)), "miss before gap")
+
     def test_follows_a_motion(self):
         state, speed, acceleration, rate = follow(REST, drawn(REST, (1, 1, 0, 0, 0), 1))
         self.assertEqual((state, speed, acceleration, rate), ((2, 0, 0), 1, 1, 1))
@@ -242,6 +252,14 @@ class FastChecker(unittest.TestCase):
             self.assertEqual((len(asked), len(waits), len(set(waits))), (4, 4, 4))
             self.assertTrue(all(high > 0 and high + low == high and F(high) + F(low) < time for high, low in waits))
 
+    def test_only_one_joint_waits(self):
+        rng = random.Random(331)
+        for jerk in (True, False, None):
+            for pace in PACES:
+                asked, _, _, time, waits = allowing(rng, check_fast.ONE_WAIT, jerk, 4, pace)
+                self.assertEqual((len(asked), len(waits), waits.count((0., 0.))), (4, 4, 3))
+                self.assertEqual(sum(0 < F(h) + F(l) < time for h, l in waits), 1)
+
     def test_the_first_time_that_a_pace_allows(self):
         self.assertEqual(whole(1.5, 0.0), (F(3, 2), 0))
         self.assertEqual(whole(1.5, .5), (F(3, 2), 3))
@@ -429,6 +447,26 @@ class FastChecker(unittest.TestCase):
             planner = SimpleNamespace(library=SimpleNamespace(fast_plain=answer(code), fast_raised_plain=raised(tries)))
             with self.subTest(code=code, tries=tries), patch.object(check_fast, "faulty", lambda *_: 0):
                 self.assertEqual(check_fast.once_more(planner, x), said)
+
+    def test_a_second_try_must_match_the_raised_plan_and_save_time(self):
+        x = (-7.1462449620552855, .38400610619548314, -2.0785500553294316,
+             -7.146244962055267, .3840061061953832, -2.0785500553294924,
+             .6080934472975897, 2.2118970161938543, 26.479732896541147)
+        q = check_fast.lifted(check_fast.joint(x))
+        y = (*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max)
+        own = words(-2.078550055329097, 2.0785500553294924, 3.3109364361922654e-16, 0., 0., given=x)
+        other = words(-2.0785500553290976, 2.0785500553294924, 4.169831365592508e-16, 0., 0., given=y)
+
+        def raised(_, out, tries):
+            tries._obj.value = 1
+            out._obj.row, out._obj.words = other.row, other.words
+            return 0
+
+        planner = SimpleNamespace(library=SimpleNamespace(fast_raised_plan=raised))
+        close = words(*other.words[8:], given=x)
+        for first, second, result in ((own, other, "right"), (own, own, "wrong"), (close, other, "wrong")):
+            with patch.object(check_fast, "planned", side_effect=[(0, [(None, first)]), (0, [(None, second)])]):
+                self.assertEqual(check_fast.once_more(planner, x), (result, False))
 
     def test_rows_next_to_the_longest_time(self):
         for given, row, short in LAST:
