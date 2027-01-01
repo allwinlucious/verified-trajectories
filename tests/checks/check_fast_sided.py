@@ -88,9 +88,9 @@ def limits(rng, wide=False):
     return v, a, down, fall, j
 
 
-def drawn(rng, kind):
+def drawn(rng, kind, draw_limits=limits):
     while True:
-        v, a, down, fall, j = limits(rng)
+        v, a, down, fall, j = draw_limits(rng)
         u, w, b, f = rng.uniform(-down, v), rng.uniform(-down, v), rng.uniform(-fall, a), rng.uniform(-fall, a)
         if kind in ("from rest to rest", "to rest"):
             w = f = 0.0
