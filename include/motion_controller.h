@@ -101,8 +101,8 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
  * of 0, is MOTION_NO_MOTION. In MOTION_VELOCITY v_max is not read, so it does not count there.
  *
  * A min_duration that is negative or not finite, or a whole_cycles that is not 0
- * or 1, is MOTION_INVALID_INPUT. MOTION_TRAJECTORY_DURATION: no duration from min_duration to 7000 s is possible, which can be so for
- * an axis that has to arrive moving. On both the controller is left as it was, so the old motion can go on. A null timing asks
+ * or 1, is MOTION_INVALID_INPUT. MOTION_TRAJECTORY_DURATION means that no answer was found from min_duration
+ * through 7000 s under the requested timing. On both the controller is left as it was, so the old motion can go on. A null timing asks
  * for the least time, and gives what motion_controller_update gives. During a protective stop the timing is not read either. */
 uint32_t motion_controller_update_timed(motion_controller *MOTION_RESTRICT controller,
                                         const motion_input *MOTION_RESTRICT input,
@@ -128,7 +128,7 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * returns. The causes:
  * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or, with a finite j_max, an
  *   acceleration so far past its limit that motion_plan refuses it.
- * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
+ * - MOTION_TRAJECTORY_DURATION if recovery or the stop from there needs more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
  * - MOTION_LIMIT_RANGE: without a_max the acceleration is more than 1e9 now, or would reach 1e9 on the shortest stop.

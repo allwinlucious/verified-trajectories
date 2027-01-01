@@ -164,7 +164,9 @@ an answer ([test](../tests/checks/check_repeat.py)).
 *within the limits* if the same three numbers are within them: the velocity in position control, the acceleration with a jerk
 limit, and the settled speed in position control with a jerk limit.
 
-A motion may take at most **7000 s**.
+The [duration cap](#promise-too-long-means-that-nothing-was-found) is **7000 s**. For an untimed joint on its own or a stop,
+it applies separately to the way back and the main motion. For a group that waits for a return or a joint with a timing,
+it applies to the whole motion.
 
 ### Promise: a small excess is accepted
 
@@ -209,7 +211,7 @@ A call returns either an answer, for which every promise of this page holds, or 
 | Error | In C | Meaning |
 |---|---|---|
 | `InvalidInput` | 1 | a number is outside of what is accepted |
-| `TrajectoryDuration` | 2 | no motion of at most 7000 s was found |
+| `TrajectoryDuration` | 2 | no motion was found within the applicable 7000 s cap |
 | `Line` | 3 | several joints cannot stay on one line (chapter 5) |
 | `SpeedLimit` | 4 | a joint would pass its speed limit while others still move (chapter 5) |
 | `NoMotion` | 6 | a limit is zero, and no motion keeps to it |
@@ -269,32 +271,45 @@ nothing between two calls.
 
 From a current state within the limits, `InvalidInput` is returned only for input outside of what this chapter accepts, and always
 for such input. So a move is never invalid because it is short, or because no simple motion fits it. From a state
-outside the limits there are two more reasons: that it is too far outside, or that its way back ends at a number too large for
-binary64 (chapter 4).
+outside the limits the [return](#what-is-refused) can also fail. The start can be too far out, its return can end at a number
+too large for binary64, or the speed range can be [too narrow](#a-start-outside-limits-per-direction) in position control
+with limits that differ by direction.
 
 - **Contract:** `motion plan: planned`, `motion check: agrees`; `outside plan` (`Planned`, `Landed`).
 
 ### Promise: too long means that nothing was found
 
-`TrajectoryDuration` says that the request keeps every rule and that no motion of at most 7000 s was found. If all limits are
-given and the least time is above 7000 s, it is always the answer. Where the least motion has a formula, more is proved of it:
+The planner searches up to and including 7000 s. From outside the limits, an untimed joint on its own has this much time
+for each part, the return and the main motion. The same holds for a stop. A group that waits for a return or a joint
+with a timing has 7000 s for both parts together. `TrajectoryDuration` means that the planner found no answer within
+the applicable cap. The request meets the input rules except for a possible start outside the limits (rules 17 to 19).
 
-- for a stop, and for [a change of the speed](#promise-a-change-of-the-speed), it says that every one takes more than 7000 s;
-- for a joint from rest to rest in position control with a jerk limit and `w = 0`, between two different places of at most `2⁹⁹⁶ m`, with every limit given
+The least time to the exact target can exceed 7000 s even when a short motion ends
+within the allowed error. For example, from `(0, 2000, 0)` to `(2500.625 − 2⁻³⁶, 2001, 0)` under limits `(3000, 1, 4)`, the
+joint travels 2500.625 m in 1.25 s. It misses by `2⁻³⁶ m`, less than the allowed `2⁻⁴³·3000·1.25 m`.
+
+For some requests the error says more.
+
+- For a stop or [a change of the speed](#promise-a-change-of-the-speed) from within the limits, every such motion
+  takes more than 7000 s. For a stop with a return, [chapter 7](#promise-why-a-stop-is-refused) gives the test for each part separately.
+- For a joint from rest to rest in position control with a jerk limit and `w = 0`, between two different places of at most `2⁹⁹⁶ m`, with every limit given
   and the same in both directions, it says that every motion takes at least `7000·(1 − 2⁻⁴³)` s, which is 0.8 ns less.
 
 For other requests it can also be the answer although a motion exists: the planner looks for one in floating point, checks what it finds, and
 gives nothing that does not pass. How rarely that happens is tested, with a fixed limit for each kind of request.
 Another such kind of request arises when the joint starts or ends at a speed that is not 0 but below `2⁻⁴³` of its speed limit, as `10⁻⁹ m/s` under `10⁹ m/s`.
 
-From outside the limits, the way back and the rest have the bound of 7000 s each. In a group that waits for a way back, and for a joint
-with a timing (chapter 6), the two together have it. With a minimum duration or whole cycles (chapter 5) the error says that nothing was
+For example, in velocity control from speed 0 and acceleration 2, with acceleration in [−0.5, 1] and jerk 1, the return
+takes 1 s and ends at speed 1.5 and acceleration 1. Reaching speed 7001 with zero acceleration then takes exactly 7000 s.
+The untimed joint gets both parts. With whole seconds required the combined time of 7001 s gives `TrajectoryDuration`,
+while speed 7000 is reached in 7000 s including the return.
+
+With a minimum duration or whole cycles (chapter 5) the error says that nothing was
 found among the durations that they allow. A move that takes 4 s alone gets it with a minimum of 6999 s and cycles of 999 s: 7 cycles are
 6993 s, and 8 are 7992 s.
 
-Motions up to exactly 7000 s are answered, with and without a jerk limit. One corner is left out: beside a rate next to `10⁹`, a speed or
-acceleration limit next to `10⁻⁶` may be refused within the last `10⁻⁶ s`. The contract bounds the returned duration by 7001 s and not by
-7000 s, which leaves room for rounding.
+With or without a jerk limit, a speed or acceleration limit near `10⁻⁶` beside a rate near `10⁹` may lead to refusal
+within the last `10⁻⁶ s`. The contract leaves room for rounding by bounding the duration of a main motion by 7001 s.
 
 - **Contract:** `motion plan: planned` (`Unfound`, `Formed`), `motion plan: late`, `outside plan: late` (`Refused-late`, from rest to rest), `motion plan: safe`
   (`Timely`: the 7001 s).
@@ -348,7 +363,7 @@ that are there. Finite limits from `10⁹` on are refused, so that a slip in an 
   moves that need a little less are refused although they could be answered. For [a change of the speed](#promise-a-change-of-the-speed) only the
   shortest motion itself counts: the answer is `LimitRange` if `|a0|` is more than `10⁹` or its peak is `10⁹` or more.
 - `LimitRange` for a request with a missing limit says, like `TrajectoryDuration`, that it keeps every rule and that no motion was found.
-  A motion that cannot be done in 7000 s gets one of the two.
+  If no answer is found within 7000 s for such a bounded request, it gets one of the two.
 
 - **Contract:** `motion plan: planned` (`Stands`, `Opened`, `Unfound`).
 - **Neither proved nor tested:** that `Unbounded` input has no fastest motion. There is an argument for it.
@@ -522,15 +537,33 @@ however far apart they are. It is what chapter 7 says of a stop, which is the ch
 
 ### Promise: a short move is made
 
-With `w = 0` between two states at rest only motions that end exactly on the target count for the least time, and a single joint has to move to a target beside it.
+Take a joint in position control at rest at both ends, with `w = 0` and distance `D > 0`. Measure its displacement over the
+phases, before the step onto the target. With a jerk limit only exact arrivals count for the least time.
+
+- For one joint with three positive finite limits, the same in both directions, the rest formula moves towards the target and
+  misses by at most `2⁻⁴⁶·D`. This holds for `plan` between positions of magnitude at most `2⁹⁹⁶ m` whenever an exact motion
+  takes less than `7000·(1 − 2⁻⁴³) s`. Even a subnormal distance counts. A rounded sample can still equal the start.
+  For example, from 0 to `2⁻²⁰ m` with limits `(2²⁹, 1, 1)` the move takes `2⁻⁵ s`. Halfway the joint has gone `2⁻²¹ m`,
+  although the ordinary allowance of `2⁻¹⁹ m` would let it stand still.
+- Without a jerk limit the direct rest formula gives the same direction and a miss of at most `2⁻³⁸·D` including the rounding
+  of the ramps. The search can take over, for example when the peak speed is small beside the speed limit.
+- For each joint of the rest call `plan_axes` (chapter 5) the miss is at most `2⁻⁴⁷·D` for `D ≥ 2⁻⁹⁸⁵ m`, even beside a slower joint. Below that, the
+  bound in [the table](#11-all-tolerances) still holds. Its `2⁻¹⁰³⁴ m` for underflow can cover the whole distance.
+- For a searched motion, including limits per direction and joints of `plan_joints`, use the whole position allowance in
+  the table, including rounding and underflow. If it is at most `e·D` with `e < 1`, the motion goes towards the target and
+  misses by at most `e·D`. There is no promise of the small shares of the direct formulas here.
+
 With `w > 0` a joint at rest can stay where it is for a target at rest within `w`. For example, from 0 to 0.5 mm with `w = 1 mm` it takes 0 s. Where the bounds contain no share of a limit, every error at the end is bounded by the motion's own size as well: these are the rows *next to its
 own size* of [the table](#11-all-tolerances).
 
-By position the end may miss `w + k·T + r`, whatever the size of the move. So beside a slower joint of its group a move that is shorter than that may be
-left out: at a speed limit of 1 m/s one of less than 0.11 pm for each second with a jerk limit, and of 4 fm without one.
+Beside a slower joint in `plan_joints`, the allowance can cover the whole move. At a speed limit of 1 m/s this can happen
+below 0.11 pm for each second with a jerk limit, or 4 fm without one. Such a move may be left out.
 If any joint in a group has a positive position tolerance and a joint has less than `1e-50` to travel, the planner may find no answer.
 
-- **Contract:** `fast one::plan` (`Lands`), `motion plan: least` (`Rests-own`).
+- **Contract:** `fast one::formula: progress` (`Travels`), `motion plan: late`, `outside plan: late` and `ffi motion_plan` (`Made`),
+  `fast parabola_plan::resting: told` (`Bow-Progress`), `motion plan_axes: planned` (`Advances`).
+  For the search, `motion plan: planned` and `group_motion together` use `Arrives-at` and `Drives` (`Closer`), or
+  `Bow-Drives` and `Bow-Words` (`Bow-End`).
 
 ### Promise: the target is held
 
@@ -688,7 +721,9 @@ Where the acceleration is capped as above, the cap applies in both directions. T
 ### Promise: from there on, everything holds
 
 From `T_r` on, `T_r` included, the limits hold as chapter 3 says, and the motion has all promises of chapter 3 for the state in
-which its main part starts.
+which its main part starts. For [a short move](#promise-a-short-move-is-made), measure the distance from that state
+and the displacement over the main phases before the target is held. A search with limits per direction uses the
+position allowance for the search, even if the original start and target are close together.
 
 That state is the exact end of the way back, each number rounded to binary64 and then, if it is past a limit, moved to it.
 In position control with a jerk limit the speed is then moved the least number of binary64 steps needed to put

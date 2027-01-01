@@ -53,11 +53,20 @@ class InvalidInput(Error):
 
 
 class TrajectoryDuration(Error):
-    """The request keeps every rule, and no motion of at most 7000 s was found.
+    """The library found no answer within the 7000 s cap. The request keeps the input rules apart from a start that permits recovery.
 
-    If all limits are given and every motion takes longer, this is always the answer. It can also be the answer although there is one that
-    is short enough: the library checks each motion that it finds, and returns none that does not pass. That is rare. A stop from an acceleration
-    within finite limits is never missed.
+    For an untimed joint on its own or a stop the cap applies separately to recovery and the main motion.
+    A group waiting for recovery or a joint with a timing has 7000 s for both parts together.
+
+    The library can miss a motion. It can also find a short motion within the allowed error even when reaching the exact
+    target would take longer than 7000 s.
+
+    For a stop or a change of speed as defined in spec/motion.md, this error means every such motion takes longer than
+    7000 s for the part that failed. A stop from an acceleration within finite limits is never missed.
+
+    For one joint moving from rest to rest in position control with zero tolerance, this error means every motion takes
+    at least 7000 * (1 - 2**-43) s if the positions are distinct and at most 2**996 in magnitude and all three limits
+    are given and equal in both directions.
     """
 
 
@@ -628,9 +637,8 @@ def check(current, target, v_max, a_max, j_max=math.inf, control="position", v_m
 
     The rules 17 to 19 say that the current state is outside the limits. Then `plan` recovers first where the width and rounding tests permit it. It refuses
     every other one.
-    A motion longer than 7000 s has no Reason, nor has an input for which `plan` raises NoMotion, Unbounded or LimitRange:
-    it is not invalid. An argument of the wrong shape or type raises
-    InvalidInput, as in `plan`.
+    Duration alone gives no Reason. NoMotion, Unbounded and LimitRange also describe valid inputs.
+    An argument of the wrong shape or type raises InvalidInput, as in `plan`.
     """
     return _reason("motion_check", _request(current, target, v_max, a_max, j_max, control, v_min, a_min, tolerance))
 
@@ -764,8 +772,8 @@ def shortest_times(start, target, v_max, a_max, j_max):
 
     Every argument has one number for each joint, and at least one argument has to end.
 
-    Without `line`, the largest is the common duration of `plan_axes`, up to rounding. TrajectoryDuration if some
-    joint alone needs more than 7000 s. If a limit is math.inf or 0, these are the durations and the errors of `plan`.
+    Without `line`, the largest is the common duration of `plan_axes`, up to rounding. TrajectoryDuration if the library
+    found no answer within 7000 s for some joint alone. If a limit is math.inf or 0, these are the durations and the errors of `plan`.
     """
     request = _joints(start, target, v_max, a_max, j_max)
     if _special(request):

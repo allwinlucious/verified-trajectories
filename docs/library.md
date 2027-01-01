@@ -54,8 +54,11 @@ The library keeps nothing between calls. [What is accepted](../spec/motion.md#wh
 **Python:**
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None, tolerance=0.0)` returns a `Trajectory`. It raises
-`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that no motion of at most 7000 s was found: every motion takes longer or, rarely, the library [missed one](../spec/motion.md#2-inputs-limits-and-errors); a joint with an infinite or a zero limit has
-[three more](#a-joint-without-a-limit-or-with-a-limit-of-zero).
+`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second means the planner [found no answer within the time allowed](../spec/motion.md#promise-too-long-means-that-nothing-was-found).
+The 7000 s cap applies separately to the return and the main motion for an untimed joint on its own or a stop.
+For a group waiting for a return or a joint with a timing the two parts share the cap.
+The planner can miss a motion. It can also return a short motion within the allowed error even when reaching the exact target takes longer than 7000 s.
+A joint with an infinite or a zero limit has [three more possible errors](#a-joint-without-a-limit-or-with-a-limit-of-zero).
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans any number of joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
 `plan_joints(joints, min_duration=None, cycle=None)` plans any number of `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",
@@ -286,7 +289,7 @@ joint is off, or if no single joint is named. There is no `check` for the whole 
 
 It is proved that this is the first rule broken, and that there is a reason exactly when `plan` (`plan_axes`) refuses the input as invalid,
 but for a start past a limit (rules 17 to 19): `plan` [can recover from such a start](#a-start-outside-the-limits),
-and `check` still names the rule, so a caller who wants to refuse such a start can ask it first. A motion longer than 7000 s is not invalid, so it has none. The texts
+and `check` still names the rule, so a caller who wants to refuse such a start can ask it first. Duration alone breaks no input rule. The texts
 are not covered by a proof, only that they end within their 96 bytes.
 
 ## A start outside the limits
@@ -417,7 +420,7 @@ while True:
 
   Or hold one lock around every call on the controller. The same holds for the loop for several joints below.
 - An error leaves the controller as it was. In particular a `stop` that raises does not stop. It raises for a limit
-  out of range (`v_max` too), a stop of more than 7000 s, with a jerk limit an acceleration about four billion times `a_max` or more (too far outside, as [above](#a-start-outside-the-limits)), and before the first `update`. Limits that are
+  out of range (`v_max` too), either part of a stop taking more than 7000 s, with a jerk limit an acceleration about four billion times the limit on its side or more (too far outside, as [above](#a-start-outside-the-limits)), and before the first `update`. Limits that are
   infinite or zero are taken, but some of them leave no stop: a joint that moves cannot come to rest with `a_max=0` (`NoMotion`), there is no
   fastest stop with neither `a_max` nor `j_max` (`Unbounded`), and without `a_max` the shortest stop can need an acceleration of 1e9 or more (`LimitRange`).
 

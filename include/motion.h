@@ -49,9 +49,14 @@ extern "C" {
 /* What the functions return. On anything but MOTION_OK the output is left as it was. */
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
-/* The request keeps every rule, and no motion of at most 7000 s was found. If all limits are given and every motion takes longer, this is
- * always the answer. It can also be the answer although there is one that is short enough: the library checks each motion that it
- * finds, and returns none that does not pass. That is rare. A stop from an acceleration within finite limits is never missed. */
+/* The library found no answer within the 7000 s cap. The request keeps the input rules apart from a start that permits recovery.
+ * For an untimed joint on its own or a stop the cap applies separately to recovery and the main motion.
+ * A group waiting for recovery or a joint with a timing has 7000 s for both parts together.
+ * It can miss a motion. Conversely, an answer within the allowed error can be short even if reaching the exact target
+ * would take longer than 7000 s. For a stop or a change of speed as defined in spec/motion.md, this error means every
+ * such motion takes longer than 7000 s for the part that failed. For one position move from rest to rest with zero tolerance, distinct positions
+ * of magnitude at most 2^996 and all three limits given and equal in both directions, this error means every motion takes at least
+ * 7000*(1 - 2^-43) s. A stop from an acceleration within finite limits is never missed. */
 #define MOTION_TRAJECTORY_DURATION 2
 /* motion_plan_joints and motion_joints_controller.h only: several joints have to stay on a line, and one is not on
  * it, or no motion there is within the limits of all. */
@@ -262,7 +267,7 @@ uint32_t motion_recovery(const motion_trajectory *MOTION_RESTRICT trajectory, do
 uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double t, double *MOTION_RESTRICT jerk);
 
 /* Why an input is MOTION_INVALID_INPUT: motion_reason.rule. The rules are checked in the order written here. "Past a limit" is by
- * more than motion_input allows. A motion longer than 7000 s breaks none of them,
+ * more than motion_input allows. Duration alone breaks none of them,
  * nor does an input that gets MOTION_NO_MOTION, MOTION_UNBOUNDED or MOTION_LIMIT_RANGE. */
 #define MOTION_RULE_NONE 0 /* the input is accepted */
 #define MOTION_RULE_CONTROL 1 /* control is neither MOTION_POSITION nor MOTION_VELOCITY */
@@ -329,7 +334,7 @@ uint32_t motion_check_axes(const motion_axis *MOTION_RESTRICT axes, size_t count
 
 /* The time that each joint would need alone, under its own limits, rounded toward zero; times_count has to be count.
  * The largest is the common duration of motion_plan_axes with line = 0, up to rounding. It refuses as invalid
- * what motion_plan_axes does, and returns MOTION_TRAJECTORY_DURATION if some joint alone needs more than 7000 s. */
+ * what motion_plan_axes does, and returns MOTION_TRAJECTORY_DURATION if no answer within 7000 s was found for some joint alone. */
 uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t count, double *MOTION_RESTRICT times, size_t times_count);
 
 /* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode, from any
