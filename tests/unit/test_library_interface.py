@@ -1450,8 +1450,9 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(m.recovery, 1.5)
         self.assertEqual(m.sample(1.5)[1:], (1.5, -1))
         for change in (dict(v_max=1.4999999999999998), dict(v_min=-0.49999999999999994), dict(a_min=-2.0000000000000004)):
-            with self.assertRaises(motion.InvalidInput):
+            with self.assertRaisesRegex(motion.InvalidInput, "speed range") as refused:
                 motion.plan(**{**ask, **change})
+            self.assertEqual(refused.exception.reason, motion.check(**{**ask, **change}))
             self.assertEqual(motion.plan(**{**ask, **change, "current": (0, 0, 0)}).recovery, 0)
         for start in ((0, 3, 0), (0, -2, 0), (0, 0, -3)):
             equal = dict(current=start, target=(0, 0, 0), v_max=0.5, a_max=2, j_max=1)
@@ -1486,6 +1487,14 @@ class Wrapper(unittest.TestCase):
         stops = [motion.stop(o.state, **limits) for o in first.joints]
         self.assertEqual([m.recovery for m in stops], [0.875, 0.375])
         self.assertEqual([o.state for o in loop.update(joints).joints], [m.sample(0.125) for m in stops])
+
+    def test_return_to_the_larger_negative_limit(self):
+        limits = dict(v_max=5, a_max=1, a_min=-2, j_max=2)
+        current = (0, 0, -3)
+        for m in (motion.plan(current, (0, 0, 0), control="velocity", **limits), motion.stop(current, **limits)):
+            self.assertEqual(m.recovery, 0.5)
+            self.assertEqual(m.sample(m.recovery).a, -2)
+            self.assertEqual(m.sample(m.recovery).a, current[2] + limits["j_max"] * m.recovery)
 
     def test_a_limit_takes_nothing_of_the_other_direction(self):
         """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""

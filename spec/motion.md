@@ -1286,7 +1286,7 @@ allows.
 From such a state there is always a stop, and the library **always gives one**, unless every stop takes more than 7000 s.
 
 From any other state the stop is the fastest change to rest in velocity control: `|a| ≤ a_max·(1 + 2·10⁻¹²)`, the jerk limit
-holds, and the speed is not bounded. If the acceleration is past `a_max`, the stop begins with a way back to it (chapter 4). A
+holds, and the speed is not bounded. If the acceleration is beyond the small excess, the stop begins with a way back to the limit it passed (chapter 4). A
 joint that still speeds up reaches at least `|v| + a²/(2·j_max)` on any stop.
 
 - **Lean:** `Brake.exists_stop_iff` (a stop within the limits exists exactly from the states within them), `Recovery.exists_stop`
@@ -1305,14 +1305,13 @@ acceleration `a0`:
 |---|---|
 | `a_max` and `j_max` finite and above 0, `a0` within its limit | the shortest of all |
 | the same, `a0` past its limit by at most `10⁻¹²` of the larger of the two limits | the shortest of all under the limit `\|a0\|` on that side. No limit goes up to `10⁹`, so an `\|a0\|` of that size counts as farther past |
-| the same, `a0` farther past its limit, and that limit is the same in both directions | the acceleration goes back to the limit at the rate `j_max`, which nothing does faster (chapter 4); then the shortest stop from there |
-| `a0` farther past its limit, and the two limits differ | none: `InvalidInput` ([chapter 9](#promise-a-stop-under-limits-per-direction)) |
+| the same, `a0` farther past its limit | the acceleration returns to the limit it passed at the rate `j_max`, which nothing does faster (chapter 4). Then the shortest stop from there, also with [limits per direction](#promise-a-stop-under-limits-per-direction) |
 | `a_max = ∞` | the shortest of all, under any limit of the acceleration. It holds no peak |
 | no jerk limit, `a_max` above 0 | one ramp at `a_max`, in `\|v0\|/a_max`, rounded down |
 | `a_max = 0` or `j_max = 0` | only a joint with `v0 = 0`, and with a jerk limit `a0 = 0` too, has a stop: it stands already, and the stop takes 0 s |
 | neither `a_max` nor `j_max` | the same for `v0 = 0`, whatever `a0` is. From any other speed there is no shortest stop |
 
-From a state within the limits the duration is at most
+From a state within the limits the [bound on the duration](../docs/math.md#braking) for limits per direction reduces for equal limits to
 
     v_max/a_max + 2·a_max/j_max.
 
@@ -1347,7 +1346,7 @@ names the first that cannot.
 
 | Error | When |
 |---|---|
-| `InvalidInput` | nothing has been commanded yet; a limit that is not accepted, `v_max` included; with a jerk limit, an acceleration that is about `2³²` times `a_max` or more, or a way back that ends at a number too large for binary64 (chapter 4); another number of limits than joints; for `stop`, a state that is not finite (without a jerk limit `a0` is not read) |
+| `InvalidInput` | nothing has been commanded yet; a limit that is not accepted, `v_max` included; with a jerk limit, an acceleration whose magnitude is about `2³²` times that of the limit it passed or more, or a way back that ends at a number too large for binary64 (chapter 4); another number of limits than joints; for `stop`, a state that is not finite (without a jerk limit `a0` is not read) |
 | `TrajectoryDuration` | every stop takes more than 7000 s. If there is a way back: that one does, or every stop from the state where it ends, as rounded in chapter 4. Each of the two parts may take 7000 s |
 | `FloatSettings` | the settings of the thread are changed (chapter 2) |
 | `NoMotion` | the joint is not at rest, and `a_max = 0` or `j_max = 0` |
@@ -1640,11 +1639,11 @@ From a state from which a stop within all the limits exists, `stop` and `protect
 7000 s, and the speed keeps to `v_min` and `v_max` exactly. From any other state within the limits of the acceleration the stop is the
 fastest change to rest in velocity control, which does not bound the speed. The acceleration has the bound above in both.
 
-No stop is shorter, however far apart the limits are.
+No stop is shorter, however far apart the limits are. For a stop with a way back this comparison starts at the end of the return.
 
-In velocity control and for a stop the acceleration first returns to the limit it passed, at full jerk, under
+In velocity control and for a stop an acceleration beyond the small excess returns to the limit it passed at full jerk under
 the rounding and refusal rules of chapter 4. With acceleration in [−1, 2] and jerk at most 2, from −3 it reaches −1
-in 1 s and from 3 it reaches 2 in 0.5 s. From speed zero to rest together in cycles of 0.125 s the two joints
+in 1 s and from 3 it reaches 2 in 0.5 s. In velocity control from speed zero to rest together in cycles of 0.125 s the two joints
 finish in 4.25 s. A protective stop ordered after the first cycle starts from −2.75 and 2.75 and has 0.875 s
 and 0.375 s of return left. A refused stop does not stop.
 
@@ -1800,7 +1799,7 @@ has the bound.
 | without a jerk limit | – | – | – | – | – | always |
 | with a jerk limit, and `a_max` or `j_max` 0 | – | – | – | – | – | `16u·s·T` |
 | otherwise, with a jerk limit | – | – | – | – | – | always, as far as the end may miss it |
-| **Limits per direction** (chapter 9): every motion of `plan` and `stop`, and every commanded state | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share; a stop from any state: – | – | – | – | – |
+| **Limits per direction** (chapter 9) from the end of any way back, for `plan`, `stop` and every commanded state | `2·10⁻¹²·W`, not a share | `2·10⁻¹¹·V`, not a share; a stop from any state: – | – | – | – | – |
 | one joint, by position | 0 | `2⁻⁴³·V`, not a share | `ε` | 0 | `k` | `w + k·T + r` |
 | one joint, by velocity | `8u·W`, not a share; if `af = 0`: 0 | – | as with equal limits | `8u·s` | `k·T + r + 8u·s·T` | – |
 
@@ -1847,6 +1846,9 @@ p0|` and `Δv = |vf − v0|`, exactly.
 - The rows of a stop are for equal limits. Under limits per direction it has the last row, *one joint, by velocity*, for its end. An
   acceleration that is past its limit by at most `10⁻¹²` of the larger of the two counts as the limit there.
 - A stop from outside the limits it is given has the rows of velocity control, and of the way back.
+- On the way back each share applies to the magnitude of the limit on that side, with the exceptions for the starting
+  state in chapter 4. With limits per direction read `W` and `V` for `a_max` and `v_max` in the bounds on the step
+  between parts. For acceleration in [−2, 1] a return from −3 at jerk 2 reaches −2 in 0.5 s with zero acceleration step.
 - A sample, a duration and each answer to a question is the exact number, rounded once. The direction is in chapter 8.
 
 - **Contract:** those of the promises in the chapters named. For the kinds of `plan`: `motion plan: planned` (`Smooth`,

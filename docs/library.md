@@ -245,7 +245,10 @@ motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1)
   two fields of the limits, and there 0 means the same as the other direction. A struct declared by hand needs these two fields.
 - **All limits have to be there:** where one differs, each has a size in `[1e-6, 1e9)`, `j_max` too. Infinity, 0 and no jerk limit are refused. Velocity control reads neither `v_max` nor `v_min`.
 - **`plan`, `replan`, `check`, `stop`, both control loops and `plan_joints`** take them, from Python, C, C++ and Rust. The questions about a motion work as for every other one.
-- **A start past a limit** gets a [way back](#a-start-outside-the-limits) in velocity control and for a stop. Position control refuses it where limits differ. A line with such a joint on it has none either: if a joint with equal limits on it starts outside, or only the line does, the error is `motion.NoLine`. What a commanded state misses by rounding [is accepted](../spec/motion.md#promise-the-library-takes-limits-per-direction).
+- **A start past a limit** gets a [way back](#a-start-outside-the-limits) in both controls and for a stop.
+  In position control with different limits it needs [enough speed range](../spec/motion.md#a-start-outside-limits-per-direction)
+  to take either acceleration limit to zero at full jerk. Where several joints share a line and any has different limits,
+  a start outside on the line gives `motion.NoLine`. What a commanded state misses by rounding [is accepted](../spec/motion.md#promise-the-library-takes-limits-per-direction).
 - **Joints that arrive together** can have them next to joints with equal ones, in every mode, with a minimum duration and with whole cycles. On a line each joint keeps its own limit whichever way it runs.
   `plan_axes` takes equal limits only. **Planning such a group takes longer:** for 2 to 4 joints 1.0 ms (median) and at most 4.4 ms, on a line 0.6 and 2.1 ms, against 0.13 and 0.07 ms with equal limits.
   Measured from Python with `tests/checks/check_library_limits.py times`, 1,211 groups, on 4 cores of a cloud machine with an Intel Xeon at 2.3 GHz, 2026-12-26. A cycle that only follows the motion does not plan.
@@ -289,7 +292,10 @@ are not covered by a proof, only that they end within their 96 bytes.
 ## A start outside the limits
 
 A measured state can be past a limit, and so can the present speed when a limit is lowered. A motion of `plan` or `replan` then first gets back within the
-limits and is the fastest one from there. So does a stop with a jerk limit from an acceleration past its limit; one from any other state has no way back. [Not every such start](../spec/motion.md#what-is-refused) gets one: a way back of more than 7000 s is `motion.TrajectoryDuration`, for example, and there is none in position control where limits [differ by direction](#limits-for-each-direction). In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
+limits and takes the fastest motion from there. A stop with a jerk limit does the same from an acceleration past its limit.
+[Not every such start](../spec/motion.md#what-is-refused) gets a way back. One taking more than 7000 s gives `motion.TrajectoryDuration`.
+The [shortest return](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind) is measured against ways that remove any
+excess acceleration at full jerk.
 
 ```python
 motion.check((0, 2, 0), (5, 0, 0), v_max=1, a_max=1, j_max=10).text   # the current velocity is past the speed limit
@@ -306,7 +312,7 @@ slowing.recovery                                                      # 1.05 s, 
   the loop runs.
 - `plan_joints` and `JointController` do the same for each joint, and then the group arrives together in the least common time that is left to all. Each joint has its own `recovery`. `plan_axes` does the same where it is given states
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
-- **Several joints on a line stay on it** on the way back, all with the same `recovery` ([the rules](../spec/motion.md#promise-several-joints-get-back-then-arrive-together)). So a
+- **With equal limits in both directions several joints on a line stay on it** on the way back, all with the same `recovery` ([the rules](../spec/motion.md#promise-several-joints-get-back-then-arrive-together)). So a
   limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
   - A joint without a `j_max` can pass its own `a_max` on the way back, also if it starts within its limits.
   - Pass a joint without a `j_max` with the acceleration that it has, in a single call and in a loop ([why](../spec/motion.md#promise-moving-on-one-line)).
