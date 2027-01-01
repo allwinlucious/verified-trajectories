@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-/* When a motion may end. {0, 0} asks for the least time. */
+/* When a motion may end. {0, 0} gives the timing of motion_controller_update. */
 typedef struct {
     double min_duration;   /* seconds from the first cycle of the request, 0 to 7000: a joint that has to move ends then or later */
     uint64_t whole_cycles; /* 1: it ends exactly at the end of a control cycle; 0: anywhere */
@@ -87,11 +87,12 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
                                   const motion_input *MOTION_RESTRICT input,
                                   motion_output *MOTION_RESTRICT out);
 
-/* motion_controller_update with a timing: the motion is the fastest one that ends when the timing allows. The timing is part of
+/* motion_controller_update with a timing: the duration has the bounds of motion_plan_joints for a group of one. The timing is part of
  * the request: it counts from the cycle in which the request is new, and while the request stays the same the motion is kept.
  * Another timing plans again from the current state, and min_duration then counts from there, as it does for a new target and
- * after a release. The way back of a joint that starts outside its limits is part of the motion: min_duration and the whole cycles count it. With whole_cycles the first cycle that reports `finished` commands the target within the requested tolerance (in velocity
- * control its velocity and acceleration: target.p is not read there), unless the cycle time is changed on the way.
+ * after a release. The way back counts toward min_duration and whole_cycles. With whole_cycles and a fixed cycle time, the planned
+ * finishing cycle commands the end state within the numerical endpoint allowance of chapter 11 of spec/motion.md.
+ * In position control the requested tolerance also counts. A joint left at rest on its target by recovery alone can finish early.
  *
  * A joint that is at rest at its target already has arrived: it reports `finished` in the first cycle, whatever the timing, also with a
  * min_duration above 7000. Any other joint is planned as a group of one in motion_plan_joints, so the limits are those of a group:
@@ -103,7 +104,7 @@ uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
  * A min_duration that is negative or not finite, or a whole_cycles that is not 0
  * or 1, is MOTION_INVALID_INPUT. MOTION_TRAJECTORY_DURATION means that no answer was found from min_duration
  * through 7000 s under the requested timing. On both the controller is left as it was, so the old motion can go on. A null timing asks
- * for the least time, and gives what motion_controller_update gives. During a protective stop the timing is not read either. */
+ * for the same motion as motion_controller_update. During a protective stop the timing is not read either. */
 uint32_t motion_controller_update_timed(motion_controller *MOTION_RESTRICT controller,
                                         const motion_input *MOTION_RESTRICT input,
                                         const motion_timing *MOTION_RESTRICT timing,
@@ -123,13 +124,12 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * motion_limits. The stop may pass v_max, also a v_max of 0. An acceleration outside its limits
  * first gets back within them, as in motion_plan, where that is possible.
  * Where v_min or a_min differs from the other direction, none is INFINITY or 0, and the stop keeps v_min and v_max from every state from which
- * that is possible. Where a_min differs, an acceleration past a limit by more than a relative 1e-12 of the larger of the two
- * is MOTION_INVALID_INPUT.
+ * that is possible. An acceleration past either limit returns to that limit first.
  * On anything but MOTION_OK the controller is left as it was, and DOES NOT STOP: check what it
  * returns. The causes:
  * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or, with a finite j_max, an
- *   acceleration so far past a_max that motion_plan refuses it, or, where a_min differs, past a limit as above.
- * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
+ *   acceleration so far past its limit that motion_plan refuses it.
+ * - MOTION_TRAJECTORY_DURATION if recovery or the stop from there needs more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
  * - MOTION_LIMIT_RANGE: without a_max the acceleration is more than 1e9 now, or would reach 1e9 on the shortest stop.
@@ -140,7 +140,8 @@ uint32_t motion_controller_stop(motion_controller *MOTION_RESTRICT controller,
 /* Ends a protective stop: the next update plans from its input->current. */
 uint32_t motion_controller_release(motion_controller *controller);
 
-/* The fastest stop from a state, as a trajectory for motion_sample. The limits are as for
+/* A stop from a state, as a trajectory for motion_sample. The stop after any recovery is shortest as specified in chapter 7
+ * of spec/motion.md. The limits are as for
  * motion_controller_stop. An acceleration outside its limits first gets back within them, as in
  * motion_plan, where that is possible. */
 uint32_t motion_stop(const motion_state *MOTION_RESTRICT state, const motion_limits *MOTION_RESTRICT limits,

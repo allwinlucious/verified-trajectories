@@ -1,13 +1,14 @@
 -- The step between the way back and the main part: a number rounded toward zero and then moved to a limit is near the exact one.
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, ℕ, cond, eqb, ltb, true, false, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, ℕ, max, cond, eqb, ltb, true, false, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.motion.specs use value, Finite, Limit, Within, Size, Toward, infinity, mag, overflow
 from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low, limit-finite
 from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of, cancel, read-word
-from Rattle.motion.specs.Lemmas.Words use close, either, high, mag-neg, mag-pos, negated, next, nonneg, tiny-pos
+from Rattle.motion.specs.Sides use Among
+from Rattle.motion.specs.Lemmas.Words use mono, close, either, high, mag-neg, mag-pos, negated, next, nonneg, tiny-pos
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.outside.crate.proofs.Words use weak, two-pos, mirror, square-pos
-from Rattle.outside.specs use Clamped, Settles, settled, spare, room, reach, Floor
+from Rattle.outside.specs use Span, Fits-room, edge, Clipped, Clamped, Across, Settles, settled, spare, room, reach, Floor
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
 from native.Bool use ltb-eq-true_iff, ltb-eq-false_iff
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -113,7 +114,7 @@ pulled-size r x d h = elim h [
   ]
 
 -- x is past the limit by at most d; rounded and moved to the limit it is still near.
-pub clamped : (w l r : ℕ) (x d : ℚ) → Limit l → Finite w → w < 2 ^ 64 → Q0 ≼ d → Size x (value l ⊞ d) → ToZero (value w) x
+pub clamped : (w l r : ℕ) (x d : ℚ) → Limit l → Finite w → w < 2 ^ 64 → Q0 ≼ d → ((2 ^ 63 ≤ w → qneg (value l ⊞ d) ≼ x) × (w < 2 ^ 63 → x ≼ value l ⊞ d)) → ToZero (value w) x
     → Clamped w l r → Within r l × Pulled (value r) x (d ⊞ spare x) × (r < 2 ^ 64)
 clamped w l r x d hl fin word d0 size h c =
     let small = limit-low l hl in
@@ -144,7 +145,7 @@ clamped w l r x d hl fin word d0 size h c =
                 | inr n ↦
                   inr (n.0, lin (v-is & l0) (reify atom) unfold follows in tt
                     , lin (v-is & weak beyond & n.2) (reify atom) unfold follows in tt
-                    , lin (v-is & size.0 & spare-neg x n.0 & n.0 ✕ e0 & t0) (reify atom) unfold follows in tt)
+                    , lin (v-is & size.0 up & spare-neg x n.0 & n.0 ✕ e0 & t0) (reify atom) unfold follows in tt)
               ]
             , omega only (r-is, small) )
           | inr low63 ↦
@@ -159,7 +160,7 @@ clamped w l r x d hl fin word d0 size h c =
                 | inl p ↦
                   inl (p.0, lin (v-is & l0) (reify atom) unfold follows in tt
                     , lin (v-is & weak beyond & p.2) (reify atom) unfold follows in tt
-                    , lin (v-is & size.1 & spare-pos x p.0 & p.0 ✕ e0 & t0) (reify atom) unfold follows in tt)
+                    , lin (v-is & size.1 low63 & spare-pos x p.0 & p.0 ✕ e0 & t0) (reify atom) unfold follows in tt)
                 | inr n ↦ absurd (limit-pos l hl (lin (weak beyond & n.1) (reify atom) unfold follows in tt))
               ]
             , omega only (r-is, small) )
@@ -170,6 +171,42 @@ clamped w l r x d hl fin word d0 size h c =
     e0 = lin tt (reify atom) unfold follows in tt
     t0 : Q0 ≼ τ
     t0 = weak tiny-pos
+
+pub at-edge : (w n h : ℕ) → Limit n → Limit h → Limit (edge w n h)
+at-edge w n h hn hh = elim (which (ltb w (2 ^ 63))) [
+    | inl up ↦ subst Limit (sym (ap (λ b. cond b h n) up)) hh
+    | inr down ↦ subst Limit (sym (ap (λ b. cond b h n) down)) hn
+  ]
+
+pub clipped : (w n h r : ℕ) (x d : ℚ) → Limit n → Limit h → Finite w → w < 2 ^ 64 → Q0 ≼ d
+    → Span x (value n ⊞ d) (value h ⊞ d) → ToZero (value w) x → Clipped w n h r
+    → Among r n h × Pulled (value r) x (d ⊞ spare x) × (r < 2 ^ 64)
+clipped w n h r x d hn hh fin word d0 size near' c =
+    let l = edge w n h in
+    let low : 2 ^ 63 ≤ w → l ≡ n = λ big. ap (λ b. cond b h n) ((ltb-eq-false_iff w (2 ^ 63)).1 big) in
+    let top : w < 2 ^ 63 → l ≡ h = λ small. ap (λ b. cond b h n) ((ltb-eq-true_iff w (2 ^ 63)).1 small) in
+    let q = clamped w l r x d (at-edge w n h hn hh) fin word d0
+      ((λ big. subst (λ u. qneg (value u ⊞ d) ≼ x) (sym (low big)) size.0),
+       (λ small. subst (λ u. x ≼ value u ⊞ d) (sym (top small)) size.1)) near' c in
+    let both : Among r n h = elim (either (2 ^ 63) w) [
+      | inl big ↦
+        let r0 : value r ≼ Q0 = elim c [
+          | inl kept ↦ subst (λ z. value z ≼ Q0) (sym kept.1) (high w big)
+          | inr past ↦
+            let signed = past.1 ∙ ap (λ b. cond b l (l + 2 ^ 63)) ((ltb-eq-false_iff w (2 ^ 63)).1 big) in
+            high r (omega only signed)
+          ] in
+        (subst (λ z. qneg (value z) ≼ value r) (low big) q.0.0, lin (r0 & weak (limit-pos h hh)) (reify atom) unfold follows in tt, q.0.2)
+      | inr small ↦
+        let r0 : Q0 ≼ value r = elim c [
+          | inl kept ↦ subst (λ z. Q0 ≼ value z) (sym kept.1) (nonneg w small)
+          | inr past ↦
+            let signed = past.1 ∙ ap (λ b. cond b l (l + 2 ^ 63)) ((ltb-eq-true_iff w (2 ^ 63)).1 small) ∙ top small in
+            subst (λ z. Q0 ≼ value z) (sym signed) (weak (limit-pos h hh))
+          ] in
+        (lin (r0 & weak (limit-pos n hn)) (reify atom) unfold follows in tt, subst (λ z. value r ≼ value z) (top small) q.0.1, q.0.2)
+      ] in
+    (both, q.1, q.2)
 
 -- ---- The speed from which the acceleration can be taken away
 
@@ -246,11 +283,85 @@ lowered j l x b a s f t pos t0 a0 ab ends near-s below above past =
     tau = weak tiny-pos
 
 -- The speed that `settle` gives: from there the acceleration goes to zero within the limit, and it is near the exact speed x.
-pub settles : (s a l j r : ℕ) (x b t e : ℚ) → Limit l → Limit j → Within s l → Q0 ≼ t
+pub covers : (n h : ℕ) → Limit n → Limit h → Limit (max n h) × (value n ≼ value (max n h)) × (value h ≼ value (max n h))
+covers n h hn hh =
+    let shape : (max n h ≡ n) ⊎ (max n h ≡ h) = grind_qf in
+    let l : Limit (max n h) = elim shape [ inl a ↦ subst Limit (sym a) hn | inr b ↦ subst Limit (sym b) hh ] in
+    (l, mono n _ (grind_qf) (limit-low _ l), mono h _ (grind_qf) (limit-low _ l))
+
+pub spread : (w n h : ℕ) → Limit n → Limit h → Among w n h → Within w (max n h)
+spread w n h hn hh inside =
+    let m = covers n h hn hh in
+    (lin (inside.0 & m.1) (reify atom) unfold follows in tt, lin (inside.1 & m.2) (reify atom) unfold follows in tt, inside.2, limit-finite _ m.0)
+
+abbrev pub Room : ℕ → ℕ → ℕ → ℕ → Type 0
+Room a n h j = value a ⊠ value a ≼ twice (value j) ⊠ (value n ⊞ value h)
+
+pub fits : (a n h j : ℕ) → Limit n → Limit h → Limit j → a < 2 ^ 64 → Room a n h j → Fits-room a (max n h) (edge a n h) j
+fits a n h j hn hh hj word room' =
+    let m = covers n h hn hh in
+    let j0 = weak (two-pos j hj) in
+    let left = j0 ✕ gap0 m.1 in
+    let right = j0 ✕ gap0 m.2 in
+    let sq = square-pos a in
+    (word, elim (which (ltb a (2 ^ 63))) [
+      | inl up ↦ subst P (sym (ap (λ b. cond b h n) up))
+          (lin (room' & left) (reify atom) unfold follows in tt, lin (sq & right) (reify atom) unfold follows in tt)
+      | inr down ↦ subst P (sym (ap (λ b. cond b h n) down))
+          (lin (room' & right) (reify atom) unfold follows in tt, lin (sq & left) (reify atom) unfold follows in tt)
+    ])
+  where
+    P : ℕ → Type 0
+    P w = Size (room a w j) (value (max n h) ⊠ twice (value j))
+
+-- When the rounded speed moves, the other limit itself is a candidate for the inward rounding.
+bounded : (s a n h j r : ℕ) → Limit n → Limit h → Limit j → Among s n h → Room a n h j → Across s a n h j r → Among r n h
+bounded s a n h j r hn hh hj hs enough adj = elim adj.1 [
+    | inl kept ↦ subst (λ w. Among w n h) (sym kept.0) hs
+    | inr (f, fl, moved) ↦
+      let j0 = weak (two-pos j hj) in
+      let pos = two-pos j hj in
+      let J = twice (value j) in
+      let m = covers n h hn hh in
+      let up : a < 2 ^ 63 → edge a n h ≡ h = λ u. ap (λ b. cond b h n) ((ltb-eq-true_iff _ _).1 u) in
+      let down : 2 ^ 63 ≤ a → edge a n h ≡ n = λ d. ap (λ b. cond b h n) ((ltb-eq-false_iff _ _).1 d) in
+      elim moved [
+        | inl q ↦
+          let mn = mirror n hn in
+          let neg = negative n hn m.0 m.1 in
+          let size = limit-low n hn in
+          let bound = ap value (up q.0) in
+          let candidate = fl.3 (n + 2 ^ 63) (omega only size) neg
+            (lin (mn ✕ j0 & bound ✕ j0 & enough) (reify atom) unfold follows in tt) in
+          let under = cancel (value r) (value s) J pos (lin (q.1 ✕ j0 & fl.1 & weak q.2) (reify atom) unfold follows in tt) in
+          (lin (mn & candidate & q.1) (reify atom) unfold follows in tt, lin (under & hs.1) (reify atom) unfold follows in tt, adj.0.2)
+        | inr q ↦
+          let mh = mirror h hh in
+          let neg = negative h hh m.0 m.2 in
+          let size = limit-low h hh in
+          let bound = ap value (down q.0) in
+          let candidate = fl.3 (h + 2 ^ 63) (omega only size) neg
+            (lin (mh ✕ j0 & bound ✕ j0 & enough) (reify atom) unfold follows in tt) in
+          let under = cancel (value s) (value r) J pos (lin (q.1 ✕ j0 & fl.1 & weak q.2) (reify atom) unfold follows in tt) in
+          (lin (under & hs.0) (reify atom) unfold follows in tt, lin (mh & candidate & q.1) (reify atom) unfold follows in tt, adj.0.2)
+      ]
+  ]
+  where
+    negative : (x : ℕ) → Limit x → Limit (max n h) → value x ≼ value (max n h) → Within (x + 2 ^ 63) (max n h)
+    negative x hx hm le =
+        let m = mirror x hx in
+        let small = limit-low x hx in
+        let fin = limit-finite x hx in
+        (lin (m & le) (reify atom) unfold follows in tt, lin (m & le & weak (limit-pos x hx)) (reify atom) unfold follows in tt,
+            omega only (small, fin), limit-finite _ hm)
+
+pub settles : (s a n l j r : ℕ) (x b t e : ℚ) → Limit n → Limit l → Limit j → Among s n l → Room a n l j → Q0 ≼ t
     → Pulled (value s) x (t ⊞ spare x) → Pulled (value a) b e
-    → Size (twice (value j) ⊠ x ⊞ b ⊠ mag b) (twice (value j) ⊠ (value l ⊞ t)) → Settles s a l j r
-    → Within r l × Size (settled r a j) (twice (value j) ⊠ value l) × Size (value r ⊟ x) (wide t x)
-settles s a l j r x b t e hl hj hs t0 ps pa ends h =
+    → Span (twice (value j) ⊠ x ⊞ b ⊠ mag b) (twice (value j) ⊠ (value n ⊞ t)) (twice (value j) ⊠ (value l ⊞ t)) → Across s a n l j r
+    → Among r n l × Span (settled r a j) (twice (value j) ⊠ value n) (twice (value j) ⊠ value l) × Size (value r ⊟ x) (wide t x)
+settles s a n l j r x b t e hn hl hj hs enough t0 ps pa ends h =
+    let inside = bounded s a n l j r hn hl hj hs enough h in
+    let N = value n in
     let L = value l in
     let J = value j in
     let A = value a in
@@ -258,34 +369,36 @@ settles s a l j r x b t e hl hj hs t0 ps pa ends h =
     let j0 = weak pos in
     let sq = square-pos a in
     let l0 = weak (limit-pos l hl) in
-    let rl0 : Q0 ≼ twice J ⊠ (value r ⊞ L) =
-      lin (j0 ✕ (sum0 h.0.0)) (reify atom) unfold follows in tt in
+    let rl0 : Q0 ≼ twice J ⊠ (value r ⊞ N) =
+      lin (j0 ✕ (sum0 inside.0)) (reify atom) unfold follows in tt in
     let rl1 : Q0 ≼ twice J ⊠ (L ⊟ value r) =
-      lin (j0 ✕ (gap0 h.0.1)) (reify atom) unfold follows in tt in
-    let up-case : a < 2 ^ 63 → twice J ⊠ value r ≼ room a l j → Size (settled r a j) (twice J ⊠ L) =
+      lin (j0 ✕ (gap0 inside.1)) (reify atom) unfold follows in tt in
+    let up-case : a < 2 ^ 63 → twice J ⊠ value r ≼ room a (edge a n l) j → Span (settled r a j) (twice J ⊠ N) (twice J ⊠ L) =
       λ low63 fits.
+        let fit = subst (λ z. twice J ⊠ value r ≼ room a z j) (up-limit low63) fits in
         let m : mag A ≡ A = mag-pos A (nonneg a low63) in
-        subst (λ m. Size (twice J ⊠ value r ⊞ A ⊠ m) (twice J ⊠ L)) (sym m)
-          (lin (rl0 & sq) (reify atom) unfold follows in tt, lin fits (reify atom) unfold follows in tt) in
-    let down-case : 2 ^ 63 ≤ a → qneg (twice J ⊠ value r) ≼ room a l j → Size (settled r a j) (twice J ⊠ L) =
+        subst (λ m. Span (twice J ⊠ value r ⊞ A ⊠ m) (twice J ⊠ N) (twice J ⊠ L)) (sym m)
+          (lin (rl0 & sq) (reify atom) unfold follows in tt, lin fit (reify atom) unfold follows in tt) in
+    let down-case : 2 ^ 63 ≤ a → qneg (twice J ⊠ value r) ≼ room a (edge a n l) j → Span (settled r a j) (twice J ⊠ N) (twice J ⊠ L) =
       λ high63 fits.
+        let fit = subst (λ z. qneg (twice J ⊠ value r) ≼ room a z j) (down-limit high63) fits in
         let m : mag A ≡ qneg A =
           mag-neg A (qneg A) (ring (reify atom) (unfold alike in tt)) (lin (high a high63) (reify atom) unfold follows in tt) in
-        subst (λ m. Size (twice J ⊠ value r ⊞ A ⊠ m) (twice J ⊠ L)) (sym m)
-          (lin fits (reify atom) unfold follows in tt, lin (rl1 & sq) (reify atom) unfold follows in tt) in
+        subst (λ m. Span (twice J ⊠ value r ⊞ A ⊠ m) (twice J ⊠ N) (twice J ⊠ L)) (sym m)
+          (lin fit (reify atom) unfold follows in tt, lin (rl1 & sq) (reify atom) unfold follows in tt) in
     let near-s = pulled-size (value s) x _ ps in
     elim h.1 [
       | inl kept ↦
         let e' : value r ≡ value s = ap value kept.0 in
-        let room-s : cond (ltb a (2 ^ 63)) (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a l j =
-          subst (λ z. cond (ltb a (2 ^ 63)) (twice J ⊠ z) (qneg (twice J ⊠ z)) ≼ room a l j) (sym e') kept.1 in
-        ( h.0
+        let room-s : cond (ltb a (2 ^ 63)) (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a (edge a n l) j =
+          subst (λ z. cond (ltb a (2 ^ 63)) (twice J ⊠ z) (qneg (twice J ⊠ z)) ≼ room a (edge a n l) j) (sym e') kept.1 in
+        ( inside
         , elim (either (2 ^ 63) a) [
             | inl up ↦
-              down-case up (subst (λ c. cond c (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a l j)
+              down-case up (subst (λ c. cond c (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a (edge a n l) j)
                 ((ltb-eq-false_iff a (2 ^ 63)).1 up) room-s)
             | inr low63 ↦
-              up-case low63 (subst (λ c. cond c (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a l j)
+              up-case low63 (subst (λ c. cond c (twice J ⊠ value r) (qneg (twice J ⊠ value r)) ≼ room a (edge a n l) j)
                 ((ltb-eq-true_iff a (2 ^ 63)).1 low63) room-s)
           ]
         , (lin (e' & near-s.0 & t0 & spare0 x) (reify atom) unfold follows in tt
@@ -295,48 +408,55 @@ settles s a l j r x b t e hl hj hs t0 ps pa ends h =
         let fl = moved.1 in
         elim moved.2 [
           | inl m ↦
-            ( h.0
+            ( inside
             , up-case m.0 (lin (m.1 ✕ j0 & fl.1) (reify atom) unfold follows in tt)
             , subst (λ z. Size (z ⊟ x) (wide t x)) (sym m.1)
                 (elim pa [
                   | inl p ↦
                     let mb : mag b ≡ b = mag-pos b p.0 in
                     let ends' = subst (λ m. twice J ⊠ x ⊞ b ⊠ m ≼ twice J ⊠ (L ⊞ t)) mb ends.1 in
-                    lowered J L x b A (value s) (value f) t pos t0 p.1 p.2 ends' ps fl.1 fl.2 m.2
+                    subst (λ z. Floor (room a z j) (twice J) (max n l) f → room a z j ≺ twice J ⊠ value s → Size (value f ⊟ x) (wide t x))
+                      (sym (up-limit m.0)) (λ g far. lowered J L x b A (value s) (value f) t pos t0 p.1 p.2 ends' ps g.1 g.2 far) fl m.2
                   | inr n ↦ absurd (none-up m.0 n.1 m.2)
                 ]) )
           | inr m ↦
-            ( h.0
+            ( inside
             , down-case m.0 (lin (m.1 ✕ j0 & fl.1) (reify atom) unfold follows in tt)
             , elim pa [
                 | inl p ↦ absurd (none-down m.0 p.1 m.2)
-                | inr n ↦
+                | inr neg ↦
                   let mb : mag b ≡ qneg b =
-                    mag-neg b (qneg b) (ring (reify atom) (unfold alike in tt)) (lin n.0 (reify atom) unfold follows in tt) in
-                  let ends' = subst (λ m. qneg (twice J ⊠ (L ⊞ t)) ≼ twice J ⊠ x ⊞ b ⊠ m) mb ends.0 in
+                    mag-neg b (qneg b) (ring (reify atom) (unfold alike in tt)) (lin neg.0 (reify atom) unfold follows in tt) in
+                  let ends' = subst (λ m. qneg (twice J ⊠ (N ⊞ t)) ≼ twice J ⊠ x ⊞ b ⊠ m) mb ends.0 in
                   let turned = subst (λ z. Pulled (qneg (value s)) (qneg x) (t ⊞ z)) (sym (spare-turned x))
                     (pulled-turned (value s) x _ ps) in
                   let got : Size (value f ⊟ qneg x) (wide t (qneg x)) =
-                    lowered J L (qneg x) (qneg b) (qneg A) (qneg (value s)) (value f) t pos t0
-                      (lin n.1 (reify atom) unfold follows in tt) (lin n.2 (reify atom) unfold follows in tt)
+                    let g = subst (λ z. Floor (room a z j) (twice J) (max n l) f) (down-limit m.0) fl in
+                    let far = subst (λ z. room a z j ≺ qneg (twice J ⊠ value s)) (down-limit m.0) m.2 in
+                    lowered J N (qneg x) (qneg b) (qneg A) (qneg (value s)) (value f) t pos t0
+                      (lin neg.1 (reify atom) unfold follows in tt) (lin neg.2 (reify atom) unfold follows in tt)
                       (lin ends' (reify atom) unfold follows in tt) turned
-                      (lin fl.1 (reify atom) unfold follows in tt) (lin fl.2 (reify atom) unfold follows in tt)
-                      (λ back. m.2 (lin back (reify atom) unfold follows in tt)) in
+                      (lin g.1 (reify atom) unfold follows in tt) (lin g.2 (reify atom) unfold follows in tt)
+                      (λ back. far (lin back (reify atom) unfold follows in tt)) in
                   let got' = subst (λ z. Size (value f ⊟ qneg x) (t ⊞ t ⊞ z ⊞ z ⊞ z)) (spare-turned x) got in
                   (lin (m.1 & got'.1) (reify atom) unfold follows in tt, lin (m.1 & got'.0) (reify atom) unfold follows in tt)
               ] )
         ]
     ]
   where
-    none-up : a < 2 ^ 63 → value a ≼ Q0 → ¬ (room a l j ≺ twice (value j) ⊠ value s)
-    none-up low63 n past =
+    up-limit : a < 2 ^ 63 → edge a n l ≡ l
+    up-limit u = ap (λ b. cond b l n) ((ltb-eq-true_iff _ _).1 u)
+    down-limit : 2 ^ 63 ≤ a → edge a n l ≡ n
+    down-limit d = ap (λ b. cond b l n) ((ltb-eq-false_iff _ _).1 d)
+    none-up : a < 2 ^ 63 → value a ≼ Q0 → ¬ (room a (edge a n l) j ≺ twice (value j) ⊠ value s)
+    none-up low63 nonpos past =
         let zero = nonneg a low63 in
-        past (lin (zero ✕ (neg0 n)
+        past (lin (zero ✕ (neg0 nonpos) & ap value (up-limit low63) ✕ weak (two-pos j hj)
                    & weak (two-pos j hj) ✕ (gap0 hs.1))
               (reify atom) unfold follows in tt)
-    none-down : 2 ^ 63 ≤ a → Q0 ≼ value a → ¬ (room a l j ≺ qneg (twice (value j) ⊠ value s))
+    none-down : 2 ^ 63 ≤ a → Q0 ≼ value a → ¬ (room a (edge a n l) j ≺ qneg (twice (value j) ⊠ value s))
     none-down high63 p past =
         let zero = high a high63 in
-        past (lin (p ✕ (neg0 zero)
+        past (lin (p ✕ (neg0 zero) & ap value (down-limit high63) ✕ weak (two-pos j hj)
                    & weak (two-pos j hj) ✕ (sum0 hs.0))
               (reify atom) unfold follows in tt)

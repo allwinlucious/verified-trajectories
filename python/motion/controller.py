@@ -105,8 +105,9 @@ class Controller(_Locked):
         the request: they count from the cycle in which it is new, and while it stays the same the motion is kept. If a value changes,
         `min_duration` counts from there again. A joint at rest at its target has arrived in the first cycle, whatever the two are. Any other
         joint has the limits of a group of one in `plan_joints`: a limit of 0 can leave one duration only, and if the two do not allow that
-        one, the error is TrajectoryDuration. A joint that starts outside its limits, unless one that is read differs by direction, gets back within them first, and that way counts too. With
-        a limit of 0 that is NoMotion. (Velocity control does not read v_max, so there it does not count.) `tolerance`, `v_min` and `a_min` are those of `motion.plan`.
+        one, the error is TrajectoryDuration. A joint that starts outside its limits gets back within them first, and that way counts too. With
+        a limit of 0 that is NoMotion. A joint left at rest on its target by recovery alone can finish early.
+        Velocity control does not read v_max. `tolerance`, `v_min` and `a_min` are those of `motion.plan`.
 
         During a protective stop the arguments are not read: it brakes on whatever they are, None included. A stop
         that begins while they are read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""
@@ -153,8 +154,7 @@ class Controller(_Locked):
 
         On an error the controller is left as it was, and does not stop. The errors are InvalidInput (a limit out of range, with a j_max an acceleration so far
         past a_max that `plan` refuses it, or no state commanded yet), TrajectoryDuration, and for limits that are infinite or 0 NoMotion (a joint that moves, with
-        a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange. Where a_min differs from -a_max, an acceleration past one of
-        the two by more than a relative 1e-12 of the larger is InvalidInput."""
+        a_max=0 or j_max=0), Unbounded (neither a_max nor j_max) and LimitRange. An acceleration past either limit returns to that limit first."""
         limits = _limits(v_max, a_max, j_max, v_min, a_min)
         with self._lock:
             try:
@@ -173,7 +173,9 @@ class Controller(_Locked):
 
 
 def stop(current, v_max, a_max, j_max=math.inf, v_min=None, a_min=None):
-    """The fastest stop from `current`, a (position, velocity, acceleration), as a Trajectory. The limits are those of `plan`."""
+    """A stop from `current`, a (position, velocity, acceleration), as a Trajectory.
+
+    The stop after any recovery is shortest as specified in chapter 7 of spec/motion.md. The limits are those of `plan`."""
     state, limits = _state("current", current), _limits(v_max, a_max, j_max, v_min, a_min)
     raw = _Trajectory()
     try:

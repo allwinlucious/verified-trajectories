@@ -376,3 +376,35 @@ fn stands_with_the_other_sign() {
     let found = zeros();
     assert!(found.0 == 0 && found.1 == 9223372036854775808);
 }
+
+// Ignoring the lower limit would start the main part half a second too early.
+#[test]
+fn stops_at_the_wrong_boundary() {
+    let limits = Limits { v_max: 5.0, v_min: 0.0, a_max: 2.0, a_min: -1.0, j_max: 2.0 };
+    let current = State { p: 0.0, v: 0.0, a: -3.0 };
+    let input = Input { control: Control::Velocity, current, target: State { p: 0.0, v: 0.0, a: 0.0 }, limits, tolerance: 0.0 };
+    assert!(matches!(today(&input), Err(Error::InvalidInput)));
+    let wrong = Limits { v_max: limits.v_max, v_min: limits.v_min, a_max: limits.a_max, a_min: 0.0, j_max: limits.j_max };
+    assert!(matches!(outside::stop::stop(&current, &wrong), Ok(m) if m.lead.d1 == 4602678819172646912));
+    assert!(matches!(plan(&input), Ok(m) if m.lead.d1 == 4607182418800017408));
+    assert!(matches!(outside::stop::stop(&current, &limits), Ok(m) if m.lead.d1 == 4607182418800017408));
+}
+
+// Replacing the lower limits by the upper magnitudes gives a shorter ramp and hold together.
+#[test]
+fn brakes_too_hard() {
+    let limits = Limits { v_max: 2.0, v_min: -1.0, a_max: 2.0, a_min: -1.0, j_max: 2.0 };
+    let input = Input {
+        control: Control::Position,
+        current: State { p: 0.0, v: 3.0, a: 0.0 },
+        target: State { p: 0.0, v: 0.0, a: 0.0 },
+        limits, tolerance: 0.0,
+    };
+    let wrong = Input { limits: Limits { v_min: 0.0, a_min: 0.0, ..limits }, ..input };
+    assert!(matches!(today(&input), Err(Error::InvalidInput)));
+    assert!(matches!(plan(&wrong), Ok(m) if m.lead.d1 == ONE && m.lead.d2 == 0));
+    assert!(matches!(plan(&input), Ok(m) if m.lead.d1 == HALF && m.lead.d2 == 4604930618986332160));
+    let narrow = Input { limits: Limits { v_min: -0.5, v_max: 1.4999999999999998, j_max: 1.0, ..limits }, ..input };
+    assert!(matches!(plan(&narrow), Err(Error::InvalidInput)));
+    assert!(matches!(plan(&Input { limits: Limits { v_max: 1.5, ..narrow.limits }, ..narrow }), Ok(_)));
+}

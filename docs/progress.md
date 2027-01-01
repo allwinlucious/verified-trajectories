@@ -23,6 +23,7 @@ Newest first:
 
 | Date | Step |
 |---|---|
+| 2027-01-01 | [A start outside](../spec/motion.md#a-start-outside-limits-per-direction) gets a way back under signed speed and acceleration limits in both controls, for stops and in both loops. A position return with different limits needs enough speed range to remove either limiting acceleration at full jerk. Several joints count their own return times toward a shared arrival. |
 | 2027-01-01 | A [shorter interval](../rattle/shared_motion/src/quick.rt) resolves more speeds near zero, and a [cycle](../rattle/joint_loop/src/several.rt) selects the place to read before decoding its motion. |
 | 2027-01-01 | [Small groups](../rattle/joint_modes/src/joints.rt) count simultaneous starts. When all joints need a new plan, the [controller](../rattle/joint_loop/src/slices.rt) passes the original requests straight to the planner. |
 | 2027-01-01 | [Stops](../rattle/motion/src/swift.rt) check the quotient before counting, [samples](../rattle/switches/src/shared.rt) can read the state alone, and [cycles](../rattle/shared_motion/src/sample.rt) use the same two rows for the state and the jerk. |
