@@ -53,11 +53,17 @@ use crate::quick;
   × (specs.value l ≺ specs.value (x % 9223372036854775808)) }
   ensures { specs.Shed x l r result }
   ensures soonest { specs.Soonest x l r }
+#[total] pub fn paired(input: &Input) -> bool
+  ensures { result ≡ specs.paired input.now }
+#[total] pub fn choose(input: &Input, exact: &mut u64) -> u64
+  requires { specs.Limits input.now }
+  ensures { specs.Chosen input.now result }
+#[total] pub fn lower_a(input: &Input, acc: u64) -> u64
+  ensures { result ≡ specs.lower-a input.now acc }
 #[total] pub fn both<level l>(input: &Input, acc: u64, exact: &mut u64) -> Result<Lead, Error>
   where l >= 1, logic l
-  requires
-    { specs.Limits input.now
-  × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
+  requires { specs.Limits input.now
+  × specs.Chosen input.now acc }
   ensures { specs.Both input.now acc result }
 #[total] pub fn turn(input: &Input) -> u64
   ensures { result ≡ specs.turn input.now }
@@ -112,6 +118,12 @@ use crate::quick;
   × specs.Within v l
   × specs.Turnable a l j }
   ensures { specs.Settles v a l j result }
+#[total] pub fn adjust(v: u64, a: u64, l: u64, bound: u64, j: u64, exact: &mut u64) -> u64
+  requires { specs.Limit l
+  × specs.Limit j
+  × specs.Within v l
+  × specs.Fits-room a l bound j }
+  ensures { specs.Adjusts v a l bound j result }
 #[total] pub fn end(tr: &Trajectory, exact: &mut u64) -> Option<(u64, u64, u64)>
   requires { specs.Scale tr.now }
   ensures { specs.Ends-at tr.now result }
@@ -234,9 +246,8 @@ ghost { from reals.Rational.Rat use nat as whole, neg, 𝟘, ◌//◌, ◌≤◌
 #![dialect(Rattle)]
 use motion::input::{ Control, Error, Input, Limits, State };
 use motion::reason::{ Rule, check };
-use motion::sides::sided;
-use crate::back::{ both, fine, one, usable };
-use crate::landing::{ clamp, end, settle };
+use crate::back::{ both, fine, one, choose, lower_a, paired };
+use crate::landing::{ clamp, end, adjust };
 use crate::parts::{ Lead, Motion, led, none };
 use crate::plain::surely;
 ghost { from Rattle.motion.specs.Late use Refused-late as Refused_late };
@@ -294,12 +305,12 @@ use crate::plain::{ reachable, roughly_fine, stays };
 #[total] #[inline(always)] pub fn fine(input: &Input, lead: &Lead, acc: u64) -> Option<bool>
   ensures { result ≡ Some true → specs.Fine input.now acc lead.now }
   ensures back { result ≡ Some false → ¬ (specs.Fine input.now acc lead.now) }
-#[total] #[inline(always)] pub fn settle(v: u64, a: u64, l: u64, j: u64) -> Option<u64>
+#[total] #[inline(always)] pub fn settle(v: u64, a: u64, l: u64, bound: u64, j: u64) -> Option<u64>
   requires { specs.Limit l
   × specs.Limit j
   × specs.Within v l
-  × specs.Turnable a l j }
-  ensures { Each result (specs.Settles v a l j) }
+  × specs.Fits-room a l bound j }
+  ensures { Each result (specs.Adjusts v a l bound j) }
 #[total] #[inline(always)] pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
   requires { specs.Scale tr.now }
   ensures { Each result λ e. specs.Ends-at tr.now (Some e) }
@@ -391,8 +402,8 @@ pub mod Cycling
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleTriples.Tests use T
-from RattleGenerated.Prelude use ⊤, Bool, Err, None, Ok, Option, Result, Some, eqb, false, leb, ltb, true, ℕ, ⊤
-  , ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
+from RattleGenerated.Prelude use ⊤, Bool, Err, None, Ok, Option, Result, Some, max, eqb, false, leb, ltb, true
+  , ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 pub from Rattle.motion.specs use SampledAt, value, Finite, Limit, Within, Scale, Size, Wellformed, Proper,
   State3, full, phase, reached, infinity, mag, Rounded, Toward
@@ -404,7 +415,7 @@ from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Re
   unlimited as free
 from Rattle.motion.specs.Stop use Halts, Stoppable, Stops, halt, still
 from Rattle.motion.specs.Braking use Soonest as Least
-from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided, sided-at, a-low
+from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided, sided-at, a-low, v-low, Among
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position,
   Velocity, input-State, reason-Rule, sample-Trajectory, TrajectoryDuration
@@ -640,7 +651,7 @@ stood i =
   capped i.limits.a_max; j_max =
   i.limits.j_max; v_min =
   i.limits.v_min; a_min =
-  i.limits.a_min }; tolerance =
+  cond (eqb (a-word i) infinity) (from_bits 0) i.limits.a_min }; tolerance =
   i.tolerance;
 }
 abbrev pub excess : ℕ → ℕ → ℚ
@@ -665,6 +676,23 @@ refused Bad =
   InvalidInput
 refused VelocityRange =
   InvalidInput
+abbrev pub vn : input-Input → ℕ
+vn i =
+  v-low i.limits
+abbrev pub an : input-Input → ℕ
+an i =
+  a-low i.limits
+abbrev pub paired : input-Input → Bool
+paired i =
+  eqb (vn i) (v-word i) && eqb (an i) (a-word i)
+abbrev pub lower-a : input-Input → ℕ → ℕ
+lower-a i acc =
+  cond (paired i) acc (an i)
+abbrev pub Chosen : input-Input → ℕ → Type 0
+Chosen i acc =
+  Limit acc
+  × Limit (lower-a i acc)
+  × cond (paired i) (Usable (a-word i) (v-word i) (j-word i) acc) (acc ≡ a-word i)
 abbrev pub Limits : input-Input → Type 0
 Limits i =
   Finite (speed-word i)
@@ -672,14 +700,16 @@ Limits i =
   × Limit (v-word i)
   × Limit (a-word i)
   × Limit (j-word i)
+  × Limit (vn i)
+  × Limit (an i)
 abbrev pub Fastest-back : input-Input → ℕ → Result (ℕ
   × ℕ
   × Bool) solve-Error → Type 1
 Fastest-back i acc r =
-  Answer (speed-word i) (acceleration-word i) (v-word i + sign-bit) (v-word i) (acc + sign-bit) acc (j-word i)
-  r
-  × Lift { 0, 1 } (Plain (speed-word i) (acceleration-word i) (v-word i + sign-bit) (v-word i) (acc + sign-bit
-  ) acc (j-word i) r)
+  Answer (speed-word i) (acceleration-word i) (vn i + sign-bit) (v-word i) (lower-a i acc + sign-bit) acc (
+  j-word i) r
+  × Lift { 0, 1 } (Plain (speed-word i) (acceleration-word i) (vn i + sign-bit) (v-word i) (lower-a i acc +
+  sign-bit) acc (j-word i) r)
 abbrev pub Both : input-Input → ℕ → Result parts-Lead input-Error → Type 1
 Both i acc (Ok l) =
   (d1 : ℕ)
@@ -697,6 +727,9 @@ Both i acc (Ok l) =
   d2 })
 Both i acc (Err TrajectoryDuration) =
   Fastest-back i acc (Err Long)
+Both i acc (Err InvalidInput) =
+  Lift { 0, 1 } (paired i ≡ false)
+  × Fastest-back i acc (Err VelocityRange)
 Both i acc (Err _) =
   Lift { 0, 1 } ⊥
 abbrev pub past : ℕ → ℕ → Type 0
@@ -758,16 +791,11 @@ One i _ (Err _) =
 abbrev pub starts-past : reason-Rule → Bool
 starts-past r =
   leb 18 (number r) && leb (number r) 20
-abbrev pub blocked : input-Input → Bool
-blocked i =
-  elim i.control [Velocity ↦ false
-  | Position ↦ sided i]
 abbrev pub Out : input-Input → Type 0
 Out i =
   (r : reason-Rule)
   × (starts-past r ≡ true)
   × First (Holds i) (Some r)
-  × (blocked i ≡ false)
 abbrev pub ReadyAt : input-Control → Bool → input-Input → Type 0
 ReadyAt Velocity u i =
   (u ≡ false)
@@ -787,7 +815,7 @@ WayAt Position true i acc r =
   One i false r
   × Lift { 0, 1 } (acc ≡ a-word i)
 WayAt Position false i acc r =
-  Lift { 0, 1 } (Usable (a-word i) (v-word i) (j-word i) acc)
+  Lift { 0, 1 } (Chosen i acc)
   × Both i acc r
 abbrev pub Way : input-Input → parts-Lead → ℕ → Type 1
 Way i l acc =
@@ -821,30 +849,34 @@ Keeps (Err _) =
 abbrev pub brim : ℚ → ℚ
 brim l =
   l ⊞ l ⊠ (1 // (2 ^ 18))
-abbrev pub Slow-back : ℚ → ℚ → State3 → State3 → Type 0
-Slow-back r v x s =
+abbrev pub Slow-between : ℚ → ℚ → ℚ → State3 → State3 → Type 0
+Slow-between r n v x s =
   ((x.1 ≼ s.1)
-  ⊎ (qneg (r ⊠ brim v) ≼ s.1))
+  ⊎ (qneg (r ⊠ brim n) ≼ s.1))
   × ((s.1 ≼ x.1)
   ⊎ ((s.1 ≼ r ⊠ brim v)
   ⊎ ((Q0 ≼ x.0)
   × ((2 // (2 ^ 0)) ⊠ s.1 ≼ (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0))))
+abbrev pub Slow-back : ℚ → ℚ → State3 → State3 → Type 0
+Slow-back r v =
+  Slow-between r v v
 abbrev pub Eased : ℚ → State3 → State3 → Type 0
 Eased a x s =
   (qneg (brim a) ≼ s.0)
   × (s.0 ≼ x.0)
-abbrev pub RidesAt : input-Control → Bool → input-Input → ℚ → State3 → State3 → Type 0
-RidesAt Velocity u i r x s =
+abbrev pub RidesAt : input-Control → Bool → input-Input → ℕ → ℚ → State3 → State3 → Type 0
+RidesAt Velocity u i dn r x s =
   Eased (value (a-word i)) x s
-RidesAt Position true i r x s =
+RidesAt Position true i dn r x s =
   Slow-back r (value (v-word i)) x s
-RidesAt Position false i r x s =
-  Eased (value (a-word i)) x s
-  × Slow-back r (value (v-word i)) x s
+RidesAt Position false i dn r x s =
+  Eased (cond (eqb dn 1) (value (an i)) (value (a-word i))) x s
+  × Slow-between r (cond (eqb dn 1) (value (vn i)) (value (v-word i))) (cond (eqb dn 1) (value (v-word i)) (
+  value (vn i))) x s
 abbrev pub Riding : input-Input → parts-Lead → Type 0
 Riding i l =
-  (t : ℚ) → Q0 ≼ t → t ≺ begins l → RidesAt i.control (unlimited i) i (value (led l) .j) (facing l (initial (
-  led l))) (facing l (exact (led l) t))
+  (t : ℚ) → Q0 ≼ t → t ≺ begins l → RidesAt i.control (unlimited i) i l.down (value (led l) .j) (facing l (
+  initial (led l))) (facing l (exact (led l) t))
 abbrev pub Rides : input-Input → parts-Lead → Type 0
 Rides i l =
   Riding (stood i) l
@@ -879,23 +911,43 @@ Turnable a l j =
 abbrev pub room : ℕ → ℕ → ℕ → ℚ
 room a l j =
   (2 // (2 ^ 0)) ⊠ value j ⊠ value l ⊟ value a ⊠ value a
-abbrev pub Settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
-Settles v a l j r =
+abbrev pub Adjusts : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Adjusts v a l bound j r =
   let two =
   (2 // (2 ^ 0)) ⊠ value j in
   Within r l
   × (((r ≡ v)
-  × (cond (ltb a sign-bit) (two ⊠ value v) (qneg (two ⊠ value v)) ≼ room a l j))
+  × (cond (ltb a sign-bit) (two ⊠ value v) (qneg (two ⊠ value v)) ≼ room a bound j))
   ⊎ ((f : ℕ)
-  × Floor (room a l j) two l f
+  × Floor (room a bound j) two l f
   × (((a < sign-bit)
   × (value r ≡ value f)
-  × (room a l j ≺ two ⊠ value v)
+  × (room a bound j ≺ two ⊠ value v)
   × (r ≢ sign-bit))
   ⊎ ((sign-bit ≤ a)
   × (value r ≡ qneg (value f))
-  × (room a l j ≺ qneg (two ⊠ value v))
+  × (room a bound j ≺ qneg (two ⊠ value v))
   × (r ≢ 0)))))
+abbrev pub Settles : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Settles v a l j =
+  Adjusts v a l l j
+abbrev pub edge : ℕ → ℕ → ℕ → ℕ
+edge x n h =
+  cond (ltb x sign-bit) h n
+abbrev pub Span : ℚ → ℚ → ℚ → Type 0
+Span x n h =
+  (qneg n ≼ x)
+  × (x ≼ h)
+abbrev pub Fits-room : ℕ → ℕ → ℕ → ℕ → Type 0
+Fits-room a l bound j =
+  (a < 2 ^ 64)
+  × Size (room a bound j) (value l ⊠ ((2 // (2 ^ 0)) ⊠ value j))
+abbrev pub Across : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Across v a n h j r =
+  Adjusts v a (max n h) (edge a n h) j r
+abbrev pub Clipped : ℕ → ℕ → ℕ → ℕ → Type 0
+Clipped x n h r =
+  Clamped x (edge x n h) r
 abbrev pub Ends-at : sample-Trajectory → Option (ℕ
   × ℕ
   × ℕ) → Type 0
@@ -932,6 +984,32 @@ FineAt Position false i acc l =
 abbrev pub Fine : input-Input → ℕ → parts-Lead → Type 0
 Fine i acc l =
   FineAt i.control (unlimited i) i acc l
+abbrev pub Low-speed : input-Input → input-Input
+Low-speed i =
+  record { control =
+  i.control; current =
+  i.current; target =
+  i.target; tolerance =
+  i.tolerance; limits =
+  record { v_max =
+  from_bits (vn i); a_max =
+  i.limits.a_max; j_max =
+  i.limits.j_max; v_min =
+  i.limits.v_min; a_min =
+  i.limits.a_min } }
+abbrev pub PreciseAt : input-Control → Bool → input-Input → ℕ → parts-Lead → Type 0
+PreciseAt Velocity u i acc l =
+  FineAt Velocity u i acc l
+PreciseAt Position true i acc l =
+  FineAt Position true i acc l
+PreciseAt Position false i acc l =
+  FineAt Position false i acc l
+  × cond (paired i) ⊤ (FineAt Position false i (lower-a i acc) l
+  × FineAt Position false (Low-speed i) acc l
+  × FineAt Position false (Low-speed i) (lower-a i acc) l)
+abbrev pub Precise : input-Input → ℕ → parts-Lead → Type 0
+Precise i acc l =
+  PreciseAt i.control (unlimited i) i acc l
 abbrev pub Speed-at : parts-Lead → ℚ → Type 0
 Speed-at l x =
   (reached (led l)) .1 ≡ value (led l) .j ⊠ x
@@ -945,10 +1023,10 @@ InsideAt Velocity u i acc s =
 InsideAt Position true i acc s =
   Within (to_bits s.v) (v-word i)
 InsideAt Position false i acc s =
-  Within (to_bits s.v) (v-word i)
-  × Within (to_bits s.a) acc
-  × Size (settled (to_bits s.v) (to_bits s.a) (j-word i)) ((2 // (2 ^ 0)) ⊠ value (j-word i) ⊠ value (v-word i
-  ))
+  Among (to_bits s.v) (vn i) (v-word i)
+  × Among (to_bits s.a) (lower-a i acc) acc
+  × Span (settled (to_bits s.v) (to_bits s.a) (j-word i)) ((2 // (2 ^ 0)) ⊠ value (j-word i) ⊠ value (vn i)) (
+  (2 // (2 ^ 0)) ⊠ value (j-word i) ⊠ value (v-word i))
 abbrev pub StepAt : input-Control → Bool → parts-Lead → input-State → Type 0
 StepAt c u l s =
   ((p : ℚ)
@@ -970,10 +1048,10 @@ MovedAt Position true i acc e s =
   Clamped e.1 (v-word i) (to_bits s.v)
   × (to_bits s.a ≡ 0)
 MovedAt Position false i acc e s =
-  Clamped e.2 acc (to_bits s.a)
+  Clipped e.2 (lower-a i acc) acc (to_bits s.a)
   × ((x : ℕ)
-  × Clamped e.1 (v-word i) x
-  × Settles x (to_bits s.a) (v-word i) (j-word i) (to_bits s.v))
+  × Clipped e.1 (vn i) (v-word i) x
+  × Across x (to_bits s.a) (vn i) (v-word i) (j-word i) (to_bits s.v))
 abbrev pub Moved : input-Input → ℕ → parts-Lead → input-State → Type 0
 Moved i acc l s =
   (e : ℕ
@@ -986,11 +1064,11 @@ abbrev pub Landed : input-Input → parts-Lead → ℕ → Result input-State in
 Landed i l acc (Ok s) =
   (InsideAt i.control (unlimited i) i acc s
   × StepAt i.control (unlimited i) l s)
-  × Fine i acc l
+  × Precise i acc l
   × Moved i acc l s
 Landed i l acc (Err InvalidInput) =
   Beyond (led l) (reached (led l))
-  ⊎ (¬ (Fine i acc l))
+  ⊎ (¬ (Precise i acc l))
 Landed i l acc (Err _) =
   ⊥
 abbrev pub restarted : input-Input → input-State → input-Input
@@ -1051,6 +1129,7 @@ BroughtAt Position true i e v a =
 BroughtAt Position false i e v a =
   Held v e.1 (v-word i)
   × Held a e.2 (a-word i)
+  × (paired i ≡ true)
 abbrev pub Brought : input-Input → ℕ
   × ℕ
   × ℕ → ℕ → ℕ → Type 0

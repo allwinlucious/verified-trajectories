@@ -93,18 +93,48 @@ fn refused(e: Refusal) -> Error
     }
 }
 
+#[total]
+pub fn paired(input: &Input) -> bool
+    ensures { result ≡ specs.paired input.now }
+{
+    motion::sides::speed_low(&input.limits) == input.limits.v_max.to_bits()
+        && motion::sides::rate_low(&input.limits) == input.limits.a_max.to_bits()
+}
+
+#[total]
+pub fn choose(input: &Input, exact: &mut u64) -> u64
+    requires { specs.Limits input.now }
+    ensures { specs.Chosen input.now result }
+{
+    let a = input.limits.a_max.to_bits();
+    if paired(input) {
+        usable(a, input.limits.v_max.to_bits(), input.limits.j_max.to_bits(), exact)
+    } else {
+        a
+    }
+}
+
+#[total]
+pub fn lower_a(input: &Input, acc: u64) -> u64
+    ensures { result ≡ specs.lower-a input.now acc }
+{
+    if paired(input) { acc } else { motion::sides::rate_low(&input.limits) }
+}
+
 // Under a jerk limit in position control: the fastest way back of speed and acceleration together.
 #[total]
 pub fn both<level l>(input: &Input, acc: u64, exact: &mut u64) -> Result<Lead, Error>
     where l >= 1, logic l
-    requires { specs.Limits input.now × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
+    requires { specs.Limits input.now × specs.Chosen input.now acc }
     ensures { specs.Both input.now acc result }
 {
     let v0 = input.current.v.to_bits();
     let a0 = input.current.a.to_bits();
     let v = input.limits.v_max.to_bits();
     let j = input.limits.j_max.to_bits();
-    match recover_counted(v0, a0, v + SIGN, v, acc + SIGN, acc, j, exact) {
+    let lo = motion::sides::speed_low(&input.limits);
+    let n = lower_a(input, acc);
+    match recover_counted(v0, a0, lo + SIGN, v, n + SIGN, acc, j, exact) {
         Ok(q) => {
             let down: u32 = if q.2 { 0 } else { 1 };
             Ok(Lead { kind: 1, down, p0: input.current.p.to_bits(), v0, a0, rate: j, d1: q.0, d2: q.1 })

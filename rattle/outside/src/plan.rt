@@ -4,10 +4,10 @@
 
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::reason::{Rule, check};
-use motion::sides::sided;
 
-use crate::back::{both, fine, one, usable};
-use crate::landing::{clamp, end, settle};
+
+use crate::back::{both, fine, one, choose, lower_a, paired};
+use crate::landing::{clamp, end, adjust};
 use crate::parts::{Lead, Motion, led, none};
 use crate::plain::surely;
 
@@ -30,7 +30,8 @@ pub fn stood(input: &Input) -> Input
         Control::Position => if input.limits.v_max.to_bits() == INFINITY { Control::Velocity } else { Control::Position },
     };
     let a_max = if input.limits.a_max.to_bits() == INFINITY { f64::from_bits(TOP) } else { input.limits.a_max };
-    let limits = Limits { v_max: input.limits.v_max, a_max, j_max: input.limits.j_max, v_min: input.limits.v_min, a_min: input.limits.a_min };
+    let a_min = if input.limits.a_max.to_bits() == INFINITY { 0.0 } else { input.limits.a_min };
+    let limits = Limits { v_max: input.limits.v_max, a_max, j_max: input.limits.j_max, v_min: input.limits.v_min, a_min };
     Input { control, current: input.current, target: input.target, limits, tolerance: input.tolerance }
 }
 
@@ -66,11 +67,48 @@ fn way_back<level l>(input: &Input, exact: &mut u64) -> Result<(Lead, u64), Erro
             Err(e) => Err(e),
         };
     }
-    let acc = usable(a, input.limits.v_max.to_bits(), j, exact);
+    let acc = choose(input, exact);
     match both(input, acc, exact) {
         Ok(lead) => Ok((lead, acc)),
         Err(e) => Err(e),
     }
+}
+
+#[total]
+fn edge(x: u64, n: u64, h: u64) -> u64
+    ensures { result ≡ specs.edge x n h }
+{
+    if x < 9223372036854775808 { h } else { n }
+}
+
+#[total]
+fn larger(x: u64, y: u64) -> u64
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+#[total]
+fn precise(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> bool
+    ensures { result ≡ true → specs.Precise input.now acc lead.now }
+    ensures back { result ≡ false → ¬ (specs.Precise input.now acc lead.now) }
+{
+    if !fine(input, lead, acc, exact) {
+        return false;
+    }
+    if let Control::Velocity = input.control {
+        return true;
+    }
+    if input.limits.j_max.to_bits() == INFINITY || paired(input) {
+        return true;
+    }
+    let n = lower_a(input, acc);
+    let limits = Limits {
+        v_max: f64::from_bits(motion::sides::speed_low(&input.limits)), v_min: input.limits.v_min,
+        a_max: input.limits.a_max, a_min: input.limits.a_min, j_max: input.limits.j_max,
+    };
+    let other = Input { control: input.control, current: input.current, target: input.target, tolerance: input.tolerance, limits };
+    fine(input, lead, n, exact) && fine(&other, lead, acc, exact) && fine(&other, lead, n, exact)
 }
 
 // The state in which the main part starts.
@@ -80,7 +118,7 @@ fn landed<level l>(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> Res
     requires { specs.Ready input.now × specs.Way input.now lead.now acc }
     ensures { specs.Landed input.now lead.now acc result }
 {
-    if !fine(input, lead, acc, exact) {
+    if !precise(input, lead, acc, exact) {
         return Err(Error::InvalidInput);
     }
     let found = match end(&led(lead), exact) {
@@ -93,22 +131,15 @@ fn landed<level l>(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> Res
         let a = clamp(found.2, acc);
         return Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(found.1), a: f64::from_bits(a) });
     }
-    let speed = clamp(found.1, v);
     if j == INFINITY {
+        let speed = clamp(found.1, v);
         return Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(speed), a: 0.0 });
     }
-    let a = clamp(found.2, acc);
-    Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(settle(speed, a, v, j, exact)), a: f64::from_bits(a) })
-}
-
-#[total]
-fn blocked(input: &Input) -> bool
-    ensures { result ≡ specs.blocked input.now }
-{
-    match input.control {
-        Control::Velocity => false,
-        Control::Position => sided(input),
-    }
+    let lo = motion::sides::speed_low(&input.limits);
+    let n = lower_a(input, acc);
+    let sp = clamp(found.1, edge(found.1, lo, v));
+    let a = clamp(found.2, edge(found.2, n, acc));
+    Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(adjust(sp, a, larger(lo, v), edge(a, lo, v), j, exact)), a: f64::from_bits(a) })
 }
 
 /// Whether the start is outside the limits, and nothing else is wrong with the request.
@@ -121,7 +152,7 @@ pub fn outside(input: &Input) -> bool
         return true;
     }
     match check(input) {
-        Some(reason) => starts_past(reason.rule) && !blocked(input),
+        Some(reason) => starts_past(reason.rule),
         None => false,
     }
 }
@@ -197,7 +228,7 @@ pub fn plan<level l>(input: &Input) -> Result<Motion, Error>
         Err(e) => return Err(e),
     }
     match check(input) {
-        Some(reason) => if starts_past(reason.rule) && !blocked(input) { recovered(input) } else { Err(Error::InvalidInput) },
+        Some(reason) => if starts_past(reason.rule) { recovered(input) } else { Err(Error::InvalidInput) },
         None => Err(Error::InvalidInput),
     }
 }

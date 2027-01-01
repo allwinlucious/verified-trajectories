@@ -1373,7 +1373,7 @@ class Wrapper(unittest.TestCase):
         self.assertIsNot(motion.replan(sided, 1, 0.01, sided.sample(0.01), **goal), sided)
         for changes, why in ((dict(v_min=0), "v_min is a negative number"), (dict(a_min=0), "a_min is a negative number"), (dict(v_min="x"), "v_min is"),
                              (dict(v_min=0.5), r"v_min not in \(-1e9, -1e-6\]: 0\.5$"), (dict(a_min=-1e10), "a_min not in"), (dict(a_min=-0.5, j_max=INF), "jerk limit"),
-                             (dict(a_min=-0.5, current=(0, 0, -0.6)), "current acceleration is past"), (dict(v_min=-0.5, target=(1, -0.6, 0)), "target velocity is past")):
+                             (dict(v_min=-0.5, target=(1, -0.6, 0)), "target velocity is past")):
             with self.subTest(changes), self.assertRaisesRegex(motion.InvalidInput, why):
                 self.plan(**changes)
         self.assertEqual(motion.check(**self.ok, a_min=2).value, 2)
@@ -1383,9 +1383,8 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(group[0].duration, group[1].duration)
             self.assertGreaterEqual(min(group[1].sample(group[1].duration * k / 99).a for k in range(100)), -0.5 * (1 + 4e-12))
             self.assertEqual(motion.plan_joints([other._replace(mode=mode), one._replace(mode=mode)], min_duration=9)[1].duration, 9)
-        with self.assertRaisesRegex(motion.InvalidInput, "^joint 1: .*current acceleration is past") as caught:
-            motion.plan_joints([other, one._replace(current=(0, 0, -0.6))])
-        self.assertEqual(caught.exception.joint, 1)
+        returning = one._replace(current=(0, 0, -0.6))
+        self.assertEqual(motion.plan_joints([other, returning])[1].recovery, 0.6 - 0.5)
         with self.assertRaises(motion.InvalidInput) as caught:    # the setting is wrong, and no joint
             motion.JointController(0.01).update([other, one], min_duration=-1)
         self.assertIsNone(caught.exception.joint)
@@ -1404,6 +1403,59 @@ class Wrapper(unittest.TestCase):
         for zero in (0, 0.0, -0.0):
             still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
             self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
+
+    def test_position_returns_between_signed_limits(self):
+        limits = dict(v_max=2, v_min=-1, a_max=2, a_min=-1, j_max=2)
+        joints = []
+        for v, a, seconds, end in ((3, 0, 1.25, (2, -1)), (-2, 0, 1, (-1, 2)), (1.5, 2, 1.75, (2, -1)),
+                                   (0, -3, 2.625, (-1, 2)), (0, 3, 2, (2, -1)), (-1, -1, 1, (-1, 1))):
+            ask = dict(current=(0, v, a), target=(0, 0, 0), **limits)
+            joints.append(motion.Joint(**ask))
+            self.assertIsNotNone(motion.check(**ask))
+            m = motion.plan(**ask)
+            self.assertEqual(m.recovery, seconds)
+            self.assertEqual(m.sample(seconds)[1:], end)
+            self.assertEqual(m.sample(m.duration), (0, 0, 0))
+            loop = motion.Controller(0.125)
+            for k in range(1, int(seconds * 8) + 2):
+                out = loop.update(**ask)
+                self.assertEqual(out.state, m.sample(k / 8))
+                ask["current"] = out.state
+        group = motion.plan_joints(joints[:2], cycle=0.125)
+        self.assertEqual([(m.recovery, m.duration) for m in group], [(1.25, 9.75), (1, 9.75)])
+        loop = motion.JointController(0.125)
+        now = joints[:2]
+        for k in range(1, 79):
+            outputs = loop.update(now, whole_cycles=True).joints
+            self.assertEqual([o.state for o in outputs], [m.sample(k / 8) for m in group])
+            now = [one._replace(current=o.state) for one, o in zip(now, outputs)]
+        self.assertTrue(all(o.finished for o in outputs))
+        line = joints[0]._replace(mode="line")
+        self.assertEqual(motion.plan_joints([line])[0].recovery, 1.25)
+        with self.assertRaises(motion.NoLine) as refused:
+            motion.plan_joints([line] * 2)
+        self.assertEqual(refused.exception.joint, 0)
+
+    def test_rounding_against_each_speed_limit(self):
+        for sign, hi, lo in ((1, 1e-6, -9), (-1, 9, -1e-6)):
+            limits = dict(target=(0, 0, 0), v_max=hi, v_min=lo, a_max=1, j_max=1e6)
+            self.assertEqual(motion.plan((0, 0, sign * 100), **limits).recovery, 0.0050995)
+            with self.assertRaises(motion.InvalidInput):
+                motion.plan((0, 0, sign * 2600), **limits)
+
+    def test_width_at_the_last_bit(self):
+        limits = dict(v_max=1.5, v_min=-0.5, a_max=2, a_min=-1, j_max=1)
+        ask = dict(current=(0, 2.5, 0), target=(0, 0, 0), **limits)
+        m = motion.plan(**ask)
+        self.assertEqual(m.recovery, 1.5)
+        self.assertEqual(m.sample(1.5)[1:], (1.5, -1))
+        for change in (dict(v_max=1.4999999999999998), dict(v_min=-0.49999999999999994), dict(a_min=-2.0000000000000004)):
+            with self.assertRaises(motion.InvalidInput):
+                motion.plan(**{**ask, **change})
+            self.assertEqual(motion.plan(**{**ask, **change, "current": (0, 0, 0)}).recovery, 0)
+        for start in ((0, 3, 0), (0, -2, 0), (0, 0, -3)):
+            equal = dict(current=start, target=(0, 0, 0), v_max=0.5, a_max=2, j_max=1)
+            self.assertEqual(bytes(motion.plan(**equal)._raw), bytes(motion.plan(**equal, v_min=-0.5, a_min=-2)._raw))
 
     def test_velocity_returns_to_the_limit_it_passed(self):
         limits = dict(v_max=5, a_max=2, a_min=-1, j_max=2)
@@ -1426,12 +1478,14 @@ class Wrapper(unittest.TestCase):
             self.assertEqual(loop.update(None, None, None, None).state, motion.stop(first.state, **limits).sample(0.125))
         group = motion.plan_joints(joints, cycle=0.125)
         self.assertEqual([path.recovery for path in group], [1, 0.5])
-        self.assertEqual(group[0].duration, group[1].duration)
+        self.assertEqual([path.duration for path in group], [4.25, 4.25])
         loop = motion.JointController(0.125)
         first = loop.update(joints, whole_cycles=True)
         self.assertEqual([o.state for o in first.joints], [m.sample(0.125) for m in group])
         loop.stop([(5, 2, 2, None, -1)] * 2)
-        self.assertEqual([o.state for o in loop.update(joints).joints], [motion.stop(o.state, **limits).sample(0.125) for o in first.joints])
+        stops = [motion.stop(o.state, **limits) for o in first.joints]
+        self.assertEqual([m.recovery for m in stops], [0.875, 0.375])
+        self.assertEqual([o.state for o in loop.update(joints).joints], [m.sample(0.125) for m in stops])
 
     def test_a_limit_takes_nothing_of_the_other_direction(self):
         """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""
