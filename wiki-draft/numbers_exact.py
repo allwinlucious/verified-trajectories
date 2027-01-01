@@ -85,6 +85,11 @@ if __name__ == "__main__":
     assert trip(15, 1, 3, 2, 1)[:2] == ((3, F(4, 3), 2), (6, 4, 5))
 
     # Chapter 4
+    for i in [F(1, 2), F(8, 9), F(1)]:
+        cap = i*i/2+2*i
+        bound = 2*(i**3/6+i**3+2*i*i+i*(cap+3)/2+i**3/12)+3*i
+        assert bound == 6*i+6*i*i+3*i**3 <= 15*i
+        assert (bound == 15) == (i == 1)
     assert trip(6, 0, 2, 0, 1)[0] == (3, 0, 3)
     assert trip(12, 0, 3, 0, 1)[0] == (4, 0, 4)
     assert 3*(8-tau(3, 1)) == 12 and 3*(9-tau(3, 1)) == 15

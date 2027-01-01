@@ -19,6 +19,9 @@ def plot(axes, blue, orange):
     assert early[-1] == (12, 0, 0) and late[-1] == (6, 0, 0)
     for row, color, label, ls in [(early, blue, "Furthest", "-"), (late, orange, "Delayed", "--")]:
         top.plot(t, [x[2] for x in row], ls=ls, color=color, label=label)
+    top.set_title("Two accelerations", loc="left")
+    diff.set_title("Delayed minus furthest", loc="left")
+    lower.set_title("Area accumulated since the start", loc="left")
     top.legend(ncol=2, loc="upper right", fontsize=10)
     top.set(ylabel="Acceleration\n(m/s²)", ylim=(-1.25, 1.65), yticks=[-1, 0, 1])
     for ax, i in [(diff, 2), (lower, 1)]:
