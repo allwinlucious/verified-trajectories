@@ -1,6 +1,6 @@
 """Stress the shared library through python/motion's C interface: every answer checked in exact arithmetic.
 
-    python tests/random/stress_library.py LIBRARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE]
+    python tests/random/stress_library.py LIBRARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE] [--settling]
 
 The model here is written from chapters 2 to 4 of spec/motion.md. For each input it says which
 error is due, reads the phases off the trajectory's words, and checks in rational arithmetic: the limits at every
@@ -1176,7 +1176,18 @@ def replanned(library, case, rng):
     return (case[0], *state, *case[4:])
 
 
-def draw(rng, n, ends=False):
+def settling(rng):
+    """Just before braking from speed 1 to rest over a distance of 1, shed a small acceleration. Perturb both speed and way."""
+    a = 2.0**-rng.randint(4, 26)
+    v = math.nextafter(1.0 - a*a/2, 0.0, steps=rng.randint(0, 100))
+    d = math.nextafter(1.0 + a - a**3/6, rng.choice((0.0, INF)), steps=rng.randint(0, 100))
+    start, end = ((v, a), (0.0, 0.0)) if rng.choice((True, False)) else ((0.0, 0.0), (v, -a))
+    return "position", 0.0, *start, d, *end, 1.0, 1.0, 1.0
+
+
+def draw(rng, n, ends=False, settle=False):
+    if settle:
+        return [settling(rng) for _ in range(n)]
     if ends:
         return [two_ends(rng) for _ in range(n)]
     names = ("velocity", "scurve", "velocity_state", "position", "position_jerk", "position_state",
@@ -1218,7 +1229,7 @@ def ruckig_line(i, case):
     return f"{i} modes 1 {control} Time - " + " ".join(map(repr, x))
 
 
-def work(path, ruckig, seed, until, mark, results, ends=False):
+def work(path, ruckig, seed, until, mark, results, ends=False, settle=False):
     rng, library = random.Random(seed), Library(path)
     tally, found, slow, first = Counter(), {}, {}, Counter(SEEN)
 
@@ -1228,7 +1239,7 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             found[name].append({"case": case, "detail": detail})
 
     while time.time() < until:
-        batch, seen = draw(rng, 100, ends), {}
+        batch, seen = draw(rng, 100, ends, settle), {}
         for i, case in enumerate(batch):
             text = repr(case).encode()[:500]
             mark[:512] = text.ljust(512)
@@ -1427,6 +1438,8 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--ruckig")
     parser.add_argument("--out")
+
+    parser.add_argument("--settling", action="store_true", help="settle near a speed limit at either end of a braking motion")
     parser.add_argument("--loop", action="store_true", help="a control loop instead of single cases")
     parser.add_argument("--two-ends", action="store_true", help="attack the tolerance at a jump of the least time")
     args = parser.parse_args()
@@ -1438,7 +1451,7 @@ def main():
         workers = [multiprocessing.Process(
             target=loop if args.loop else work,
             args=(args.library, args.ruckig, f"library/{args.seed}/{k}", until, *([] if args.loop else [marks[k]]),
-                  results, *([args.two_ends] if not args.loop else [])))
+                  results, *([args.two_ends, args.settling] if not args.loop else [])))
             for k in range(args.jobs)]
         for worker in workers:
             worker.start()
