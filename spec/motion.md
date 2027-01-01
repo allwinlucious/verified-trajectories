@@ -185,8 +185,9 @@ Since acceleration may jump without a jerk limit, only the position and speed ma
 [chapter 3](#promise-the-least-time-on-the-target). It gives no extra room for a miss of speed or acceleration.
 The calls for axes from rest to rest (`plan_axes`, `check_axes` and `shortest_times`) use 0.
 
-Between two rests without a jerk limit, a joint already within the distance stays where it is. This includes a joint
-with a speed limit alone. It can wait there while other joints move.
+Between two rests without a jerk limit, a joint already within the distance stays where it is if it has a speed or
+acceleration limit. It can wait there while other joints move. [With no limits](#promise-a-missing-limit-is-no-limit)
+the rule for `Unbounded` applies.
 
 **Every move can use up the tolerance**, even one that saves very little time. With `w = 0.01 mm` a move of 1 m
 can stop 0.01 mm short. At 1 m/s that saves about 0.01 ms. Near a jump of the least time the same distance can save

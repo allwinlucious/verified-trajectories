@@ -189,7 +189,7 @@ motion.plan((0, 1, 0), (5, 1, 0), v_max=1, a_max=0)               # goes on at i
 motion.plan((0, 0, 0), (1, 0, 0), v_max=0, a_max=1, j_max=1)      # raises NoMotion: the joint must not move
 ```
 
-**With neither an acceleration nor a jerk limit the speed jumps.** A joint at rest within tolerance of a target at rest stays there.
+**With a speed limit alone the speed can jump.** A joint at rest within tolerance of a target at rest stays there.
 Otherwise the motion goes at the constant speed `v_max` straight to the target, in `|target - start| / v_max` seconds. Its position is continuous, and its speed is
 within the limit. A sample at a jump gives the speed after it, at `t = 0` already that of the motion and from the end on the target's. The acceleration is 0 in between.
 Past `v_max` the joint is first brought back within it, as from any [start outside the limits](#a-start-outside-the-limits), in about `10⁻⁹ s` for each m/s past it. No drive can follow a jump, so give an acceleration limit for a motion that a machine has to follow.
