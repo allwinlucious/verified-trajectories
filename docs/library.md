@@ -54,8 +54,9 @@ The library keeps nothing between calls. [What is accepted](../spec/motion.md#wh
 **Python:**
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None, tolerance=0.0)` returns a `Trajectory`. It raises
-`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that no motion of at most 7000 s was found: every motion takes longer or, rarely, the library [missed one](../spec/motion.md#2-inputs-limits-and-errors); a joint with an infinite or a zero limit has
-[three more](#a-joint-without-a-limit-or-with-a-limit-of-zero).
+`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that the planner [found no answer within 7000 s](../spec/motion.md#promise-too-long-means-that-nothing-was-found).
+It can miss a motion. It can also return a short motion within the allowed error even when reaching the exact target takes longer than 7000 s.
+A joint with an infinite or a zero limit has [three more possible errors](#a-joint-without-a-limit-or-with-a-limit-of-zero).
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans any number of joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
 `plan_joints(joints, min_duration=None, cycle=None)` plans any number of `motion.Joint(current, target, v_max, a_max, j_max=math.inf, control="position",

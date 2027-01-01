@@ -103,6 +103,7 @@ fn plainly(start: &State, target: &State, limits: &Limits) -> bool
 pub fn formula<level l>(start: &State, target: &State, limits: &Limits) -> Option<Plan>
     where l >= 1, logic l
     ensures planned { (p : _) → result ≡ Some p → specs.Planned start.now target.now limits.now p }
+    ensures progress { (p : _) → result ≡ Some p → specs.Progress start.now target.now limits.now p }
     ensures late { result ≡ None → specs.Rest-late start.now target.now limits.now }
 {
     if !plainly(start, target, limits) {
@@ -130,6 +131,25 @@ fn cruising(x: &Option<Found>) -> Option<Pair>
     }
 }
 
+/// The common case with no final acceleration, under equal limits.
+#[inline(always)]
+#[total]
+fn direct<level l>(s: &Sums) -> Option<Plan>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered q p }
+{
+    let v = view(s, s.d2.high < 0.0);
+    // With a moving target, keep the old rounding of the two holds.
+    // It leaves fewer ambiguous samples in independent cycles.
+    let row = crate::sided::direct(s, &v, s.cap, s.cap, s.speed.high, s.w.high == 0.0)?;
+    if !bounded(&row) {
+        return None;
+    }
+    let time = summed(&row);
+    if crate::near::right(s, &v, time, &row, &Some(turned(v.back, &row))) { Some(done(s, &v, time, &row, false)) } else { None }
+}
+
 /// The motion of one joint. `near::check` says yes to it.
 #[inline(never)]
 #[total]
@@ -145,6 +165,11 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     if s.here {
         let row = Row { p: start.a, z: -target.a, h: 0.0, k: 0.0, c: 0.0 };
         return Ok(Plan { down: false, back: false, row, time: 0.0, near: false, jerk: limits.j_max });
+    }
+    if (s.af == 0.0) & (limits.tolerance == 0.0) {
+        if let Some(p) = direct(&s) {
+            return Ok(p);
+        }
     }
     let (v, at) = stretch(&s);
     let quick = fastest(&s, v, &at);

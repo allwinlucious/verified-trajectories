@@ -275,6 +275,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
 | group_motion | `src/quick.rt` | `searched` | loop | 1 | the joints left | `n` | one place filled |
 | group_motion | `src/quick.rt` | `blanks` | loop | 1 | `n - i` | `n` | one place filled |
+| group_motion | `src/quick.rt` | `originals` | loop | 1 | the joints left | `n` | one copy of the limits when a limit is missing |
 | group_motion | `src/quick.rt` | `solved` | loop | 1 | the joints left | `n` | two limits widened, in floats |
 | group_motion | `src/quick.rt` | `tried` | loop | 2 | the joints left | `n` each | three places filled; one sum of floats |
 | group_motion | `src/quick.rt` | `longest_left` | loop | 1 | the joints left | `n` | a few operations on floats |
@@ -312,6 +313,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/joints.rt` | `dealt` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
 | joint_modes | `src/joints.rt` | `waiting` | loop | 1 | the joints left | `n` | one copy |
+| joint_modes | `src/joints.rt` | `starts` | loop | 1 | the joints left | at most 16 | count one member |
 | joint_modes | `src/joints.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `lined` | loop | 1 | `length joints - i` | `n`, or up to the first joint on the line | one test |
 | joint_modes | `src/joints.rt` | `none_endless` | loop | 1 | `length joints - i` | `n`, or up to the first joint without any limit | one test |
@@ -323,6 +325,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/slices.rt` | `place` | loop | 1 | `length joints - i` | `n`, or up to the joint that a refusal names | compares of one joint |
 | joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
+| joint_loop | `src/slices.rt` | `calculate` | library | 1 | none | at most `n` | one copy of a joint, only for the prefix before the first retained motion |
 | outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
 | outside_joints | `src/joints.rt` | `one_surely_strays` | loop | 1 | `length joints - i` | `n`, or up to the first joint that is surely outside | a few compares of floats |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |
@@ -544,7 +547,7 @@ followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/
 for the end of the whole rounded up, which only a motion in whole cycles needs. Before the main part up to 29,000 more tell whether that has ended, and after its start its times can be one limb longer, for 1,340.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,594 steps, or 3,150 with a timing (3,339 in a group), and a cycle on arbitrary words at most 6,825, or 15,150 for a shared motion.
+following cycle took at most 2,594 steps, or 2,930 with a timing (2,932 in a group), and a cycle on arbitrary words at most 6,825, or 15,150 for a shared motion.
 
 ### What these clauses do not say
 
@@ -553,7 +556,7 @@ following cycle took at most 2,594 steps, or 3,150 with a timing (3,339 in a gro
   [`tests/refused/cycle_refused.sh`](../tests/refused/cycle_refused.sh). Only the number of a search that returns a word is
   bound from both sides.
 - That the cycle's number of words is the sum of the searches for its state is read from
-  the bodies of `motion::sample::read` and `toward`, and for a shared motion of `shared_motion::sample::read` and its `toward`.
+  the bodies of `motion::sample::read` and `toward`, and for a shared motion of `shared_motion::sample::read_turns`, `reading` and `toward`.
 - The length that a cycle reports is that of the longest of its three results, not of the numbers on the way
   to them: those are bound by the buffer. It is 0 where floats answered, and also
   where exact numbers decided and all three results are 0.

@@ -91,15 +91,26 @@ pub fn calculate<level l>(head: &Head, held: &[Held], joints: &[Joint], timing: 
     };
     let now = following && head.size == joints.len() && alike(&head.timing, timing);
     let group = group_stays(held, joints);
-    let mut some = Vec::with_capacity(joints.len());
+    // Borrow the whole request unless a joint keeps its motion.
+    let mut some: Option<Vec<Joint>> = None;
     let mut i = 0;
     'pick: while i < joints.len() {
         if !keeps(&held[i], &joints[i], now, group) {
-            some.push(joints[i]);
+            if let Some(list) = &mut some {
+                list.push(joints[i]);
+            }
+        } else if some.is_none() {
+            let mut list = Vec::with_capacity(joints.len());
+            list.extend_from_slice(&joints[..i]);
+            some = Some(list);
         }
         i += 1;
     }
-    let planned = match plan_joints_each(&some, pace_of(timing, head.cycle)) {
+    let selected: &[Joint] = match &some {
+        Some(list) => list,
+        None => joints,
+    };
+    let planned = match plan_joints_each(selected, pace_of(timing, head.cycle)) {
         Ok(planned) => planned,
         Err(fault) => {
             let joint = match fault.joint {

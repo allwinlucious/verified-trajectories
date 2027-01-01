@@ -205,7 +205,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Normal, exact };
 ghost { from Rattle.shared_motion.specs use Sampled, value };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
-ghost { from Rattle.switches.specs.Shared use Answers, Read-at as Read_at, Taken, Timely, Told };
+ghost { from Rattle.switches.specs.Shared use Answers, Read-at as Read_at, Seen, Taken, Timely, Told };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 #[inline(always)] #[total] pub fn moment(m: &Shared, t: Pair) -> Option<(State, f64)>
@@ -398,7 +398,8 @@ ghost { from Rattle.core.specs.Numbers.F64 use from_bits };
 ghost { from Rattle.shared_motion.specs use value };
 ghost { from Rattle.switches.specs use Each, Wide, at, count, on };
 ghost
-  { from Rattle.switches.specs.Shared use All-small as All_small, Answers, During, Finds, Small, Taken, Timely, nth }
+  { from Rattle.switches.specs.Shared use All-small as All_small, Answers, During, Finds, Seen, Sees, Separate,
+  Small, Taken, Timely, nth }
   ;
 ghost { from Rattle.pairs.specs use exact };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
@@ -424,6 +425,20 @@ ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
   Taken m → m.kind ≡ 0 → m.l0 ≤ 2 → exact t ≺ value m.t → on result.told i ≡ true → Finds m t (at result.p i) (
   at result.v i) (at result.a i) (at result.jerk i) }
   ensures wide { Wide result.told }
+#[inline(always)] #[total] pub fn computed(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) ->(
+  Four, mask64x4)
+  ensures
+    { Timely t → Each λ i. let m =
+  nth m1.now m2.now m3.now m4.now i in
+  Taken m → m.kind ≡ 0 → m.l0 ≤ 2 → exact t ≺ value m.t → on result.0.told i ≡ true → Separate m t (at
+  result.0.p i) (at result.0.v i) (at result.0.a i) (at result.0.jerk i) (on result.1 i) }
+  ensures wide { Wide result.0.told
+  × Wide result.1 }
+#[inline(always)] #[total] pub fn view(x: &Four, i: usize) -> Option<State>
+  requires { i < 4 }
+  ensures
+    { (m : _) (t : _) → (on x.now.told i ≡ true → Sees m t (at x.now.p i) (at x.now.v i) (at x.now.a i)) → Seen m t
+  result }
 #[inline(always)] #[total] pub fn part(x: &Four, i: usize) -> Option<(State, f64)>
   requires { i < 4 }
   ensures
@@ -1272,7 +1287,7 @@ from Rattle.shared_motion.types use sample-Shared
 from Rattle.switches.specs use Stands
 from RattleFloats.Ieee use Float
 from reals.Rational.Rat use nat, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
-from RattleGenerated.Prelude use None, Ok, Option, Some, ⊤
+from RattleGenerated.Prelude use Bool, true, None, Ok, Option, Some, ⊤
 from std.Path use ◌≡◌
 abbrev pub nth : { A : Type 0 } → (a b c d : A) → ℕ → A
 nth a b c d zero =
@@ -1317,6 +1332,20 @@ abbrev pub Timely : Pair → Type 0
 Timely t =
   Stands 1 0 t (exact t) (exact t)
   × (part 60 ≤ exact t)
+abbrev pub Sees : sample-Shared → Pair → (p v a : Float) → Type 0
+Sees m t p v a =
+  Formed m
+  × ((out : input-State) → out.p ≡ p → out.v ≡ v → out.a ≡ a → Given m (state m (exact t)) out)
+abbrev pub Separate : sample-Shared → Pair → (p v a jerk : Float) → Bool → Type 0
+Separate m t p v a jerk sure =
+  Sees m t p v a
+  × (sure ≡ true → JerkAt m (exact t) jerk)
+abbrev pub Seen : sample-Shared → Pair → Option input-State → Type 0
+Seen m t None =
+  ⊤
+Seen m t (Some out) =
+  Formed m
+  × Given m (state m (exact t)) out
 abbrev pub Finds : sample-Shared → Pair → (p v a jerk : Float) → Type 0
 Finds m t p v a jerk =
   Formed m

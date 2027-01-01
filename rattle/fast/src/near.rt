@@ -93,13 +93,13 @@ pub fn span<level l>(s: &Sums, v: &View, time: Pair) -> f64
 /// Whether the motion of these words lands, in the reading `v` and with this time, and no motion that ends near the target is shorter.
 #[inline(always)]
 #[total]
-pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> bool
+pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row, hint: &Option<Row>) -> bool
     where l >= 1, logic l
     requires { specs.Seen s.now v.now × specs.Within 300 time }
     ensures right { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Good q v.now row.now }
     ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows q v.now time row.now }
 {
-    faults(s, v, time, row) == 0 && unbeaten(s, span(s, v, time), true)
+    faults(s, v, time, row) == 0 && excludes(s, span(s, v, time), true, hint)
 }
 
 /// The same for a request of which `at` is the stretch in the reading `seen`: far from every jump one look is enough.
@@ -132,7 +132,7 @@ pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool
     };
     let v = view(&s, down);
     let row = turned(v.back, q);
-    bounded(&row) && right(&s, &v, summed(&row), &row)
+    bounded(&row) && right(&s, &v, summed(&row), &row, &None)
 }
 
 /// The time in question for an answer that lasts `time`, both times the jerk limit: a motion that takes no less is not shorter by more
@@ -184,7 +184,16 @@ pub fn unbeaten<level l>(s: &Sums, time: f64, close: bool) -> bool
     requires { specs.Held s.now }
     ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Unbeaten-by q time }
 {
-    gaps::unbeaten(s, &seen_even(s, if close { COUNTS } else { SURELY }), time, close)
+    excludes(s, time, close, &None)
+}
+
+#[total]
+fn excludes<level l>(s: &Sums, time: f64, close: bool, hint: &Option<Row>) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Unbeaten-by q time }
+{
+    gaps::unbeaten(s, &seen_even(s, if close { COUNTS } else { SURELY }), time, close & hint.is_none(), hint)
 }
 
 /// The same by one look at the stretch `at` of the request in the reading `v`.

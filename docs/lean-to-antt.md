@@ -89,14 +89,14 @@ within the errors of the table (`Lands`). `NoLater` is the part of `IsLeast` tha
 that end within half of what an answer may miss (`Within`), those to the exact target among them. Between two states at rest it is said of
 these alone.
 
-[rattle/fast/specs/Clause.antt:192-193](../rattle/fast/specs/Clause.antt#L192-L193)
+[rattle/fast/specs/Clause.antt:201-202](../rattle/fast/specs/Clause.antt#L201-L202)
 
 ```antt
 abbrev pub later : ℝ → ℝ
 later s = s + real (part 38) * s + real (part 40)
 ```
 
-[rattle/fast/specs/Clause.antt:197-200](../rattle/fast/specs/Clause.antt#L197-L200)
+[rattle/fast/specs/Clause.antt:206-209](../rattle/fast/specs/Clause.antt#L206-L209)
 
 ```antt
 abbrev pub NoLater : Window → Ask → ℝ → Type 1
@@ -105,14 +105,14 @@ NoLater W q T =
     → Within q s x y → T ≤ later s
 ```
 
-[rattle/fast/specs/Clause.antt:203-204](../rattle/fast/specs/Clause.antt#L203-L204)
+[rattle/fast/specs/Clause.antt:212-213](../rattle/fast/specs/Clause.antt#L212-L213)
 
 ```antt
 abbrev pub Unbeaten : Window → Ask → Bool × Words → Type 1
 Unbeaten W q (t, row) = (T : ℝ) × (real q.j * T ≡ total t row (real q.b) (real q.f)) × (T ≤ longest) × NoLater W q T
 ```
 
-[rattle/fast/specs/Clause.antt:224-226](../rattle/fast/specs/Clause.antt#L224-L226)
+[rattle/fast/specs/Clause.antt:233-235](../rattle/fast/specs/Clause.antt#L233-L235)
 
 ```antt
 abbrev pub Answers : Window → one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
@@ -124,7 +124,7 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:191-194](../rattle/fast/src/one.rt#L191-L194)
+[rattle/fast/src/one.rt:216-219](../rattle/fast/src/one.rt#L216-L219)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
@@ -164,7 +164,7 @@ Counted-by up down k q s =
     × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real (((1 // 2) + part 51) * k.1)))
 ```
 
-[rattle/fast/specs/Parabola.antt:72-75](../rattle/fast/specs/Parabola.antt#L72-L75)
+[rattle/fast/specs/Parabola.antt:81-84](../rattle/fast/specs/Parabola.antt#L81-L84)
 
 ```antt
 abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1
@@ -173,7 +173,7 @@ Bow-Least up down k q t =
     → C.◌≤◌ (real ((nat 1 - part 39) * (q.a * val t))) (C.◌+◌ (C.◌*◌ (real q.a) s) (real ((1 // 2) * val k.rate)))
 ```
 
-[rattle/fast/specs/ParabolaPlan.antt:31-36](../rattle/fast/specs/ParabolaPlan.antt#L31-L36)
+[rattle/fast/specs/ParabolaPlan.antt:32-37](../rattle/fast/specs/ParabolaPlan.antt#L32-L37)
 
 ```antt
 abbrev pub Bow-Told : plain-Joint → plain-Plan → Type 1

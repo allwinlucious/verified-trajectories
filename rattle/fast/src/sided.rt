@@ -12,7 +12,7 @@ use pairs::once::{by, larger, plus, rounded, smaller};
 use ramps::near::{N, at_most, constant, decode, plus as added_to, times as multiplied};
 
 use crate::gaps::{self, Seen, first_sided, seen_sided};
-use crate::group::{self, roughly, spanned};
+use crate::group::{self, spanned};
 use crate::group_check::{Move, coasts, fair, glides, halts, rests, rides, stays, whole};
 use crate::level::{Row, Sums, View, view};
 use crate::near::{self, span, summed};
@@ -21,7 +21,7 @@ use crate::one_check::{Limits, State, bounded, faults, turned};
 use crate::plain_check::{counts, range, sized};
 use crate::plain_sided::{below, equal};
 use crate::search::{BESIDE, Checks, Reason};
-use crate::twice::max;
+use crate::twice::{max, min};
 use crate::why;
 
 /// The request under the larger limits, and the limits that count for its start: each a size, up and down.
@@ -180,7 +180,16 @@ pub fn unbeaten<level l>(x: &Sided, time: f64) -> bool
     requires { specs.Sided-Held x.now }
     ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
 {
-    gaps::unbeaten(&x.wide, &seen_sided(x), time, true)
+    excludes(x, time, &None)
+}
+
+#[total]
+fn excludes<level l>(x: &Sided, time: f64, hint: &Option<Row>) -> bool
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now }
+    ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
+{
+    gaps::unbeaten(&x.wide, &seen_sided(x), time, true, hint)
 }
 
 /// Whether the words land and keep the limits.
@@ -210,7 +219,7 @@ fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
         return None;
     }
     let time = summed(&row);
-    if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
+    if lands(x, &v, time, &row) && excludes(x, span(&x.wide, &v, time), &Some(*q)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
 }
 
 /// At the first opening one extreme reaches the target within the errors. Try the larger share first.
@@ -253,6 +262,51 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     apart(start, target, limits)
 }
 
+/// Try the speed limit, then the quadratic for two acceleration holds.
+/// The caller checks the landing and excludes shorter motions.
+#[inline(always)]
+#[total]
+pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) -> Option<Row> {
+    let (p, h) = gaps::change_by(m - v.l, a);
+    let (z, k) = gaps::change_by(m - v.r, d);
+    let left = v.x2 - crate::level::way(v, m, p, h, z, k);
+    let q = if left >= 0.0 {
+        Row { p, h, z, k, c: 0.5 * left / m }
+    } else {
+        if !holds {
+            return None;
+        }
+        // Each side contributes (m + l)(a + (m - l)/a).
+        let t = 0.5 * a * d;
+        let y = v.x2 - v.l * (a - v.l / a) - v.r * (d - v.r / d);
+        let peak = (t * t + y * (a * d / (a + d))).sqrt() - t;
+        let (h, k) = ((peak - v.l) / a - a, (peak - v.r) / d - d);
+        if !(h >= 0.0 && k >= 0.0) {
+            return None;
+        }
+        Row { p: a, h, z: d, k, c: 0.0 }
+    };
+    // If the allowed misses are large on the scale of this motion, the first opening
+    // can be much earlier than the exact target. Leave it to the search.
+    let peak = v.l + q.p * (q.p + q.h);
+    if !(s.speed.high <= 8.0 * peak && s.once <= 9.094947017729282e-13 * s.d2.high.abs()) {
+        return None;
+    }
+    Some(q)
+}
+
+/// Read the row in the direction of the move, starting at its actual start.
+#[total]
+fn estimate(x: &Sided) -> Option<(bool, Row)>
+    requires { specs.Sided-Held x.now }
+{
+    let down = x.wide.d2.high < 0.0;
+    let v = view(&x.wide, down);
+    let (a, d, speed) = seen(x, &v);
+    let q = direct(&x.wide, &v, a, d, speed * x.jerk, true)?;
+    Some((down, turned(v.back, &q)))
+}
+
 #[inline(never)]
 #[total]
 fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
@@ -263,6 +317,11 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
     let x = accept(start, target, limits)?;
     if x.wide.here {
         return Ok(stands(&x));
+    }
+    if let Some((down, row)) = estimate(&x) {
+        if let Some(p) = answer(&x, down, &row) {
+            return Ok(p);
+        }
     }
     let found = first_sided(&x, 0.87);
     if let Some(rows) = &found {
@@ -281,6 +340,30 @@ pub struct Near {
 }
 
 impl Near {
+    /// An arrival to try as the leader. The group checks every motion and excludes earlier times separately.
+    #[total]
+    pub(crate) fn proposed(&self) -> Option<f64>
+        requires { (q : _) × specs.Asks-sided q self.now }
+    {
+        let (down, r) = estimate(&self.x)?;
+        let ends = self.x.wide.af - self.x.wide.a0;
+        let span = 2.0 * (r.p + r.z) + r.h + r.k + r.c;
+        Some((span + if down { -ends } else { ends }) / self.x.jerk)
+    }
+
+    #[total]
+    pub(crate) fn excludes<level l>(&self, to: f64) -> bool
+        where l >= 1, logic l
+        requires { ((q : _) × specs.Asks-sided q self.now) × specs.Plain-Time to }
+        ensures { result ≡ true → (q : _) → specs.Asks-sided q self.now → specs.Never-until q to }
+    {
+        if !(to <= 8000.0) {
+            return false;
+        }
+        gaps::barred(&self.x.wide, &self.q, to, 0.51, true, &None).unwrap_or(false)
+    }
+
+
     #[total]
     pub fn new(x: &Sided) -> Near
         requires { specs.Sided-Held x.now }
@@ -391,7 +474,23 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[total]
     fn about(&self) -> f64 {
-        roughly(&self.x.wide)
+        // Give a possible turn room in the ranking. Allow for slowing to rest,
+        // covering the extra distance and speeding up again under the smaller limits.
+        self.proposed().unwrap_or_else(|| {
+            let x = &self.x;
+            if x.tolerance > 0.0 {
+                return group::roughly(&x.wide);
+            }
+            let s = &x.wide;
+            let way = s.d2.high.abs() * 0.5;
+            let cap = min(x.rise, x.fall);
+            let speed = min(x.up, x.down) * x.jerk;
+            let ramp = s.a0.abs() + s.af.abs();
+            let change = s.u.high.abs() + s.w.high.abs() + 0.5 * ramp * ramp;
+            let slow = ramp + cap + change / cap;
+            let way = way + 0.5 * slow * change;
+            (slow + way / speed + (4.0 * way / cap).sqrt() + cap) / x.jerk
+        })
     }
 
     // Of a motion of its own nothing is known.
