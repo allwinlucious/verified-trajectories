@@ -123,12 +123,38 @@ For a group, [`NoLater-on`](https://github.com/allwinlucious/verified-trajectori
 uses the $2^{-38}s+2^{-40}$ seconds of slack for the common clock.
 A competing time must be representable in binary64, meet the timing
 request and leave each joint a counted motion after its recovery.
-Each uses its own $b$. With a jerk bound, `Reaches` in `Group.antt`
+Each uses its own $b$. With equal limits and a jerk bound, `Reaches` in `Group.antt`
 uses the same `Within` as one joint. For these position moves with
 nonzero limits the group rounds displacement once. Without a jerk
 bound the displacement is exact and the rival needs the requested
 velocity. The shared motion also ends at that velocity exactly.
 For its phase rounding term use the greatest speed over the motion.
+
+Put the 15 m request with $b=3$ on a half-second clock. The
+13.5 m rival gives an upper bound of 17 ticks with the jerk limit
+and 15 without it. The time allowance is far smaller than a tick.
+Try the same joint as a group of one.
+
+```python
+import motion
+
+for jerk in (1, float("inf")):
+    joint = motion.Joint((0, 0, 0), (15, 0, 0), 3, 1, jerk, tolerance=3)
+    group = motion.plan_joints([joint], cycle=0.5)
+    print(group.cycles, group[0].sample(10))
+```
+
+The example run used 17 and 15 ticks respectively. Both slides held
+a position near 13.5 m. The untimed calls below can finish between
+ticks.
+
+For unequal directions, use the larger speed limit for $V$.
+The rival must also fit the directional limits, including its
+backward settled velocity. Write $V_s$ for the smaller speed limit
+in magnitude. [`Slight`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Sided.antt)
+adds two tests, alone and in a group. With $g=(3/4)2^{-39}V_s$,
+require $|y|\le g$ and $|x|\le (b+r)/2+gs$. This matters when
+one direction is much slower than the other.
 
 ## When can the limits change?
 
@@ -136,8 +162,9 @@ A small starting excess, up to a share $10^{-12}$ for the symmetric
 case, can count as inside with the effective limit raised to cover
 the starting velocity, acceleration or settled velocity. Use the
 limits that count in the formulas above. The target gets no such
-allowance. There
-is also a separate option near a jump between moving states. The
+allowance.
+
+Near a jump between moving states the
 planner may increase eligible limits by at most a share $2^{-42}$
 if this saves a factor of at least $1+2^{-10}$ or it found no
 ordinary answer. A finite limit moves up 1024 binary64 steps, capped
@@ -154,9 +181,8 @@ even a member at rest at both ends. Excluded members keep their
 limits. A group waiting for recovery gets no such retry.
 The planner records whether there was an ordinary answer. The public
 library does not expose that distinction, so the saving test is a
-planner guarantee. Finding every useful
-shortcut and accepting every rounded state again are tested.
-[The exact exceptions](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#promise-a-start-next-to-a-jump)
+planner guarantee. Finding every useful shortcut and accepting every
+rounded state again are tested. [The exact exceptions](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#promise-a-start-next-to-a-jump)
 matter for a group or for different limits in each direction.
 
 ## Read the motion once
