@@ -10,17 +10,22 @@ the acceleration magnitude is $4/25$.
 
 ## Intersect the clocks
 
-Each joint has a set of possible durations. The common set contains
-the times in every set at once. In the example the sets are
+Write $\mathcal D_i$ for the possible durations of joint $i$.
+The intersection $\bigcap_i\mathcal D_i$ contains the times in
+every set at once. In the example the sets are
 $\{1\}\cup[5,\infty)$ and $[2,\infty)$. If all the targets are at rest,
 each joint can wait after arriving. Then taking the largest individual
 minimum works. With moving ends that maximum is still a lower bound.
 
 Try the lower bound. If a joint excludes the whole stretch from there
 up to a later time, move to that time and ask **all** the joints
-again. No earlier common answer has been lost. The italic point in
-this argument is the *whole stretch*. A single failed trial proves
-nothing about the times on either side.
+again. No earlier common answer has been lost. The step requires evidence
+for the *whole stretch*. A single failed trial proves nothing
+about the times on either side.
+
+The default mode `"time"` requests shared arrival. `span` reports
+the first and last finishes. A joint already standing at its target
+can be left out of the group and finish at time zero.
 
 ```python
 import motion
@@ -30,10 +35,6 @@ short = motion.Joint((0, 0, 0), (1, 0, 0), 3, 1)
 pair = motion.plan_joints([gate, short])
 print(motion.span(pair), [p.duration for p in pair])
 ```
-
-The default mode `"time"` requests shared arrival. `span` reports
-the first and last finishes. A joint already standing at its target
-can be left out of the group and finish at time zero.
 
 ## Produce a motion at the chosen time
 
@@ -87,13 +88,14 @@ $\max(1-t,1-T+t)$. Its area $T-T^2/4$ is positive for $0<T<4$.
 No choice of target position cancels that change in velocity.
 
 For the second failure, follow the greatest displacement as duration
-increases. Before a cruise its slope first decreases and then increases.
+increases. Before a cruise its slope can only decrease in the first part
+and can only increase in the second. Either part may be absent.
 A horizontal target can therefore leave two stretches below it, one
 before a local high point and one around a later low point. The cruise
 adds a rising straight line. The proof uses tangent bounds on each
 part, so it need not assume a smooth join at the speed limit.
 
-[`Openings.two_pieces` and `blocked_four`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/Openings.lean)
+[`Openings.two_pieces` and `blocked_four`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/Openings.lean)
 give at most two excluded intervals per direction, **in addition**
 to the test of whether the ends join. The speed range must straddle
 zero, both acceleration capacities must be positive, and the endpoints
@@ -104,6 +106,22 @@ seconds. This theorem concerns exact endpoint states. It does not
 count attempts by the numerical search.
 <!-- check at release: compare the opening search and how earlier intervals are ruled out for groups with a jerk limit. -->
 
+Why should the search end? Under these assumptions each joint can
+brake to rest, make up the remaining distance between rest states,
+then follow a reversed braking motion into the target. It can wait
+at rest. For finitely many joints, all sufficiently late times
+therefore work. Each duration set is closed, meaning that if allowed
+times approach a limit, that limit also works. This follows from
+the endpoint and displacement tests with their boundaries included.
+
+Thus the first common time exists. At least one joint has a boundary
+there. Otherwise each joint would allow a whole interval around
+that time. Even the shortest of these intervals, taken with equal
+room on each side, would contain an earlier common time. Chapter 4 supplies
+a finite list of candidate boundary times for each joint. Pool the
+lists and keep the first candidate that passes every test. This is
+the search in [`DirectionalSync.tSync_isLeast_search`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/DirectionalSync.lean#L167).
+
 ## Which clock and which path?
 
 A minimum duration starts the search later. A period $h$ restricts
@@ -112,12 +130,16 @@ $h=3/4$ s gives six periods at $9/2$ s, still blocked, and seven at
 $21/4$ s, allowed. Use `pair.cycles` when passing `cycle=0.75`.
 The shared duration is rounded upwards from the exact product.
 
-`plan_axes` is a shorter call for rest-to-rest moves. Its stretched
-phase lengths can round separately. Use `plan_joints` for a shared
-duration or for modes such as `"independent"`. A joint marked `"off"`
-continues at its current acceleration with no limit check.
+`plan_axes` takes lists of starting positions, target positions
+and limits $V,A,J$ for rest-to-rest moves. Its stretched phases
+can round separately, allowing a share $2^{-40}$ of the duration.
+The same exception applies to such a group in `plan_joints` without
+a wait or timing request. With a timing request the group has one
+stored duration. In `plan_joints` an `"independent"` joint has its
+own finish. A joint marked `"off"` continues at its current
+acceleration with no limit check.
 
-A line imposes another condition. Each displacement must be a fixed
+Setting `line=True` in `plan_axes` imposes another condition. Each displacement must be a fixed
 multiple of one reference displacement throughout. Velocities and
 accelerations must have matching ratios. Divide each limit by the
 magnitude of its ratio, swap directions for a negative ratio, and

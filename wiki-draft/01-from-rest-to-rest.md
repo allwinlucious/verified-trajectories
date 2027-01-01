@@ -13,15 +13,21 @@ change of velocity is acceleration $a(t)$. A velocity of 3 m/s sustained
 for 2 s adds 6 m to the position. That product is the area of a rectangle
 on a velocity graph. Narrower rectangles follow a changing velocity.
 Their limiting sum, the integral, gives the displacement in duration $T$.
+Use subscripts $0$ and $f$ for the starting and finishing readings.
 
 $$
 D=p_f-p_0=\int_0^T v(t)\,dt .
 $$
 
-An area below the axis counts negatively. For now the slide starts and
+An area below the axis counts negatively. The bars in $|v|$ give
+the magnitude of velocity, or speed. The speed limit $V$ is in m/s
+and the acceleration limit $A$ in m/s². For now the slide starts and
 ends at rest, $v_0=v_f=0$, with $|v|\le V=3$ and $|a|\le A=1$ in the
-units above. Acceleration can change abruptly. Full acceleration for
-3 s produces a triangle of area $3\cdot3/2=9/2$ m. Compared with going
+units above. The rate of change of acceleration is jerk. In this
+chapter acceleration can change abruptly because there is no jerk
+limit.
+
+Full acceleration for 3 s produces a triangle of area $3\cdot3/2=9/2$ m. Compared with going
 at the limit, that triangle also measures the distance lost. Braking
 loses another $9/2$ m. In 7 s at most $21-9=12$ m remain.
 
@@ -72,7 +78,9 @@ The Python call takes two states in the order (position, velocity,
 acceleration). Omitting `j_max` permits acceleration jumps. For this
 single joint the starting acceleration is ignored and the requested
 final acceleration must be zero. `plan` returns a description of a
-whole motion. `sample` reads a state from it.
+whole motion, called a trajectory. Its `duration` is in seconds.
+`sample` reads a state at a given time. `phases()` lists the pieces
+in order, with their lengths and starting states.
 
 ```python
 import motion
@@ -90,8 +98,8 @@ obstacle or forbidden stretch of rail must be checked separately.
 
 A **theorem** is a statement with a proof. Lean is a language in which
 a checker can verify each step. The result about possible times above is
-called [`Position1D.exists_moves_iff`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/Position1D.lean).
-It concerns exact real numbers. A separate [contract on the code](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/motion/src/plan.rt)
+called [`Position1D.exists_moves_iff`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/Position1D.lean).
+It concerns exact real numbers. A separate [contract on the code](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/motion/src/plan.rt)
 states what a successful call must deliver. An unsuccessful search need
 not mean an impossible trip.
 

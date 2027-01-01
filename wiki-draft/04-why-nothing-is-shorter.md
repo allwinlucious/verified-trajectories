@@ -30,8 +30,8 @@ call the competitor's acceleration there $\alpha$.
   the competitor cannot pass $M$, it cannot be ahead in velocity now.
 - If $\alpha<Jq$, look backwards. At every earlier $s$ its acceleration
   is at most $\alpha+J(t-s)<J(\tau(M)-s)$. It is also at most $Js$
-  and $A$. The minimum of these three upper bounds with the final
-  line $J(\tau(M)-s)$ is exactly the drawn acceleration. Integrating
+  and $A$. Thus it is at most $\min(A,Js,J(\tau(M)-s))$, exactly
+  the drawn acceleration. Integrating
   gives the velocity comparison again.
 
 Read the last change backwards for the other end. In the middle use
@@ -56,7 +56,7 @@ $T-\tau(M)-M\tau'(M)$, where the prime means rate of change with
 respect to $M$. Both branches give $M\tau'(M)\le\tau(M)$.
 The largest allowed peak wins. This gives either a cruise at $V$
 or two changes that just meet. The real-number result is
-[`PositionJerk1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/PositionJerk1D.lean).
+[`PositionJerk1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/PositionJerk1D.lean).
 
 ## What changes at moving ends?
 
@@ -65,7 +65,13 @@ accelerations fixed. With zero end accelerations the preceding argument
 still bounds the rising and falling parts, now starting at $v_0$ and
 ending at $v_f$. A peak at an endpoint needs a change of length zero on
 that side. The two change times grow continuously with the peak above
-both end velocities. Start at the direct change, increase the peak
+both end velocities. In a rectangle of height $w$ the two missing
+areas are $(w-v_0)t_1/2$ and $(w-v_f)t_2/2$. By the same inequality
+$x\tau'(x)\le\tau(x)$, the first loss grows at a rate at most $t_1$
+as $w$ rises, the second at most $t_2$. The rectangle grows at rate
+$T\ge t_1+t_2$. So raising the peak cannot hurt.
+
+Start at the direct change, increase the peak
 until the time is used up, or cruise if the peak reaches $V$ first.
 This gives the greatest displacement $U(T)$. Reflection gives the
 least $L(T)$. At the direct change the two answers agree. For a
@@ -107,9 +113,23 @@ Subtract this acceleration from any rival's. The difference starts
 nonpositive, cannot decrease on the falling line and ends nonnegative.
 Its integral starts at zero and ends at zero. It can only fall and then
 rise, so it never becomes positive. Thus the rival is nowhere faster.
-If the upper motion would pass $V$, interrupt the falling line at zero
-acceleration, reach $V$ and cruise there before braking. The same
-comparison works on the two sides, with the middle bounded by $V$.
+
+For a hand check, compare the 8 s motion that covers 12 m with one
+that waits 1 s at each end and reaches only 2 m/s. Its two changes
+take 3 s each and cover 3 m each. Subtract the first motion from the
+delayed one. The two triangles in the middle panel cancel. The second
+triangle can only repay the velocity lost during the first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/comparison-dark.svg">
+  <img src="figures/comparison-light.svg" width="760" alt="The delayed acceleration first falls below the upper motion and later exceeds it. Its velocity difference falls from zero to minus one and returns to zero.">
+</picture>
+
+If the upper motion would pass $V$, recalculate the two sides to
+meet velocity $V$ at zero acceleration. Cruise for the time left.
+On the first side the rival's velocity difference ends at most zero,
+since it cannot pass $V$. The same fall and rise argument still
+works. Read the other side backwards. In between, use the speed limit.
 
 For a rising first and last ramp, extending or cutting them to zero
 acceleration gives the two steady ends of Chapter 3. The velocity
@@ -137,9 +157,11 @@ intermediate steady velocity at all. Use the acceleration construction
 directly in that case. A duration can even fail the area check.
 <!-- check at release: compare signed extensions, the one-sign acceleration case and speed clipping with the rebuilt planner. -->
 
-[`Directional.Upper.greatest` and `Directional.closed_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/Directional.lean)
+[`Directional.Upper.greatest`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/DirectionalContact.lean#L451)
+and [`Directional.closed_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/DirectionalClosed.lean#L205)
 supply the general comparison and a least time under their endpoint
-and limit assumptions. The proof reduces possible first contacts to
+and limit assumptions. A contact occurs when an extreme displacement
+just reaches the request. The proof reduces possible first contacts to
 a finite list by eliminating phase lengths, with equations of degree
 at most four and explicit cruises. That is a mathematical description.
 It does not require the executable to solve quartics.

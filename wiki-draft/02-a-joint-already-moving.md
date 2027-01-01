@@ -11,7 +11,12 @@ a trip between the gates starts a fresh clock at the first gate.
 
 ## How much room does the change need?
 
-If only the final velocity matters, the largest possible change in time
+In **velocity control** the slide has to reach a velocity. It can
+finish at any position and the speed limit is ignored. In **position
+control** it must reach both the position and the velocity while
+respecting the speed limit. Both modes keep the acceleration limit.
+
+Without a jerk limit the largest possible change of velocity in time
 $T$ is $AT$. The shortest time for the requested change is therefore
 $T_0=|v_f-v_0|/A$. For a nonzero change, using every instant at full
 acceleration in the required direction is the only way to attain it.
@@ -56,13 +61,16 @@ Until its top reaches the ceiling, its peak is
 $(v_0+v_f+AT)/2$. For the two positive gate velocities its area grows
 with $T$, first by the square formula and then at rate $V$. That rules
 out every shorter trip to the distant gate. With two negative velocities
-the square can initially shrink. Chapter 5 returns to this complication.
+the square can initially shrink. Its area then falls below $D_0$.
+To reach any $D>D_0$ the peak must first pass zero, which explains
+the positive root even in this case. Chapter 5 asks what happens
+if the requested area is exactly $D_0$.
 
 ## Read one statement
 
 The general result says that the calculated time belongs to the set of
 durations that work and is no larger than any member of that set. Here
-is the statement from [`PositionState1D`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/PositionState1D.lean).
+is the statement from [`PositionState1D`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/PositionState1D.lean).
 
 ```lean
 theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (hvf : |vf| ≤ vMax) :
@@ -87,9 +95,13 @@ for mode in ("velocity", "position"):
     print(mode, trip.duration, trip.sample(trip.duration))
 ```
 
-Velocity control ignores the requested position and the speed limit.
-It takes 1 s and ends at $3/2$ m. Position control uses both. A nonzero
+Velocity control takes 1 s and ends at $3/2$ m. Position control uses both. A nonzero
 target velocity carries the slide on past the gate after arrival.
+
+To look for a turn, `trip.extrema()` gives the lowest and highest
+positions and the first time at each. To look for a crossing, use
+`trip.first_time_at(position)` or `trip.first_time_at_speed(speed)`.
+The latter takes a signed velocity. A missing crossing gives `None`.
 
 ## Exercises
 

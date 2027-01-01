@@ -22,19 +22,26 @@ Move the second gate from 2 to $2-2^{-52}$, the preceding value.
 The old one-second ramp now goes too far by $2^{-52}$ m. For the
 exact new displacement the lower curve of Chapter 5 excludes every
 duration through 5 s. A tiny position error can therefore buy seconds.
-No general two-sided bound on the difference from the exact optimum
-is possible for a planner allowed to miss the endpoint.
+The small allowance for lateness below cannot serve as a two-sided
+error bound on duration.
 
 ## What may a returned motion miss?
 
 Consider a single position request with the slide's finite, symmetric
 limits, starting inside, in ordinary seconds. Denote the caller's
 extra position allowance by $b$ (`tolerance`, called `w` in the
-specification). It defaults to zero. A positive value requires a
-finite jerk limit. It adds no velocity or acceleration allowance.
+specification). It ranges from zero to $10^9$ inclusive and defaults
+to zero. A positive value requires a finite jerk limit. It adds no
+velocity or acceleration allowance.
 Let $r$ be zero between rest states and
 $2^{-49}(|p_0|+|p_f|)$ otherwise. This accounts for the scale of
 both positions, even if their difference is tiny.
+
+First distinguish the limits along the trip from the accuracy at
+its end. From a start within the given limits, the bounds along the
+trip allow speed and acceleration to exceed $V$ and $A$ by a share
+of at most $10^{-12}$. The jerk limit holds exactly except for the
+small increase near a jump described below.
 
 With a jerk limit put $k=2^{-43}V$. Immediately at the end of the
 phases, the position miss is at most $b+kT+r$, the velocity miss
@@ -49,10 +56,16 @@ The detailed position row adds phase rounding $8uST$ to $kT+r$,
 where $S$ is the greatest velocity magnitude at phase joins and
 the target. The velocity miss is bounded by $8uS$. For the shifted
 gate even $k/2=3/2^{49}$ times one second covers the single step.
-Use [the full table](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/spec/motion.md#11-all-tolerances) for the
+Use [the full table](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#11-all-tolerances) for the
 rounding of the coefficients themselves, underflow, changed time
 units, missing limits, directional limits and groups. Substituting
 zero for a missing bound can give a false guarantee.
+
+In particular, for a trip shorter than 7 ms with a moving end the
+ordinary values of $r$ and $k$ are only tested. The contract allows
+a change of time units. Also a tolerance below $10^{-60}$ in planner
+units can count as zero. Check the [input rules](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#what-is-too-small-to-count)
+when the scales differ greatly.
 
 ## What must a competing motion achieve?
 
@@ -84,7 +97,7 @@ alone cannot predict the returned duration.
 
 Without a jerk limit a comparison trip must have the exact target
 velocity and $|x|\le(ks+r)/2$. The time allowance changes too.
-[`Bow-Least`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/fast/specs/Parabola.antt) bounds the
+[`Bow-Least`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/fast/specs/Parabola.antt) bounds the
 planned time before phase rounding by
 $(1-2^{-39})AT\le As+k/2$ in the symmetric case. In a group the
 comparison uses common times representable in binary64, restricted
@@ -100,7 +113,7 @@ if this saves a factor of at least $1+2^{-10}$ or it found no
 ordinary answer. The planner records which case applied. The public
 library does not expose that distinction. Finding every useful
 shortcut and accepting every rounded state again are tested.
-[The exact exceptions](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/spec/motion.md#promise-a-start-next-to-a-jump)
+[The exact exceptions](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#promise-a-start-next-to-a-jump)
 matter for a group or for different limits in each direction.
 <!-- check at release: verify the raised-limit retry conditions and group exceptions after migration. -->
 
@@ -110,7 +123,7 @@ matter for a group or for different limits in each direction.
 rounds each component once towards zero. For example $1/6$ becomes
 $\lfloor 2^{55}/6\rfloor/2^{55}$ since the spacing there is
 $2^{-55}$. The floor means the greatest integer no larger than its
-argument. [The sampler](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/motion/src/sample.rt) can use
+argument. [The sampler](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/motion/src/sample.rt) can use
 a pair of floating-point numbers and a bound on the remaining
 error. If the entire interval rounds to one value, that answer is
 settled. Otherwise it can fall back to exact arithmetic. Repeatedly

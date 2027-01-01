@@ -1,7 +1,8 @@
 # 7. Back inside the limits
 
-**The slide enters at 4 m/s just as the speed limit drops to 3.
-When can it be back inside?** Without a jerk limit, braking at 1 m/s²
+**How soon can an overspeed slide return to its limits?**
+The slide enters at 4 m/s just as the speed limit drops to 3 m/s.
+Without a jerk limit, braking at 1 m/s²
 takes 1 s. The slide is already $7/2$ m along the rail when the
 ordinary planning problem begins. Erasing the excess velocity from
 the input would erase that distance too.
@@ -33,6 +34,9 @@ $(7/2+3)(1/2)/2=13/8$ m. Add them to get $131/24$ m,
 leaving $229/24$ m. The main trip starts with **negative
 acceleration**, so use the endpoint construction in Chapter 4.
 <!-- check at release: compare the nonzero-acceleration handoff to the final one-joint planner. -->
+
+Use `check` to ask which limit is exceeded. The `recovery` field of
+a successful trajectory tells how much time was spent getting back.
 
 ```python
 import motion
@@ -69,7 +73,7 @@ to remove braking acceleration without crossing the opposite speed
 limit. A ramp from $-A$ to zero loses $A^2/(2J)$, while the full
 speed range has width $2V$. In a narrower range the library uses
 a reduced recovery cap based on $2\sqrt{JV}$, rounded down.
-Read [the recovery rules](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/spec/motion.md#4-starting-outside-the-limits)
+Read [the recovery rules](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#4-starting-outside-the-limits)
 before using the formula outside the example.
 
 More generally the comparison requires an acceleration excess to be
@@ -82,10 +86,10 @@ inside. `recovery` rounds the time upwards, so sampling there reaches
 the main part. `duration` also rounds up for this kind of trip.
 `phases`, `extrema` and both first-time queries refuse it.
 
-[`Recovery.recoveryTime_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/Recovery.lean)
+[`Recovery.recoveryTime_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/RecoveryCases.lean#L703)
 covers the explicit construction with its range condition.
-[`recovery`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/recovery/src/) and
-[`outside`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/outside/src/) separate the way back from the
+[`recovery`](https://github.com/allwinlucious/verified-trajectories/tree/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/recovery/src/) and
+[`outside`](https://github.com/allwinlucious/verified-trajectories/tree/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/outside/src/) separate the way back from the
 main plan. Minimizing each in order need not minimize the sum. A
 slower return could finish nearer the fixture. For a common finish
 each joint gets the time left after its own recovery. The common

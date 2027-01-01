@@ -12,8 +12,8 @@ too far for gates only $3/2$ m apart.
 To keep the area small, stay as low as the endpoints allow. In the
 slide's units the velocity can fall no lower than $1-t$ from the
 start, or $2-(T-t)$ looking back from the end. Take the higher of
-these lines and the lower speed limit $-3$. Up to 6 s the two
-lines meet above that limit. Their meeting velocity is
+these lines and the lower speed limit $-3$. For $1\le T\le9$ the two
+lines meet at or above that limit. Their meeting velocity is
 $w=(3-T)/2$. The durations on either side are $1-w$ and $2-w$.
 The signed area is
 
@@ -34,7 +34,8 @@ signed area. The second covers $3/2$ m. During this manoeuvre the
 slide actually travels backwards. It passes through zero velocity,
 so it can wait there for any extra time. Less than 1 s cannot supply
 the velocity change. The exact set of durations is therefore
-$\{1\}\cup[5,\infty)$.
+$\{1\}\cup[5,\infty)$. Read this as “one second or any time from
+five seconds onwards.”
 
 A time is **blocked** here if it lies after the first arrival yet
 admits no motion to the requested state. Testing a single time and
@@ -81,9 +82,14 @@ $J\ge1$. Add $2/J$ for smoothing. This upper bound tends to 5,
 which matches the lower bound. Between rest states the extra area
 vanishes, so the least times differ by at most $2A/J$.
 
-[`OneIdea.average`, `least_near_rest`, `alone` and `alone_tends`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/OneIdea.lean)
+[`OneIdea.average`, `least_near_rest`, `alone` and `alone_tends`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/OneIdea.lean)
 formalize these steps. Substituting $e=0$ in a profile and taking a
 limit of optimal times are different operations at this jump.
+
+A `Joint` packages a current state, target and limits. `plan_joints`
+takes a list of these requests and returns motions in the same order.
+Index `[0]` selects the first. Even with one joint, `min_duration`
+sets a lower bound. The answer can come later.
 
 ```python
 import motion
@@ -94,8 +100,6 @@ for lower in (1, 2, 5):
 print(motion.plan(gate.current, gate.target, 3, 1, 1).duration)
 ```
 
-Here `plan_joints` accepts a list of requests. Even with one entry
-it can impose a minimum duration. It may return a later time.
 Numerical allowances matter near a boundary. A few trials cannot
 prove the absence of all the intermediate times.
 

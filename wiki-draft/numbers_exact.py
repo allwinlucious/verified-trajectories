@@ -30,7 +30,11 @@ def advance(state, j, t):
     return p+v*t+a*t*t/2+j*t**3/6, v+a*t+j*t*t/2, a+j*t
 
 
-phases = [(1, 1), (0, 2), (-1, 1), (0, 1), (-1, 1), (0, 2), (1, 1)]
+ramp = F(1, 1)  # A/J
+hold = 3-ramp   # velocity gain left after the two ramps, divided by A
+cruise = trip(15, 0, 3, 0, 1)[0][1]
+phases = [(1, ramp), (0, hold), (-1, ramp), (0, cruise),
+          (-1, ramp), (0, hold), (1, ramp)]
 
 
 def slide(t):
@@ -73,6 +77,7 @@ if __name__ == "__main__":
         print("ramp, hold, cruise", e, 3-e, trip(15, 0, 3, 0, e)[0][1])
 
     # Chapter 4
+    assert trip(6, 0, 2, 0, 1)[0] == (3, 0, 3)
     assert trip(12, 0, 3, 0, 1)[0] == (4, 0, 4)
     assert 3*(8-tau(3, 1)) == 12 and 3*(9-tau(3, 1)) == 15
     p, v, a = slide(1)
@@ -81,21 +86,24 @@ if __name__ == "__main__":
     print("remaining, correction", 15-p, v*a-a**3/3)
 
     # Chapter 5
-    for t in range(1, 7):
+    for t in range(1, 10):
         w = F(3-t, 2)
         distance = F(5, 2)-w*w
         assert distance-F(3, 2) == F((t-1)*(5-t), 4)
         print("gate lower bound", t, distance)
     assert trip(F(3, 2), 1, -1, 2, 0)[2] == 5
     assert advance((F(1, 2), -1, 1), 0, 1)[:2] == (0, 0)
-    assert F(1+1, 2)*0 + F(3, 4)*F(1, 2) == F(3, 8)
+    assert F(3, 4)*F(1, 2) == F(3, 8)
     assert F(5, 4)*F(3, 2) == F(15, 8)
     for q in (F(1), F(3, 2)):
         d = 4-q-q*q
         assert trip(d, 1, -q, 2, 1)[2] == 5+2*q
         print("trough magnitude, displacement", q, d)
     # For an irrational root, verify coefficients after substituting q=(sqrt(11)-1)/2.
-    assert F(1, 4)-F(1, 2)+F(11, 4) == F(5, 2)
+    a, b = F(-1, 2), F(1, 2)  # q = a + b*sqrt(11)
+    assert a*a+11*b*b+a == F(5, 2) and 2*a*b+b == 0
+    assert (5+2*a, 2*b) == (4, 1)
+    assert 3+2*root(1+F(3, 1)) == 7
 
     # Chapter 6
     assert 2*root(1) == 2 and F(2, 5)*F(5, 2) == 1

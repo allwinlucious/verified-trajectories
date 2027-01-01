@@ -54,7 +54,7 @@ $s$ seconds the velocity is $v_f+a_fs$ and the position advances
 by $v_fs+a_fs^2/2$ from the finish selected in Chapter 8. A nonzero
 $a_f$ can eventually drive the joint past its speed limit. Send the
 next request in time. A recovery ending exactly on a tick with no
-main motion has a [boundary exception](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/spec/motion.md#promise-finished-means-arrived).
+main motion has a [boundary exception](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#promise-finished-means-arrived).
 
 Pass `whole_cycles=True` when the end must coincide with a tick.
 The stored duration can round upwards, so the exact product on
@@ -87,13 +87,13 @@ count only on replacement.
 
 The time left is then a quantity that decreases. One cycle consumes
 a period and replacement cannot add time back. The
-[`arrives` theorem](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/outside/proofs/Arrives.antt) counts
+[`arrives` theorem](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/outside/proofs/Arrives.antt) counts
 recovery too. Its loop assumes successful samples, the same request,
 the proper count, the last command passed back and a fixed period.
 Within the count bound of $2^{53}$ cycles it gives arrival by the
 original schedule allowing one cycle for rounding. A changing measured
 state breaks the argument. For a controller following unchanged inputs,
-[`one-calculation` and `from-the-plan`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/rattle/joint_loop/proofs/Passed.antt)
+[`one-calculation` and `from-the-plan`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/joint_loop/proofs/Passed.antt)
 are the results to read.
 
 ## Stop from the last command
@@ -112,8 +112,11 @@ print(brake.duration, brake.sample(5))
 
 For finite positive symmetric limits and an admissible state including
 its settled velocity, first removing acceleration and then braking
-gives the bound $A/J+(V/A+A/J)$. The second term bounds even a
-triangular change, since $(\sqrt{x/A}-\sqrt{A/J})^2\ge0$.
+gives a time bound. Removing the acceleration takes at most $A/J$.
+Call the magnitude of the resulting velocity $x$. It is at most $V$.
+The time to remove it is at most $x/A+A/J$, even for a triangular
+change, since $(\sqrt{x/A}-\sqrt{A/J})^2\ge0$ gives
+$2\sqrt{x/J}\le x/A+A/J$. The total is at most $A/J+(V/A+A/J)$.
 The direct shortest stop can improve on that construction.
 Rounding its phase times down leaves small endpoint errors but
 does not spend extra time. The in-limit stop has exact speed and

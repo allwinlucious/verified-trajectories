@@ -63,11 +63,21 @@ For the slide, $J=1$, so $\tau(3)=3+1=4$ s. Each change covers
 $3\cdot4/2=6$ m. Cruise for $(15-12)/3=1$ s. The acceleration
 ramps each last 1 s and each acceleration hold lasts $3-1=2$ s.
 Read the seven lengths from left to right as $1,2,1,1,1,2,1$ s.
+Each phase now has constant jerk. In order the jerks are
+$+1,0,-1,0,-1,0,+1$ m/s³. A change right at the threshold
+$x=A^2e$ needs no hold, so some profiles have fewer pieces.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/phases-dark.svg">
   <img src="figures/phases-light.svg" width="760" alt="Velocity, acceleration and jerk share a clock. The acceleration trapezoids give a 9 second trip. The dashed velocity trapezoid ends at 8 seconds.">
 </picture>
+
+Read the first ramp once more, this time for position. Starting at
+zero, acceleration is $t$ and velocity is the triangle area $t^2/2$.
+The area under that curve is $t^3/6$, since its rate of change is
+$t^2/2$ and it starts at zero. Thus at 1 s the slide is only $1/6$ m
+along the rail. With starting velocity $v_s$ and jerk $J$ the same
+calculation gives displacement $v_s t+Jt^3/6$.
 
 Set **$e=0$** to permit acceleration jumps. The four ramps of
 acceleration disappear, leaving the two constant accelerations and
@@ -86,12 +96,14 @@ $$
 AD=w^2+A^2ew-\frac{v_0^2+v_f^2}{2}+A^2e\frac{v_0+v_f}{2}.
 $$
 
-[`OneIdea.way_held` and `way_free`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/OneIdea.lean)
+[`OneIdea.way_held` and `way_free`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/OneIdea.lean)
 check this identity and its specialization. They do not by themselves
 show that the peak fits. Check the threshold for **each** change.
 With different positive and negative acceleration capacities, use the
 capacity of each change in its own $\tau$. The interface requires finite
 positive limit magnitudes including $J$ for unequal directions.
+
+The fifth argument to `plan` is `j_max`. Pass 1 for the smooth trip.
 
 ```python
 import motion
