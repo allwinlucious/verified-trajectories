@@ -140,3 +140,7 @@ if __name__ == "__main__":
         brake = advance(brake, j, length)
     assert brake == (12, 0, 0)
     print("stop", *brake, "tick", 8+tau(3, 1)/h, "bound", 3+2)
+
+    # Chapter 10
+    assert slide(4) == (6, 3, 0) and 4 > 3
+    print("fixed at rest, actual, target", 0*9, slide(4)[0], slide(9)[0])
