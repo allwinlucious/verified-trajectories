@@ -105,3 +105,14 @@ if __name__ == "__main__":
     assert 2*(7-1)+1 == 13
     print("ticks", *(F(3, 4)*n for n in (6, 7, 8)))
     assert F(3, 4)*6 < 5 <= F(3, 4)*7 < F(11, 2) <= F(3, 4)*8
+
+    # Chapter 7
+    first = advance((0, 4, 0), -1, 1)
+    back = advance(first, 0, F(1, 2))
+    assert first == (F(23, 6), F(7, 2), -1)
+    assert back == (F(131, 24), 3, -1) and back[0]-first[0] == F(13, 8)
+    assert 15-back[0] == F(229, 24) and back[1]-back[2]**2/2 == F(5, 2)
+    assert advance((0, F(25, 8), 0), -1, root(2*F(1, 8)))[1:] == (3, F(-1, 2))
+    free = advance((0, 4, -1), 0, 1)
+    assert 1+trip(15-free[0], 3, 3, 0, 0)[2] == F(19, 3)
+    print("recovery", *first, "then", *back)
