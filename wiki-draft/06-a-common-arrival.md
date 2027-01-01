@@ -53,7 +53,7 @@ In general first check that the end velocities and accelerations can
 be joined in time $T$. Fix the starting position. Let the two extreme
 motions cover $L(T)$ and $U(T)$ as in Chapter 4. A fraction $m$ of
 the upper motion mixed with $1-m$ of the lower one covers
-$L(T)+m(U(T)-L(T))$. Solve for the desired fraction.
+$L(T)+m(U(T)-L(T))$. Solve for the desired fraction when $U(T)>L(T)$.
 
 $$
 L(T)\le D\le U(T),\qquad m=\frac{D-L(T)}{U(T)-L(T)} .
@@ -73,7 +73,36 @@ internal switches. Their combined switch times cut the mixture into
 at most thirteen pieces. Its jerk can lie strictly between the two
 limiting values. The figure is one valid choice. Shared arrival alone
 does not prescribe the shape taken by a faster joint.
-<!-- check at release: compare fixed-time mixing, coincident extremes and switch handling with the final jerk-limited group path. -->
+
+## How the program uses the two motions
+
+The planner calls the numbers describing one extreme a **row**.
+They give the two acceleration peaks, the holds there and the cruise.
+In [`gaps.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/gaps.rt),
+`mix` builds the two rows for a fixed time with the same end speeds
+used to check the landing. For the half-distance slide the excesses
+on the two sides are $15-7.5=7.5$ and $7.5-(-15)=22.5$ m.
+The second divided by their sum gives $m=3/4$. Near an extreme the
+code can select one row outright, avoiding division by a vanishing
+separation. Simultaneous switches make just one cut in the ideal
+mixture. The library's more general group representation allows up
+to 18 phases and neighbouring phases can have the same jerk.
+
+For a small move beside a long one the planner can first lower the
+peak acceleration caps, double the reduced cap once if needed, then
+try the full limits. Falling short of the exact target still leaves
+a question for the common search. Could an allowed miss suffice?
+The program checks the time, the join speeds, the landing and the
+limits, including those for each direction.
+
+For one jerk-limited joint, the first **opening** is the first time
+the search thinks a motion could count. There the target is usually
+at one edge of the interval. After any shortcuts in Chapter 3,
+`one.rt` for equal limits and `sided.rt` for unequal limits use
+the same two extremes and shares as the group. They try the row
+with the larger share first, then the other if needed. Returning a
+single row keeps the jerk at zero or a limit. A group can need an
+interior mixture because another joint sets the clock.
 
 ## How many openings must be considered?
 
@@ -95,7 +124,7 @@ before a local high point and one around a later low point. The cruise
 adds a rising straight line. The proof uses tangent bounds on each
 part, so it need not assume a smooth join at the speed limit.
 
-[`Openings.two_pieces` and `blocked_four`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/Openings.lean)
+[`Openings.two_pieces` and `blocked_four`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/Openings.lean)
 give at most two excluded intervals per direction, **in addition**
 to the test of whether the ends join. The speed range must straddle
 zero, both acceleration capacities must be positive, and the endpoints
@@ -104,7 +133,6 @@ backwards. The file sets the jerk limit to one by dividing positions,
 velocities and accelerations and their bounds by $J$. Times stay in
 seconds. This theorem concerns exact endpoint states. It does not
 count attempts by the numerical search.
-<!-- check at release: compare the opening search and how earlier intervals are ruled out for groups with a jerk limit. -->
 
 Why should the search end? Under these assumptions each joint can
 brake to rest, make up the remaining distance between rest states,
@@ -120,7 +148,23 @@ that time. Even the shortest of these intervals, taken with equal
 room on each side, would contain an earlier common time. Chapter 4 supplies
 a finite list of candidate boundary times for each joint. Pool the
 lists and keep the first candidate that passes every test. This is
-the search in [`DirectionalSync.tSync_isLeast_search`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/DirectionalSync.lean#L167).
+the search in [`DirectionalSync.tSync_isLeast_search`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalSync.lean#L167).
+
+The executable need not collect polynomial roots.
+In [`search.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/search.rt),
+`led` can try the time of a likely slowest joint. If the others fit
+and that joint rules out earlier times, the search is over.
+Otherwise `meet` can ask a blocked joint for a reason and a guess
+at its next opening. For the gates at 2 s the reason is that even
+the lower motion goes too far. The guess is 5 s. The factored
+inequality of Chapter 5 justifies the whole step. In the program
+`shut` checks intervals, allowing for rounding and the misses that
+count. For whole cycles only earlier permitted ticks matter. An
+unconfirmed guess alone cannot rule out a quicker answer.
+
+Without a jerk limit, `parabola_group.rt` uses the quadratic bounds
+of Chapter 5. It can skip a verified blocked interval directly.
+Joints of both kinds can also answer the same questions in `meet`.
 
 ## Which clock and which path?
 
@@ -144,9 +188,17 @@ multiple of one reference displacement throughout. Velocities and
 accelerations must have matching ratios. Divide each limit by the
 magnitude of its ratio, swap directions for a negative ratio, and
 take the tightest bounds on the reference. A zero ratio means rest.
-The line may take longer or be impossible. `NoLine` reports failure
-instead of silently leaving the line.
-<!-- check at release: verify the shared clock, line scaling and directional limits against the final group implementation. -->
+For the 15 and 7.5 m trips the second ratio is $1/2$. Its 3 m/s
+limit allows the reference 6 m/s, so the first slide's own 3 m/s
+wins. The speed and acceleration limits in each direction are
+scaled separately and the quotients rounded down. In `plan_joints`
+the tightest scaled position tolerance also wins. A zero tolerance
+on the line leaves the reference none.
+
+With moving ends, a pair may have incompatible ratios. Python raises
+`NoLine` if the line cannot be formed or no motion fits its limits.
+Even without a jerk bound, supply the actual initial acceleration
+for a line. It can determine the ratio when other readings cannot.
 
 ## Exercises
 
