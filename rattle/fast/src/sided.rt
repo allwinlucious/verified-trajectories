@@ -206,7 +206,7 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
     keeps(x, v, row) && faults(&x.wide, v, time, row) == 0
 }
 
-/// The plan of a motion that the search found, if that answers: the one test that every answer passes.
+/// Check a trial outside the proved cruise or a row found by the search.
 #[total]
 fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
     where l >= 1, logic l
@@ -219,7 +219,20 @@ fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
         return None;
     }
     let time = summed(&row);
-    if lands(x, &v, time, &row) && excludes(x, span(&x.wide, &v, time), &Some(*q)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
+    checked(x, &v, time, &row)
+}
+
+/// Check the same words without sorting the endpoints or summing the phases again.
+#[total]
+fn checked<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> Option<Plan>
+    where l >= 1, logic l
+    requires {
+        specs.Sided-Held x.now × specs.Bounded row.now × specs.Within 300 time ×
+        ((o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sees q v.now)
+    }
+    ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
+{
+    if lands(x, v, time, row) && excludes(x, span(&x.wide, v, time), &Some(turned(v.back, row))) { Some(one::done(&x.wide, v, time, row, true)) } else { None }
 }
 
 /// At the first opening one extreme reaches the target within the errors. Try the larger share first.
@@ -264,7 +277,6 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
 
 /// Try the speed limit, then the quadratic for two acceleration holds.
 /// For a cruise, bound both speed changes and the distance equation here.
-#[inline(always)]
 #[total]
 pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) -> Option<Row>
     ensures formula { (r : _) → result ≡ Some r → specs.At-cap v.now a d m r }
@@ -348,13 +360,11 @@ fn quick<level l>(x: &Sided) -> Option<Plan>
     if !bounded(&row) {
         return None;
     }
-    if shape(&v, &row, m) {
-        let time = summed(&row);
-        if space(&x.wide, &v, span(&x.wide, &v, time)) {
-            return Some(one::done(&x.wide, &v, time, &row, true));
-        }
+    let time = summed(&row);
+    if shape(&v, &row, m) && space(&x.wide, &v, span(&x.wide, &v, time)) {
+        return Some(one::done(&x.wide, &v, time, &row, true));
     }
-    answer(x, down, &turned(v.back, &row))
+    checked(x, &v, time, &row)
 }
 
 /// Read the row in the direction of the move, starting at its actual start.
