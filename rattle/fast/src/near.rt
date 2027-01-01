@@ -44,6 +44,22 @@ fn level(s: &Sums, v: &View, y: f64) -> Row
     Row { p, z: y, h, k: 0.0, c: 0.0 }
 }
 
+/// Try the proposed root, refining it once if needed. The time belongs to the root that remains.
+#[inline(always)]
+#[total]
+pub(crate) fn candidate<level l>(s: &Sums, v: &View, at: &Stretch, root: &mut Root) -> Option<Pair>
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures cruises { root.new.kind ≡ 3 → specs.Cruises s.now v.now result }
+{
+    let mut time = least(s, v, at, root);
+    if time.is_none() {
+        *root = closer(s, v, root);
+        time = least(s, v, at, root);
+    }
+    time
+}
+
 /// A candidate for the fastest motion. The check uses its time only for a cruise.
 #[inline(always)]
 #[total]
@@ -60,12 +76,7 @@ pub fn fastest<level l>(s: &Sums, v: View, at: &Stretch) -> Option<Found>
         return Some(Found { v, row, time: taken(&row), root: NONE });
     }
     let mut root = guess(&v, s.speed.high, at);
-    let mut time = least(s, &v, at, &root);
-    if time.is_none() {
-        root = closer(s, &v, &root);
-        time = least(s, &v, at, &root);
-    }
-    let time = time?;
+    let time = candidate(s, &v, at, &mut root)?;
     Some(Found { v, row: words(&v, s.speed.high, &root, time), time, root })
 }
 
@@ -213,11 +224,26 @@ fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>,
         return false;
     }
     let time = reach(s, time);
+    lower_bound(s, v, at, cruise, time, time > 0.0)
+}
+
+/// A lower bound in units of the jerk limit, with the errors that count against an answer.
+#[inline(always)]
+#[total]
+pub(crate) fn lower_bound<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &Option<Pair>, time: f64, positive: bool) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × (positive ≡ true → specs.Asked time) }
+    requires cruise { specs.Cruises s.now v.now cruise.now }
+    ensures bound {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q v.now at.now
+        → specs.Unmatched q (specs.real (specs.val time))
+    }
+{
     let may = room(s, COUNTS);
     let Some(still) = still(s) else {
         return false;
     };
-    (time > 0.0) && clear(s, v, at, cruise, time, may, may, still)
+    positive && clear(s, v, at, cruise, time, may, may, still)
 }
 
 /// a + b in two parts, for a search: it promises nothing.
