@@ -14,7 +14,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Normal, exact };
 ghost { from Rattle.shared_motion.specs use Sampled, value };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
-ghost { from Rattle.switches.specs.Shared use Answers, Read-at as Read_at, Taken, Timely, Told };
+ghost { from Rattle.switches.specs.Shared use Answers, Read-at as Read_at, Seen, Taken, Timely, Told };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 
@@ -79,6 +79,23 @@ fn state_of(x: Option<(State, f64)>) -> Option<State>
     }
 }
 
+// A sample need not resolve the jerk at a switch.
+#[inline(always)]
+#[total]
+fn views(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> (Option<State>, Option<State>, Option<State>, Option<State>)
+    requires { Normal t }
+    ensures { Seen m1.now t result.0 × Seen m2.now t result.1 × Seen m3.now t result.2 × Seen m4.now t result.3 }
+{
+    if !ready(m1, t) || !ready(m2, t) || !ready(m3, t) || !ready(m4, t) {
+        return (None, None, None, None);
+    }
+    if m1.kind == 0 && m2.kind == 0 && m3.kind == 0 && m4.kind == 0 && m1.l0 <= 2 && m2.l0 <= 2 && m3.l0 <= 2 && m4.l0 <= 2 {
+        let x = shared::computed(m1, m2, m3, m4, t);
+        return (shared::view(&x.0, 0), shared::view(&x.0, 1), shared::view(&x.0, 2), shared::view(&x.0, 3));
+    }
+    (None, None, None, None)
+}
+
 /// The states of four joints at a float.
 #[total]
 pub fn quicks(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: f64) -> (Option<State>, Option<State>, Option<State>, Option<State>)
@@ -86,6 +103,9 @@ pub fn quicks(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: f64) -> (Op
 {
     if !taken(m1) || !during(m1, t) {
         return (None, None, None, None);
+    }
+    if m1.kind == 0 {
+        return views(m1, m2, m3, m4, exactly(t));
     }
     let x = moments(m1, m2, m3, m4, exactly(t));
     (state_of(x.0), state_of(x.1), state_of(x.2), state_of(x.3))

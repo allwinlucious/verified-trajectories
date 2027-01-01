@@ -17,7 +17,7 @@ use crate::start::{Way, chosen, gained, rated, soon};
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits };
 ghost { from Rattle.shared_motion.specs use value };
 ghost { from Rattle.switches.specs use Each, Wide, at, count, on };
-ghost { from Rattle.switches.specs.Shared use All-small as All_small, Answers, During, Finds, Small, Taken, Timely, nth };
+ghost { from Rattle.switches.specs.Shared use All-small as All_small, Answers, During, Finds, Seen, Sees, Separate, Small, Taken, Timely, nth };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
 
@@ -51,8 +51,8 @@ pub fn few(a: u64) -> bool
 pub fn taken(m: &Shared) -> bool
     ensures { result ≡ true → Taken m.now }
 {
-    small(m.p0, m.v0, m.a0, m.pf) && small(m.vf, m.af, m.t, m.j) && small(m.l1, m.l2, m.l3, m.l4) && small(m.h1, m.h2, m.h3, m.h4)
-        && small(m.rp, m.rv, m.ra, m.rvf) && small(m.raf, m.raf, m.raf, m.raf) && m.h0 <= 2 && m.down <= 1 && m.t <= LONGEST && LEAST <= m.j && m.j <= BIG
+    small(m.p0, m.v0, m.a0, m.pf) & small(m.vf, m.af, m.t, m.j) & small(m.l1, m.l2, m.l3, m.l4) & small(m.h1, m.h2, m.h3, m.h4)
+        & small(m.rp, m.rv, m.ra, m.rvf) & few(m.raf) && m.h0 <= 2 && m.down <= 1 && m.t <= LONGEST && LEAST <= m.j && m.j <= BIG
         && m.weight <= ONE && m.num == ONE && m.den == ONE
 }
 
@@ -99,6 +99,17 @@ pub fn states(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> Fo
     ensures { Timely t → Each λ i. let m = nth m1.now m2.now m3.now m4.now i in Taken m → m.kind ≡ 0 → m.l0 ≤ 2 → exact t ≺ value m.t → on result.told i ≡ true → Finds m t (at result.p i) (at result.v i) (at result.a i) (at result.jerk i) }
     ensures wide { Wide result.told }
 {
+    let (x, j) = computed(m1, m2, m3, m4, t);
+    Four { told: both(x.told, j), ..x }
+}
+
+/// The first mask certifies the state. Only a control loop needs the second, for jerk.
+#[inline(always)]
+#[total]
+pub fn computed(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> (Four, mask64x4)
+    ensures { Timely t → Each λ i. let m = nth m1.now m2.now m3.now m4.now i in Taken m → m.kind ≡ 0 → m.l0 ≤ 2 → exact t ≺ value m.t → on result.0.told i ≡ true → Separate m t (at result.0.p i) (at result.0.v i) (at result.0.a i) (at result.0.jerk i) (on result.1 i) }
+    ensures wide { Wide result.0.told × Wide result.1 }
+{
     let zero = all(0.0);
     let (j, end) = (four(m1.j, m2.j, m3.j, m4.j), four(m1.t, m2.t, m3.t, m4.t));
     let (b, f) = (four(m1.ra, m2.ra, m3.ra, m4.ra), four(m1.raf, m2.raf, m3.raf, m4.raf));
@@ -129,7 +140,17 @@ pub fn states(m1: &Shared, m2: &Shared, m3: &Shared, m4: &Shared, t: Pair) -> Fo
     let (p, p_told) = toward_zero(way.place, off(way.most.far));
     let (a, a_told) = toward_zero(way.lean, pick(way.known, zero, off(way.most.push)));
     let (jerk, j_told) = toward_zero(turn, pick(sure, zero, off(j)));
-    Four { p, v, a, jerk, told: both(both(down.told, up.told), both(both(v_told, p_told), both(a_told, j_told))) }
+    (Four { p, v, a, jerk, told: both(both(down.told, up.told), both(both(v_told, p_told), a_told)) }, j_told)
+}
+
+/// The state alone in lane i.
+#[inline(always)]
+#[total]
+pub fn view(x: &Four, i: usize) -> Option<State>
+    requires { i < 4 }
+    ensures { (m : _) (t : _) → (on x.now.told i ≡ true → Sees m t (at x.now.p i) (at x.now.v i) (at x.now.a i)) → Seen m t result }
+{
+    if x.told.test(i) { Some(State { p: x.p[i], v: x.v[i], a: x.a[i] }) } else { None }
 }
 
 /// What one of the four lanes tells.
