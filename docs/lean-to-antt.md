@@ -124,7 +124,7 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:216-219](../rattle/fast/src/one.rt#L216-L219)
+[rattle/fast/src/one.rt:226-229](../rattle/fast/src/one.rt#L226-L229)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
