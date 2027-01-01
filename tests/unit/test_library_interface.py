@@ -457,6 +457,18 @@ class CInterface(unittest.TestCase):
                             expected = origin + 3 * elapsed + 9 * elapsed**2 / 2
                             self.assertEqual(move.sample(t).p, model.toward_zero(expected))
 
+    def test_short_row_leaves_room_for_an_earlier_arrival(self):
+        # The moving joint falls short of 3.4 at 5 s but is within its tolerance.
+        # The other needs 5 s to reach 3 exactly and can shorten its cruise.
+        moving = motion.Joint((0., .25, 0.), (3.4, 0., 0.), 1., 1., 1., tolerance=.2)
+        resting = motion.Joint((0., 0., 0.), (3., 0., 0.), 1., 1., 1., tolerance=2.5e-11)
+        for joints in ((moving, resting), (resting, moving)):
+            group = motion.plan_joints(joints)
+            self.assertLess(group[0].duration, 5.)
+            self.assertEqual(group[0].duration, group[1].duration)
+            for joint, move in zip(joints, group):
+                self.assertLessEqual(abs(move.sample(move.duration).p - joint.target[0]), joint.tolerance)
+
     def test_tiny_way_beside_a_longer_motion(self):
         tiny = motion.Joint((0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.)
         self.assertEqual(motion.plan_joints([tiny], cycle=.001).cycles, 1)
