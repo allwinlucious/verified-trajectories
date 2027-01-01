@@ -358,7 +358,7 @@ that are there. Finite limits from `10⁹` on are refused, so that a slip in an 
 In position control without an acceleration and a jerk limit, and with a finite `v_max`, a joint at rest within the tolerance of a target at rest stays there.
 Otherwise the motion goes at the speed `V` straight
 to the target and takes `|pf − p0| / V`. Its speed **jumps** at the start, from `v0` to that of the motion, and at the end to
-`vf`. No motion within `V` whose position does not jump is shorter. `v0` counts only in one way: a small excess of it raises `V`.
+`vf`. No motion within `V` with continuous position reaches `pf` itself sooner. `v0` counts only in one way: a small excess of it raises `V`.
 
 The acceleration is 0 all the way.
 
@@ -1777,7 +1777,7 @@ has the bound.
 **The letters.** `u = 2⁻⁵³` and `η = 2⁻¹⁰⁷⁴`, `T` is the duration, `V` and `A` are the limits that count (chapter 2), `D = |pf −
 p0|` and `Δv = |vf − v0|`, exactly.
 
-- `w` is the [position tolerance](#the-tolerance). For a zero limit the position errors in the table are for a moving joint.
+- `w` is the [position tolerance](#the-tolerance). For a zero limit or a speed limit alone the position errors in the table are for a moving joint.
   A joint held at rest can be up to `w` from its target.
 - `k` is a share of the limit that counts, and `r` is the rounding of the positions. By position `k` is `2⁻⁴³·V` with a jerk limit and `2⁻⁴⁸·V` without one, and `r` is
   `2⁻⁴⁹·(|p0| + |pf|)`, or 0 if the start and the target are at rest. By velocity with a jerk limit `k` is `2⁻⁴⁸` of `A`, or of `W`, and `r` is `2⁻⁴⁹·(|v0| + |vf|)`, or 0 if `a0`
