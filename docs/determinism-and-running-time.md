@@ -187,15 +187,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats; in the first piece up to two more, at its ends |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
-| fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
-| fast | `src/group_answer.rt` | `gently` | loop | 1 | the range | at most 64 | the same with limits for each direction, in floats |
-| fast | `src/group_near.rt` | `mixed_closely` | loop | 3 | the range | 2, each with up to 5, then 2 | one motion in a given time, with its check, in floats |
 | fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/mixed.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
-| fast | `src/near.rt` | `crossing` | loop | 1 | the steps left | at most 256: it ends within 1e-6 of the root, and of any two steps one halves what is left | one value of a function, in floats |
-| fast | `src/near.rt` | `finer` | loop | 1 | the range | at most 2 | what a motion misses, in pairs of floats |
-| fast | `src/near.rt` | `polish` | loop | 1 | the steps left | at most 64: each step but two halves what the motion misses | one step of Newton's rule, in pairs of floats |
-| fast | `src/one.rt` | `plan` | loop | 2 | the range | 2, each with at most 6 inside | one motion checked, with the test that none is shorter, in floats |
 | fast | `src/one_answer.rt` | `closer` | loop | 1 | the range | at most 8 | one step towards a root, in pairs of floats |
 | fast | `src/one_answer.rt` | `held` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
 | fast | `src/one_answer.rt` | `quartic` | loop | 1 | the range | at most 40 | one step towards a root, in floats |

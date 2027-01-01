@@ -880,15 +880,17 @@ is trusted for nothing: each motion is checked by itself, and the check goes ove
 
 ### Next to a tie, without a jerk limit
 
-The planner in doubles may miss a target by a hair, so a common duration counts where each joint ends *near* its target. How near is a number that is
-known before the motion: in the duration `t` a joint may miss its place by `k·t + r`, with `k = 2⁻⁴⁸` of its speed limit and `r` a rounding of the
+In time `t` a joint may miss its place by `w + k·t + r`. Here `w` is the caller's distance, `k` is `2⁻⁴⁸` of the speed limit and `r` is a rounding of the
 two positions, 0 between two states at rest. The speed at the end is that of the target. A motion that is compared with an answer counts if it ends at
-that speed too and misses its place by no more than half of `k·t + r`.
+that speed too and misses its place by no more than half of `w + k·t + r`.
+
+The planner adds `w` and `r` in two words and rounds down. If the sum leaves its range it keeps `w` alone.
+Between two rests it compares both words of the displacement with `w` so that a joint exactly at the boundary can stay still.
 
 Take the one ramp from speed to speed. It takes `S`, and let the target be `X` past its end. With the faster end speed `M`, a joint that has `x` longer
 than `S` gets at most `M·x + a·x²/4` past that end, or past the speed limit a straight line that touches this parabola. So the direction of `X` is blocked for `x` if
 
-    X  >  M·x + a·x²/4 + (k·(S + x) + r)/2 .
+    X  >  M·x + a·x²/4 + (w + k·(S + x) + r)/2 .
 
 The right side is convex in `x`. If the target is out of reach at two durations, it is so at all between them, and a test at both ends proves the whole stretch
 ([`parabola.rt`](../rattle/fast/src/parabola.rt)). The other direction is the same, mirrored, with limits that differ by direction too. There `M` can be
@@ -978,10 +980,18 @@ a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.r
 For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
 are guesses with the misses that count, and each piece between them is tested.
 
+**At the first opening** [one joint](../rattle/fast/src/one.rt) uses the same search under equal limits and [limits per direction](../rattle/fast/src/sided.rt).
+At that time the target is at an end of the interval of ways, up to the allowed misses. The joint finds the two furthest rows and their shares
+as in a group. It tries the row with the larger share first, then the other if needed. Taking one row keeps the jerk at zero or at a limit.
+When both ends have nearly the same nonzero acceleration, the difference of two rounded accelerations can lose much of a short ramp's time.
+A hold at a peak can carry the remaining time. The tests of the landing, the limits and the earlier times apply to the row as it stands.
+
+With equal limits the formula from rest to rest comes first. In motion the planner tries the quickest row to the target before looking for the first opening.
+
 **Of two right answers the shorter one.** An answer may miss the target by all that the table of the specification allows. Against it count only the
 motions that end within half of that. After its state was rounded, the rest of a motion can end a hair outside of this half. Then the detour that
 ends exactly at the target is right too. So the first motion that is found is the answer only if nothing that ends within 97/100 of what an answer may
-miss is shorter. The half decides for the motions that are tried after it, and for it again if none of them is right.
+miss is shorter. At the first opening the test counts half of what an answer may miss, with a margin for rounding.
 
 **Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
 target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.

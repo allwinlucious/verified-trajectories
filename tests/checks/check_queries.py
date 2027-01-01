@@ -127,7 +127,7 @@ def phases(tr):
         return [(w1, w0, 0)]
     if row == 1:
         return [(j * w0, None, s), (j * w1, None, 0), (j * w2, None, -s)]
-    if row == 2:
+    if row in (2, 8):
         return [(w0, s * x["lim"], 0), (w1, Q(0), 0), (w2, -s * x["lim"], 0)]
     if row in (3, 7):
         begin = [(w0 - s * x["a0"], None, s), (w2, None, 0)]
@@ -145,7 +145,7 @@ def phases(tr):
 
 
 def wellformed(tr):
-    return tr["row"] in range(8) and tr["flip"] in (0, 1) and all(finite(tr[name]) for name in NAMES[2:])
+    return tr["row"] in range(9) and tr["flip"] in (0, 1) and all(finite(tr[name]) for name in NAMES[2:])
 
 
 def legs(tr):
@@ -535,7 +535,7 @@ def before(motion, x, lo, hi):
 
 def forged(rng):
     """Words of small round numbers, so that heights and times are often exact and often meet."""
-    row = rng.randrange(8)
+    row = rng.randrange(9)
     small = lambda lo, hi: rng.randrange(lo * 8, hi * 8 + 1) / 8
     x = dict(zip(NAMES, (row, rng.randrange(2))))
     for name in ("p0", "v0", "a0", "pf", "vf", "af", "lim"):
@@ -629,7 +629,7 @@ def forged_cases(rng, count):
     for name in NAMES[2:]:
         for bad in (INF, INF | SIGN, INF | 1, 2 * SIGN - 1):
             yield {**rest, name: bad}, 1.0, 0.0
-    for changed in ({"row": 8}, {"row": 2**32 - 1}, {"flip": 2}, {"j": word(0.0)}, {"j": word(-1.0)}, {"w0": word(-1.0)},
+    for changed in ({"row": 9}, {"row": 2**32 - 1}, {"flip": 2}, {"j": word(0.0)}, {"j": word(-1.0)}, {"w0": word(-1.0)},
                     {"w4": word(-5e-324)}, {"w4": word(-0.0)}):
         yield {**rest, **changed}, 1.0, 0.0
     for index in range(count):

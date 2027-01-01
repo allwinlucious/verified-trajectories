@@ -11,7 +11,7 @@ use reals.Solver.Order as O
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.Lemmas.Floats use plain
 from Rattle.motion.specs.Lemmas.Calm use always, at-place, even-safe, finite-acceleration, finite-bent, finite-end, finite-target, finite-time, no-jerk-ends, nothing, one-is, served-low, target-in, v-low, wider-jerks, within-any, Within-all, z0
-from Rattle.motion.specs.Lemmas.Finish use accelerations, holds-exact, holds-target, rates, velocities, wider, wider-accelerates, wider-speeds
+from Rattle.motion.specs.Lemmas.Finish use accelerations, holds-settled, holds-exact, holds-target, rates, velocities, wider, wider-accelerates, wider-speeds
 from Rattle.motion.specs.Lemmas.Flat use between, between-in
 from Rattle.motion.specs.Lemmas.Formed use Fit, flag-small, one-finite, zero-finite
 from Rattle.motion.specs.Lemmas.Levels use Bounded, Levelled, levels-at, over-by, Ramping
@@ -183,7 +183,7 @@ position-kept : (i : input-Input) (tr : sample-Trajectory) (M : ℚ) → Fit i �
     → Size (v-target i) M → Q0 ≼ M → Q0 ≼ a-limit i → Bounded Position i M → Plainly i tr → Position-kept i tr (a-limit i) M
 position-kept i tr M fit all is none goal M0 lim0 bounds p =
     let (down, w0, w1, w2, w, (T0, T1, T2, long, A0, A1, A-most, first, last), hold) = levels-at Position i tr M is bounds p in
-    subst (λ tr. Position-kept i tr (a-limit i) M) (sym (gather tr _ _ _ _ _ _ _ _ _ _ _ _ _ hold)) (on down w0 w1 w2 w T0 T1 T2 long A0 A1 A-most first last)
+    subst (λ tr. Position-kept i tr (a-limit i) M) (sym (gather tr _ _ _ _ _ _ _ _ _ _ _ _ _ hold)) (on (zero? (to_bits i.tolerance)) refl down w0 w1 w2 w T0 T1 T2 long A0 A1 A-most first last)
   where
     fine : Finite (to_bits i.target.v) × Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
     fine = finite-target i all
@@ -193,12 +193,12 @@ position-kept i tr M fit all is none goal M0 lim0 bounds p =
     x-in =
         let h = Rattle.motion.specs.Lemmas.Floats.from-abs _ _ bounds.0 in
         (lin (start-is & h.0 & M0) (reify atom) unfold follows in tt, lin (start-is & h.1 & M0) (reify atom) unfold follows in tt)
-    on : (down : Bool) (w0 w1 w2 w : ℕ) → Q0 ≼ value w0 → Q0 ≼ value w1 → Q0 ≼ value w2 → value w0 ⊞ value w1 ⊞ value w2 ≼ 7001 // 1 → Q0 ≺ value w → value w ≼ 1000000000 // 1
+    on : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → (down : Bool) (w0 w1 w2 w : ℕ) → Q0 ≼ value w0 → Q0 ≼ value w1 → Q0 ≼ value w2 → value w0 ⊞ value w1 ⊞ value w2 ≼ 7001 // 1 → Q0 ≺ value w → value w ≼ 1000000000 // 1
         → value w ≼ a-limit i ⊞ (1 // (2 ^ 42)) ⊠ a-limit i
         → Size (val i.current.v ⊞ signed down (value w) ⊠ value w0) (over-by M) → Size (val i.current.v ⊞ signed down (value w) ⊠ value w0 ⊟ signed down (value w) ⊠ value w2) (over-by M)
-        → Position-kept i (Words-of 2 down (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2) (a-limit i) M
-    on down w0 w1 w2 w T0 T1 T2 long A0 A1 A-most first last =
-        let tr = Words-of 2 down (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 in
+        → Position-kept i (Words-of (cond b 2 8) down (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2) (a-limit i) M
+    on b z down w0 w1 w2 w T0 T1 T2 long A0 A1 A-most first last =
+        let tr = Words-of (cond b 2 8) down (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 in
         let V = over-by M in
         let A = total _ _ A0 in
         let f = signed down (value w) ⊠ value w0 in
@@ -206,18 +206,25 @@ position-kept i tr M fit all is none goal M0 lim0 bounds p =
             (lin (start-is & first.0) (reify atom) unfold follows in tt, lin (start-is & first.1) (reify atom) unfold follows in tt) in
         let last' : Size (v-start i ⊞ signed down (value w) ⊠ value w0 ⊟ signed down (value w) ⊠ value w2) V =
             (lin (start-is & last.0) (reify atom) unfold follows in tt, lin (start-is & last.1) (reify atom) unfold follows in tt) in
-        let ((lengths, rates, speeds), sums) = speeds-on down (to_bits i.current.p) (to_bits i.current.v) (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) w w0 w1 w2 V A T0 T1 T2 x-in first' last' in
+        let original = speeds-on down (to_bits i.current.p) (to_bits i.current.v) (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) w w0 w1 w2 V A T0 T1 T2 x-in first' last' in
+        let same-phases : (b : Bool) → let m = Words-of (cond b 2 8) down (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 in
+              Kept-on m (value w) V × (sum (phases m) ≡ value w0 ⊞ value w1 ⊞ value w2) =
+              elim [ true ↦ original | false ↦ original ] in
+        let ((lengths, rates, speeds), sums) = same-phases b in
         let scale : Scale tr = λ back. nothing (lin (back & one-is) (reify atom) unfold follows in tt) in
-        let exactly = holds-exact i tr scale lengths refl refl (λ _. (refl, refl)) in
+        let exactly = holds-settled i tr scale lengths refl refl (λ held. (placed b (sym (λ n. Rattle.motion.specs.settles-as (is n) (to_bits i.tolerance)) ∙ held) z, refl)) in
         let acc = accelerations tr (value w) scale rates (lin (z0 & A) (reify atom) unfold follows in tt, lin (z0 & A) (reify atom) unfold follows in tt)
               (lin (none & A) (reify atom) unfold follows in tt, lin (none & A) (reify atom) unfold follows in tt) in
         (wider-accelerates tr _ _ acc A-most, velocities tr V scale speeds x-in (wider _ _ _ goal (lin M0 (reify atom) unfold follows in tt)), exactly,
          holds-target i tr scale exactly fit.3 fit.4 fit.5,
-         (omega, flag-small down, fine.1, fine.2, zero-finite, at-end, fine.0, finite-acceleration i all, one-finite, rate-finite w A A1,
+         (grind_qf only z, flag-small down, fine.1, fine.2, zero-finite, at-end, fine.0, finite-acceleration i all, one-finite, rate-finite w A A1,
           short w0 T0 (lin (long & T1 & T2) (reify atom) unfold follows in tt), short w1 T1 (lin (long & T0 & T2) (reify atom) unfold follows in tt),
           short w2 T2 (lin (long & T0 & T1) (reify atom) unfold follows in tt), zero-finite, zero-finite),
          timely-by tr lengths (lin (sums & Rattle.motion.specs.Lemmas.Path.length-is tr & long & multiple (7001 // 1) one-is) (reify atom) unfold follows in tt), scale, refl)
       where
+        placed : (b : Bool) → cond (zero? (to_bits i.tolerance)) Position Velocity ≡ Position → zero? (to_bits i.tolerance) ≡ b → velocity_row (cond b 2 8) ≡ false
+        placed true _ _ = refl
+        placed false held z = absurd (apart i (is ∙ sym held ∙ ap (λ b. cond b Position Velocity) z) is)
         at-end : Finite (to_bits i.target.p)
         at-end = subst (λ c. Finite (Rattle.motion.specs.Special.ends-at i c)) is (finite-end i all)
 

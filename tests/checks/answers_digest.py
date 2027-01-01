@@ -77,22 +77,11 @@ def dense_job(library, c, stops):
     return run
 
 
-def finite(rng):
-    """A finite binary64 number of any size, as a word: mostly ordinary, some tiny, huge, zero or subnormal."""
-    kind = rng.randrange(10)
-    if kind == 0:
-        return 0
-    if kind == 1:
-        return rng.getrandbits(52) | (rng.getrandbits(1) << 63)  # subnormal
-    exponent = rng.randrange(1, 2047) if kind == 2 else 1023 + rng.randrange(-40, 41)
-    return (rng.getrandbits(1) << 63) | (exponent << 52) | rng.getrandbits(52)
-
-
 def forged_words(rng):
     """(row, flip, thirteen words, a time, a count of cycles, a cycle time) that `plan` need not have made."""
-    words = [finite(rng) for _ in range(13)]
+    words = [check_cycle_cost.finite(rng) for _ in range(13)]
     words[6] &= ~(1 << 63)  # the jerk: positive, except where it is zero
-    time = struct.unpack("<d", struct.pack("<Q", finite(rng) & ~(1 << 63)))[0]
+    time = struct.unpack("<d", struct.pack("<Q", check_cycle_cost.finite(rng) & ~(1 << 63)))[0]
     count = rng.choice((0, 1, 2, rng.randrange(1000), rng.randrange(2 ** 53 - 8)))
     cycle = math.exp(rng.uniform(math.log(1e-6), math.log(1e3)))
     return rng.randrange(7), rng.randrange(2), words, time, count, cycle
