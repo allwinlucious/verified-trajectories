@@ -133,7 +133,7 @@ typedef struct motion_limits {
  *   - in position control with a finite v_max above 999999999: give INFINITY there if no speed limit is meant,
  *   - for one joint with a limit of 0. In a group that limit stays 0, and the other limits are still raised.
  * In every cycle use motion_replan or a controller, not motion_plan: each plan uses up some of that room. */
-typedef struct {
+typedef struct motion_input {
     uint32_t control;
     motion_state current, target;
     motion_limits limits;
@@ -373,7 +373,7 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
 
 #define MOTION_NO_JOINT UINT32_MAX /* what motion_plan_joints writes to `joint` when it names none */
 
-typedef struct {
+typedef struct motion_joint {
     uint32_t mode, control;
     motion_state current, target;
     motion_limits limits;
