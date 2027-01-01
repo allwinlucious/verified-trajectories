@@ -242,6 +242,14 @@ class FastChecker(unittest.TestCase):
             self.assertEqual((len(asked), len(waits), len(set(waits))), (4, 4, 4))
             self.assertTrue(all(high > 0 and high + low == high and F(high) + F(low) < time for high, low in waits))
 
+    def test_only_one_joint_waits(self):
+        rng = random.Random(331)
+        for jerk in (True, False, None):
+            for pace in PACES:
+                asked, _, _, time, waits = allowing(rng, check_fast.ONE_WAIT, jerk, 4, pace)
+                self.assertEqual((len(asked), len(waits), waits.count((0., 0.))), (4, 4, 3))
+                self.assertEqual(sum(0 < F(h) + F(l) < time for h, l in waits), 1)
+
     def test_the_first_time_that_a_pace_allows(self):
         self.assertEqual(whole(1.5, 0.0), (F(3, 2), 0))
         self.assertEqual(whole(1.5, .5), (F(3, 2), 3))
