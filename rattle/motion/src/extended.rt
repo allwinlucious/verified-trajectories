@@ -11,7 +11,7 @@ use crate::plan::{INFINITY, near, relaxed, settled};
 use crate::sample::{Trajectory, rounded_counted};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Special use covers as covered, resting-place as resting, Both-within as Both_within, Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
+ghost { from Rattle.motion.specs.Special use jump-place as jump_place_of, covers as covered, resting-place as resting, Both-within as Both_within, Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
 ghost { from reals.Rational.Rat use leb as at_most_q, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
@@ -165,7 +165,7 @@ pub fn covers(input: &Input) -> bool
     no_more(&difference(&q, &p), &w) && no_more(&difference(&p, &q), &w)
 }
 
-/// The position to hold when a zero limit prevents any motion.
+/// The position to hold if a joint at rest is within the distance.
 #[total]
 pub fn resting_place(input: &Input) -> u64
     ensures { result ≡ resting input.now }
@@ -305,6 +305,14 @@ fn joined(input: &Input) -> bool
     same(&times(&constant(2, 0), &times(&decode(input.current.a.to_bits()), &d)), &sub(&times(&w, &w), &times(&v, &v)))
 }
 
+#[total]
+pub fn jump_place(input: &Input) -> u64
+    ensures { result ≡ jump_place_of input.now }
+{
+    if input.limits.v_max.to_bits() == INFINITY { return input.target.p.to_bits(); }
+    if nought(input.target.v.to_bits()) { resting_place(input) } else { input.target.p.to_bits() }
+}
+
 // With neither an acceleration nor a jerk limit the speed may jump. There is a shortest motion only at a speed limit, or where nothing is to do.
 #[total]
 fn leaping(input: &Input) -> Result<Trajectory, Error>
@@ -315,7 +323,7 @@ fn leaping(input: &Input) -> Result<Trajectory, Error>
     let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
     let level = same(&decode(v0), &decode(vf));
     let d = match input.control {
-        Control::Position => difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())),
+        Control::Position => difference(&decode(jump_place(input)), &decode(input.current.p.to_bits())),
         Control::Velocity => return if level { Ok(steady(input, v0, 0)) } else { Err(Error::Unbounded) },
     };
     let none = constant(0, 0);

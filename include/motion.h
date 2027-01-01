@@ -80,9 +80,10 @@ typedef struct {
 
 /* Limits in [1e-6, 1e9). MOTION_VELOCITY does not read v_max. For one joint each may instead be INFINITY, for no
  * limit, or 0, for what must never change: v_max = 0 is a joint that must not move, a_max = 0 one that keeps its speed.
- * With a_max and j_max both INFINITY in MOTION_POSITION the speed jumps: the motion goes at v_max to the target. A sample at a jump
+ * With a_max and j_max both INFINITY in MOTION_POSITION a joint at rest within tolerance of a target at rest stays there.
+ * Otherwise the speed jumps and the motion goes at v_max to the target. A sample at a jump
  * gives the speed after it, at t = 0 already that of the motion and from the end on the target's, and the acceleration is 0.
- * current.v does not change this motion. If it is past v_max the joint is first brought back, as from any state outside the limits: a hold at
+ * If current.v is past v_max the joint is first brought back, as from any state outside the limits: a hold at
  * the largest number below 1e9 as acceleration, about 1e-9 s for each m/s past it.
  * Other finite values are refused, also from 1e9 on. With j_max = INFINITY target.a must be 0 and current.a is not used, except for a joint with MOTION_LINE
  * beside others: pass the acceleration that it has. Where the speeds of the group are near 0 and neither the targets nor the ways tell how fast it moves

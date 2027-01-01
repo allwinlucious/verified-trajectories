@@ -548,7 +548,8 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
-    With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
+    With both a_max and j_max infinite a joint at rest within tolerance of a target at rest stays there.
+    Otherwise the speed jumps and the motion goes at v_max to the target.
     A sample at a jump gives the speed after it.
     From a state outside the limits, unless one that is read differs by direction, the joint first gets back within them: until `recovery`, a limit may be exceeded.
     In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk.

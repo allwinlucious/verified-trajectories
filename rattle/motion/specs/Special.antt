@@ -122,26 +122,34 @@ Held i (Err _) = ⊥
 
 -- ---- Neither the acceleration nor the jerk has a limit: the speed may jump.
 
+-- At rest a finite speed limit allows the joint to wait within the caller's distance.
+abbrev pub jump-place : input-Input → ℕ
+jump-place i = cond (eqb (to_bits i.limits.v_max) infinity) (to_bits i.target.p)
+    (cond (zero? (to_bits i.target.v)) (resting-place i) (to_bits i.target.p))
+
+abbrev pub jump-way : input-Input → ℚ
+jump-way i = value (jump-place i) ⊟ value (to_bits i.current.p)
+
 abbrev pub Already-at : input-Control → input-Input → Type 0
-Already-at Position i = (displacement i ≡ Q0) × (v-start i ≡ v-target i)
+Already-at Position i = (jump-way i ≡ Q0) × (v-start i ≡ v-target i)
 Already-at Velocity i = v-start i ≡ v-target i
 
 -- The speed limit s towards the target, or where nothing is to go the speed of the target.
 abbrev pub leaping : input-Input → ℕ → ℕ
-leaping i s = cond (leb (displacement i) Q0) (cond (leb Q0 (displacement i)) (to_bits i.target.v) (s + sign-bit)) s
+leaping i s = cond (leb (jump-way i) Q0) (cond (leb Q0 (jump-way i)) (to_bits i.target.v) (s + sign-bit)) s
 
 abbrev pub Leapt : input-Input → Result sample-Trajectory input-Error → Type 0
 Leapt i (Ok tr) =
     (Already-at i.control i × (tr ≡ steady-on i (to_bits i.current.v) 0))
     ⊎ ((¬ (Already-at i.control i)) × (i.control ≡ Position)
        × ((s : ℕ) × Speeding i s × Limit s
-          × ((w : ℕ) × Passing (displacement i) (value s) (Some w) × (tr ≡ steady-on i (leaping i s) w))))
+          × ((w : ℕ) × Passing (jump-way i) (value s) (Some w) × (tr ≡ steady-on i (leaping i s) w))))
 Leapt i (Err Unbounded) =
     (¬ (Already-at i.control i)) × ((i.control ≡ Velocity) ⊎ (to_bits i.limits.v_max ≡ infinity))
 Leapt i (Err LimitRange) =
     (¬ (Already-at i.control i)) × (i.control ≡ Position) × ((s : ℕ) × Speeding i s × (s ≢ infinity) × (¬ (Limit s)))
 Leapt i (Err TrajectoryDuration) =
-    (i.control ≡ Position) × ((s : ℕ) × Speeding i s × Limit s × Passing (displacement i) (value s) None)
+    (i.control ≡ Position) × ((s : ℕ) × Speeding i s × Limit s × Passing (jump-way i) (value s) None)
 Leapt i (Err _) = ⊥
 
 -- What such a request is answered.
