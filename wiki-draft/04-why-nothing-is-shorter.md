@@ -1,0 +1,162 @@
+# 4. Why nothing is shorter
+
+**Can any clever choice of jerk squeeze the 15 m trip into 8 s?**
+A rise to 3 m/s and a fall back to rest take 4 s each and cover
+only 12 m. That rules out one attempt. Perhaps a lower peak leaves
+time to cruise. The proof has to cover this idea and even a velocity
+graph with hundreds of turns.
+
+## Put a ceiling over every competitor
+
+Take any trip from rest to rest with zero acceleration at both ends.
+Call its greatest velocity $M$. It is positive for a positive displacement.
+At an interior maximum the acceleration is zero, since velocity has
+stopped increasing and is about to fall or stay flat. Reaching $M$
+and leaving it therefore require at least $2\tau(M)$ in total.
+
+Consider the first $\tau(M)$ seconds. Draw the fastest change to $M$
+from Chapter 3. It bounds every competitor's velocity from above.
+The delicate part is the last ramp, where the drawn acceleration is
+already coming down. A competitor might still be accelerating harder.
+
+Pick an instant $t$ in that first change. Put $q=\tau(M)-t$ and
+call the competitor's acceleration there $\alpha$.
+
+- If $\alpha\ge Jq$, even full negative jerk needs $\alpha/J$ seconds to
+  bring it to zero. That time is available because the trip ends with
+  zero acceleration. Velocity must still rise by at least
+  $\alpha^2/(2J)\ge Jq^2/2$. The drawn change has at most $Jq^2/2$
+  left to gain, by the area of its final bounding triangle. Since
+  the competitor cannot pass $M$, it cannot be ahead in velocity now.
+- If $\alpha<Jq$, look backwards. At every earlier $s$ its acceleration
+  is at most $\alpha+J(t-s)<J(\tau(M)-s)$. It is also at most $Js$
+  and $A$. The minimum of these three upper bounds with the final
+  line $J(\tau(M)-s)$ is exactly the drawn acceleration. Integrating
+  gives the velocity comparison again.
+
+Read the last change backwards for the other end. In the middle use
+the ceiling $M$. Relative to a rectangle at $M$ the two missing
+corners each cost $M\tau(M)/2$. Consequently
+
+$$
+T\ge 2\tau(M),\qquad D\le M(T-\tau(M)).
+$$
+
+For the proposed 8 s trip, if $M\le1$ even the rectangle gives at
+most 8 m. For $1\le M\le3$ the bound becomes $M(7-M)$.
+It increases up to 3 on this interval, giving at most 12 m.
+At 9 s the bound is $M(8-M)$ on the same interval and reaches 15
+only at 3. Every shorter time reduces the bound for every positive
+$M$. The nine-second construction attains it.
+
+In general restrict $M$ by $M\le V$ and $2\tau(M)\le T$.
+For a fixed $T$, increasing $M$ within these restrictions increases
+the upper area. To see it, the slope of $M(T-\tau(M))$ is
+$T-\tau(M)-M\tau'(M)$, where the prime means rate of change with
+respect to $M$. Both branches give $M\tau'(M)\le\tau(M)$.
+The largest allowed peak wins. This gives either a cruise at $V$
+or two changes that just meet. The real-number result is
+[`PositionJerk1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/PositionJerk1D.lean).
+
+## What changes at moving ends?
+
+First leave the final position open. Keep the end velocities and
+accelerations fixed. With zero end accelerations the preceding argument
+still bounds the rising and falling parts, now starting at $v_0$ and
+ending at $v_f$. A peak at an endpoint needs a change of length zero on
+that side. The two change times grow continuously with the peak above
+both end velocities. Start at the direct change, increase the peak
+until the time is used up, or cruise if the peak reaches $V$ first.
+This gives the greatest displacement $U(T)$. Reflection gives the
+least $L(T)$. At the direct change the two answers agree. For a
+larger requested displacement the first crossing of $U(T)$ gives
+the shortest time. Until then every motion falls short.
+
+An acceleration already present needs care. The fastest way to remove
+positive $a_0$ still adds the triangular area $a_0^2/(2J)$ to velocity.
+For a negative acceleration the sign reverses. Call the resulting
+velocity the **settled velocity**. At the target run the same check
+backwards, reversing acceleration. These two values are
+
+$$
+v_0+\frac{a_0|a_0|}{2J},\qquad v_f-\frac{a_f|a_f|}{2J}.
+$$
+
+For example, the slide at 1 s on the smooth trip has $v=1/2,a=1$.
+Removing that acceleration takes 1 s and leaves velocity 1.
+Both the actual and settled velocities must fit for the ordinary
+position problem treated here. A very short segment can end before
+settling. This check is a condition of the general result.
+
+## Why the best acceleration goes high first
+
+With fixed end accelerations, draw the largest and smallest accelerations
+permitted by the two ends and the rate bound. The upper one is
+$\min(A,a_0+Jt,a_f+J(T-t))$. The lower one is
+$\max(-A,a_0-Jt,a_f-J(T-t))$. The required area is $v_f-v_0$.
+Check that it lies between their integrals and that
+$|a_f-a_0|\le JT$.
+
+Temporarily leave out the velocity limit. Spend the available area
+early. Follow the upper graph, a line of slope $-J$, then the lower graph.
+Sliding that line upwards and clipping it between the graphs changes
+the area continuously from the smallest to the largest. Choose the
+height that gives the required area.
+
+Subtract this acceleration from any rival's. The difference starts
+nonpositive, cannot decrease on the falling line and ends nonnegative.
+Its integral starts at zero and ends at zero. It can only fall and then
+rise, so it never becomes positive. Thus the rival is nowhere faster.
+If the upper motion would pass $V$, interrupt the falling line at zero
+acceleration, reach $V$ and cruise there before braking. The same
+comparison works on the two sides, with the middle bounded by $V$.
+
+For a rising first and last ramp, extending or cutting them to zero
+acceleration gives the two steady ends of Chapter 3. The velocity
+corrections are triangular areas. Integrating the little curved segments
+also corrects the distance. For a ramp from zero acceleration to $a$,
+ending at velocity $v$, that distance is
+$(v-a^2e/2)ae+J(ae)^3/6=vae-a^3e^2/3$. Thus use
+
+$$
+\begin{aligned}
+v'_0&=v_0-a_0^2e/2,&v'_f&=v_f-a_f^2e/2,\\
+T'&=T+(a_0-a_f)e,\\
+D'&=D+(v_0a_0-v_fa_f)e-(a_0^3-a_f^3)e^2/3 .
+\end{aligned}
+$$
+
+The primes here label the extended trip. A negative signed extension
+cuts a piece off the start. At the finish the correction is subtracted.
+Cutting the first second off the slide leaves $T=8$, $D=89/6$,
+$v_0=1/2,a_0=1$. The correction restores $T'=9,D'=15$.
+
+Always check that the ramps actually pass through the given end
+accelerations. If the middle line never crosses zero there may be no
+intermediate steady velocity at all. Use the acceleration construction
+directly in that case. A duration can even fail the area check.
+<!-- check at release: compare signed extensions, the one-sign acceleration case and speed clipping with the rebuilt planner. -->
+
+[`Directional.Upper.greatest` and `Directional.closed_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/Directional.lean)
+supply the general comparison and a least time under their endpoint
+and limit assumptions. The proof reduces possible first contacts to
+a finite list by eliminating phase lengths, with equations of degree
+at most four and explicit cruises. That is a mathematical description.
+It does not require the executable to solve quartics.
+
+## Exercises
+
+1. What is the greatest rest-to-rest displacement in 8 s under the
+   slide limits? Plan that distance and inspect the cruise.
+2. Start the smooth trip at $(1/6,1/2,1)$ instead. Check the duration
+   and the state 3 s later with `motion.plan` and `sample`.
+
+### Answers
+
+1. The bound gives 12 m. The peak is 3 and the cruise has zero length.
+2. The remaining trip takes 8 s. Three seconds in, the state is $(6,3,0)$.
+   In Python `1/6` is rounded, so compare to the precision of the call.
+
+---
+
+[One formula for two profiles](03-one-formula-for-two-profiles.md) · [Contents](Home.md) · [The missing seconds](05-the-missing-seconds.md)

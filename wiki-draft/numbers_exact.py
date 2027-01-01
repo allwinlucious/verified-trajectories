@@ -71,3 +71,11 @@ if __name__ == "__main__":
     for e in (0, 1):
         assert trip(15, 1, 3, 2, e)[2] == (F(35, 6), F(19, 3))[e]
         print("ramp, hold, cruise", e, 3-e, trip(15, 0, 3, 0, e)[0][1])
+
+    # Chapter 4
+    assert trip(12, 0, 3, 0, 1)[0] == (4, 0, 4)
+    assert 3*(8-tau(3, 1)) == 12 and 3*(9-tau(3, 1)) == 15
+    p, v, a = slide(1)
+    assert (v+a*a/2, v-a*a/2) == (1, 0)
+    assert 15-p+v*a-a**3/3 == 15 and slide(4) == (6, 3, 0)
+    print("remaining, correction", 15-p, v*a-a**3/3)
