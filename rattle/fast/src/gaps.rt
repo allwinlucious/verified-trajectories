@@ -257,7 +257,7 @@ fn peaks(sum: f64, e: f64, up: f64, down: f64) -> (f64, f64, f64, f64) {
 /// The peak and the hold that change the speed by this.
 #[inline(always)]
 #[total]
-fn change_by(x: f64, cap: f64) -> (f64, f64) {
+pub(crate) fn change_by(x: f64, cap: f64) -> (f64, f64) {
     let p = x.sqrt();
     if p > cap { (cap, x / cap - cap) } else { (p, 0.0) }
 }
@@ -1302,7 +1302,7 @@ fn reasons(s: &Sums, q: &Seen, first: f64, to: f64, late: bool) -> Option<[(Reas
 /// are guesses, with the share `aim` of the errors. `Some(false)` if the joint seems to be open before, None if that cannot be said.
 #[inline(never)]
 #[total]
-fn barred<level l>(s: &Sums, q: &Seen, to: f64, aim: f64, late: bool) -> Option<bool>
+pub(crate) fn barred<level l>(s: &Sums, q: &Seen, to: f64, aim: f64, late: bool) -> Option<bool>
     where l >= 1, logic l
     requires { specs.Standing s.now q.now × specs.Seconds to }
     ensures barred { result ≡ Some true → specs.Barred s.now q.now specs.zero to }
@@ -1314,6 +1314,14 @@ fn barred<level l>(s: &Sums, q: &Seen, to: f64, aim: f64, late: bool) -> Option<
     }
     // A hair before it, since a motion may take a time between two floats. Above 2^-199 that is still in the range of `timely`.
     let mut from = if first > 1.2446030555722283e-60 { by(first, LESS) } else { 0.0 };
+    // Often one bound on distance excludes the whole interval. Try it before searching for its pieces.
+    if late & (from > 0.0) {
+        let reason = Reason { sign: if q.d2.high < 0.0 { -1.0 } else { 1.0 }, speed: false };
+        let direct = shut(s, q, &reason, from, to);
+        if direct {
+            return Some(true);
+        }
+    }
     let Some(found) = reasons(s, &alone, first, to, late) else {
         return Some(false);
     };
