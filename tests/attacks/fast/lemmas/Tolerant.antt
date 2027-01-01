@@ -43,7 +43,7 @@ no-lower l v a = (inl (ap (λ x. F.eq x zero) v ∙ none), inl (ap (λ x. F.eq x
     none = pick (F.eq zero zero) ((eq_iff zero zero tt tt).1 refl)
 
 -- A joint that starts at the speed U and passes the way D to the speed W, with the limits V and A, and misses no more than the least.
-pub record Facts (y : parabola_group-Arch) (D U W V A : ℚ) : Type 0 where
+pub record Facts (room : Float) (y : parabola_group-Arch) (D U W V A : ℚ) : Type 0 where
   pub d : (request y.p).d ≡ D
   pub u : (request y.p).u ≡ U
   pub w : (request y.p).w ≡ W
@@ -52,11 +52,11 @@ pub record Facts (y : parabola_group-Arch) (D U W V A : ℚ) : Type 0 where
   pub down : val y.down ≡ V
   pub low : part 48 * V ≤ val y.k.rate
   pub most : val y.k.rate ≤ (nat 1 + part 40) * (part 48 * V)
-  pub apart : val y.k.apart ≡ 𝟘
+  pub apart : val y.k.apart ≡ val room
 
 pub accepted : (s t : one_check-State) (l : one_check-Limits) (y : parabola_group-Arch) (D U W V A : ℚ)
     → Equal-limits l → val t.p - val s.p ≡ D → val s.v ≡ U → val t.v ≡ W → val l.v_max ≡ V → val l.a_max ≡ A → size U ≤ V → nat 1 ≤ V
-    → Arch-Accepted (joint s t l) y → Facts y D U W V A
+    → Arch-Accepted (joint s t l) y → Facts l.tolerance y D U W V A
 accepted s t l y D U W V A same D-is U-is W-is V-is A-is start V1 (_, _, _, inr (differ, _)) = absurd (differ same)
 accepted s t l y D U W V A same D-is U-is W-is V-is A-is start V1
     (_, _, ((finite, least, _, _), apart, rate), inl (_, ((_, _, _, _, (d, u, w, a), counts), sane), up, down)) =
@@ -71,11 +71,13 @@ accepted s t l y D U W V A same D-is U-is W-is V-is A-is start V1
         | inr (inl (_, under)) ↦
             absurd (lin ((le_iff y.p.top zero sane.0.2 tt).0 (subst T (sym under) tt) & top & zero_is & V1) (reify atom) unfold follows in tt)
         | inr (inr (most, _)) ↦ lin (most & top) (reify atom) unfold follows in tt ];
-      apart = ap val apart ∙ zero_is;
+      apart = elim apart [
+        | inl (z, is) ↦ ap val is ∙ zero_is ∙ sym z
+        | inr (_, _, low, high) ↦ lin (low & high & zero_is) (reify atom) unfold follows in tt ];
     }
 
 -- Where the answer of the time T with the speed w between its ramps ends, if these take c1 and c3.
-pub landed : (y : parabola_group-Arch) (D U W V : ℚ) → Facts y D U W V (nat 1) → (t v T w c1 c3 : ℚ) → t ≡ T → v ≡ w → size (w - U) ≡ c1 → size (w - W) ≡ c3
+pub landed : (y : parabola_group-Arch) (D U W V : ℚ) → Facts zero y D U W V (nat 1) → (t v T w c1 c3 : ℚ) → t ≡ T → v ≡ w → size (w - U) ≡ c1 → size (w - W) ≡ c3
     → Bow-Drives (val y.up) (val y.down) (missing y.k) (request y.p) t v
     → (𝟘 ≤ T - c1 - c3) × (size ((1 // 2) * ((U + w) * c1 + (w + W) * c3) + w * (T - c1 - c3) - D) ≤ val y.k.rate * T)
 landed y D U W V is t v T w c1 c3 t-is v-is first last (_, _, (t1, t2, t3, one, three, hold, sum, miss)) =
@@ -86,13 +88,13 @@ landed y D U W V is t v T w c1 c3 t-is v-is first last (_, _, (t1, t2, t3, one, 
     let way : (1 // 2) * ((q.u + v) * t1 + (v + q.w) * t3) + v * t2 - q.d ≡ (1 // 2) * ((U + w) * c1 + (w + W) * c3) + w * (T - c1 - c3) - D =
           rw (v-is, is.u, is.w, one', three', two', is.d) refl in
     (subst (λ x. 𝟘 ≤ x) two' hold,
-     subst (λ x. size x ≤ val y.k.rate * T) way (lin (miss & is.apart & multiple (val y.k.rate) t-is) (reify atom) unfold follows in tt))
+     subst (λ x. size x ≤ val y.k.rate * T) way (lin (miss & is.apart & zero_is & multiple (val y.k.rate) t-is) (reify atom) unfold follows in tt))
   where
     ap2 : (a a' b b' : ℚ) → a ≡ a' → b ≡ b' → a - b ≡ a' - b'
     ap2 a a' b b' one two = ap (λ x. x - b) one ∙ ap (λ x. a' - x) two
 
 -- A motion of the time s that ends x beside the target counts, if that is no more than half of the least that a joint may miss.
-pub counts : (y : parabola_group-Arch) (D U W V A : ℚ) → Facts y D U W V A → (x s : ℚ) → 𝟘 ≤ s → size x ≤ part 49 * V * s → Changes (real (D + x)) (real U) (real W) (real V) (real A) (real s)
+pub counts : (y : parabola_group-Arch) (D U W V A : ℚ) → Facts zero y D U W V A → (x s : ℚ) → 𝟘 ≤ s → size x ≤ part 49 * V * s → Changes (real (D + x)) (real U) (real W) (real V) (real A) (real s)
     → Counted-by (val y.up) (val y.down) (missing y.k) (request y.p) (real s)
 counts y D U W V A is x s s0 small motion =
     let q = request y.p in
@@ -103,7 +105,7 @@ counts y D U W V A is x s s0 small motion =
     let K = (1 // 2) * val y.k.rate in
     let E = (1 // 2) * val y.k.apart in
     let split : real B ≡ C.◌*◌ (real K) (real s) = rat-mul K s in
-    let more : C.◌≤◌ C.𝟘 (real E) = rat_nonneg E (lin is.apart (reify atom) unfold follows in tt) in
+    let more : C.◌≤◌ C.𝟘 (real E) = rat_nonneg E (lin (is.apart & zero_is) (reify atom) unfold follows in tt) in
     let up : C.◌≤◌ (real x) (real B) = rat_mono x B (lin (half & sizes x) (reify atom) unfold follows in tt) in
     let down : C.◌≤◌ C.𝟘 (real (B + x)) = rat_nonneg (B + x) (lin (half & sizes x) (reify atom) unfold follows in tt) in
     let M = C.◌+◌ (C.◌*◌ (real K) (real s)) (real E) in
@@ -119,7 +121,7 @@ counts y D U W V A is x s s0 small motion =
      abs_le (real x) _ below above)
 
 -- So an answer takes no longer than a motion that counts, but for a hair.
-pub soonest : (y : parabola_group-Arch) (D U W V : ℚ) → Facts y D U W V (nat 1) → V ≤ nat 3 → (t : Float) (T s : ℚ) → val t ≡ T
+pub soonest : (y : parabola_group-Arch) (D U W V : ℚ) → Facts zero y D U W V (nat 1) → V ≤ nat 3 → (t : Float) (T s : ℚ) → val t ≡ T
     → Counted-by (val y.up) (val y.down) (missing y.k) (request y.p) (real s) → Bow-Least y.up y.down y.k (request y.p) t → (nat 1 - part 39) * T ≤ s + part 40
 soonest y D U W V is V3 t T s t-is counted least =
     let a = (request y.p).a in
