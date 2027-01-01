@@ -113,10 +113,13 @@ the area continuously from the smallest to the largest. Choose the
 height that gives the required area.
 
 Subtract this acceleration from any rival's. The difference starts
-nonpositive, cannot decrease on the falling line and ends nonnegative.
-Its integral starts at zero and ends at zero. It can only fall and then
-rise, so it never becomes positive. This integral is the rival's velocity minus the chosen velocity,
-because the two start at the same velocity. Integrate once more
+nonpositive. On the falling line the rival's acceleration cannot
+fall faster than $J$, so the difference cannot decrease. On the
+last part it is nonnegative. It can therefore change sign only
+from minus to plus. Its integral starts at zero and ends at zero
+because both motions gain the same velocity. It can only fall and
+then rise, so it never becomes positive. This integral is the
+rival's velocity minus the chosen velocity. Integrate once more
 and the rival's displacement cannot be larger.
 
 For a hand check, compare the 8 s motion that covers 12 m with one
@@ -130,8 +133,12 @@ triangle can only repay the velocity lost during the first.
   <img src="figures/comparison-light.svg" width="760" alt="The delayed acceleration first falls below the upper motion and later exceeds it. Its velocity difference falls from zero to minus one and returns to zero.">
 </picture>
 
-Under the settled velocity conditions a peak above $V$ can occur
-only where acceleration crosses zero on the falling line. For
+Could the chosen velocity fall below $-V$? An interior minimum
+requires acceleration to cross from negative to positive. That
+happens only on a rising line. On the first rise the minimum would
+be the forward settled velocity, on the last the backward settled
+velocity. We checked both. A maximum above $V$ can occur only
+where acceleration crosses zero on the falling line. For
 example, give the slide 9 s without enforcing the speed ceiling.
 Each half lasts $9/2$ s, so $\tau(M)=M+1$ gives $M=7/2$.
 To enforce the ceiling, recalculate the two sides to
@@ -172,9 +179,12 @@ there is no cruise point on it. Use the acceleration construction
 directly. For instance, between $t=1/2$ and $t=1$ on our slide
 acceleration rises from $1/2$ to 1. The entire half second is needed
 for that rise. A shorter duration fails even before checking area.
-For short changes like this, the program can measure acceleration
-relative to the mean of the two ends to keep small differences
-visible in the arithmetic.
+Shorten the segment to the last quarter second of that ramp.
+The accelerations $3/4$ and 1 now both exceed the most they could
+change, $J/4=1/4$. For such a short interval with both ends on
+the same side of zero, `middle` in `gaps.rt` can measure acceleration
+relative to their mean, $7/8$. The two offsets are just $-1/8$ and
+$1/8$. This keeps small differences visible in the arithmetic.
 
 [`Directional.Upper.greatest`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalContact.lean#L451)
 and [`Directional.closed_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalClosed.lean#L205)
