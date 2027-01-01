@@ -832,7 +832,8 @@ to −1 m/s², which leaves 1.5 m/s, and it stays there for 0.5 s, until the joi
 
 ## 5. Several joints
 
-`plan_joints(joints)` plans any number of joints in one call. The joints of a group arrive together. A group of one has
+`plan_joints(joints)` plans any number of joints in one call. The joints of a group arrive together and may differ in control and limits.
+An off or independent joint belongs to no group and ignores the duration settings. A group of one has
 no other joint to wait for. Without a duration setting it gets its own fastest motion with all the promises of chapter 3.
 A minimum duration or a cycle applies even to a group of one.
 
