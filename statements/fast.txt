@@ -99,7 +99,8 @@ impl Ramps {
   requires { specs.Ready q.now }
 #[total] pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
   requires { specs.Held s.now }
-#[inline(never)] #[total] pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
+#[inline(always)] #[total] pub(crate) fn extreme(x: &Sums, m: &Move, down: bool) -> Row
+#[inline(never)] #[total] pub fn first(s: &Sums, aim: f64) -> Option<Move>
   requires { specs.Held s.now }
 #[inline(never)] #[total] pub fn first_sided(x: &Sided, aim: f64) -> Option<Move>
   requires { specs.Sided-Held x.now }
@@ -506,35 +507,18 @@ impl<level l> Checks<l> for Near
 == rattle/fast/src/near.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_sum };
-use pairs::filter::sum;
 use pairs::once::{ by, minus, plus };
 use pairs::pair::{ add, exactly, subtract };
 use crate::clear::clear;
 use crate::gaps::{ self, seen_even };
-use crate::level::{ Exact, Row, Sums, View, exact, peak, view };
-use crate::one_answer::{ added, alone, closer, exact_product, guess, product_of, rest_of, scaled, together,
-  words };
-use crate::one_check::{ Limits, Root, State, Stretch, accept, bounded, ends, errors, faults, least, missed,
-  past, turned, };
-use crate::twice::{ max, min };
+use crate::level::{ Row, Sums, View, exact, view };
+use crate::one_answer::{ added, closer, guess, words };
+use crate::one_check::{ Limits, Root, State, Stretch, accept, bounded, faults, least, turned, };
+use crate::twice::max;
 #[derive(Copy, Clone, Drop)] pub struct Found { pub v: View, pub row: Row, pub time: Pair, pub root: Root, }
 pub const NONE: Root =
   Root { kind: 4, x: 0.0 };
 #[inline(always)] #[total] pub fn taken(q: &Row) -> Pair
-#[inline(always)] #[total] pub fn lasting(x: &Found) -> f64
-#[total] pub fn missing(e: &Exact, q: &Row) ->(Pair, Pair)
-#[total] pub fn sharp(s: &Sums, v: &View) -> View
-  requires { specs.Seen s.now v.now }
-  ensures sees
-    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Sees q result }
-#[total] pub fn pulse(s: &Sums, v: &View) -> Row
-#[inline(always)] #[total] pub fn crossing<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, under: f64,
-  above: f64, of: F) -> f64
-#[total] pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6]
-  requires { specs.Seen s.now v.now }
-#[inline(always)] #[total] pub fn gain(v: &View, q: &Row, may: f64, twice: f64) -> f64
-pub const EDGE: f64 =
-  0.9333333333333333;
 #[inline(always)] #[total] pub fn fastest<level l>(s: &Sums, v: View, at: &Stretch) -> Option<Found>
   where l >= 1, logic l
   requires { at.now.why ≡ 0 → specs.Seen s.now v }
@@ -582,9 +566,6 @@ pub const EDGE: f64 =
   ensures timely { result ≡ true → specs.Answers-timely start.now target.now limits.now down q.now }
   ensures unbeaten
     { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
-#[total] pub fn slight(off: f64) ->(f64, f64)
-#[total] pub fn off(e: &Exact, q: &Row) ->(f64, f64, f64)
-#[total] pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row
 #[inline(always)] #[total] pub fn reach<level l>(s: &Sums, time: f64) -> f64
   where l >= 1, logic l
   requires { specs.Held s.now
@@ -611,14 +592,13 @@ pub const COUNTS: f64 =
 
 == rattle/fast/src/one.rt
 #![dialect(Rust)]
-use pairs::exact::{ Pair, two_prod, two_sum };
+use pairs::exact::Pair;
 use pairs::once::{ minus, smaller };
-use pairs::pair::{ above, subtract };
 use crate::parabola::Near;
 use crate::level::{ Row, Sums, View, view };
-use crate::gaps::first;
-use crate::near::{ Found, balanced, fastest, pulse, right_from, span, summed };
-use crate::one_answer::{ closer, guess, length, words };
+use crate::gaps::{ extreme, first };
+use crate::group_check::Move;
+use crate::near::{ Found, fastest, right_from, span, summed };
 use crate::one_check::{ CRUISE, Limits, State, Stretch, accept, bounded, range, stretch, turned };
 use crate::plain::Joint;
 use crate::raise;
@@ -638,8 +618,8 @@ use crate::why;
   where l >= 1, logic l
   ensures planned { (p : _) → result ≡ Some p → specs.Planned start.now target.now limits.now p }
   ensures late { result ≡ None → specs.Rest-late start.now target.now limits.now }
-#[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
-  , u32>
+#[inline(never)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan,
+  u32>
   where l >= 1, logic l
   ensures planned { (p : _) → result ≡ Ok p → specs.Planned start.now target.now limits.now p }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -655,17 +635,10 @@ use pairs::exact::Pair;
 use pairs::pair::sqrt;
 use crate::level::{ Row, Sums, View, peak, way };
 use crate::one_check::{ BOTH, CRUISE, FREE, HELD, Root, Stretch, at_both, at_free, at_held, fair, newton };
-use crate::near::joined;
 use crate::twice::{ max, min };
 #[inline(always)] #[total] pub fn guess(v: &View, speed: f64, at: &Stretch) -> Root
 #[inline(always)] #[total] pub fn length(v: &View, speed: f64, root: &Root) -> f64
 #[inline(always)] #[total] pub fn added(x: Pair, y: f64) -> Pair
-#[inline(always)] #[total] pub fn together(x: Pair, y: Pair) -> Pair
-#[inline(always)] #[total] pub fn rest_of(x: Pair, y: Pair) -> Pair
-#[inline(always)] #[total] pub fn product_of(x: Pair, y: Pair) -> Pair
-#[inline(always)] #[total] pub fn exact_product(a: f64, b: f64) -> Pair
-#[inline(always)] #[total] pub fn scaled(x: Pair, y: f64) -> Pair
-#[inline(always)] #[total] pub fn alone(x: f64) -> Pair
 #[inline(always)] #[total] pub fn words(v: &View, speed: f64, root: &Root, time: Pair) -> Row
 #[inline(always)] #[total] pub fn words_of_level(v: &View, y: f64, at_gap: bool, time: Pair) -> Row
 #[inline(never)] #[total] pub fn closer(s: &Sums, v: &View, root: &Root) -> Root

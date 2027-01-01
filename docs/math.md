@@ -980,18 +980,18 @@ a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.r
 For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
 are guesses with the misses that count, and each piece between them is tested.
 
-**With different limits per direction** [one joint](../rattle/fast/src/sided.rt) takes the first opening without waiting for any other joint.
+**At the first opening** [one joint](../rattle/fast/src/one.rt) uses the same search under equal limits and [limits per direction](../rattle/fast/src/sided.rt).
 At that time the target is at an end of the interval of ways, up to the allowed misses. The joint finds the two furthest rows and their shares
 as in a group. It tries the row with the larger share first, then the other if needed. Taking one row keeps the jerk at zero or at a limit.
 When both ends have nearly the same nonzero acceleration, the difference of two rounded accelerations can lose much of a short ramp's time.
 A hold at a peak can carry the remaining time. The tests of the landing, the limits and the earlier times apply to the row as it stands.
 
-The next two shortcuts are for equal limits.
+With equal limits the formula from rest to rest comes first. In motion the planner tries the quickest row to the target before looking for the first opening.
 
 **Of two right answers the shorter one.** An answer may miss the target by all that the table of the specification allows. Against it count only the
 motions that end within half of that. After its state was rounded, the rest of a motion can end a hair outside of this half. Then the detour that
 ends exactly at the target is right too. So the first motion that is found is the answer only if nothing that ends within 97/100 of what an answer may
-miss is shorter. The half decides for the motions that are tried after it, and for it again if none of them is right.
+miss is shorter. At the first opening the test counts half of what an answer may miss, with a margin for rounding.
 
 **Far from every jump** two looks at the furthest way do the same as the full test. Read the motions so that the joint first goes towards the
 target, and let the errors allow `e` of the speed at the end and `p t` of the position after the time `t`.

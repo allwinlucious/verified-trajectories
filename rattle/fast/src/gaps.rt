@@ -467,8 +467,8 @@ fn blend(s: &Sums, q: &Seen, time: f64, span: f64, up: &Far, down: &Far, fixed: 
         }
         let (p, z) = (min(max(x.p, b), first), min(max(x.z, -f), last));
         // Raising a peak to the endpoint acceleration takes time from the hold at the opposite peak.
-        let h = max(0.0, x.h - 2.0 * (z - x.z));
-        let k = max(0.0, x.k - 2.0 * (p - x.p));
+        let h = max(0.0, x.h - 2.0 * max(0.0, z - x.z));
+        let k = max(0.0, x.k - 2.0 * max(0.0, p - x.p));
         settle(&Row { p, z, h, k, ..*x }, span + (b - f), long, b, f)
     };
     let (high, low) = (within(&up.row, 1.0), within(&down.row, -1.0));
@@ -1158,15 +1158,39 @@ pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
     (timely(from) & timely(to)) && shut(s, &seen_even(s, COUNTS), &Reason { sign, speed }, from, to)
 }
 
-/// The first motions of one joint alone, one in each direction, if `aim` is the share of what it is allowed alone that counts. Nothing is
-/// proved of them.
+/// When the peaks are much larger than their difference, put the last digits of the duration in a hold.
+#[inline(always)]
+#[total]
+pub(crate) fn extreme(x: &Sums, m: &Move, down: bool) -> Row {
+    let q = if down { &m.low } else { &m.high };
+    let sign = if down { -1.0 } else { 1.0 };
+    let (b, f, span) = (sign * x.a0, sign * x.af, m.time * x.jerk);
+    if !(span < b.abs()) || q.c > 0.0 {
+        return *q;
+    }
+    let (p, z) = (q.p, q.z);
+    let extra = span - ((p - b) + (p + z) + (z + f));
+    // Lowering a peak by one unit frees two units of time. Leave the other hold in place.
+    let fit = |peak: f64, least: f64, hold: f64| {
+        let lower = if hold < 0.0 { max(least, peak - (2.220446049250313e-16 * peak.abs() - 0.5 * hold)) } else { peak };
+        (lower, max(0.0, hold + 2.0 * (peak - lower)))
+    };
+    if p - b >= z + f {
+        let (p, h) = fit(p, max(b, -z), extra - q.k);
+        Row { p, h, ..*q }
+    } else {
+        let (z, k) = fit(z, max(-f, -p), extra - q.h);
+        Row { z, k, ..*q }
+    }
+}
+
+/// The two extremes and their share at the first opening under equal limits.
 #[inline(never)]
 #[total]
-pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
+pub fn first(s: &Sums, aim: f64) -> Option<Move>
     requires { specs.Held s.now }
 {
-    let m = opening(s, seen_even(s, COUNTS), aim)?;
-    Some([m.high, m.low])
+    opening(s, seen_even(s, COUNTS), aim)
 }
 
 /// The two extremes and their share at the first opening under the limits of each direction.
