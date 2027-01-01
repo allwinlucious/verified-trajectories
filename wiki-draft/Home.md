@@ -38,7 +38,7 @@ numbers. A sample from the program can differ in the last digits.
 Chapter 8 explains the allowances and why a small change near the
 gates can alter the time by seconds.
 
-[Symbols and units](10-checking-the-promises.md#symbols-and-units) are at the end of the book.
+[Symbols and units](Symbols.md) are at the end of the book.
 
 ## Checking the arithmetic
 

@@ -37,125 +37,147 @@ between samples? Does it have to end exactly at the fixture? Is it
 allowed to be moving? A perfectly checked proof can answer the wrong
 question if one of these conditions is missing.
 
-Start at [the specification](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md). Follow its
-named statements into the [mathematical promises](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Promises.lean)
-and the [contract records](https://github.com/allwinlucious/verified-trajectories/tree/d943cbbd522b08fd096bc3db6335d39048dbbe6e/statements).
-The records make changes visible. A weaker statement and a matching
-new record can pass together. Someone must read both the statement
-and its definitions, check the assumptions are possible and compare
-them with the intended request.
-
 ## Read the two proofs separately
 
-Lean checks real-number mathematics. Its **kernel** is the part that
-checks a completed proof against the rules of the logic. Mathlib
-is the library of mathematics used to state and prove the results.
-A digest is a short value computed from a file to detect changes.
-[The statement record](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/statements.txt) also fixes the
-definitions on which public theorems depend. The project checks
-dependencies and compiled package digests before building, checks
-for unfinished proofs and extra assumptions, and submits its
-compiled declarations to the same kernel again. The admitted
-foundational principles are `propext`, `Classical.choice` and
-`Quot.sound`. They allow equivalent propositions to be identified,
-a witness to be selected when one exists, and equivalent elements
-to represent the same class. A separate kernel also checks the selected main
-theorems and their dependencies against `Promises.lean`. The
-comparison program, the meaning of the Mathlib definitions and
-the origins of the pinned compiled files still matter.
+A theorem about real numbers can bound the area of every possible
+velocity graph. A contract on a function says what its result must
+satisfy under given assumptions. A successful plan has two duties.
+The stored phases must obey the limits and land close enough.
+The time must also stand up to every rival that counts. The proof
+checks both duties for the planner under its stated conditions.
 
-Rattle is the language of the implementation. A **crate** is a
-buildable unit. In it `src/` holds functions and their contracts,
-`specs/` defines the terms, and `proofs/` contains proofs written
-in a logic called AnTT. A contract says what follows from an input
-and the returned result. For example, [`motion::plan::plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/src/plan.rt#L180)
-contains these lines.
+An error has its own meaning. A contract saying “if successful, the
+motion is safe” would let a function refuse every request. That is
+why the separate promise of progress for a short move matters.
 
-```text
-ensures planned { Planned input.now result }
-ensures safe { Safe input.now result }
-```
-
-Read `input.now` as the input at the call and `result` as the
-returned value, including the possibility of an error. Open the
-[answer definitions](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/specs/Answer.antt) next.
-For the ordinary equal-limit position request, follow `Planned`
-through `Sought`, `Planned-even` and `Searched`. On success `Found-at`
-selects `Smooth` with a jerk bound or `Plainly` without it. `Safe`
-describes what the caller can rely on along the returned trajectory.
-On an error, `Safe` alone says nothing.
-
-Follow `Smooth` in [`Seen.antt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/specs/Seen.antt).
-It relates the library's units and stored phases to a planner request
-and answer. `Smooth-by` uses `Planned-found` in
-[`Near.antt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Near.antt).
-This allows the retries of Chapter 8. For the limits actually used,
-the planner's own `Planned` requires `Answers`, which pairs the
-request with [`Right`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Clause.antt),
-which requires both `Lands` and `Unbeaten`. The former follows the actual
-phases. The latter limits duration and calls `NoLater`. Read its
-arrows as “given any rival motion, if its miss counts, then the
-answer satisfies the time bound.” Chapter 8 supplied the bound.
-
-Without a jerk bound, [`Bow-Told`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/ParabolaPlan.antt)
-pairs `Bow-Lands` with `Bow-Least` and adds `Bow-Words` for the
-rounded phase times. For a group,
-[`mixed::plan_many`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/mixed.rt)
-promises `Mixed-Answers-on` on success. Follow `Mixed-on` to
-[`Together-on`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Paced.antt).
-It requires a motion for each joint in the time left to it and
-`NoLater-on` for the group. In the gate pair the two landing checks
-say that 5 s works. The common comparison explains why the search
-could pass over 2, 3 and 4 s and all the times between them.
+A proof checker checks the statement it receives. To judge the
+statement, read its definitions. Are the assumptions possible?
+Do the end conditions include acceleration? Does the comparison
+include a rival that reverses direction? Recording the statements
+makes a change visible, but a weakened promise and an updated
+record can pass the same check together.
 
 ## Do the two proofs mean the same thing?
 
-Lean integrates
-acceleration to get velocity. AnTT's
-[`Primitive`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/LeastTime/Motion.antt)
-asks that any straight upper bound on a weighted acceleration
-bound the corresponding weighted change in velocity by its area,
-on every subinterval. An ordinary integral satisfies that test.
-Conversely, divide the time interval into pieces. On each use
-weights $1$ and $-1$ with the tightest constant upper bounds on
-acceleration and its negative. Summing traps the change between lower and
-upper sums. Over a piece of length $s$ the jerk bound makes the
-gap in acceleration at most $Js$, so the area gap is at most
-$Js^2$. Over the entire trip the gap is at most $JT$ times the
-longest piece. Shrinking it forces the integral. The same argument
-works from velocity to position with $A$ in place of $J$.
+One account integrates acceleration to find velocity. The other
+tests upper bounds. If a straight line lies above the acceleration
+on an interval, the change in velocity cannot exceed the area under
+that line. The test also applies after multiplying both quantities
+by a weight. Taking weight $-1$ gives the lower bound.
 
-That is a [human comparison](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/docs/lean-to-antt.md).
-No program checks the correspondence. The AnTT proof develops
-the comparison it needs again. No Lean proof is imported into it.
+An integral passes these tests. To see the reverse, divide $[0,T]$
+into pieces. On piece $i$, let the length be $\Delta t_i$ and the
+least and greatest accelerations be $a_i^-$ and $a_i^+$. Use these
+as constant bounds. Adding the changes in velocity cancels every
+intermediate reading and leaves
+
+$$
+\sum_i a_i^- \Delta t_i\le v_f-v_0\le\sum_i a_i^+ \Delta t_i.
+$$
+
+Let $H$ be the longest piece. The jerk limit gives
+$a_i^+-a_i^-\le J\Delta t_i$, so the gap between the sums is
+
+$$
+\sum_i(a_i^+-a_i^-)\Delta t_i
+\le J\sum_i(\Delta t_i)^2
+\le JH\sum_i\Delta t_i=JHT.
+$$
+
+For example, with $J=1,T=9$ and 90 equal pieces the gap is at most
+0.9 m/s. With 900 it is at most 0.09 m/s. As $H$ tends to zero
+both sums approach the integral, trapping the change at that value.
+Use $A$ in place of $J$ to pass from velocity to position.
+This comparison is a human argument. The two sets of proofs are
+checked separately.
+
+## Which instants can a caller use?
+
+The jerk-limited planner bounds a real motion at every instant.
+The public library states several bounds at **rational** times,
+numbers that can be written as an integer divided by a positive
+integer. Every finite binary64 time is rational, and so is the
+exact sum of any finite number of binary64 periods. A caller can
+ask for a sample between ticks and still use the guarantee.
+
+For an ordinary single joint the acceleration bound starts at zero
+time. In position control the speed bound applies through arrival
+and continues if $a_f=0$. With a jerk limit the acceleration change
+is bounded between rational times before the finish. For a shared
+motion these guarantees start strictly after zero. Recovery has
+its own bounds. The controller also covers each commanded state.
+
+No binary64 argument asks for exactly $\sqrt2$ seconds. Within a
+continuous phase, approach that instant by rational times. A strict
+violation there would persist on a small interval containing a
+rational time. This extends a closed bound by continuity on paper.
+At a jump check the two sides and the convention for the switch
+itself. Checking a finite list of samples cannot do this job.
+
+## What does the cap rule out?
+
+The search includes **7000 s**. Keep the slide limits and move the
+fixture to $3(7000-4)=20988$ m. The two changes cover 12 m in 8 s.
+The cruise takes $(20988-12)/3=6992$ s, so the slide can arrive
+right at the cap.
+
+`TrajectoryDuration` generally says
+the input passed the rules and the search found no acceptable answer
+within that cap. The exact target can take longer even when an
+allowed miss gives a short answer. A search can also fail on a
+feasible request. The contract allows up to 7001 s for a returned
+duration to leave room for rounding. That extra second is outside
+the search budget.
+
+For an untimed joint starting outside its limits, recovery and the
+main trip each get the cap. A timed joint or a group waiting for
+recovery gets one cap for both parts together. A minimum and a
+cycle period can leave no permitted time. With a minimum of 6999 s
+and a period of 999 s, seven ticks give 6993 s and eight give 7992 s.
+
+```python
+import motion
+
+trip = motion.plan((0, 0, 0), (15, 0, 0), 3, 1, 1)
+print(trip.sample(4))
+print(motion.plan((0, 0, 0), (20988, 0, 0), 3, 1, 1).duration)
+joint = motion.Joint((0, 0, 0), (15, 0, 0), 3, 1, 1)
+try:
+    motion.plan_joints([joint], min_duration=6999, cycle=999)
+except motion.TrajectoryDuration as error:
+    print(type(error).__name__)
+```
+
+```text
+State(p=6.0, v=3.0, a=0.0)
+7000.0
+TrajectoryDuration
+```
+
+For a stop or a jerk-limited change to a steady velocity from within
+the limits, that duration error rules out every exact solution
+through 7000 s. For the zero-tolerance rest formula of Chapter 8
+with three finite positive symmetric limits and distinct positions
+of magnitude at most $2^{996}$ m, it gives a lower bound of
+$7000(1-2^{-43})$ s. That is about 0.8 ns below the cap.
 
 ## Where the promise ends
 
-Read [the trust account](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/docs/trust.md) alongside the code.
-
-- The jerk-limited planner bounds the motion at every real instant. For a
-  normal single-joint `plan` the library states acceleration bounds
-  at rational times, speed bounds in position control through the
-  finish and beyond it if $a_f=0$, and the jerk bound between
-  rational times before the finish. For a shared motion the bounds
-  start strictly after zero. Recovery has separate conditions. A
-  continuity argument inside a phase helps explain the intervening
-  times. It does not expand the checked statement.
-- An answer and a refusal have different meanings. `InvalidInput`
-  identifies a broken rule. `TrajectoryDuration` generally means
-  no acceptable answer was found within the 7000 s search horizon.
-  `LimitRange` can mean a missing or zero limit led outside the
-  numerical range. Neither generally proves impossibility.
-  `NoMotion` for a zero limit is a different decision. How often
-  a search misses an existing answer is tested.
-- The Rattle front end translates the program to the intermediate
+- The mathematical checker uses a small kernel to verify completed
+  proofs. The project compares recorded statements and dependencies,
+  checks for unfinished proofs and extra assumptions and repeats
+  the kernel check. A separate checker compares selected theorems
+  and their dependencies with independent statements. The definitions
+  and the origin of the compiled dependencies still matter.
+- The compiler translates the source into the intermediate
   code considered by the proofs. The compiler and checker are
   research previews with known holes. The compiler binary and source
-  revision are pinned. Matching a digest confirms which file was used. It cannot
+  revision are pinned. Matching a digest, a short value calculated from
+  a file, confirms which file was used. It cannot
   establish its correctness. A reused proof also depends on the earlier run,
   the build system's list of inputs and the cache store.
-- The optimized join that produces `libmotion.so` checks no theorem
-  about that machine code. The source contracts for the C entry
+- The proofs stop before the final optimization and linking of the
+  shared library. The source contracts for the C entry
   points assume valid memory. The headers, array lengths and pointers,
   conversion to slices, language wrappers and packaging need separate
   review. The operating system, available stack and memory and an
@@ -176,85 +198,17 @@ Read [the trust account](https://github.com/allwinlucious/verified-trajectories/
   distinct from showing that every operation was counted. No execution
   deadline, drive response or collision avoidance follows.
 
-## Check the edition
+## Read the result with its conditions
 
-Run these commands from the repository root with Docker Compose.
-The first two commands check the arithmetic and the recorded Rattle
-statements. The loop regenerates both figure themes inside the draft.
-
-```sh
-docker compose run --rm -T py python wiki-draft/numbers_exact.py
-docker compose run --rm -T py python tools/statements.py check
-for plot in area phases comparison blocked mix
-do
-  docker compose run --rm -T py python "wiki-draft/figures/$plot.py"
-done
-```
-
-For the mathematical proofs, check the downloaded packages before
-loading them. The parentheses keep the directory change local.
-
-```sh
-(
-  set -e
-  cd lean
-  docker compose run --rm lean lake exe cache get
-  docker compose run --rm lean scripts/check_packages.sh
-  docker compose run --rm lean lake build
-  docker compose run --rm lean lake env lean scripts/CheckAxioms.lean
-  docker compose run --rm lean lake env lean scripts/Statements.lean
-  docker compose run --rm lean scripts/replay.sh
-  docker compose run --rm --no-deps comparator
-)
-```
-
-For the examples on x86-64 Linux, fetch the pinned compiler and
-sources, then build just the shared library. The
-[`motion_shared` target](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/ffi/BUILD.bazel)
-joins the code without a proof build. Use the resulting binary for
-tests. To run a chapter example, replace the quoted argument to
-`python3 -c` with its Python block in single quotes.
-
-```sh
-tools/fetch_rattle.sh
-docker compose run --rm -T rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
-docker compose run --rm -T -e PYTHONPATH=python rattle python3 -c 'import motion; print(motion.plan((0,0,0),(15,0,0),3,1,1).sample(4))'
-docker compose run --rm -T -e MOTION_LIBRARY=/work/build/libmotion.so py python tests/checks/check_library_limits.py
-```
-
-The expected sample is $(6,3,0)$. To check the crate list, build
-the proof targets and check their theorems and verdicts separately,
-run the following command after fetching the toolchain.
-
-```sh
-docker compose run --rm -T rattle .github/rattle_proofs.sh
-```
-
-For package replay, negative tests and cache assumptions see
-[the reproduction guide](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/docs/reproduce.md).
-
-## From a promise to its evidence
-
-The last column names the Python call or field for an example,
-or the Rattle function for a planner contract. Lean names omit the
-common `Trajectories` prefix.
-
-| Promise | Formula | Theorem or contract | Function |
-|---|---|---|---|
-| A short rest trip forms a triangle. | $T_*=2\sqrt{D/A}$ | [`Position1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/Position1D.lean#L206) | `plan` |
-| Moving ends can meet on one ramp. | $D_0=(v_0+v_f)T_0/2$ | [`PositionState1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/PositionState1D.lean#L277) | `plan` |
-| The full rest profile with cruise is fastest. | $T_*=D/V+\tau(V)$ | [`PositionJerk1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/PositionJerk1D.lean#L956) | `plan` |
-| The gate tie disappears for finite jerk. | $T\ge5$ | [`OneIdea.alone`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/OneIdea.lean) | `plan` |
-| Joined ends allow a range of displacements. | $L(T)\le D\le U(T)$ | [`Directional.feasible_iff`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalClosed.lean#L136) | `plan_joints` |
-| All joints need the same allowed time. | $T_*=\min\bigcap_i\mathcal D_i$ for duration sets $\mathcal D_i$ | [`DirectionalSync.tSync_isLeast_search`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalSync.lean#L167) | `plan_joints` |
-| Recovery minimizes its first part under the stated restrictions. | $T_r=3/2$ in Chapter 7 | [`Recovery.recoveryTime_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/RecoveryCases.lean#L703) | `plan`, `recovery` |
-| One jerk-limited joint with equal limits meets the time bound. | $T\le s+2^{-38}s+2^{-40}$ | [`NoLater` contract](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Clause.antt) | [`one::plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/one.rt#L136) |
-| The row respects each direction. | $v_{\min}\le v\le v_{\max}$ up to speed slack | [`Sided-Answered` contract](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Sided.antt) | [`sided::plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/sided.rt#L245) |
-| A common rival limits lateness. | $T\le s+2^{-38}s+2^{-40}$ in seconds | [`Together-on` contract](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Paced.antt) | [`mixed::plan_many`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/mixed.rt#L177) |
-| Without a jerk limit the comparison uses exact final velocity. | $v(s)=v_f$ | [`Bow-Least` contract](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Parabola.antt) | [`parabola_plan::plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/parabola_plan.rt#L214) |
-| A sample rounds towards zero. | $p=t^3/6$ on the first ramp | [`sample: exact` contract](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/src/sample.rt#L1124) | `sample` |
-| Unchanged input keeps the plan. | $t=nh$ for constant period | [`from-the-plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/joint_loop/proofs/Passed.antt) | `Controller.update` |
-| Braking from a steady velocity reaches rest. | $T_*=\tau(3)$ in Chapter 9 | [`Brake.optimal_stop`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/Brake.lean#L259) | `stop` |
+| Question | Result | Conditions |
+|---|---|---|
+| How long does a triangle take? | $T_*=2\sqrt{\lvert D\rvert/A}$ | Rest to rest, no jerk limit, $\lvert D\rvert\le V^2/A$ |
+| How long with a cruise? | $T_*=\lvert D\rvert/V+\tau(V)$ | Rest to rest, $\lvert D\rvert\ge V\tau(V)$, symmetric limits |
+| What happens between the gates? | $T_*=1$ without a jerk limit. For finite $J>0$, $T_*\ge5$ is a lower bound. At $J=1$, $T_*=4+\sqrt{11}$. | Chapter 5, exact endpoints, zero end accelerations for finite jerk |
+| Which displacements fit? | $L(T)\le D\le U(T)$ | The ends must join in time $T$ |
+| When can all joints arrive? | $T_*=\min\bigcap_i\mathcal D_i$ | Exact duration sets, common arrival |
+| How long until speed returns to its limit? | $T_r=\sqrt{2x/J}$ for $x\le A^2/(2J)$, otherwise $T_r=x/A+A/(2J)$ | Excess speed $x>0$, zero start acceleration, symmetric limits, $A^2\le4JV$. Chapter 7 gives $3/2$ s for $x=A=J=1$. |
+| How late may a plan be? | $T\le s+2^{-38}s+2^{-40}$ in seconds | Single symmetric jerk-limited position request, counted rival of duration $s$, ordinary units |
 
 ## Exercises
 
@@ -272,6 +226,25 @@ common `Trajectories` prefix.
 2. Rule 15 says the target velocity exceeds 3 m/s. Even unlimited time cannot make
    a velocity of 4 comply at arrival. A failed search on valid input
    would be a different claim.
+
+## Where this is in the code
+
+Start with the [specification](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/spec/motion.md). Compare the
+[Lean statements](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/lean/Promises.lean) with the
+[Rattle contracts](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/motion/src/plan.rt). For the smooth slide,
+follow `Planned` through [Smooth](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/motion/specs/Seen.antt) to
+[Right](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/specs/Clause.antt), which requires `Lands` and `Unbeaten`.
+[Primitive](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/specs/LeastTime/Motion.antt) gives the area test.
+Read the [comparison](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/docs/lean-to-antt.md) and [trust assumptions](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/docs/trust.md) alongside it.
+
+For the examples on x86-64 Linux, use [the build instructions](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/docs/reproduce.md#the-rattle-binaries)
+with target `//ffi:motion_shared` in `rattle/`. Copy
+`bazel-bin/ffi/motion_shared` to `build/libmotion.so` at the repository
+root. From that root run `PYTHONPATH=python python3 wiki-draft/check_examples.py`.
+A matching run prints `13 examples match their printed output.`
+The [reproduction guide](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/docs/reproduce.md) covers the separate proof builds.
+
+[Symbols and units](Symbols.md)
 
 ---
 
