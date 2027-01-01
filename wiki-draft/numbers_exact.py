@@ -129,6 +129,15 @@ if __name__ == "__main__":
     assert 3+2*root(1+F(3, 1)) == 7
 
     # Chapter 6
+    for d in (F(0), F(1, 2), F(1), F(3, 2)):
+        t = 1+d*d
+        state = (0, F(-1, 2), 1)
+        for jerk, length in [(0, t-2*d), (-1, d), (1, d)]:
+            state = advance(state, jerk, length)
+        assert state == (d*d*(1-d)**2/2, F(1, 2), 1)
+    for v, distance in [(1, F(15, 16)), (F(3, 2), F(35, 16))]:
+        for t in (F(3, 2), F(5, 2), F(7, 2)):
+            assert v*t-t*t/4 <= distance <= v*t+t*t/4
     assert 2*root(1) == 2 and F(2, 5)*F(5, 2) == 1
     assert F(2, 5)/F(5, 2) == F(4, 25)
     m = (F(15, 2)+15)/30
