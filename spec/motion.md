@@ -821,7 +821,7 @@ All joints of a group start in their own current state, keep to their own limits
   speeds that the joint has to do with at its ends, and not only by the limits.
 - After the end each joint holds its target as in chapter 3.
 
-- **Contract:** `joint_modes plan_joints: planned, kept, bounded` (the jerk limit: `Jerks-shared` in `Keeps-shared`);
+- **Contract:** `joint_modes plan_joints_at: planned, kept, bounded` (the jerk limit: `Jerks-shared` in `Keeps-shared`);
   `outside_joints plan_joints_at: exact` (the jerk limit without room, unless the group was raised);
   `group_motion group::together` (`Together`); `fast mixed::plan_many` (`Together-on`); `motion plan_axes: planned` (`Safe`, `Takes`).
 
@@ -859,7 +859,7 @@ allow. As for one joint, one that exists can be missed.
   (for every group of valid joints there is one), `SyncGeneral.tSync_eq_max_of_rest` (from rest to rest it is that of the slowest
   joint).
 - **Contract:** `fast mixed::plan_many` (`Together-on`: `NoLater-on`); `group_motion group::together` (`Together`);
-  `joint_modes plan_joints: planned`; `motion plan_axes: planned` (`Slowest`).
+  `joint_modes plan_joints_at: planned`; `motion plan_axes: planned` (`Slowest`).
 - **Tested, not proved:** how rarely a common duration that exists is not found.
 
 ### Promise: moving on one line
@@ -897,21 +897,21 @@ In `plan_axes` the line always exists. The second case can happen although each 
 - **Lean:** `DirectionalLine.line_motion_iff` (a line is one joint with the tightest limits, for limits per direction),
   `DirectionalLine.line_isLeast`, `DirectionalLine.tSync_le_line`.
 - **Contract:** `group_motion line::arrange` (`Arranged`, `OnLine`); `motion plan_axes: planned` (`On-line`, `Shared`);
-  `joint_modes plan_joints: planned, kept`.
+  `joint_modes plan_joints_at: planned, kept`.
 
 ### Promise: alone means alone
 
 A joint that is `Independent`, or `IfNecessary` with a target at rest, gets a motion with all promises that `plan` makes for it
 (chapter 3), however long the others take. That it has the same bits is tested, not proved. After its own end it holds its target.
 
-- **Contract:** `joint_modes plan_joints: planned` (`Alone`).
+- **Contract:** `joint_modes plan_joints_at: planned` (`Alone`).
 
 ### Promise: off means not planned
 
 A joint that is `Off` goes on at its current acceleration for ever: `v = v0 + a0·t` and `p = p0 + v0·t + a0·t²/2`, with `a0` also
 where it has no jerk limit. Its target, tolerance and limits are not read, and none of its limits is promised. Only its current state has to be finite. It never changes another joint's motion.
 
-- **Contract:** `joint_modes plan_joints: planned` (`Drifts`).
+- **Contract:** `joint_modes plan_joints_at: planned` (`Drifts`).
 
 ### Promise: all together as soon as one arrives moving
 
@@ -928,7 +928,7 @@ A joint in position control with `af ≠ 0` keeps accelerating after its own end
 speed limit by more than a share of `10⁻¹²` before the last joint ends, the call is refused with `SpeedLimit`. So in every answer
 each planned joint in position control keeps `|v| ≤ v_max·(1 + 2·10⁻¹²)` until the last joint has ended.
 
-- **Contract:** `joint_modes plan_joints: planned, bounded`.
+- **Contract:** `joint_modes plan_joints_at: planned, bounded`.
 
 ### Promise: not before the minimum duration
 
@@ -991,7 +991,7 @@ other than their number), with no joint; a `cycle` of the settings that is neith
 a mode or a control that does not exist; a minimum duration that is negative or not finite, with no joint; and then the errors of
 planning. In both C calls, of the joints whose mode or control does not exist the first is named. That is proved.
 
-- **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion line::arrange`
+- **Contract:** `joint_modes plan_joints_at: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion line::arrange`
   (`Arranged`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
 
 ### Promise: missing limits in a group
@@ -1013,7 +1013,7 @@ other such joint, but for the case above, is `Unbounded`: in velocity control at
 speed limit, also if it is in motion and in its target state. At rest at its target it stands, and is left out of the group,
 whatever its limits.
 
-- **Contract:** `group_motion line::arrange` (`Arranged`); `joint_modes plan_joints: planned, kept` (`Refusal`, `stands`, `boundless`).
+- **Contract:** `group_motion line::arrange` (`Arranged`); `joint_modes plan_joints_at: planned, kept` (`Refusal`, `stands`, `boundless`).
 
 ### Promise: zero limits in a group
 
@@ -1035,7 +1035,7 @@ A group refuses with `InvalidInput` a kept acceleration that is not 0 and below 
 control without a speed limit a current or target speed past `10⁹` by more than a share of `10⁻¹²`, although the joint alone may
 have a motion.
 
-- **Contract:** `group_motion line::arrange` (`Arranged`, `Ranged`, `Coasted`, `Dated`); `joint_modes plan_joints:
+- **Contract:** `group_motion line::arrange` (`Arranged`, `Ranged`, `Coasted`, `Dated`); `joint_modes plan_joints_at:
   planned`. The distances in the table follow from these: the motion is exactly the one at constant acceleration, and its duration
   is the binary64 step that holds the exact time.
 
@@ -1545,8 +1545,8 @@ If one that is read differs from the other direction, then
 like all others. [What is refused](#what-is-refused-with-limits-per-direction) is one list.
 
 - **Contract:** `motion plan: planned` (`Sided`), `motion plan: safe` (`Within-sides`); `fast sided::plan` (`Sided-Planned-jerk`: `Slight`),
-  `fast plain_sided::plan` (`Sided-Planned`); `motion check: checked, agrees`
-  (`HoldsSided`); `joint_modes plan_joints: kept` (`Sides-shared`);
+  `motion checked::ramps_sides` via `fast parabola_plan::once` (`Bow-Told`); `motion check: checked, agrees`
+  (`HoldsSided`); `joint_modes plan_joints_at: kept` (`Sides-shared`);
   `joint_loop update` (`Limited`).
 - **Theorem:** a program that never looks at the lower limits does not meet the contract:
   [Sides.antt](../tests/attacks/limits/proofs/Sides.antt).
@@ -1569,7 +1569,7 @@ of a group holds, with these differences:
 To have **one joint in a given duration** `T`, give `min_duration = T`. If the joint has a motion of that duration that ends close enough
 to count (chapter 3), the answer takes `T`, or at most `2⁻³⁸·T + 2⁻⁴⁰ s` longer. Otherwise it takes a later duration.
 
-- **Contract:** `joint_modes plan_joints: planned, kept, bounded`; `group_motion line::arrange` (`Arranged`,
+- **Contract:** `joint_modes plan_joints_at: planned, kept, bounded`; `group_motion line::arrange` (`Arranged`,
   `Shared-limits`); `fast mixed::plan_many` (`Mixed-on`: `Sided-Reaches`, `Leaning-Reaches`, `Sided-Keeps-mix`), at every instant and not
   only where phases meet; `outside_joints plan_joints_at: planned, bounded, kept`; `joint_loop update`.
 - **Lean:** `DirectionalSync.tSync_isLeast`, `DirectionalSync.search_isLeast`, `DirectionalLine.line_motion_iff`.
