@@ -12,7 +12,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌<◌ as ◌<ℕ◌
 from Rattle.motion.crate.needs use
     curve-advance-add-2-requires-goal, curve-advance-add-3-requires-goal, curve-advance-add-both-requires-goal,
     curve-advance-add-requires-goal, curve-advance-add-slope-requires-goal, curve-advance-multiply-2-requires-goal,
-    curve-advance-multiply-3-requires-goal, curve-advance-multiply-requires-goal, curve-advance-returns-goal,
+    curve-advance-multiply-3-requires-goal, curve-advance-multiply-requires-goal, curve-advance-returns-goal, curve-quiet-returns-then-low-eq0-goal, curve-advance-returns-then-quiet-goal,
     curve-advance-thrice-requires-goal, curve-after-add-requires-goal, curve-after-held-2-requires-goal, curve-after-held-requires-goal,
     curve-after-held-then-not-moved-requires-goal, curve-after-held-then-row-eq4-requires-goal, curve-after-over-2-requires-goal,
     curve-after-over-past-requires-goal, curve-after-over-requires-goal, curve-after-plus-line-requires-goal,
@@ -59,7 +59,7 @@ from Rattle.motion.specs.Lemmas.Settling use after, at_most, less, not_less, non
 from Rattle.motion.specs.Lemmas.Rounding use cancel
 from Rattle.motion.specs.Lemmas.Words use mono
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.motion.specs.Quick use Based, Carries, Curve, Lasting, Sped, Phased, Placed, Rounds, Slight, Smooth, gone, passed_by
+from Rattle.motion.specs.Quick use swing, bend, Based, Carries, Curve, Lasting, Sped, Phased, Placed, Rounds, Slight, Smooth, gone, passed_by
 from Rattle.motion.specs.Lemmas.Facts use differ, leb_no, leb_yes, to_path
 from Rattle.motion.types use curve-Leg, curve-Walk, input-State, sample-Trajectory
 from Rattle.pairs.specs use Close, Holding, Normal, OverNear, Pair, SumNear, ThriceNear, TimesNear, Upto, Within, exact, part, power
@@ -1396,3 +1396,42 @@ curve-after-returns k =
           (k.held-2.ensures.value out is p y base
             (stretched _ _ _ _ _ k.requires.3.2 (past_near (value k.args.tr.now.j) (exact k.args.t) (passed_by k.args.tr.now 7) T y _ _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (length_up k.args.tr.now forward) T_is y_is left
               k.over-past.ensures.near k.over-past.ensures.sure))))
+
+pub curve-quiet-returns-then-low-eq0 {𝓁} : curve-quiet-returns-then-low-eq0-goal {𝓁}
+curve-quiet-returns-then-low-eq0 k _ =
+    let high = zero_of _ (subst IsFinite (ap (λ (p : Pair). p.0) k.fields_of-x-at.is) k.requires.0) k.if-high-eq0.is in
+    let low = zero_of _ (subst IsFinite (ap (λ (p : Pair). p.1) k.fields_of-x-at.is) k.requires.1) k.if-low-eq0.is in
+    (k.if-not-sure.is, ap exact k.fields_of-x-at.is ∙ ap₂ (λ x y. x + y) high low ∙ none_twice)
+
+-- The same error fits after a longer phase, with the larger bounds of the walk.
+carried-on : (e f g h : ℚ) (p : Pair) (sure : Bool) (x y : ℚ) → 𝟘 ≤ e → e ≤ f → 𝟘 ≤ g → g ≤ h
+    → Carries e g p sure x → x ≡ y → Carries f h p sure y
+carried-on e f g h p sure x y e0 ef g0 gh (near, size) is =
+    subst (Carries f h p sure) is (looser _ _ _ _ _ near (O.mul_mono₂ ℚ_algebra _ _ _ _ e0 g0 ef gh),
+      lin (size & gh) (reify atom) unfold follows in tt)
+
+pub curve-advance-returns-then-quiet {𝓁} : curve-advance-returns-then-quiet-goal {𝓁}
+curve-advance-returns-then-quiet k E K G S X W Q L paced l0 walk length =
+    let (a, x) = k.quiet.ensures.value k.if-quiet.is in
+    let (b, w) = k.quiet-then-quiet.ensures.value k.if-quiet-then-quiet.is in
+    let X0 = sym (walk.0.0.2 a) ∙ x in
+    let W0 = sym (walk.1.0.2 b) ∙ w in
+    let J0 : sign k.args.jerk ≡ 𝟘 = ap sign k.if-jerk-eq0.is in
+    let more : E ≤ E + nat 6 * K + part 95 = lin (paced.2) (reify atom) unfold follows in tt in
+    let g : 𝟘 ≤ G = lin (paced.4) (reify atom) unfold follows in tt in
+    let s : 𝟘 ≤ S = lin (paced.5) (reify atom) unfold follows in tt in
+    let gs = nonneg_product G S g s in
+    let gss = nonneg_product _ S gs s in
+    let gl : G ≤ G + L = lin l0 (reify atom) unfold follows in tt in
+    let sl : S ≤ S + L = lin l0 (reify atom) unfold follows in tt in
+    let gs' = O.mul_mono₂ ℚ_algebra _ _ _ _ g s gl sl in
+    let gss' = O.mul_mono₂ ℚ_algebra _ _ _ _ gs s gs' sl in
+    let same : X ≡ X + 𝟘 * L = ring (reify atom) unfold alike in tt in
+    let ast = same ∙ ap (λ j. X + j * L) (sym J0) in
+    let speed : W ≡ swing 𝟘 L 𝟘 W = ring (reify atom) unfold alike in tt in
+    let place : Q ≡ bend 𝟘 L 𝟘 𝟘 Q = ring (reify atom) unfold alike in tt in
+    (carried-on _ _ _ _ _ _ _ _ paced.0 more g gl walk.0 ast,
+     carried-on _ _ _ _ _ _ _ _ paced.0 more (lin gs (reify atom) unfold follows in tt) (lin gs' (reify atom) unfold follows in tt)
+       walk.1 (speed ∙ (λ i. swing (sym J0 i) L (sym X0 i) W)),
+     carried-on _ _ _ _ _ _ _ _ paced.0 more (lin gss (reify atom) unfold follows in tt) (lin gss' (reify atom) unfold follows in tt)
+       walk.2 (place ∙ (λ i. bend (sym J0 i) L (sym X0 i) (sym W0 i) Q)))
