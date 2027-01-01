@@ -64,3 +64,10 @@ if __name__ == "__main__":
     assert advance((0, 1, -1), 0, 1)[:2] == (F(1, 2), 0)
     assert advance((0, 1, -1), 0, 2)[:2] == (0, -1)
     print("direct, peak squared", F(1+2, 2), 15+F(1+4, 2))
+
+    # Chapter 3
+    assert tau(F(1, 4), 1) == 1
+    assert advance((0, 0, 0), 1, F(1, 2))[2] == F(1, 2)
+    for e in (0, 1):
+        assert trip(15, 1, 3, 2, e)[2] == (F(35, 6), F(19, 3))[e]
+        print("ramp, hold, cruise", e, 3-e, trip(15, 0, 3, 0, e)[0][1])
