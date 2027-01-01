@@ -79,3 +79,20 @@ if __name__ == "__main__":
     assert (v+a*a/2, v-a*a/2) == (1, 0)
     assert 15-p+v*a-a**3/3 == 15 and slide(4) == (6, 3, 0)
     print("remaining, correction", 15-p, v*a-a**3/3)
+
+    # Chapter 5
+    for t in range(1, 7):
+        w = F(3-t, 2)
+        distance = F(5, 2)-w*w
+        assert distance-F(3, 2) == F((t-1)*(5-t), 4)
+        print("gate lower bound", t, distance)
+    assert trip(F(3, 2), 1, -1, 2, 0)[2] == 5
+    assert advance((F(1, 2), -1, 1), 0, 1)[:2] == (0, 0)
+    assert F(1+1, 2)*0 + F(3, 4)*F(1, 2) == F(3, 8)
+    assert F(5, 4)*F(3, 2) == F(15, 8)
+    for q in (F(1), F(3, 2)):
+        d = 4-q-q*q
+        assert trip(d, 1, -q, 2, 1)[2] == 5+2*q
+        print("trough magnitude, displacement", q, d)
+    # For an irrational root, verify coefficients after substituting q=(sqrt(11)-1)/2.
+    assert F(1, 4)-F(1, 2)+F(11, 4) == F(5, 2)
