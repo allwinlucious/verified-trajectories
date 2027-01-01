@@ -176,13 +176,19 @@ impl<level l> Checks<l> for Arch where l >= 1 {
 
     #[total]
     fn gap(&self, time: f64) -> Option<(Reason, f64)> {
-        let ramp = parabola::ramped(&self.sums());
+        let s = self.sums();
+        let ramp = parabola::ramped(&s);
         let to = if time < ramp {
             // `ramped` is a hair more than the ramp, and an arrival after whole cycles may be at its very end.
             if self.lands(time).is_some() {
                 return None;
             }
-            ramp
+            // The first shared arrival can be a single float. Use both words of the speed difference
+            // to round the ramp up before stepping to the more generous estimate.
+            let t = s.ramp / self.p.a;
+            let t = (self.p.a.mul_add(-t, s.ramp) + s.tail).mul_add(s.each, t);
+            let cut = if self.p.a.mul_add(t, -s.ramp) < s.tail { crate::pace::next(t) } else { t };
+            if cut > time { cut } else { ramp }
         } else {
             self.opens(time)?.0
         };
