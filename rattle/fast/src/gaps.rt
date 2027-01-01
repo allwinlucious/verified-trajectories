@@ -560,7 +560,7 @@ fn shut_at<level l>(s: &Sums, q: &Seen, x: &Reason, time: f64) -> bool
     where l >= 1, logic l
     requires { specs.Standing s.now q.now × specs.One-way x.now.sign }
 {
-    if x.speed { slow(s, q, x.sign, time, time) } else { short(s, q, x.sign, time, time) < 0.0 }
+    if x.speed { slow(s, q, x.sign, time, time) } else { short(s, q, x.sign, time, time, &None) < 0.0 }
 }
 
 /// Whether the joint is shut for this reason from `from` to `to`, from the last piece of that time to the first: one pair of errors counts
@@ -577,7 +577,7 @@ pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
     let (mut first, mut last) = (from, to);
     for i in 0..64 {
         // How far back it is shut from the last time on; below 0 if all the way to the first one.
-        let back = if !x.speed { short(s, q, x.sign, first, last) } else if slow(s, q, x.sign, first, last) { -1.0 } else { last };
+        let back = if !x.speed { short(s, q, x.sign, first, last, &None) } else if slow(s, q, x.sign, first, last) { -1.0 } else { last };
         let down = if first < back { back } else { first };
         if (back < 0.0) & (first <= from) {
             return true;
@@ -972,15 +972,41 @@ fn longest(o: &Frame, r: &Ramps, l: f64, free: bool) -> (f64, f64, f64, f64) {
     }
 }
 
-/// Whether no motion of a time between these two that ends no more than `end` faster than the target gets there. For the same ramps the bound is a
-/// convex function of the time.
+/// Shrinking all seven lengths by the same factor bounds every earlier time,
+/// provided the displacement pays for the starting acceleration.
 #[inline(always)]
 #[total]
-fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64) -> f64
+fn scaled<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64, row: &Row) -> f64
     where l >= 1, logic l
     requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end × specs.Small-pace pace × specs.Timely from × specs.Timely to }
     ensures behind { specs.Behind-past q.now sign end pace result from to }
 {
+    let b = facing(sign, q.b);
+    let far = facing(sign, q.d2.high);
+    let span = to * q.jerk;
+    let cost = 1.01 * ((b * b) * span) + TINY;
+    // The test time is a hair short of the answer. Leave that much
+    // of the middle to the chord where the cruise is too short.
+    let r = Ramps { x: row.p - b, h: row.h, y: row.z, k: row.k, g: row.p, j: row.z, held: row.c > 1e-8 * span };
+    let (over, _) = bound(q, sign, to, &r, end, pace, false);
+    if (to > 0.0) & (q.f == 0.0) & (far > cost) & (over < 0.0) {
+        return -1.0;
+    }
+    to
+}
+
+/// Whether no motion of a time between these two that ends no more than `end` faster than the target gets there. For the same ramps the bound is a
+/// convex function of the time.
+#[inline(always)]
+#[total]
+fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to: f64, hint: &Option<Row>) -> f64
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end × specs.Small-pace pace × specs.Timely from × specs.Timely to }
+    ensures behind { specs.Behind-past q.now sign end pace result from to }
+{
+    if let Some(row) = hint {
+        return scaled(q, sign, end, pace, from, to, row);
+    }
     let own = sign * q.both.high;
     let top = if sign > 0.0 { q.above } else { q.under };
     let mut last = to;
@@ -1070,7 +1096,7 @@ fn falls_short<level l>(q: &Seen, sign: f64, end: f64, pace: f64, from: f64, to:
 /// How far back it is shown that no motion of a time between these two gets there, if its end may be too fast by `may` and it may miss the way by
 /// `pace` for each second and, once, by half of `still`. `near` is the joint with the target that is nearer by that.
 #[total]
-fn misses<level l>(q: &Seen, near: &Seen, sign: f64, may: f64, pace: f64, still: f64, from: f64, to: f64) -> f64
+fn misses<level l>(q: &Seen, near: &Seen, sign: f64, may: f64, pace: f64, still: f64, from: f64, to: f64, hint: &Option<Row>) -> f64
     where l >= 1, logic l
     requires { specs.Ready q.now × specs.Nearer q.now near.now sign still × specs.One-way sign × specs.Rooms-over may pace × specs.Timely from × specs.Timely to × specs.Not-after from to }
     ensures missed { specs.Missed-past q.now may pace still result from to }
@@ -1082,29 +1108,29 @@ fn misses<level l>(q: &Seen, near: &Seen, sign: f64, may: f64, pace: f64, still:
         return -1.0;
     }
     let start = if first > from { first } else { from };
-    falls_short(near, sign, least, granted(q, pace), start, to)
+    falls_short(near, sign, least, granted(q, pace), start, to, hint)
 }
 
 /// The same for any `still`: with none the target is that of the joint.
 #[inline(always)]
 #[total]
-fn misses_by<level l>(q: &Seen, sign: f64, may: f64, pace: f64, still: f64, from: f64, to: f64) -> f64
+fn misses_by<level l>(q: &Seen, sign: f64, may: f64, pace: f64, still: f64, from: f64, to: f64, hint: &Option<Row>) -> f64
     where l >= 1, logic l
     requires { specs.Ready q.now × specs.Small-way still × specs.One-way sign × specs.Rooms-over may pace × specs.Timely from × specs.Timely to × specs.Not-after from to }
     ensures missed { specs.Missed-past q.now may pace still result from to }
 {
     if still <= 0.0 {
-        return misses(q, q, sign, may, pace, still, from, to);
+        return misses(q, q, sign, may, pace, still, from, to, hint);
     }
     let Some(near) = nearer(q, sign, still) else {
         return to;
     };
-    misses(q, &near, sign, may, pace, still, from, to)
+    misses(q, &near, sign, may, pace, still, from, to, hint)
 }
 
 /// Whether no motion that counts takes a time between these two and gets there.
 #[total]
-fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> f64
+fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64, hint: &Option<Row>) -> f64
     where l >= 1, logic l
     requires { specs.Standing s.now q.now × specs.One-way sign }
     ensures barred { specs.Barred-past s.now q.now result from to }
@@ -1113,7 +1139,7 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> f64
         return to;
     }
     let (may, pace) = counted(q, sign, to);
-    misses_by(q, sign, may, pace, by(COUNTS, s.once), from, to)
+    misses_by(q, sign, may, pace, by(COUNTS, s.once), from, to, hint)
 }
 
 /// If the joint is shut at `time`, the reason, and when it opens; infinity if it does not.
@@ -1257,7 +1283,7 @@ fn ahead<level l>(s: &Sums, q: &Seen, reason: &Reason, from: f64, opens: f64, to
 /// Whether no motion that ends near enough to count, as `q` says, is shorter than `time` by more than the tolerance, times the jerk limit.
 /// `late` as in `reasons`.
 #[total]
-pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool) -> bool
+pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool, hint: &Option<Row>) -> bool
     where l >= 1, logic l
     requires { specs.Standing s.now q.now }
     ensures unbeaten { result ≡ true → (a : _) (b : _) → specs.Stands s.now q.now a b → specs.Unbeaten-seen a b time }
@@ -1272,9 +1298,9 @@ pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64, late: bool) -> bool
         return false;
     }
     // As much of the errors as counts, and next to a tie as much as an answer may take.
-    (until <= 0.0) || match barred(s, q, last, 0.51, late) {
+    (until <= 0.0) || match barred(s, q, last, 0.51, late, hint) {
         Some(known) => known,
-        None => match barred(s, q, last, 0.9, late) {
+        None => match barred(s, q, last, 0.9, late, &None) {
             Some(known) => known,
             None => false,
         },
@@ -1308,11 +1334,22 @@ fn reasons(s: &Sums, q: &Seen, first: f64, to: f64, late: bool) -> Option<[(Reas
 /// are guesses, with the share `aim` of the errors. `Some(false)` if the joint seems to be open before, None if that cannot be said.
 #[inline(never)]
 #[total]
-pub(crate) fn barred<level l>(s: &Sums, q: &Seen, to: f64, aim: f64, late: bool) -> Option<bool>
+pub(crate) fn barred<level l>(s: &Sums, q: &Seen, to: f64, aim: f64, late: bool, hint: &Option<Row>) -> Option<bool>
     where l >= 1, logic l
     requires { specs.Standing s.now q.now × specs.Seconds to }
     ensures barred { result ≡ Some true → specs.Barred s.now q.now specs.zero to }
 {
+    if hint.is_some() & (q.f == 0.0) {
+        let sign = if q.d2.high < 0.0 { -1.0 } else { 1.0 };
+        let past = short(s, q, sign, 0.0, to, hint);
+        if past < 0.0 {
+            return Some(true);
+        }
+        // Under equal limits the caller already has a cheaper fallback.
+        if !late {
+            return Some(false);
+        }
+    }
     let alone = Seen { aim, ..*q };
     let first = shortest(s);
     if first > to {
