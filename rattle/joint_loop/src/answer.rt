@@ -8,7 +8,8 @@ ghost { use Rattle.joint_loop.specs.Answer as A };
 
 use joint_modes::clock::Clock;
 use joint_modes::timing::Timing;
-use motion::input::{Control, Input, State};
+use motion::input::{Input, State};
+use motion::replan;
 
 use crate::nearest::nearest;
 
@@ -42,43 +43,12 @@ pub struct Output {
     pub jerk: f64,
 }
 
-#[total]
-fn is_position(control: Control) -> bool
-    ensures { result ≡ A.is-position control }
-{
-    match control {
-        Control::Position => true,
-        Control::Velocity => false,
-    }
-}
-
-#[total]
-fn is_unlimited(j_max: f64) -> bool
-    ensures { result ≡ A.unlimited j_max }
-{
-    j_max.to_bits() == 9218868437227405312
-}
-
 /// Whether two inputs ask the same: every field that is not ignored is equal as a number.
 #[total]
 pub(crate) fn same(x: &Input, y: &Input) -> bool
     ensures { result ≡ A.same x.now y.now }
 {
-    let position = is_position(x.control);
-    let unlimited = is_unlimited(x.limits.j_max);
-    position == is_position(y.control)
-        && x.current.p == y.current.p
-        && x.current.v == y.current.v
-        && (unlimited || x.current.a == y.current.a)
-        && (!position || x.target.p == y.target.p)
-        && x.target.v == y.target.v
-        && x.target.a == y.target.a
-        && (!position || x.limits.v_max == y.limits.v_max)
-        && x.limits.a_max == y.limits.a_max
-        && x.limits.j_max == y.limits.j_max
-        && (!position || x.limits.v_min == y.limits.v_min)
-        && x.limits.a_min == y.limits.a_min
-        && (!position || x.tolerance == y.tolerance)
+    replan::agrees(x, y, true)
 }
 
 /// Whether two timings are the same: equal as numbers, and both in whole cycles or both not.

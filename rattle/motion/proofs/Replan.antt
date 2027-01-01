@@ -9,7 +9,7 @@ from Rattle.motion.crate.needs use
 from Rattle.motion.specs use Sampled, Scale, value, infinity
 from Rattle.motion.specs.Answer use Always, Jerk-on, Planned, Safe, Safe-even
 from Rattle.motion.specs.Sides use Directed, Within-sides
-from Rattle.motion.crate.proofs.Held use one-sample, not-refused, here-same, product-number
+from Rattle.motion.specs.Lemmas.Once use product-number
 from Rattle.motion.specs.Lemmas.Asked use FitAsk, still-always, still-directed, still-exact
 from Rattle.motion.specs.Replan use Pace, Holdable, On-way, NoBetter, here, product, unlimited, Replanned, Shorter, NotShorter
 from Rattle.motion.types use input-Input, input-Error, InvalidInput, input-State, replan-Held, sample-Trajectory
@@ -99,21 +99,15 @@ replan-holdable-returns-clause-back k no' may =
     let now = k.args.input.now in
     let way = may.4 in
     let there = way.1.0 in
-    let at = way.1.1 in
+    let at = subst (λ t. Sampled held t (Ok there)) (sym k.time.is) way.1.1 in
+    let only = k.sample.ensures.only (Ok there) at in
     elim k.match-sample.branch [
       | inl w ↦
         let out = w.in-Ok.field-0 in
-        let mine : Sampled held (product k.args.count k.args.cycle) (Ok out) =
-            subst (λ t. Sampled held t (Ok out)) k.time.is (subst (Sampled held k.time.result) w.in-Ok.is k.sample.ensures.exact) in
+        let same : out ≡ there = ap (λ r. elim r [ Ok z ↦ z | Err _ ↦ out ]) (sym w.in-Ok.is ∙ sym only) in
         let on : here (unlimited now.limits.j_max) out now.current ≡ false =
             sym (w.here.ensures.value ∙ ap (λ b. here (eqb b infinity) out now.current) w.to_bits.ensures.value)
             ∙ sym w.value-is ∙ no' in
-        false≢true (sym on
-            ∙ here-same (unlimited now.limits.j_max) out there now.current
-                (one-sample held (product k.args.count k.args.cycle) out there mine at)
-            ∙ way.1.2)
-      | inr w ↦
-        let e = w.in-Err.field-0 in
-        not-refused held (product k.args.count k.args.cycle) there e at
-            (subst (λ t. Sampled held t (Err e)) k.time.is (subst (Sampled held k.time.result) w.in-Err.is k.sample.ensures.exact))
+        false≢true (sym on ∙ ap (λ x. here (unlimited now.limits.j_max) x now.current) same ∙ way.1.2)
+      | inr w ↦ false≢true (ap (λ r. elim r [ Ok _ ↦ false | Err _ ↦ true ]) (only ∙ w.in-Err.is))
     ]
