@@ -7,7 +7,7 @@ from Prim.Native.Nat use suc, ◌^◌
 from RattleGenerated.Prelude use
     max, ltb, Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, leb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use initial, exact, value, Finite, Limit, Near, Size, Scale, Toward, Beyond, reached, six-jj, infinity, mag
+from Rattle.motion.specs use zero?, initial, exact, value, Finite, Limit, Near, Size, Scale, Toward, Beyond, reached, six-jj, infinity, mag
 from Rattle.motion.specs.Lemmas.Facts use which, differ
 from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low, limit-finite
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
@@ -627,14 +627,30 @@ below-both i acc k u = elim (which (paired i)) [
     P : Bool → Type 0
     P b = cond b (Usable (a-word i) (v-word i) (j-word i) acc) (acc ≡ a-word i)
 
-rides-at : (c : input-Control) (u : Bool) (i : input-Input) (l : parts-Lead) (acc : ℕ) (s : input-State) → Words i → ReadyAt c u i
+lower-word : (i : input-Input) → to_bits i.limits.a_min < 2 ^ 64 → to_bits (stood i).limits.a_min < 2 ^ 64
+lower-word i size = by (eqb (a-word i) infinity)
+  where
+    by : (b : Bool) → to_bits (cond b (from_bits 0) i.limits.a_min) < 2 ^ 64
+    by true = let z = word-bits 0 (omega) in omega only z
+    by false = size
+
+opposite : (i : input-Input) (b : Bool) → Limit (a-word i) → to_bits i.limits.a_min < 2 ^ 64
+    → Q0 ≼ cond b (value (an i)) (value (a-word i))
+opposite i false h size = weak (limit-pos _ h)
+opposite i true h size = nonneg (an i) (by (zero? (to_bits i.limits.a_min)))
+  where
+    by : (b : Bool) → cond b (a-word i) (to_bits i.limits.a_min - 2 ^ 63) < 2 ^ 63
+    by true = limit-low _ h
+    by false = omega only size
+
+rides-at : (c : input-Control) (u : Bool) (i : input-Input) (l : parts-Lead) (acc : ℕ) (s : input-State) → to_bits i.limits.a_min < 2 ^ 64 → Words i → ReadyAt c u i
     → WayAt c u i acc (Ok l) → InsideAt c u i acc s → StepAt c u l s → PreciseAt c u i acc l
     → (t : ℚ) → Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
     → RidesAt c u i l.down (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
-rides-at Velocity u i l acc s ws k way in' step fine t p =
+rides-at Velocity u i l acc s size ws k way in' step fine t p =
     let end = same-side i l ws.1 k.1.0 way.0 in
-    (lin (end & p.0 & weak (limit-pos (turn i) k.1.0) & weak (limit-pos (a-word i) k.1.4)) (reify atom) unfold follows in tt, p.1)
-rides-at Position true i l acc s ws k way in' step fine t p =
+    (lin (end & p.0 & weak (limit-pos (turn i) k.1.0) & opposite i (eqb l.down 1) k.1.4 size) (reify atom) unfold follows in tt, p.1)
+rides-at Position true i l acc s size ws k way in' step fine t p =
     let hv = k.0 in
     let w = slowed-way i l acc ws k way in
     let kind : l.kind ≡ 2 = ap (λ l. l.kind) way.0.3.lower in
@@ -644,7 +660,7 @@ rides-at Position true i l acc s ws k way in' step fine t p =
     let x = step.1.0 in
     slow-back l (value (v-word i)) x t (weak (scale-at Position true i l acc ws k way)) step.1.1
       (hardly-past x (value (to_bits s.v)) (value (v-word i)) (tol l) _ hv.0 (in'.0, in'.1) step.1.2 (lin tt (reify atom) unfold follows in tt) small) p
-rides-at Position false i l acc s ws k way in' step fine t p =
+rides-at Position false i l acc s size ws k way in' step fine t p =
     let hv = k.2 in
     let w = both-way i l acc k way in
     let u = way.0.lower in
@@ -671,10 +687,10 @@ rides-at Position false i l acc s ws k way in' step fine t p =
         (lin (near-v.0 & blurs & f.3 & t0) (reify atom) unfold follows in tt,
          lin (near-v.1 & blurs & f.2 & t0) (reify atom) unfold follows in tt) p )
 
-rides : (i : input-Input) (l : parts-Lead) (acc : ℕ) (s : input-State) (main : _) → Words i → Ready i → Way i l acc → Landed i l acc (Ok s)
+rides : (i : input-Input) (l : parts-Lead) (acc : ℕ) (s : input-State) (main : _) → to_bits i.limits.a_min < 2 ^ 64 → Words i → Ready i → Way i l acc → Landed i l acc (Ok s)
     → l.kind ≢ 0 → Keeps (Ok (record { main = main; lead = l })) → Riding i l
-rides i l acc s main ws o w land kind back t t0 b =
-    rides-at i.control (unlimited i) i l acc s ws o w land.0.0 land.0.1 land.1 t (back kind t t0 b)
+rides i l acc s main size ws o w land kind back t t0 b =
+    rides-at i.control (unlimited i) i l acc s size ws o w land.0.0 land.0.1 land.1 t (back kind t t0 b)
 
 keeps : (i : input-Input) (l : parts-Lead) (acc : ℕ) (main : _) → acceleration-word i < 2 ^ 64 → Ready i → Way i l acc
     → Keeps (Ok (record { main = main; lead = l }))
@@ -711,7 +727,8 @@ plan-back_counted-returns-clause-kept k =
     elim k.match-landed.branch [
       | inl m ↦ subst (Returning k.args.input.now) (sym m.value-is)
           ( led-some i w.0 w.1 way, λ tr. keeps i w.0 w.1 tr (to_bits-lt binary64 _ k.ranges.input-current-a.0) (ready k.args.input.now (to_bits-lt binary64 _ k.ranges.input-current-v.0) (to_bits-lt binary64 _ k.ranges.input-current-a.0) k.requires) way
-          , rides i w.0 w.1 m.in-Ok-landed.field-0 (led w.0) (words-of i k.ranges.input-current-v.0 k.ranges.input-current-a.0) (ready k.args.input.now (to_bits-lt binary64 _ k.ranges.input-current-v.0) (to_bits-lt binary64 _ k.ranges.input-current-a.0) k.requires) way
+          , rides i w.0 w.1 m.in-Ok-landed.field-0 (led w.0) (lower-word k.args.input.now (to_bits-lt binary64 _ k.ranges.input-limits-a_min.0))
+              (words-of i k.ranges.input-current-v.0 k.ranges.input-current-a.0) (ready k.args.input.now (to_bits-lt binary64 _ k.ranges.input-current-v.0) (to_bits-lt binary64 _ k.ranges.input-current-a.0) k.requires) way
               (subst₂ (λ i r. Landed i w.0 w.1 r) own m.in-Ok-landed.is k.landed.ensures.value) (led-some i w.0 w.1 way)
               (keeps i w.0 w.1 (led w.0) (to_bits-lt binary64 _ k.ranges.input-current-a.0) (ready k.args.input.now (to_bits-lt binary64 _ k.ranges.input-current-v.0) (to_bits-lt binary64 _ k.ranges.input-current-a.0) k.requires) way) )
       | inr m ↦ subst (Returning k.args.input.now) (sym m.value-is) tt
