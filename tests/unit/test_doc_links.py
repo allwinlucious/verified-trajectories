@@ -96,7 +96,10 @@ class DocLinks(unittest.TestCase):
                 code = (ffi / "src" / source).read_text()
                 head = re.search(rf'pub extern "C" fn motion_{name}\b(.*?)\n\{{', code, re.S)
                 self.assertIsNotNone(head)
-                self.assertRegex(head[1].split("ensures", 1)[1], rf"\b{clause}\b")
+                start = r"ensures\s*\{\s*"
+                if clause in ("Samples", "Durations", "Recoveries"):
+                    start += r"elim out \[\s*\| Some room ↦ elim \w+ \[\s*\| Some \w+ ↦ "
+                self.assertRegex(head[1], start + rf"(?:specs\.)?{clause}\b")
                 self.assertRegex((ffi / "specs" / spec).read_text(), rf"\bpub {clause} :")
                 if source == "lib.rt":
                     self.assertEqual(spec, "Lib.antt")

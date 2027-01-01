@@ -628,47 +628,44 @@ where they could arrive early enough. Three joints took 0.02 ms without and 0.06
 
 ## How a call is answered
 
-Follow the left link of each arrow to the C entry point (the common `motion_` prefix is omitted)
-and the right link to its postcondition, including the error cases. Inside the library the links
-give the crate, file and function. Start at [`ffi/settings.default_settings`](../rattle/ffi/src/settings.rt) for the floating-point
-environment check. The entry point reads the arguments and translates the result to a status and outputs.
+Each arrow links a C entry point (shown without the common `motion_` prefix) to its postcondition.
+For sample, duration and recovery on one trajectory or move, the right link covers non-null arguments.
+The entry point handles nulls. Internal links give the crate, file and function.
+[`ffi/settings.default_settings`](../rattle/ffi/src/settings.rt) checks the floating-point environment.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/calls-dark.png">
-  <img src="media/calls-light.png" width="840" alt="One joint tries a direct solution before a checked trial or search. Several joints separate independent moves and find a time the group can share.">
+  <img src="media/calls-light.png" width="840" alt="Recover first only for a clear violation. One joint tries a formula before search. When a group needs planning, solve it before filling in independent moves.">
 </picture>
 
 ### One joint
 
 [`plan`](../rattle/ffi/src/lib.rt) → [`PlanCall`](../rattle/ffi/specs/Lib.antt)
 
-1. **Find the start.** [`outside/plan.plan`](../rattle/outside/src/plan.rt) sends a clear violation straight to [`outside/plan.recovered`](../rattle/outside/src/plan.rt).
-   Otherwise it tries [`motion/plan.plan`](../rattle/motion/src/plan.rt) first. With equal limits an invalid start can still qualify for recovery.
-   [`outside/plan.back_counted`](../rattle/outside/src/plan.rt) finds the return and checks its landing. For bounded speed, acceleration and jerk in position control, [`recovery/solve.recover_counted`](../rattle/recovery/src/solve.rt) tries a quick solution then exact comparisons. Keep the return as a prefix and plan from its end.
+1. **Find the start.** [`outside/plan.plan`](../rattle/outside/src/plan.rt) calls [`outside/plan.recovered`](../rattle/outside/src/plan.rt) first only for a clear violation.
+   Otherwise it tries [`motion/plan.plan`](../rattle/motion/src/plan.rt) and, on invalid input, checks whether the start is outside.
+   With equal or directional limits, [`outside/plan.back_counted`](../rattle/outside/src/plan.rt) checks the return landing. Plan from there and keep the return as a prefix.
 2. **Choose the problem.** After [`motion/reason.check`](../rattle/motion/src/reason.rt), a speed request ending at zero acceleration
    can take [`motion/plan.straight`](../rattle/motion/src/plan.rt) or the braking formula in [`motion/stop.formed`](../rattle/motion/src/stop.rt).
-   Otherwise [`motion/plan.sought`](../rattle/motion/src/plan.rt) separates equal from directional limits.
-   [`motion/plan.plan_even`](../rattle/motion/src/plan.rt) handles missing or zero limits. With a jerk bound, solving for speed
-   uses the position problem one derivative lower, with speed and acceleration as the state.
+   Otherwise [`motion/plan.sought`](../rattle/motion/src/plan.rt) sends directional requests to [`motion/checked.uneven_velocity`](../rattle/motion/src/checked.rt) for speed or [`motion/checked.uneven`](../rattle/motion/src/checked.rt) for position.
+   For equal limits [`motion/plan.plan_even`](../rattle/motion/src/plan.rt) handles special limits first. For speed it uses [`motion/extended.ramp`](../rattle/motion/src/extended.rt) without jerk
+   or [`motion/checked.velocity`](../rattle/motion/src/checked.rt) with jerk, treating speed and acceleration as position and speed.
 3. **Position with jerk.** For equal limits [`motion/checked.jerk`](../rattle/motion/src/checked.rt) tries the rest case first when position tolerance is zero.
-   The rest formula [`fast/one.formula`](../rattle/fast/src/one.rt) can return immediately. In [`fast/one.plan`](../rattle/fast/src/one.rt) the remaining cases go through input checks,
-   an already finished move and, for zero final acceleration and zero position tolerance, a direct trial.
-   Directional limits go through [`motion/checked.uneven`](../rattle/motion/src/checked.rt) to [`fast/sided.apart`](../rattle/fast/src/sided.rt), which checks for
-   standstill before its trial.
+   [`fast/one.formula`](../rattle/fast/src/one.rt) can answer immediately. Otherwise [`fast/one.plan`](../rattle/fast/src/one.rt) checks the inputs and whether zero time suffices,
+   then tries a direct solution for zero final acceleration and zero position tolerance.
+   With directional limits [`fast/sided.apart`](../rattle/fast/src/sided.rt) also tests whether the target is already met within tolerance, even in motion.
 4. **Try the [cruise](math.md#a-change-of-speed-a-hold-a-change-of-speed).** [`fast/sided.direct`](../rattle/fast/src/sided.rt) joins the ramps at the speed limit or,
-   where enabled, solves a quadratic for two acceleration holds. For a bounded row of lengths,
-   [`fast/sided.shape`](../rattle/fast/src/sided.rt) and [`fast/sided.space`](../rattle/fast/src/sided.rt) can settle the cruise. The proof covers rounding,
-   landing, limits and every earlier arrival within the target allowance. No further test runs.
-   Otherwise a trial can be discarded early or checked for those properties by [`fast/near.right`](../rattle/fast/src/near.rt)
-   or [`fast/sided.checked`](../rattle/fast/src/sided.rt).
+   where enabled, solves a quadratic for two acceleration holds. If the trial lengths are bounded and
+   [`fast/sided.shape`](../rattle/fast/src/sided.rt) and [`fast/sided.space`](../rattle/fast/src/sided.rt) pass, the proof guarantees landing, limits and no earlier arrival
+   within the allowance. Nothing is rechecked. Otherwise discard the trial early or test it with
+   [`fast/near.right`](../rattle/fast/src/near.rt) or [`fast/sided.checked`](../rattle/fast/src/sided.rt).
 5. **Search if needed.** With equal limits [`fast/near.fastest`](../rattle/fast/src/near.rt) tries a root, tests it and
    refines it if needed. [`fast/gaps.first`](../rattle/fast/src/gaps.rt) and its directional counterpart [`fast/gaps.first_sided`](../rattle/fast/src/gaps.rt)
-   look for the first feasible time using the extreme distances at a given time. Near a jump
-   the planner can retry with the permitted increase in limits.
-6. **Position without jerk** takes a separate route. [`motion/checked.plain`](../rattle/motion/src/checked.rt) tries a rest formula.
-   For ordinary equal limits [`fast/parabola.direct`](../rattle/fast/src/parabola.rt) tests a peak and whether it wins.
-   [`fast/parabola.straight`](../rattle/fast/src/parabola.rt) handles blocked times. The general [`fast/parabola_plan.winding`](../rattle/fast/src/parabola_plan.rt)
-   also handles directional limits. The search checks the resulting landing.
+   use the extreme distances at a given time. Next to a discontinuity in least time,
+   [`fast/one.plan_raised`](../rattle/fast/src/one.rt) can retry once with limits raised by at most 2⁻⁴² of their values.
+6. **Position without jerk, equal limits.** [`motion/checked.plain`](../rattle/motion/src/checked.rt) tries a rest formula.
+   [`fast/parabola.direct`](../rattle/fast/src/parabola.rt) tests a peak and whether it wins. [`fast/parabola.straight`](../rattle/fast/src/parabola.rt) handles blocked times.
+   The general search [`fast/parabola_plan.winding`](../rattle/fast/src/parabola_plan.rt) checks the landing.
 
 ### Several joints
 
@@ -680,9 +677,9 @@ if the rounded lengths do not fit.
 
 [`plan_joints`](../rattle/ffi/src/joints.rt) → [`JointsCall`](../rattle/ffi/specs/Joints.antt)
 
-1. [`ffi/joints.answer`](../rattle/ffi/src/joints.rt) reads the modes and timing. [`outside_joints/joints.plan_parts`](../rattle/outside_joints/src/joints.rt) allows
-   for each recovery prefix as a wait. [`joint_modes/joints.motions`](../rattle/joint_modes/src/joints.rt) sends independent joints
-   through the single planner. A lone synchronised joint with free timing can go alone too.
+1. [`ffi/joints.answer`](../rattle/ffi/src/joints.rt) reads the modes and timing. [`outside_joints/joints.plan_parts`](../rattle/outside_joints/src/joints.rt) starts with recovery only if a joint clearly strays.
+   Otherwise try [`joint_modes/joints.plan_joints_at`](../rattle/joint_modes/src/joints.rt) first. On failure recover only if a joint strays. Each prefix counts as a wait.
+   [`joint_modes/joints.motions`](../rattle/joint_modes/src/joints.rt) plans each joint alone if none are grouped, or if there is just one grouped (shared-time) joint and timing is free.
 2. [`joint_modes/joints.group_found`](../rattle/joint_modes/src/joints.rt) tries shortcuts for free timing without waits, first for
    rest moves on a line and then for other rest moves. For a moving line [`group_motion/line.arrange`](../rattle/group_motion/src/line.rt) uses a reference joint.
    For a shared time [`group_motion/group.together`](../rattle/group_motion/src/group.rt) accounts for stationary joints, ramps
@@ -691,17 +688,17 @@ if the rounded lengths do not fit.
    [`fast/group_all.plan_paced`](../rattle/fast/src/group_all.rt) or [`fast/group_all.plan_waiting`](../rattle/fast/src/group_all.rt) with jerk, and
    [`fast/mixed.plan_many`](../rattle/fast/src/mixed.rt) for a mixture. Start from the individual lower bounds and the requested
    timing. [`fast/search.meet`](../rattle/fast/src/search.rt) skips times blocked for any member, respecting the cycle grid if present. [`fast/parabola_group.meet`](../rattle/fast/src/parabola_group.rt) handles the simpler free case without jerk.
-   Check the fit of each row in the time left after its wait. The group planner checks the
-   common finish and combines the results with the independent moves. [`joint_modes/joints.first_leaves`](../rattle/joint_modes/src/joints.rt) checks for a limit violation after an early finish.
+   Check each fit after its wait. After group success [`joint_modes/joints.deal`](../rattle/joint_modes/src/joints.rt) fills in independent moves.
+   After recovery [`outside_joints/joints.first_leaves`](../rattle/outside_joints/src/joints.rt) checks speed beyond each early finish.
 
 ### Stopping and updating
 
 | Entry and contract | Route |
 |---|---|
 | [`stop`](../rattle/ffi/src/online.rt) → [`HaltCall`](../rattle/ffi/specs/Online.antt) | [`outside/stop.stop`](../rattle/outside/src/stop.rt) tries an ordinary stop first and can retry with recovery. [`motion/stop.stop_counted`](../rattle/motion/src/stop.rt) tries the braking formula then the general speed problem with target speed and acceleration zero. |
-| [`replan`](../rattle/ffi/src/lib.rt) → [`ReplanCall`](../rattle/ffi/specs/Lib.antt) | [`outside/replan.replan`](../rattle/outside/src/replan.rt) delegates to [`motion/replan.replan`](../rattle/motion/src/replan.rt) without a prefix. Check that the request still matches and the old sample at count times cycle agrees. Plan again. A matching remainder can be kept if there is no shorter replacement. |
+| [`replan`](../rattle/ffi/src/lib.rt) → [`ReplanCall`](../rattle/ffi/specs/Lib.antt) | Without a prefix [`outside/replan.replan`](../rattle/outside/src/replan.rt) calls [`motion/replan.replan`](../rattle/motion/src/replan.rt). On invalid input with a valid cycle it retries via [`outside/plan.plan`](../rattle/outside/src/plan.rt). With a prefix it checks the request and old sample itself, then plans. It keeps an eligible remainder if planning fails or gives no shorter answer. |
 | [`controller_init`](../rattle/ffi/src/online.rt) → [`InitCall`](../rattle/ffi/specs/Single.antt) <br> [`joints_controller_init`](../rattle/ffi/src/joints_online.rt) → [`InitCall`](../rattle/ffi/specs/JointsOnline.antt) | [`joint_loop/several.start`](../rattle/joint_loop/src/several.rt) checks the cycle and sets up empty memory. |
-| [`controller_update`](../rattle/ffi/src/online.rt) → [`UpdateCall`](../rattle/ffi/specs/Single.antt) <br> [`controller_update_timed`](../rattle/ffi/src/online.rt) → [`TimedCall`](../rattle/ffi/specs/Single.antt) <br> [`joints_controller_update`](../rattle/ffi/src/joints_online.rt) → [`UpdateCall`](../rattle/ffi/specs/JointsOnline.antt) | [`ffi/online.serve`](../rattle/ffi/src/online.rt) adapts one joint to [`joint_loop/several.update`](../rattle/joint_loop/src/several.rt). While stopping, follow the stop. Otherwise follow unchanged commands or use [`joint_loop/slices.calculate`](../rattle/joint_loop/src/slices.rt) to send the changed set to [`outside_joints/timing.plan_joints_each`](../rattle/outside_joints/src/timing.rt). Sample before committing the new state. |
+| [`controller_update`](../rattle/ffi/src/online.rt) → [`UpdateCall`](../rattle/ffi/specs/Single.antt) <br> [`controller_update_timed`](../rattle/ffi/src/online.rt) → [`TimedCall`](../rattle/ffi/specs/Single.antt) <br> [`joints_controller_update`](../rattle/ffi/src/joints_online.rt) → [`UpdateCall`](../rattle/ffi/specs/JointsOnline.antt) | [`ffi/online.serve`](../rattle/ffi/src/online.rt) for one joint and [`ffi/joints_online.serve`](../rattle/ffi/src/joints_online.rt) for several call [`joint_loop/several.update`](../rattle/joint_loop/src/several.rt). Follow a stop or unchanged commands. Otherwise [`joint_loop/slices.calculate`](../rattle/joint_loop/src/slices.rt) sends the changed set to [`outside_joints/timing.plan_joints_each`](../rattle/outside_joints/src/timing.rt). Sample before committing. |
 | [`controller_set_cycle`](../rattle/ffi/src/online.rt) → [`CycleCall`](../rattle/ffi/specs/Single.antt) <br> [`joints_controller_set_cycle`](../rattle/ffi/src/joints_online.rt) → [`CycleCall`](../rattle/ffi/specs/JointsOnline.antt) | [`joint_loop/several.set_cycle`](../rattle/joint_loop/src/several.rt) checks the new period and preserves elapsed time when changing clocks. |
 | [`controller_stop`](../rattle/ffi/src/online.rt) → [`StopCall`](../rattle/ffi/specs/Single.antt) <br> [`joints_controller_stop`](../rattle/ffi/src/joints_online.rt) → [`StopCall`](../rattle/ffi/specs/JointsOnline.antt) | [`joint_loop/several.protective_stop`](../rattle/joint_loop/src/several.rt) plans from the commanded states. |
 | [`controller_release`](../rattle/ffi/src/online.rt) → [`ReleaseCall`](../rattle/ffi/specs/Single.antt) <br> [`joints_controller_release`](../rattle/ffi/src/joints_online.rt) → [`ReleaseCall`](../rattle/ffi/specs/JointsOnline.antt) | [`joint_loop/several.release`](../rattle/joint_loop/src/several.rt) leaves stop mode. |
