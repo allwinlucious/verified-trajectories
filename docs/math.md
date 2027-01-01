@@ -980,6 +980,14 @@ a time that it rules out, for one joint in [`gaps.rt`](../rattle/fast/src/gaps.r
 For one joint alone the full test is the one above: from one opening to the next, whether the joint is shut up to the time of the answer. The openings
 are guesses with the misses that count, and each piece between them is tested.
 
+**With different limits per direction** [one joint](../rattle/fast/src/sided.rt) takes the first opening without waiting for any other joint.
+At that time the target is at an end of the interval of ways, up to the allowed misses. The joint finds the two furthest rows and their shares
+as in a group. It tries the row with the larger share first, then the other if needed. Taking one row keeps the jerk at zero or at a limit.
+When both ends have nearly the same nonzero acceleration, the difference of two rounded accelerations can lose much of a short ramp's time.
+A hold at a peak can carry the remaining time. The tests of the landing, the limits and the earlier times apply to the row as it stands.
+
+The next two shortcuts are for equal limits.
+
 **Of two right answers the shorter one.** An answer may miss the target by all that the table of the specification allows. Against it count only the
 motions that end within half of that. After its state was rounded, the rest of a motion can end a hair outside of this half. Then the detour that
 ends exactly at the target is right too. So the first motion that is found is the answer only if nothing that ends within 97/100 of what an answer may
