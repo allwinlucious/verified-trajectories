@@ -187,9 +187,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats; in the first piece up to two more, at its ends |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
-| fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
-| fast | `src/group_answer.rt` | `gently` | loop | 1 | the range | at most 64 | the same with limits for each direction, in floats |
-| fast | `src/group_near.rt` | `mixed_closely` | loop | 3 | the range | 2, each with up to 5, then 2 | one motion in a given time, with its check, in floats |
 | fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/mixed.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
 | fast | `src/near.rt` | `crossing` | loop | 1 | the steps left | at most 256: it ends within 1e-6 of the root, and of any two steps one halves what is left | one value of a function, in floats |

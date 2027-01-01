@@ -140,6 +140,17 @@ def known(rng, kind):
             return q, time
 
 
+def short_moves():
+    """A constant jerk gives a known arrival. At this scale rounding a peak can lose the last digits of the time."""
+    for sign in (-1, 1):
+        for t in (1e-10, 1e-8, 1.461068286299044e-6, 1e-4, 1e-2):
+            u, b, j = sign * .25, sign * 1., sign * .25
+            target = State(u*t + b*t*t/2 + j*t*t*t/6, u + b*t + j*t*t/2, b + j*t)
+            yield Request(0, State(0, u, b), target, Limits(3, 3, 1, -2.5, -2.5)), F(t)
+        # The lower bound from distance over speed is below 10^-20 s.
+        yield Request(0, State(0, 0, 0), State(sign * 1.4e-20, 0, 0), Limits(2, 3, 50, -1, -2)), F(1e-6)
+
+
 def main():
     library = ctypes.CDLL(str(Path(sys.argv[1]).resolve()))
     count, seed = [int(x) for x in sys.argv[2:4]] + [1000, 1][len(sys.argv[2:4]):]
@@ -152,9 +163,12 @@ def main():
         r = Motion()
         return library.fast_sided(ctypes.byref(q), ctypes.byref(r)), r
 
-    for kind in DRAWN + KNOWN:
+    for kind in DRAWN + KNOWN + ("short moves",):
         said = Counter()
-        requests = [known(rng, kind) if kind in KNOWN else (drawn(rng, kind), None) for _ in range(count)]
+        if kind == "short moves":
+            requests = list(short_moves())
+        else:
+            requests = [known(rng, kind) if kind in KNOWN else (drawn(rng, kind), None) for _ in range(count)]
         for q, time in requests:
             code, r = answer(q)
             if code:
@@ -167,9 +181,10 @@ def main():
                 said["too long"] += 1
             if library.fast_judge_sided(ctypes.byref(q), ctypes.byref(r)):
                 said["not judged alike"] += 1
-        bad = said["no answer"] > MOST_REFUSED * count or any(n for word, n in said.items() if word != "no answer")
+        allowed = 0 if kind == "short moves" else MOST_REFUSED * count
+        bad = said["no answer"] > allowed or any(n for word, n in said.items() if word != "no answer")
         failed |= bad
-        print(f"{'FAIL' if bad else 'ok':5}{kind:20}{count} requests: {dict(said)}")
+        print(f"{'FAIL' if bad else 'ok':5}{kind:20}{len(requests)} requests: {dict(said)}")
 
     # The time at which the joint opens is guessed just before the end of the exact motion.
     beside = 0
