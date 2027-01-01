@@ -7,9 +7,10 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = [p for d in (".", "docs", "spec", "rattle/*", "tools/*", "examples", "examples/*", "examples/*/*", "tests", "tests/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
+PAGES = [p for d in (".", "docs", "packaging", "spec", "rattle/*", "tools/*", "examples", "examples/*", "examples/*/*", "tests", "tests/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
 # Every Markdown file there is. A fact goes into one of them, not into a new one.
 KNOWN_PAGES = {
+    "packaging/RELEASE.md",
     ".claude/skills/antt/SKILL.md", ".claude/skills/rattle/SKILL.md", ".claude/skills/rattle/references/errors.md",
     ".claude/skills/rattle/references/large.md", ".claude/skills/rattle/references/lemmas.md", "CLAUDE.md",
     "COMMERCIAL.md", "README.md", "docs/blends.md", "docs/determinism-and-running-time.md", "docs/install.md",

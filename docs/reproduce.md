@@ -19,6 +19,7 @@ packaging/check_archive.sh build/sources.tar.gz
 ```
 
 It belongs before every release, and takes about three hours for both on 15 processors, most of it for downloads and proofs.
+Before publishing, check the [release notes](../packaging/RELEASE.md) against the version and the [measurements](performance.md).
 
 ## The Lean proofs
 
