@@ -4,7 +4,7 @@ from RattleFloats.Value use val
 from RattleGenerated.Prelude use List, Some, false, length, true, ◌≡◌
 from Rattle.fast.specs.Group use even
 from Rattle.fast.specs.PlainSided use Equal-limits, Sided-Ask, Sided-Asks
-from Rattle.fast.specs.Parabola use Bow-Lands, Bow-Shut, Counted-by, Tolerance, missing
+from Rattle.fast.specs.Parabola use Apart, Bow-Lands, Bow-Shut, Counted-by, Tolerance, missing
 from Rattle.fast.specs.Plain use Lasts, Plain-Accepted, Sane, request
 from Rattle.fast.specs.PlainGroup use Leaning-Fits
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -29,17 +29,21 @@ leaning x =
 abbrev pub Leaning-Accepted : one_check-State → one_check-State → one_check-Limits → plain_group_sided-Near → Type 0
 Leaning-Accepted start target limits x = Sided-Asks start target limits (leaning x) × Sane x.p × Leaning-Fits x.p x.up x.down
 
--- The tolerance k that counts where `asked` is asked for: the distance is that, and the rate too, or the limit of the speed where it is no less than this, or 32 units of 2⁻⁵³ of the
--- limit, but for a rounding, where it is no more than those.
-abbrev pub Room-for : parabola-Near → plain_check-Plain → parabola-Near → Type 0
-Room-for asked p k =
-    Tolerance p k × (k.apart ≡ asked.apart)
+-- The caller's distance plus the allowance for rounding, rounded down. With no distance the word is unchanged.
+abbrev pub Distance : (w rounding d : Float) → Type 0
+Distance w rounding d =
+    ((val w ≡ 𝟘) × (d ≡ rounding)) ⊎ (Apart w × (𝟘 < val w) × (val w ≤ val d) × (val d ≤ val w + val rounding))
+
+-- The rate is bounded below by 32 units of the speed limit and above by the limit itself.
+abbrev pub Room-for : Float → parabola-Near → plain_check-Plain → parabola-Near → Type 0
+Room-for w asked p k =
+    Tolerance p k × Distance w asked.apart k.apart
     × ((k.rate ≡ asked.rate) ⊎ (((k.rate ≡ p.top) × (le p.top asked.rate ≡ true)) ⊎ ((val k.rate ≤ (nat 1 + part 40) * (nat 32 * part 53 * val p.top)) × (lt k.rate asked.rate ≡ false))))
 
 -- The joint x as a request, with the limits that count for its start.
 abbrev pub Arch-Accepted : plain-Joint → parabola_group-Arch → Type 0
 Arch-Accepted x y =
-    (x.mode ≡ 0) × (x.control ≡ 0) × Room-for x.near y.p y.k
+    (x.mode ≡ 0) × (x.control ≡ 0) × Room-for x.limits.tolerance x.near y.p y.k
     × ((Equal-limits x.limits × Plain-Accepted x.current x.target (even x).limits y.p × (y.up ≡ y.p.top) × (y.down ≡ y.p.top))
        ⊎ ((¬ (Equal-limits x.limits)) × Leaning-Accepted x.current x.target x.limits (record { p = y.p; up = y.up; down = y.down })))
 
