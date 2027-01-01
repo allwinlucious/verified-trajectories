@@ -36,20 +36,21 @@ acceleration**, so use the endpoint construction in Chapter 4.
 
 Raise acceleration from $-1$ to zero in 1 s. This costs another
 $1/2$ m/s and covers $3-1/2+1/6=8/3$ m. At $t=5/2$ the slide
-has $55/8$ m left and velocity $5/2$. Try a short rise to a peak
-$w=5/2+z^2$ followed by braking to rest. The two ramps of the rise
-last $z$ seconds each. Braking takes $w+1$ seconds. The distance
+has $55/8$ m left and velocity $5/2$. Try a short rise followed by braking to rest.
+Let each ramp of the rise last $t_b$ seconds. The acceleration
+triangle has area $t_b^2$, so the peak velocity is $w=5/2+t_b^2$.
+Braking takes $w+1$ seconds. The distance
 equation from Chapter 3 becomes
 
 $$
-(5/2+w)z+w(w+1)/2=55/8.
+(5/2+w)t_b+w(w+1)/2=55/8.
 $$
 
-At $z=0.392$ the left side is 6.86803, at $0.393$ it is 6.87597.
+At $t_b=0.392$ the left side is 6.86803, at $0.393$ it is 6.87597.
 It increases throughout. Halving that interval repeatedly gives
-$z\approx0.392878$ and $w\approx2.65435$, below the ceiling.
+$t_b\approx0.392878$ and $w\approx2.65435$, below the ceiling.
 The rise is short enough to need no hold. The time from entry is
-$5/2+2z+w+1\approx6.94011$ s.
+$5/2+2t_b+w+1\approx6.94011$ s.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/recovery-dark.svg">
@@ -127,8 +128,8 @@ inside. `recovery` rounds the time upwards, so sampling there reaches
 the main part. `duration` also rounds up for this kind of trip.
 `phases`, `extrema` and both first-time queries refuse it.
 
-Minimizing each in order need not minimize the sum. A
-slower return could finish nearer the fixture.
+Minimizing recovery time first and then the main trip need not
+minimize their sum. A slower return could finish nearer the fixture.
 
 ## How much of the common clock remains?
 
