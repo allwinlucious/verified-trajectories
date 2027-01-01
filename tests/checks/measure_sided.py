@@ -108,7 +108,14 @@ def measure(library, draw, seed, requests):
     return dict(draw=draw.__name__, seed=seed, requests=requests, refusals=statuses, checked=counts, misses=misses)
 
 
-if __name__ == "__main__":
-    library = ctypes.CDLL(str(Path(sys.argv[1]).resolve()))
+def main(library):
+    failed = False
     for args in ((bounded, 128, 60000), (scaled, 331, 600000), (full, 331, 60000)):
-        print(json.dumps(measure(library, *args), separators=(",", ":")), flush=True)
+        row = measure(library, *args)
+        print(json.dumps(row, separators=(",", ":")), flush=True)
+        failed |= bool(row["misses"])
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main(ctypes.CDLL(str(Path(sys.argv[1]).resolve()))))

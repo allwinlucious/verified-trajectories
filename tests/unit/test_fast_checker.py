@@ -16,6 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
+import measure_sided
 from measure_sided import judge, upper_displacement
 from check_fast import (FIXED, INF, LAST, LONGEST, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged, last,
                         last_steep, may_ask, mix_to, on_pace, one, reach, repaired, spare, table, through, up, whole)
@@ -33,6 +34,17 @@ def time_of(phases):
 
 
 class FastChecker(unittest.TestCase):
+    def test_refused_exact_motion_fails_even_if_later_draws_pass(self):
+        library = SimpleNamespace(fast_sided=lambda q, out: check_fast.NO_ANSWER)
+        refused = measure_sided.measure(library, measure_sided.bounded, 128, 1)
+        self.assertEqual(len(refused["misses"]), 1)
+        clean = {"misses": []}
+        with patch.object(measure_sided, "measure", side_effect=[refused, clean, clean]), redirect_stdout(StringIO()) as log:
+            self.assertEqual(measure_sided.main(library), 1)
+        self.assertEqual(len(log.getvalue().splitlines()), 3)
+        with patch.object(measure_sided, "measure", return_value=clean), redirect_stdout(StringIO()):
+            self.assertEqual(measure_sided.main(library), 0)
+
     def test_exact_directional_cutoff(self):
         def rest(distance):
             return judge((distance, 0., 0., 0., 0., -2., 1., -1., 1., 1.), ramps=True)
