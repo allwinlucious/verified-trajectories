@@ -15,7 +15,9 @@ start, or $2-(T-t)$ looking back from the end. Take the higher of
 these lines and the lower speed limit $-3$. For $1\le T\le9$ the two
 lines meet at or above that limit. Their meeting velocity is
 $w=(3-T)/2$. The durations on either side are $1-w$ and $2-w$.
-The signed area is
+For $T=2$ this gives $w=1/2$. Multiply the average velocities
+$3/4$ and $5/4$ by the times $1/2$ and $3/2$ to recover the
+two areas above. For general $T$ the same products give
 
 $$
 L(T)=\frac{1-w^2}{2}+\frac{4-w^2}{2}
@@ -53,13 +55,20 @@ gap survives. The least time is at least 5 s, however large $J$ is.
 Try $J=1$. The direct change now takes 2 s and covers 3 m.
 For a trough at $w=-q$, with $q\ge0$, both changes reach the
 acceleration limit. Chapter 3 gives times $2+q$ and $3+q$.
-Their area is $4-q-q^2$. Setting it equal to $3/2$ gives
+At that duration the lower graph of Chapter 4 covers
+
+$$
+L(5+2q)=\frac{(1-q)(2+q)+(2-q)(3+q)}2=4-q-q^2.
+$$
+
+Setting this equal to $3/2$ gives
 $q=(\sqrt{11}-1)/2$ and $T=4+\sqrt{11}$ s. Check the root without
 rounding it. At $q=1$ the area is 2, at $q=3/2$ it is $1/4$,
-and it decreases throughout. The trough fits the speed limit.
-A trough between 0 and 1 cannot do better. Its last rise alone
-covers $(2+w)(3-w)/2\ge3$ m.
-<!-- check at release: compare the moving-endpoint tie and trough with the final solver near a jump. -->
+and it decreases throughout $0\le q\le3$. The trough fits the speed
+limit. To exclude every earlier time, recall that times below 5 s
+already failed. At 5 s the lower graph just touches zero velocity
+($q=0$). As $q$ grows to the root, $5+2q$ runs through every
+remaining earlier time, and even the lower graph goes too far.
 
 ## Why the limit is five
 
@@ -82,7 +91,7 @@ $J\ge1$. Add $2/J$ for smoothing. This upper bound tends to 5,
 which matches the lower bound. Between rest states the extra area
 vanishes, so the least times differ by at most $2A/J$.
 
-[`OneIdea.average`, `least_near_rest`, `alone` and `alone_tends`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/OneIdea.lean)
+[`OneIdea.average`, `least_near_rest`, `alone` and `alone_tends`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/OneIdea.lean)
 formalize these steps. Substituting $e=0$ in a profile and taking a
 limit of optimal times are different operations at this jump.
 
@@ -100,8 +109,12 @@ for lower in (1, 2, 5):
 print(motion.plan(gate.current, gate.target, 3, 1, 1).duration)
 ```
 
-Numerical allowances matter near a boundary. A few trials cannot
-prove the absence of all the intermediate times.
+The first three times are approximately 1, 5 and 5 s. In the first
+case the direct change lands on the gate. In the second the minimum
+excludes that isolated time, so the search has to cross the gap.
+The last call gives about 7.316625 s, the trough with limited jerk.
+These are tests at particular inputs. Move the gate a rounding step
+closer and a direct ramp can still count under Chapter 8's rules.
 
 ## Exercises
 
