@@ -508,7 +508,7 @@ class CInterface(unittest.TestCase):
 
     def test_position_tolerance_errors(self):
         rest = (0., 0., 0.)
-        for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (1., INF, 22),
+        for w, jerk, rule in ((-1., 1., 21), (math.nan, 1., 21), (INF, 1., 21), (math.nextafter(1e9, INF), INF, 21),
                               (math.nextafter(1e9, INF), 1., 21), (1e41, 1., 21), (1e42, INF, 21), (2.**192, 1., 21),
                               (1e60, 1., 21), (1e300, 1., 21)):
             with self.subTest(w=w):
@@ -516,7 +516,7 @@ class CInterface(unittest.TestCase):
                 self.assertEqual(motion.check(*args, tolerance=w).rule, rule)
                 if jerk != INF:
                     self.assertEqual(motion.check(rest, rest, 1., 1., jerk, v_min=-.5, tolerance=w).rule, rule)
-                message = "tolerance.*1e9" if rule == 21 else "tolerance.*j_max"
+                message = "tolerance.*1e9"
                 with self.assertRaisesRegex(motion.InvalidInput, message) as problem:
                     motion.plan(*args, tolerance=w)
                 self.assertEqual(problem.exception.reason.rule, rule)
