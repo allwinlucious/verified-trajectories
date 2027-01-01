@@ -188,7 +188,7 @@ refused "a sample with the acceleration of the phase that ends at a switch" "sam
     let code = turning(&ps, n, s, t0, t1, work);" \
   "    let code = after(&mut x0, &mut x1, &mut x2, &ps, n, s, &mut u, &mut from, &mut o, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);"
 refused "a sample with the acceleration from before the motion at time 0" "sample-exact-returns" src/sample.rt \
-  "                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, work);
+  "                going(ox, &mut w, &mut q, m, j, t, ns, nx, nw, nq, k, ll, c, t0, t1, t2, false, work);
 " ""
 refused "a group motion whose rows are not looked at" "sample-formed_counted-returns" src/sample.rt \
   " && runs(m, work)" ""
@@ -305,9 +305,9 @@ next_package switches
 
 refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
   "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
-refused "a row that counts, after its first ramp" "shared-states-returns" src/shared.rt \
+refused "a row that counts, after its first ramp" "shared-computed-returns" src/shared.rt \
   "either(down.fresh, equal(c, all(1.0)))" "either(down.fresh, equal(c, all(0.0)))"
-refused "the sort of the other row" "shared-states-returns" src/shared.rt \
+refused "the sort of the other row" "shared-computed-returns" src/shared.rt \
   "sorted(words(m1.h0, m2.h0, m3.h0, m4.h0))" "sorted(words(m1.l0, m2.l0, m3.l0, m4.l0))"
 
 # ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
