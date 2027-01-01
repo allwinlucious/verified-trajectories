@@ -59,6 +59,8 @@ use crate::quick;
     { specs.Limits input.now
   × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
   ensures { specs.Both input.now acc result }
+#[total] pub fn turn(input: &Input) -> u64
+  ensures { result ≡ specs.turn input.now }
 #[total] pub fn one<level l>(input: &Input, turning: bool, exact: &mut u64) -> Result<Lead, Error>
   where l >= 1, logic l
   requires { specs.Single input.now turning }
@@ -402,7 +404,7 @@ from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Re
   unlimited as free
 from Rattle.motion.specs.Stop use Halts, Stoppable, Stops, halt, still
 from Rattle.motion.specs.Braking use Soonest as Least
-from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided
+from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided, sided-at, a-low
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use input-Control, input-Error, InvalidInput, input-Input, input-Limits, Position,
   Velocity, input-State, reason-Rule, sample-Trajectory, TrajectoryDuration
@@ -700,12 +702,16 @@ Both i acc (Err _) =
 abbrev pub past : ℕ → ℕ → Type 0
 past x l =
   value l ≺ value (x % sign-bit)
+abbrev pub turn : input-Input → ℕ
+turn i =
+  cond (ltb (acceleration-word i) sign-bit) (a-word i) (a-low i.limits)
 abbrev pub Single : input-Input → Bool → Type 0
 Single i true =
-  Limit (a-word i)
+  Limit (turn i)
   × Limit (j-word i)
   × Finite (acceleration-word i)
-  × past (acceleration-word i) (a-word i)
+  × past (acceleration-word i) (turn i)
+  × Limit (a-word i)
 Single i false =
   Limit (v-word i)
   × Limit (a-word i)
@@ -717,8 +723,8 @@ falls x =
 abbrev pub One : input-Input → Bool → Result parts-Lead input-Error → Type 1
 One i true (Ok l) =
   (d : ℕ)
-  × Lift { 0, 1 } (Shed (acceleration-word i) (a-word i) (j-word i) (Some d))
-  × Soonest (acceleration-word i) (a-word i) (j-word i)
+  × Lift { 0, 1 } (Shed (acceleration-word i) (turn i) (j-word i) (Some d))
+  × Soonest (acceleration-word i) (turn i) (j-word i)
   × Lift { 0, 1 } (l ≡ record { kind =
   1; down =
   falls (acceleration-word i); p0 =
@@ -742,8 +748,8 @@ One i false (Ok l) =
   0; d2 =
   d })
 One i true (Err TrajectoryDuration) =
-  Lift { 0, 1 } (Shed (acceleration-word i) (a-word i) (j-word i) None)
-  × Soonest (acceleration-word i) (a-word i) (j-word i)
+  Lift { 0, 1 } (Shed (acceleration-word i) (turn i) (j-word i) None)
+  × Soonest (acceleration-word i) (turn i) (j-word i)
 One i false (Err TrajectoryDuration) =
   Lift { 0, 1 } (Shed (speed-word i) (v-word i) (a-word i) None)
   × Soonest (speed-word i) (v-word i) (a-word i)
@@ -752,12 +758,16 @@ One i _ (Err _) =
 abbrev pub starts-past : reason-Rule → Bool
 starts-past r =
   leb 18 (number r) && leb (number r) 20
+abbrev pub blocked : input-Input → Bool
+blocked i =
+  elim i.control [Velocity ↦ false
+  | Position ↦ sided i]
 abbrev pub Out : input-Input → Type 0
 Out i =
   (r : reason-Rule)
   × (starts-past r ≡ true)
   × First (Holds i) (Some r)
-  × (sided i ≡ false)
+  × (blocked i ≡ false)
 abbrev pub ReadyAt : input-Control → Bool → input-Input → Type 0
 ReadyAt Velocity u i =
   (u ≡ false)
@@ -772,7 +782,7 @@ Ready i =
 abbrev pub WayAt : input-Control → Bool → input-Input → ℕ → Result parts-Lead input-Error → Type 1
 WayAt Velocity u i acc r =
   One i true r
-  × Lift { 0, 1 } (acc ≡ a-word i)
+  × Lift { 0, 1 } (acc ≡ turn i)
 WayAt Position true i acc r =
   One i false r
   × Lift { 0, 1 } (acc ≡ a-word i)
@@ -930,7 +940,8 @@ Place-at l x =
   (reached (led l)) .2 ≡ six-jj (led l) ⊠ x
 abbrev pub InsideAt : input-Control → Bool → input-Input → ℕ → input-State → Type 0
 InsideAt Velocity u i acc s =
-  Within (to_bits s.a) (a-word i)
+  Within (to_bits s.a) (turn i)
+  × cond (ltb (acceleration-word i) sign-bit) (Q0 ≼ value (to_bits s.a)) (value (to_bits s.a) ≼ Q0)
 InsideAt Position true i acc s =
   Within (to_bits s.v) (v-word i)
 InsideAt Position false i acc s =
@@ -1166,7 +1177,8 @@ Stopped s l (Ok m) =
   × Stops s l (Ok m.main)
   × Lift { 0, 1 } (Halts s l (Ok m.main))) (Stops s l (Err InvalidInput)
   × Lift { 0, 1 } (Speed-allowed l
-  × Out (halt s l))
+  × Out (halt s l)
+  × Fit-state s)
   × Caught s l (Ok m))
 Stopped s l (Err e) =
   ◌⊎◌ { 1, 1 } (Stops s l (Err e)
@@ -1174,7 +1186,8 @@ Stopped s l (Err e) =
   ⊎ ((¬ Speed-allowed l)
   ⊎ (¬ (Out (halt s l)))))) (Stops s l (Err InvalidInput)
   × Lift { 0, 1 } (Speed-allowed l
-  × Out (halt s l))
+  × Out (halt s l)
+  × Fit-state s)
   × Caught s l (Err e))
 abbrev pub On-way : Bool → parts-Motion → ℕ → Float → input-State → Type 0
 On-way free held k δ s =

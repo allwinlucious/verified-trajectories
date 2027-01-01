@@ -710,7 +710,7 @@ exceeds it, and at the duration the motion has ended.
 
 | Error | When |
 |---|---|
-| `InvalidInput` | another rule of chapter 2 is broken as well (a target outside the limits is, as ever), the start is **too far outside** or outside limits of which one that the control reads differs by direction ([chapter 9](#a-start-outside-limits-per-direction)), or the way back ends at a number too large for binary64 |
+| `InvalidInput` | another rule of chapter 2 is broken as well (a target outside the limits is, as ever), the start is **too far outside** or outside limits that differ by direction in position control ([chapter 9](#a-start-outside-limits-per-direction)), or the way back ends at a number too large for binary64 |
 | `TrajectoryDuration` | for one of the two parts no motion of at most 7000 s was found; in a group that waits for a way back, and with a timing, for both together |
 | `NoMotion` | a limit that is read is 0 |
 | `LimitRange` | a limit is `∞`, and the main part might need a number from `10⁹` on in its place |
@@ -1525,17 +1525,16 @@ If one that is read differs from the other direction, then
 
 - every limit that is read has a size from `10⁻⁶` to below `10⁹`, `j_max` too. No limit may be `∞`, 0 or missing;
 - the target, with its settled speed, is within the limits of its direction. The current state may be past a limit by a share of
-  `10⁻¹²` of the larger of the two, and only the limit that it passes counts as raised. A state further out is `InvalidInput`
+  `10⁻¹²` of the larger of the two, and only the limit that it passes counts as raised. A state further out gets a way back in velocity control and is refused in position control
   ([*a start outside*](#a-start-outside-limits-per-direction));
 - the motion has the least time under the limits that count, in the sense of chapter 3, with one more condition: `V` is the larger speed limit there, but an
   error of the speed counts for this by no more than `¾·2⁻³⁹` of the smaller one, and one of the position by no more than that times the duration, plus `(w + r)/2`. More would be worth more time at that speed than the
   answer may lose. By velocity the acceleration limits
   stand for the speed limits here, and the errors are those of the row *by velocity, jerk limit*, without that condition. If `af = 0`,
   it is the least of those that end [exactly on the target](#promise-a-change-of-the-speed). No limit is raised to save a detour;
-- at every instant and in every sample `a_min − 2·10⁻¹²·W ≤ a ≤ a_max + 2·10⁻¹²·W`, and in position control until the motion ends
+- from the end of any way back, at every instant and in every sample `a_min − 2·10⁻¹²·W ≤ a ≤ a_max + 2·10⁻¹²·W`, and in position control until the motion ends
   `v_min − 2·10⁻¹¹·V ≤ v ≤ v_max + 2·10⁻¹¹·V`, where `W` and `V` are the larger of the two limits. This also holds for every state
-  that a controller commands, for one joint and for several, on a line too. A joint with such limits never begins with a way back
-  (chapter 4), so there is no time in which its limits do not hold;
+  that a controller commands, for one joint and for several, on a line too. Until then chapter 4 applies;
 - `check` gives the first of its 21 rules that is broken, read with the limit on the side of the number. Rules 4 and 5 name `v_min`
   or `a_min` where the other one is accepted;
 - `TrajectoryDuration` says, as in chapter 2, that no motion was found. Where the two speed limits are more than about 100 times apart
@@ -1585,7 +1584,7 @@ The list is for an input in which a limit that is read differs from the other di
 | a limit of `∞`, or no jerk limit | `InvalidInput`, rules 4 to 6 | the library takes only finite limits here, a jerk limit among them |
 | a limit of 0 (as `v_min` or `a_min` a 0 means the other direction), or one of a size below `10⁻⁶` or from `10⁹` on; a positive `v_min` or `a_min` | `InvalidInput`, rules 4 to 6 | the range of the planner. A joint that may move in one direction only has no motion that comes back from an overshoot, so a rounding error could leave it without any |
 | a target past the limit of its direction, or one that cannot be reached within it | `InvalidInput`, rules 15, 16 and 20 | no motion within the limits ends there |
-| a start past a limit by more than the small excess, also for a stop if the acceleration is past its limit | `InvalidInput`, rules 17 to 19 | there is no way back yet: the next section |
+| a start past a limit by more than the small excess in position control | `InvalidInput`, rules 17 to 19 | the restrictions below apply |
 | `plan_axes` | `InvalidInput`, rules 4 and 5 | it is the smaller call, for joints from rest to rest with equal limits. `plan_joints` takes the same joints with such limits |
 | a line whose tightest limits differ by direction, where one of the tightest speed or acceleration limits is missing or `10⁹` or more | `LimitRange`, no joint | the reference would have an infinite limit next to one that differs, the first line of this table. No joint on the line then has that limit itself, or it moves so little that its own allows the reference `10⁹` or more. The two `Line` cases with a joint outside its own limits, or with joints in no ratio, come before this one, and this one before the last line of this table |
 | a line with a joint whose limits differ, on which a joint with equal limits starts outside its own, whether or not one whose limits differ does too | `Line`, with the first joint with equal limits that is outside. If the joints are not in one ratio, with one that is not in it with the reference: the first joint on the line that has equal limits, starts outside them and has a jerk limit if any joint of the line has one, or without such a joint one that has a jerk limit | the whole line would have to get back together, and on the way a joint that follows can pass its own limits; whether it does is not worked out for each start |
@@ -1603,7 +1602,6 @@ What a way back into such limits needs, and what of it there is:
 |---|---|---|---|
 | by position, with a range of speeds that is not very narrow, `2·j_max·(v_max − v_min) ≥ max(a_max, \|a_min\|)²` | as for equal limits, at the acceleration limit of its direction | the program `recovery recover`, proved | the step from its end to the main part with a bound on the rounding; the joints of a group that wait for it; the contracts of both control loops |
 | by position, with a narrower range | not worked out: as for a wide range it could pass the other speed limit | that a shortest one exists, in Lean | the program and its proof, and all of the line above |
-| by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` from above and in `(a_min − a0)/j_max` from below | the formula | the same step and contracts |
 | on a line | that of the reference, with both limits of a joint exchanged if its ratio is negative | nothing | the first line for the reference, that the others end within their own limits, and a bound on how far they pass them on the way |
 
 - **Lean:** `Recovery.recovery_isLeast`, `Recovery.exists_stop`.
@@ -1617,8 +1615,9 @@ fastest change to rest in velocity control, which does not bound the speed. The 
 
 No stop is shorter, however far apart the limits are.
 
-If the two limits of the acceleration differ, an acceleration past one of them by more than the small room above is refused as
-`InvalidInput`, and a refused stop does not stop.
+In velocity control and for a stop the acceleration first returns to the limit it passed, at full jerk, under
+the rounding and refusal rules of chapter 4. With acceleration in [−1, 2] and jerk at most 2, from −3 it reaches −1
+in 1 s and from 3 it reaches 2 in 0.5 s. A refused stop does not stop.
 
 - **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Brakeable`, `Within-sides`, `Rests`), `motion stop:
   soonest` (`Soonest`); `joint_loop protective_stop` (`Stopped`, `Sound`).

@@ -8,12 +8,18 @@ from RattleGenerated.Prelude use
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, extended, extended-at, frozen, frozen-at, infinity, served, special, usual, zero?, Finite, Limit, Within, Near, Relaxed, Settled, Speeding, Unless-infinite
-from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Facts use which, differ
 from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Reason use First, Holds, HoldsEven as Rules, HoldsSided, HoldsFor, HoldsAt, HoldsOpen, Escapes, Unfrozen, number, unlimited
-from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Sides use sided, sided-at, a-low, matches, low, Nearly
+from Rattle.motion.specs.Lemmas.Raise use matches-low
+from Rattle.outside.specs.Lemmas.Halting use past-side
+from Rattle.motion.specs.Lemmas.Served use limit-ends
+from Rattle.motion.specs.Lemmas.Limits use limit-low
+from RattleGenerated.Prelude use ltb
+from Rattle.outside.specs use turn, blocked
 from Rattle.motion.types use
     input-Control, input-Input, Position, Velocity, reason-Rule,
     CurrentPastSpeed, CurrentPastAcceleration, NoStop, SpeedLimit, AccelerationLimit, JerkLimit, CurrentVelocity, CurrentAcceleration
@@ -94,7 +100,10 @@ Given c u i =
 evenly : (i : input-Input) (r : reason-Rule) → sided i ≡ false → First (Holds i) (Some r) → First (Rules i) (Some r)
 evenly i r even = subst (λ b. First (λ s. cond b (HoldsSided i.control i s) (Rules i s)) (Some r)) even
 
-given-of : (i : input-Input) → Out i → Given i.control (unlimited i) i
+abbrev EvenOut : input-Input → Type 0
+EvenOut i = (r : reason-Rule) × (starts-past r ≡ true) × First (Holds i) (Some r) × (sided i ≡ false)
+
+given-of : (i : input-Input) → EvenOut i → Given i.control (unlimited i) i
 given-of i out =
     (speed i.control refl (rule SpeedLimit omega), rule AccelerationLimit omega, rule JerkLimit omega, finite (extended i) (rule CurrentVelocity omega)
     , rate (extended i) (unlimited i) refl (rule CurrentAcceleration omega))
@@ -124,7 +133,7 @@ given-of i out =
     rate true u is h no' = subst (λ u. cond u ⊤ (Finite (acceleration-word i))) no' h
     rate false u is h no' = subst (λ u. cond u ⊤ (Finite (acceleration-word i))) no' h
 
-broken-of : (i : input-Input) → Out i → Broken (extended i) i.control (unlimited i) i
+broken-of : (i : input-Input) → EvenOut i → Broken (extended i) i.control (unlimited i) i
 broken-of i out = elim (past-rule r past) [
     | inl e ↦ inl (go (extended i) CurrentPastSpeed refl (subst (λ r. ¬ (Rules i r)) e bad))
     | inr q ↦ elim q [
@@ -287,22 +296,29 @@ struck-usual c false i w g f (inr (inl h)) =
 uncapped : (i : input-Input) → eqb (a-word i) infinity ≡ false → a-word (stood i) ≡ a-word i
 uncapped i e = ap (λ b. to_bits (cond b (from_bits TOP) i.limits.a_max)) e
 
-turning : (i : input-Input) → served (a-word i) ≡ true → zero? (a-word i) ≡ false → served (j-word i) ≡ true → zero? (j-word i) ≡ false → unlimited i ≡ false
+abbrev Matched : input-Input → Type 0
+Matched i = matches (a-word i) (to_bits i.limits.a_min) ≡ true
+
+turning : (i : input-Input) → Matched i → served (a-word i) ≡ true → zero? (a-word i) ≡ false → served (j-word i) ≡ true → zero? (j-word i) ≡ false → unlimited i ≡ false
     → Finite (acceleration-word i) → eqb (a-word i) infinity ≡ false → past (acceleration-word i) (a-word i) → Single (stood i) true
-turning i sa za sj zj u fin e far =
-    (capped-limit i.limits.a_max sa za, number-of (j-word i) sj zj u, fin, subst (past (acceleration-word i)) (sym (uncapped i e)) far)
+turning i match' sa za sj zj u fin e far =
+    let same = uncapped i e in
+    let lo = ap (λ a. low a (to_bits i.limits.a_min)) same ∙ matches-low (a-word i) (to_bits i.limits.a_min) match' in
+    let is : turn (stood i) ≡ a-word i = grind_qf only (same, lo) in
+    let ha = capped-limit i.limits.a_max sa za in
+    (subst Limit (same ∙ sym is) ha, number-of (j-word i) sj zj u, fin, subst (past (acceleration-word i)) (sym is) far, ha)
 
 ready-at : (c : input-Control) (u : Bool) (i : input-Input) → unlimited i ≡ u → Given c u i
-    → (c ≡ Position → zero? (v-word i) ≡ false) × (zero? (a-word i) ≡ false) × (zero? (j-word i) ≡ false) → Struck c u i
+    → (c ≡ Position → zero? (v-word i) ≡ false) × (zero? (a-word i) ≡ false) × (zero? (j-word i) ≡ false) → Struck c u i → Matched i
     → ReadyAt (steered c (v-word i)) u (stood i)
-ready-at Velocity u i is g z (inl h) = not-placed h.0
-ready-at Velocity u i is g z (inr (inr h)) = not-placed h.0
-ready-at Velocity u i is g z (inr (inl h)) = (h.0, turning i g.1 z.1 g.2 z.2 (is ∙ h.0) (g.4 h.0) h.1 h.2)
-ready-at Position u i is g z s = elim (which (eqb (v-word i) infinity)) [
+ready-at Velocity u i is g z (inl h) m = not-placed h.0
+ready-at Velocity u i is g z (inr (inr h)) m = not-placed h.0
+ready-at Velocity u i is g z (inr (inl h)) m = (h.0, turning i m g.1 z.1 g.2 z.2 (is ∙ h.0) (g.4 h.0) h.1 h.2)
+ready-at Position u i is g z s m = elim (which (eqb (v-word i) infinity)) [
     | inl e ↦ subst (λ b. ReadyAt (cond b Velocity Position) u (stood i)) (sym e) (elim s [
         | inl h ↦ absurd (false≢true (sym h.1 ∙ e))
         | inr q ↦ elim q [
-            | inl h ↦ (h.0, turning i g.1 z.1 g.2 z.2 (is ∙ h.0) (g.4 h.0) h.1 h.2)
+            | inl h ↦ (h.0, turning i m g.1 z.1 g.2 z.2 (is ∙ h.0) (g.4 h.0) h.1 h.2)
             | inr h ↦ absurd (false≢true (sym h.2 ∙ e))
           ]
       ])
@@ -315,20 +331,60 @@ ready-at Position u i is g z s = elim (which (eqb (v-word i) infinity)) [
     held true is g (inr (inr h)) lim = absurd (false≢true (sym h.1))
     held false is g s lim = (g.3, g.4 refl, lim, capped-limit i.limits.a_max g.1 z.1, number-of (j-word i) g.2 z.2 is)
 
-pub ready-of : (i : input-Input) → Sized i → Out i → Ready (stood i)
-ready-of i w o =
+even-ready : (i : input-Input) → Sized i → EvenOut i → Ready (stood i)
+even-ready i w o =
     let g = given-of i o in
     let c = i.control in
     let u = unlimited i in
     let b = broken-of i o in
     go (extended i) refl g b (thawed (extended i) c u i refl g b)
   where
+    matched : (c : input-Control) → sided-at c i.limits ≡ false → Matched i
+    matched Velocity eq = grind_qf only (eq)
+    matched Position eq = grind_qf only (eq)
     go : (e : Bool) → extended i ≡ e → Given i.control (unlimited i) i → Broken e i.control (unlimited i) i → frozen i ≡ false ⊎ (e ≡ false)
         → Ready (stood i)
     go true is g b (inr e) = absurd (false≢true (sym e))
     go true is g b (inl off') =
         let f = free-of true i.control (unlimited i) i is g (inl off') in
-        ready-at i.control (unlimited i) i refl g (f.0, f.1, f.2) (struck-open i.control (unlimited i) i w g f off' b)
+        ready-at i.control (unlimited i) i refl g (f.0, f.1, f.2) (struck-open i.control (unlimited i) i w g f off' b) (matched i.control o.3)
     go false is g b s =
         let f = free-of false i.control (unlimited i) i is g s in
-        ready-at i.control (unlimited i) i refl g (f.0, f.1, f.2) (struck-usual i.control (unlimited i) i w g f b)
+        ready-at i.control (unlimited i) i refl g (f.0, f.1, f.2) (struck-usual i.control (unlimited i) i w g f b) (matched i.control o.3)
+
+sided-ready : (i : input-Input) (c : input-Control) (r : reason-Rule) → Sized i → i.control ≡ c → blocked i ≡ false → sided i ≡ true
+    → starts-past r ≡ true → First (HoldsSided c i) (Some r) → Ready (stood i)
+sided-ready i Position r w is off on' p f = absurd (false≢true (sym off ∙ ap (λ c. elim c [ Velocity ↦ false | Position ↦ sided i ]) is ∙ on'))
+sided-ready i Velocity r w is off on' p f =
+    let (a, n) = f.0 AccelerationLimit (omega only late) in
+    let j = f.0 JerkLimit (omega only late) in
+    let fin = f.0 CurrentAcceleration (omega only late) in
+    let u = differ (j-word i) infinity (limit-ends _ j) in
+    let e = uncapped i (differ (a-word i) infinity (limit-ends _ a)) in
+    let b = ltb (acceleration-word i) (2 ^ 63) in
+    let same : turn (stood i) ≡ cond b (a-word i) (a-low i.limits) =
+          ap (λ h. cond b h (low h (to_bits i.limits.a_min))) e in
+    let chosen : Limit (cond b (a-word i) (a-low i.limits)) = choose b _ _ a n in
+    subst (λ c. ReadyAt (steered c (v-word i)) (unlimited i) (stood i)) (sym is)
+      (u, (subst Limit (sym same) chosen, j, fin, subst (past (acceleration-word i)) (sym same)
+          (past-side _ _ _ w.1 fin n a broken), subst Limit (sym e) a))
+  where
+    choose : (b : Bool) (a n : ℕ) → Limit a → Limit n → Limit (cond b a n)
+    choose true a n ha hn = ha
+    choose false a n ha hn = hn
+    rule : r ≡ CurrentPastAcceleration
+    rule = elim (past-rule r p) [
+      | inl eq ↦ absurd (f.1 (subst (HoldsSided Velocity i) (sym eq) tt))
+      | inr q ↦ elim q [ inl eq ↦ eq | inr eq ↦ absurd (f.1 (subst (HoldsSided Velocity i) (sym eq) tt)) ]
+      ]
+    late : 17 ≤ number r
+    late = subst (λ r. 17 ≤ number r) (sym rule) omega
+    broken : ¬ (Nearly (acceleration-word i) (a-low i.limits) (a-word i))
+    broken h = f.1 (subst (HoldsSided Velocity i) (sym rule) h)
+
+pub ready-of : (i : input-Input) → Sized i → Out i → Ready (stood i)
+ready-of i w (r, p, f, off) = elim (which (sided i)) [
+    | inr same ↦ even-ready i w (r, p, f, same)
+    | inl on' ↦ sided-ready i i.control r w refl off on' p
+        (subst (λ b. First (λ s. cond b (HoldsSided i.control i s) (Rules i s)) (Some r)) on' f)
+  ]

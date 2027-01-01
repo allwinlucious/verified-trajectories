@@ -781,6 +781,9 @@ def directed(c):
     named = reason and (reason.rule, reason.value)
     require(rules.same(named and named[1], expected and expected[1]) if named and expected and named[0] == expected[0] else named == expected,
             "the reason", expected, reason)
+    if not placed and expected and expected[0] == rules.A0_PAST:
+        check_return(c["current"], c, got)
+        return f"rule {expected[0]}"
     if expected:
         require(type(got) is motion.InvalidInput and got.reason.rule == expected[0], "a wrong input", got)
         return f"rule {expected[0]}"
@@ -888,6 +891,21 @@ def within(c, state, speed=True):
     require(-hard[1] - room <= Q(state.a) <= hard[0] + room, "past an acceleration limit", state)
 
 
+def check_return(current, limits, got):
+    _, v, a = current
+    bound = limits["a_max"] if a > 0 else -limits["a_min"]
+    time, then = shed(v, a, bound, limits["j_max"])
+    if time > 7000:
+        require(type(got) is motion.TrajectoryDuration, "a long ramp", current, limits, got)
+        return
+    require(isinstance(got, motion.Trajectory), "a missing ramp", current, limits, got)
+    require(got.recovery == toward(time), "wrong ramp time", current, limits, got.recovery)
+    require(got.sample(got.recovery)[1:] == then, "wrong landing", current, limits, then)
+    for k in range(13):
+        t = got.recovery + (got.duration - got.recovery)*k/12
+        within(dict(limits, control="velocity"), got.sample(t), False)
+
+
 def another_start(current, limits, got):
     """The stop from an acceleration past a limit. Where only the speed limits differ, it is the plan to rest, which has a way back."""
     lo, hi = limits["a_min"], limits["a_max"]
@@ -905,7 +923,9 @@ def another_start(current, limits, got):
         return "the acceleration limits are the same"
     room = HAIR*max(hi, -lo)
     if not lo - room <= Q(current[2]) <= hi + room:
-        require(type(got) is motion.InvalidInput, "a stop from past a limit", current, limits, got)
+        check_return(current, limits, got)
+        if isinstance(got, motion.Trajectory):
+            require(got.sample(got.duration)[1:] == (0, 0), "not at rest", current, limits)
         return "past an acceleration limit"
     require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), "a stop from a rounding past a limit", current, limits, got)
     if isinstance(got, motion.Trajectory):

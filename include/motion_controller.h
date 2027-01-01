@@ -123,12 +123,11 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
  * motion_limits. The stop may pass v_max, also a v_max of 0. An acceleration outside its limits
  * first gets back within them, as in motion_plan, where that is possible.
  * Where v_min or a_min differs from the other direction, none is INFINITY or 0, and the stop keeps v_min and v_max from every state from which
- * that is possible. Where a_min differs, an acceleration past a limit by more than a relative 1e-12 of the larger of the two
- * is MOTION_INVALID_INPUT.
+ * that is possible. An acceleration past either limit returns to that limit first.
  * On anything but MOTION_OK the controller is left as it was, and DOES NOT STOP: check what it
  * returns. The causes:
  * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or, with a finite j_max, an
- *   acceleration so far past a_max that motion_plan refuses it, or, where a_min differs, past a limit as above.
+ *   acceleration so far past its limit that motion_plan refuses it.
  * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.

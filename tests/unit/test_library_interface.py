@@ -1400,11 +1400,38 @@ class Wrapper(unittest.TestCase):
             motion.Controller(0.01).stop(1, 1, 1, a_min=-0.5)
         with self.assertRaisesRegex(motion.InvalidInput, "no state was commanded yet"):
             motion.JointController(0.01).stop([(1, 1, 1, None, -0.5)])
-        with self.assertRaisesRegex(motion.InvalidInput, "current acceleration is past"):
-            motion.stop((0, 0, -0.6), 1, 1, 1, a_min=-0.5)
+        self.assertEqual(motion.stop((0, 0, -0.6), 1, 1, 1, a_min=-0.5).recovery, 0.6 - 0.5)
         for zero in (0, 0.0, -0.0):
             still = dict(current=(0, 0, 0), target=(0, 0, 0), v_max=0, a_max=1, j_max=1)
             self.assertEqual(bytes(motion.plan(**still, v_min=zero)._raw), bytes(motion.plan(**still)._raw))
+
+    def test_velocity_returns_to_the_limit_it_passed(self):
+        limits = dict(v_max=5, a_max=2, a_min=-1, j_max=2)
+        joints = []
+        for start, end, seconds in ((-3, -1, 1), (3, 2, 0.5)):
+            current = (0, 0, start)
+            ask = dict(current=current, target=(0, 0, 0), control="velocity", **limits)
+            joints.append(motion.Joint(**ask))
+            self.assertIsNotNone(motion.check(**ask))
+            planned = motion.plan(**ask)
+            for path in (planned, motion.stop(current, **limits)):
+                self.assertEqual(path.recovery, seconds)
+                self.assertEqual(path.sample(seconds / 2).a, (start + end) / 2)
+                self.assertEqual(path.sample(seconds).a, end)
+                self.assertEqual(path.sample(path.duration)[1:], (0, 0))
+            loop = motion.Controller(0.125)
+            first = loop.update(**ask)
+            self.assertEqual(first.state, planned.sample(0.125))
+            loop.stop(**limits)
+            self.assertEqual(loop.update(None, None, None, None).state, motion.stop(first.state, **limits).sample(0.125))
+        group = motion.plan_joints(joints, cycle=0.125)
+        self.assertEqual([path.recovery for path in group], [1, 0.5])
+        self.assertEqual(group[0].duration, group[1].duration)
+        loop = motion.JointController(0.125)
+        first = loop.update(joints, whole_cycles=True)
+        self.assertEqual([o.state for o in first.joints], [m.sample(0.125) for m in group])
+        loop.stop([(5, 2, 2, None, -1)] * 2)
+        self.assertEqual([o.state for o in loop.update(joints).joints], [motion.stop(o.state, **limits).sample(0.125) for o in first.joints])
 
     def test_a_limit_takes_nothing_of_the_other_direction(self):
         """A joint at rest keeps 1e-6 next to -9e8 also where another one starts past its limit, and a start past such a limit gets what it needs."""

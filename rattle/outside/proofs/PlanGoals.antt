@@ -1,9 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod PlanGoals ⦃this_target : ThisTarget⦄ where
 
+from Rattle.outside.specs.Lemmas.OneStop use kept-in
+from Rattle.outside.specs use turn
 from Prim.Native.Nat use suc, ◌^◌
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, leb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    ltb, Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, leb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use initial, exact, value, Finite, Limit, Near, Size, Scale, Toward, Beyond, reached, six-jj, infinity, mag
 from Rattle.motion.specs.Lemmas.Facts use which, differ
@@ -18,15 +20,15 @@ from Rattle.motion.types use
     CurrentPastSpeed, CurrentPastAcceleration, NoStop, Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, TargetUnreachable, Tolerance
 from Rattle.outside.crate.needs use
     plan-back_counted-way_back-requires-goal, plan-back_counted-landed-requires-goal,
-    plan-way_back-one-requires-goal, plan-way_back-one-then-j-eq9218868437227405312-requires-goal, plan-way_back-usable-acc-requires-goal,
+    plan-plan-returns-then-surely-clause-least-goal, plan-way_back-returns-in-Velocity-goal, plan-way_back-one-requires-goal, plan-way_back-one-then-j-eq9218868437227405312-requires-goal, plan-way_back-usable-acc-requires-goal,
     plan-way_back-both-requires-goal, plan-way_back-returns-goal, plan-landed-end-requires-goal, plan-landed-clamp-a-requires-goal,
     plan-landed-returns-in-Velocity-goal, plan-landed-clamp-speed-requires-goal,
     plan-landed-returns-then-j-eq9218868437227405312-goal, plan-landed-settle-requires-goal, plan-landed-returns-goal,
     plan-recovered-returns-in-Err-goal, plan-recovered-returns-goal, plan-recovered-returns-clause-kept-goal, plan-recovered-returns-clause-rides-goal,
     plan-outside-returns-goal, plan-outside-returns-clause-back-goal, plan-back_counted-returns-clause-kept-goal, plan-plan-returns-in-Ok-goal,
     plan-plan-returns-in_default-goal
-from Rattle.outside.crate.proofs.Arrive use both-ending, turned-ending, slowed-ending, Ending, Turned, Slowed
-from Rattle.outside.crate.proofs.Step use near, near-size, toward-finite, clamped, pulled-size, settles, spare0, sum0, gap0
+from Rattle.outside.crate.proofs.Arrive use same-side, both-ending, turned-ending, slowed-ending, Ending, Turned, Slowed
+from Rattle.outside.crate.proofs.Step use Pulled, near, near-size, toward-finite, clamped, pulled-size, settles, spare0, sum0, gap0
 from Rattle.outside.crate.proofs.Ready use ready-of
 from Rattle.outside.crate.proofs.Words use weak
 from Rattle.outside.crate.proofs.Kept use kept
@@ -58,6 +60,21 @@ abbrev known-as : (i : input-Input) (c : input-Control) (u : Bool) → i.control
 known-as i c u hc hu o = subst₂ (λ c u. ReadyAt c u i) hc hu o
 
 -- ---- The way back
+
+pub plan-plan-returns-then-surely-clause-least {𝓁} : plan-plan-returns-then-surely-clause-least-goal {𝓁}
+plan-plan-returns-then-surely-clause-least k kept _ = absurd (kept-in k.args.input.now kept (k.surely.ensures.value k.if-surely.is))
+
+pub plan-way_back-returns-in-Velocity {𝓁} : plan-way_back-returns-in-Velocity-goal {𝓁}
+plan-way_back-returns-in-Velocity k =
+    let i = k.args.input.now in
+    let way : WayAt i.control (unlimited i) i (turn i) k.one.result =
+      subst (λ c. WayAt c (unlimited i) i (turn i) k.one.result) (sym k.in-Velocity.is) (k.one.ensures.value, record { lower = refl }) in
+    elim k.match-one.branch [
+      | inl w ↦ subst (Ways i) (sym w.value-is)
+          (subst₂ (WayAt i.control (unlimited i) i) (sym w.turn.ensures.value) w.in-Ok.is way)
+      | inr w ↦ subst (Ways i) (sym w.value-is)
+          (turn i, subst (WayAt i.control (unlimited i) i (turn i)) w.in-Err.is way)
+    ]
 
 pub plan-way_back-one-requires {𝓁} : plan-way_back-one-requires-goal {𝓁}
 plan-way_back-one-requires k =
@@ -169,19 +186,43 @@ between i l acc e a sp r s hv ha hj pos ej end s0 t0 t cs ca st ep ev ea =
       , (x, end.2, subst (λ w. Size (value w ⊟ x) (tol l ⊞ tol l ⊞ spare x ⊞ spare x ⊞ spare x)) (sym ev) done.2)
       , subst (λ w. Size (value w ⊟ b) (slip l ⊞ spare b)) (sym ea) (pulled-size (value a) b _ ka.1) ) )
 
+-- Rounding toward zero keeps the acceleration on its original side.
+on-side : (i : input-Input) (l : parts-Lead) (a : ℕ) (d : ℚ) → acceleration-word i < 2 ^ 64 → Limit (turn i) → One i true (Ok l)
+    → Pulled (value a) (reached (led l)).0 d → cond (ltb (acceleration-word i) (2 ^ 63)) (Q0 ≼ value a) (value a ≼ Q0)
+on-side i l a d word ha one p =
+    let end = same-side i l word ha one in
+    let dn : l.down ≡ falls (acceleration-word i) = ap (λ l. l.down) one.3.lower in
+    let q = (reached (led l)).0 in
+    let reached' : value (turn i) ≼ cond (eqb l.down 1) q (qneg q) =
+      side (eqb l.down 1) end in
+    let b = ltb (acceleration-word i) (2 ^ 63) in
+    let h = subst (λ n. value (turn i) ≼ cond (eqb n 1) q (qneg q)) dn reached' in
+    go b h p
+  where
+    side : (b : Bool) → let s = reached (led l) in value (turn i) ≼ (cond b s (qneg s.0, qneg s.1, s.2)).0 → value (turn i) ≼ cond b s.0 (qneg s.0)
+    side true h = h
+    side false h = h
+    go : (b : Bool) → let x = (reached (led l)).0 in value (turn i) ≼ cond (eqb (cond b 1 0) 1) x (qneg x) → Pulled (value a) x d
+        → cond b (Q0 ≼ value a) (value a ≼ Q0)
+    go true h (inl up) = up.1
+    go true h (inr down) = absurd (limit-pos _ ha (lin (h & down.0) (reify atom) unfold follows in tt))
+    go false h (inl up) = absurd (limit-pos _ ha (lin (h & up.0) (reify atom) unfold follows in tt))
+    go false h (inr down) = down.1
+
 -- Velocity control.
 between-turned : (u : Bool) (i : input-Input) (l : parts-Lead) (acc : ℕ) (e : ℕ × ℕ × ℕ) (a : ℕ) (s : input-State)
-    → u ≡ false → Limit (a-word i) → acc ≡ a-word i → Scale (led l) → Turned l (value (a-word i)) → Q0 ≼ slip l
+    → acceleration-word i < 2 ^ 64 → One i true (Ok l) → u ≡ false → Limit (turn i) → acc ≡ turn i → Scale (led l) → Turned l (value (turn i)) → Q0 ≼ slip l
     → Ends-at (led l) (Some e) → Clamped e.2 acc a → to_bits s.p ≡ e.0 → to_bits s.v ≡ e.1 → to_bits s.a ≡ a
     → InsideAt Velocity u i acc s × StepAt Velocity u l s
-between-turned u i l acc e a s eu ha eacc pos end s0 t ca ep ev ea =
+between-turned u i l acc e a s word one eu ha eacc pos end s0 t ca ep ev ea =
     let x = end.0 in
     let b = (reached (led l)).0 in
     let go-a = toward-finite e.2 (1 // (2 ^ 0)) b t.2 in
     let na = near e.2 (1 // (2 ^ 0)) b b unit-pos (unit-times b) t.2 in
     let nv = near e.1 (value (led l).j) x (reached (led l)).1 pos end.2 t.1 in
-    let ka = clamped e.2 (a-word i) a b (slip l) ha go-a.0 go-a.1 s0 end.4 na (subst (λ n. Clamped e.2 n a) eacc ca) in
-    ( subst (λ w. Within w (a-word i)) (sym ea) ka.0
+    let ka = clamped e.2 (turn i) a b (slip l) ha go-a.0 go-a.1 s0 end.4 na (subst (λ n. Clamped e.2 n a) eacc ca) in
+    ( (subst (λ w. Within w (turn i)) (sym ea) ka.0,
+        subst (λ w. cond (ltb (acceleration-word i) (2 ^ 63)) (Q0 ≼ value w) (value w ≼ Q0)) (sym ea) (on-side i l a _ word ha one ka.1))
     , ( subst (λ w. Read-p l w) (sym ep) (read-p l e.0 end.1 pos end.3 t.0)
       , (x, end.2, subst (λ w. Size (value w ⊟ x) (spare x)) (sym ev) (near-size (value e.1) x nv))
       , subst (λ u. cond u ⊤ (Size (value (to_bits s.a) ⊟ b) (slip l ⊞ spare b))) (sym eu)
@@ -246,7 +287,7 @@ both-way i l acc k way =
     , subst Signs (sym b.4.lower) (signs-1 (lead-of i b.2 b.0 b.1) refl (weak (limit-pos (j-word i) hj)) plain.0 plain.1) )
 
 abbrev Turned-way : input-Input → ℕ → parts-Lead → Type 0
-Turned-way i acc l = Limit (a-word i) × (acc ≡ a-word i) × Turned l (value (a-word i)) × (Q0 ≼ slip l)
+Turned-way i acc l = Limit (turn i) × (acc ≡ turn i) × Turned l (value (turn i)) × (Q0 ≼ slip l)
 
 turned-way : (u : Bool) (i : input-Input) (l : parts-Lead) (acc : ℕ) → Words i → ReadyAt Velocity u i → WayAt Velocity u i acc (Ok l)
     → (u ≡ false) × Turned-way i acc l
@@ -329,7 +370,7 @@ plan-landed-returns-in-Velocity k =
       (subst (λ c. WayAt c u i acc (Ok l)) k.in-Velocity.is k.requires.1) in
     let s : input-State = record { p = k.from_bits.result; v = k.from_bits-in-Velocity.result; a = k.from_bits-in-Velocity-2.result } in
     ( subst (λ c. InsideAt c u i acc s × StepAt c u l s) (sym k.in-Velocity.is)
-        (between-turned u i l acc e k.clamp-a.result s w.0 w.1.0 w.1.1 pos w.1.2 w.1.3 t k.clamp-a.ensures.value
+        (between-turned u i l acc e k.clamp-a.result s ws.1 (subst (λ c. WayAt c u i acc (Ok l)) k.in-Velocity.is k.requires.1).0 w.0 w.1.0 w.1.1 pos w.1.2 w.1.3 t k.clamp-a.ensures.value
           (to-word k.from_bits.result e.0 (toward-finite e.0 _ _ t.0).1 k.from_bits.ensures.value)
           (to-word k.from_bits-in-Velocity.result e.1 (toward-finite e.1 _ _ t.1).1 k.from_bits-in-Velocity.ensures.value)
           (to-word k.from_bits-in-Velocity-2.result k.clamp-a.result k.clamp-a.range k.from_bits-in-Velocity-2.ensures.value))
@@ -346,7 +387,7 @@ speed-limit true i k = k.0
 speed-limit false i k = k.2
 
 rate-limit : (c : input-Control) (u : Bool) (i : input-Input) → ReadyAt c u i → Limit (a-word i)
-rate-limit Velocity u i k = k.1.0
+rate-limit Velocity u i k = k.1.4
 rate-limit Position true i k = k.1
 rate-limit Position false i k = k.3
 
@@ -464,7 +505,7 @@ plan-outside-returns k yes' =
         elim w.after-if-starts_past.branch [
           | inl x ↦
             let checked = subst (Checked k.args.input.now) w.in-Some.is k.check.ensures.checked in
-            (w.in-Some.field-0.rule, sym w.starts_past.ensures.value ∙ x.if-starts_past.is, checked.0, sym x.sided.ensures.value ∙ x.if-not-sided.is)
+            (w.in-Some.field-0.rule, sym w.starts_past.ensures.value ∙ x.if-starts_past.is, checked.0, sym x.blocked.ensures.value ∙ x.if-not-blocked.is)
           | inr x ↦ absurd (false≢true (sym x.value-is ∙ sym w.value-is ∙ yes'))
         ]
       | inr w ↦ absurd (false≢true (sym w.value-is ∙ yes'))
@@ -480,7 +521,7 @@ plan-outside-returns-clause-back k not o =
           | inl x ↦ false≢true (sym not ∙ w.value-is ∙ x.value-is)
           | inr x ↦ elim x.not-then-starts_past.branch [
               | inl y ↦ false≢true (sym y.if-starts_past.is ∙ w.starts_past.ensures.value ∙ past)
-              | inr y ↦ false≢true (sym o.3 ∙ sym y.sided.ensures.value ∙ y.if-not-sided.is)
+              | inr y ↦ false≢true (sym o.3 ∙ sym y.blocked.ensures.value ∙ y.if-not-blocked.is)
             ]
         ]
       | inr w ↦ absurd (o.2.1 (subst (Checked k.args.input.now) w.in-None.is k.check.ensures.checked o.0))
@@ -539,10 +580,8 @@ rides-at : (c : input-Control) (u : Bool) (i : input-Input) (l : parts-Lead) (ac
     → (t : ℚ) → Passing (facing l (initial (led l))) (facing l (reached (led l))) (facing l (exact (led l) t))
     → RidesAt c u i (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
 rides-at Velocity u i l acc s ws k way in' step fine t p =
-    let w = turned-way u i l acc ws k way in
-    let near-a = subst (λ u. cond u ⊤ (Size (value (to_bits s.a) ⊟ (reached (led l)).0) (slip l ⊞ spare (reached (led l)).0))) w.0 step.2 in
-    eased l (value (a-word i)) t
-      (ending-1 i acc l (a-word i) w.1.0 w.1.3 (subst (λ n. slip l ≼ value n ⊠ (1 // (2 ^ 20))) w.1.1 fine) s in' near-a) p
+    let end = same-side i l ws.1 k.1.0 way.0 in
+    (lin (end & p.0 & weak (limit-pos (turn i) k.1.0) & weak (limit-pos (a-word i) k.1.4)) (reify atom) unfold follows in tt, p.1)
 rides-at Position true i l acc s ws k way in' step fine t p =
     let hv = k.0 in
     let w = slowed-way i l acc ws k way in
