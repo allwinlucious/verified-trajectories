@@ -1,6 +1,6 @@
 """Checks that no answer of the fast planner takes much longer than a motion that ends within the errors of the table.
 
-    python3 tests/checks/check_fast.py build/fast_any_shared [short | REQUESTS] [SEED]
+    python3 tests/checks/check_fast.py build/fast_any_shared [short | edges | REQUESTS] [SEED]
 
 Each request is drawn around a motion that is known, mostly next to a tie: where the shortest motion just misses the target, the fastest one that
 hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end within half of the table.
@@ -538,6 +538,18 @@ def in_numbers(rng, kind):
     return (0.0, *map(float, (u, b)), pf, *map(float, (w, f)), v, float(a), float(j)), phases
 
 
+def edge(rng, jerk=True):
+    """Shed acceleration, brake from unit speed to rest, or reverse. Either limit may have up to 100 steps to spare."""
+    sign = rng.choice((-1, 1))
+    a = rng.choice((0., 1., 2.**-rng.randint(4, 26))) if jerk else 0.
+    v = 1 - a*a/2
+    d = sign * (1 + a - a**3/6 if jerk else .5)
+    moving, rest = (sign*v, sign*a), (0., 0.)
+    start, end = (moving, rest) if rng.choice((True, False)) else (rest, (sign*v, -sign*a))
+    limit = lambda: math.nextafter(1., INF, steps=rng.choice((0, rng.randint(1, 100))))
+    return (0., *start, d, *end, limit(), limit(), 1. if jerk else INF), F(2 + a if jerk else 1)
+
+
 def gathered(rng, kind, jerk, n):
     """Joints with a motion of each that all take the same time. The first joint is next to a tie. Without a `jerk` that says it, some have a jerk limit."""
     if kind in DRAWN:
@@ -557,13 +569,6 @@ def gathered(rng, kind, jerk, n):
         asked = [found]
         for _ in range(100 * n):
             if len(asked) == n:
-                # The same phases still fit with a limit a few numbers above the speed or acceleration they reach.
-                if kind == "at the speed limit" and rng.random() < .5:
-                    given, phases = asked[0]
-                    v, a, j = given[6:]
-                    v = math.nextafter(v, INF, steps=rng.randint(1, 100))
-                    a = math.nextafter(a, INF, steps=rng.randint(0, 100))
-                    asked[0] = ((*given[:6], v, a, j), phases)
                 rng.shuffle(asked)
                 return asked
             if not jerk and given[8] == INF and rng.random() < .2:
@@ -1047,6 +1052,17 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     count = sys.argv[2] if len(sys.argv) > 2 else "4000"
+    if count == "edges":
+        planner = Planner(sys.argv[1])
+        rng = random.Random("edges " + (sys.argv[3] if len(sys.argv) > 3 else "1"))
+        for jerk in (True, False):
+            for _ in range(400):
+                x, time = edge(rng, jerk)
+                for asked in ([x], [x, x]):
+                    word, _ = judged(planner, asked, time)
+                    if word != "right":
+                        sys.exit(f"{word}: {asked}")
+        return 0
     count, seed = 800 if count == "short" else int(count), int(sys.argv[3]) if len(sys.argv) > 3 else 1
     if count < 1:
         sys.exit("REQUESTS has to be at least 1")

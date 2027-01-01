@@ -1182,7 +1182,8 @@ def settling(rng):
     v = math.nextafter(1.0 - a*a/2, 0.0, steps=rng.randint(0, 100))
     d = math.nextafter(1.0 + a - a**3/6, rng.choice((0.0, INF)), steps=rng.randint(0, 100))
     start, end = ((v, a), (0.0, 0.0)) if rng.choice((True, False)) else ((0.0, 0.0), (v, -a))
-    return "position", 0.0, *start, d, *end, 1.0, 1.0, 1.0
+    sign = rng.choice((-1, 1))
+    return "position", 0.0, *(sign*x for x in (*start, d, *end)), 1.0, 1.0, 1.0
 
 
 def draw(rng, n, ends=False, settle=False):
@@ -1438,10 +1439,10 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--ruckig")
     parser.add_argument("--out")
-
-    parser.add_argument("--settling", action="store_true", help="settle near a speed limit at either end of a braking motion")
-    parser.add_argument("--loop", action="store_true", help="a control loop instead of single cases")
-    parser.add_argument("--two-ends", action="store_true", help="attack the tolerance at a jump of the least time")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--settling", action="store_true", help="settle near a speed limit at either end of a braking motion")
+    modes.add_argument("--loop", action="store_true", help="a control loop instead of single cases")
+    modes.add_argument("--two-ends", action="store_true", help="attack the tolerance at a jump of the least time")
     args = parser.parse_args()
     tally, found, slow, lost = Counter(), {}, {}, []
     results, until = multiprocessing.Queue(), time.time() + args.seconds
