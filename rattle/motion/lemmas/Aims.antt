@@ -64,11 +64,15 @@ steady-aims i tr v w e = go i.control (unlimited i) refl refl
   where
     go : (c : input-Control) (free : Bool) → i.control ≡ c → unlimited i ≡ free → aims i tr ≡ true
     go Position true c f = subst (λ c. aims-at c i tr ≡ true) (sym c)
-        (moving i tr 2 refl (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (zero? (to_bits i.tolerance))) (f n))) (ap (λ t. t.pf) e ∙ ap (Rattle.motion.specs.Special.final-place i) c ∙ ap (λ u. cond u (to_bits i.target.p) (cond (zero? (to_bits i.tolerance)) (to_bits i.target.p) (Rattle.motion.specs.Special.resting-place i))) f) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+        (moving i tr (ramp-row i) (either (zero? (to_bits i.tolerance))) (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (zero? (to_bits i.tolerance))) (f n) (zero? (to_bits i.tolerance)))) (ap (λ t. t.pf) e ∙ ap (Rattle.motion.specs.Special.final-place i) c ∙ ap (λ u. cond u (to_bits i.target.p) (cond (zero? (to_bits i.tolerance)) (to_bits i.target.p) (Rattle.motion.specs.Special.resting-place i))) f) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+      where
+        either : (b : Bool) → turns (cond b 2 8) ≡ false
+        either true = refl
+        either false = refl
     go Position false c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (by (zero? (to_bits i.tolerance)) refl)
       where
-        row : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → tr.row ≡ rows (coast-control Position false b) false
-        row b z = ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (z n)) (f n))
+        row : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → tr.row ≡ rows (coast-control Position false b) false b
+        row b z = ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (z n)) (f n) (z n))
         by : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → aims-at Position i tr ≡ true
         by true z =
             let pf : tr.pf ≡ to_bits i.target.p =
@@ -79,8 +83,8 @@ steady-aims i tr v w e = go i.control (unlimited i) refl refl
         by false z =
             let lim : tr.lim ≡ to_bits i.target.p = ap (λ t. t.lim) e ∙ (λ n. cond (f n) 0 (cond (z n) 0 (ends-at i (c n)))) in
             rw (row false z, z, lim, ap (λ t. t.vf) e, ap (λ t. t.af) e) grind_qf
-    go Velocity true c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 0 refl (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (zero? (to_bits i.tolerance))) (f n))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
-    go Velocity false c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 1 refl (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (zero? (to_bits i.tolerance))) (f n))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+    go Velocity true c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 0 refl (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (zero? (to_bits i.tolerance))) (f n) (zero? (to_bits i.tolerance)))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+    go Velocity false c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 1 refl (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (c n) (f n) (zero? (to_bits i.tolerance))) (f n) (zero? (to_bits i.tolerance)))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
 
 opened-aims : (i : input-Input) (tr : sample-Trajectory) → Opened i (Ok tr) → aims i tr ≡ true
 opened-aims i tr (inl bad) = absurd (subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) bad.1 tt)
@@ -193,8 +197,8 @@ all-kept i all s = by (sided i) all
 
 -- The premise of Moved-on for every successful request that allows a position miss.
 pub plan-continues : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → Continues i tr
-plan-continues i tr (inl ((_, is), _)) pos _ _ = absurd (false≢true (ap (λ c. elim c [ Position ↦ true | Velocity ↦ false ]) (sym (calmly i is).0 ∙ pos)))
-plan-continues i tr (inr (_, h)) pos jerk some = elim (which (sided i)) [
+plan-continues i tr (inl ((_, is), _)) pos _ = absurd (false≢true (ap (λ c. elim c [ Position ↦ true | Velocity ↦ false ]) (sym (calmly i is).0 ∙ pos)))
+plan-continues i tr (inr (_, h)) pos some = elim (which (sided i)) [
     | inl yes' ↦
         let g = (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) yes' h).1 in
         row (subst (λ c. Found-sides c i tr) pos g).12.12.0
@@ -204,7 +208,11 @@ plan-continues i tr (inr (_, h)) pos jerk some = elim (which (sided i)) [
     row : tr.row ≡ row-for i → velocity_row tr.row ≡ true
     row e = ap velocity_row (e ∙ ap (λ b. cond b 3 7) some)
     coast : (v w : ℕ) → tr ≡ steady-on i v w → velocity_row tr.row ≡ true
-    coast v w e = ap velocity_row (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (pos n) (jerk n) (some n)) (jerk n)))
+    coast v w e = ap velocity_row (ap (λ t. t.row) e ∙ (λ n. rows (coast-control (pos n) (unlimited i) (some n)) (unlimited i) (some n))) ∙ by (unlimited i)
+      where
+        by : (u : Bool) → velocity_row (rows (coast-control Position u false) u false) ≡ true
+        by true = refl
+        by false = refl
     opened : Opened i (Ok tr) → velocity_row tr.row ≡ true
     opened (inl bad) = absurd (subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) bad.1 tt)
     opened (inr (_, g)) = elim (which (frozen i)) [
@@ -220,6 +228,13 @@ plan-continues i tr (inr (_, h)) pos jerk some = elim (which (sided i)) [
         | inr z ↦
           let g = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) z e in
           let found = subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) (ap (λ c. ramping c i) pos) g in
-          let smooth : Smooth i tr = subst (λ c. Found-at c false i tr) pos (subst (λ b. Found-at i.control b i tr) jerk found.1) in
-          row smooth.10.12.0
+          let answer = subst (λ c. Found-at c (without i) i tr) pos found.1 in
+          elim (which (without i)) [
+            | inr e ↦ row (subst (λ b. Found-at Position b i tr) e answer).10.12.0
+            | inl e ↦
+              let plain : Plainly i tr = subst (λ b. Found-at Position b i tr) e answer in
+              let h = plain.14.5 in
+              let word = subst (λ c. Ramp-words c i h.3 h.0 h.1 h.2 tr plain.8.down) pos h.9 in
+              ap velocity_row (word.0 ∙ ap (λ b. cond b 2 8) some)
+          ]
       ]
