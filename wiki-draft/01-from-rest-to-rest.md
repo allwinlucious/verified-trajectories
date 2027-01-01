@@ -27,6 +27,11 @@ units above. The rate of change of acceleration is jerk. In this
 chapter acceleration can change abruptly because there is no jerk
 limit.
 
+At 1 m/s² the slide needs at least 3 s to gain 3 m/s. Even if the
+motor starts braking as late as possible, it needs another 3 s to
+lose that speed. In a 7 s trip the two intervals fit side by side
+with one second to spare.
+
 Full acceleration for 3 s produces a triangle of area $3\cdot3/2=9/2$ m. Compared with going
 at the limit, that triangle also measures the distance lost. Braking
 loses another $9/2$ m. In 7 s at most $21-9=12$ m remain.
@@ -47,19 +52,26 @@ area.
 
 At any instant the slide can have gained at most $At$ since the start.
 It must still be able to lose its velocity in the remaining $T-t$.
-These two restrictions and the ceiling hold for every proposed motion.
-The highest possible graph is therefore
+For example, 6 s into a proposed 7 s trip, the motor could have
+reached 3 m/s long ago. But with just 1 s left, even 2 m/s would
+carry it past the deadline still moving. The bound from the finish
+is 1 m/s. Taking the lowest of the three bounds at each instant gives
 
 $$
 v(t)=\min\{At,V,A(T-t)\}.
 $$
 
-It obeys the bounds itself. For $T<2V/A$ the two sloping lines meet
+Following this graph is possible. Its slopes are $A$, zero or $-A$,
+and it joins the two zero velocities. Since every other graph lies
+on or below it, integrating it gives the largest possible displacement.
+For $T<2V/A$ the two sloping lines meet
 below the ceiling. The graph is a triangle of height $AT/2$, so its
 area is $AT^2/4$. For longer trips the rectangle loses two corners,
 each of area $V^2/(2A)$. At the changeover the area is $V^2/A$.
-Solving each area equation gives the least duration, written $T_*$,
-for a nonnegative displacement.
+For our slide the changeover comes at 6 s and 9 m. The 15 m request
+therefore uses the trapezoid. Set $15=3T-9$ and solve for $T$ to
+recover 8 s. In general solve $D=AT^2/4$ below the changeover and
+$D=VT-V^2/A$ above it. For $D\ge0$ the least duration is
 
 $$
 T_*=\begin{cases}
@@ -90,16 +102,20 @@ print(trip.duration, trip.sample(1), trip.sample(4))
 print(trip.phases())
 ```
 
-Look for 8 s, then positions $1/2$ and $15/2$ m. At a switch the
-acceleration belongs to the piece beginning there. Chapter 8 accounts
+The three lengths are 3, 2 and 3 s. The first sample is one second
+up the ramp, at $(1/2,1,1)$. The second is one second into the
+cruise. Add 3 m to the first triangle's $9/2$ m to get $(15/2,3,0)$.
+At a switch the acceleration belongs to the piece beginning there.
+That also explains why the first phase starts at acceleration 1
+although the call supplied 0. Chapter 8 accounts
 for small differences between hand calculations and returned numbers.
 The limits concern the motion along one coordinate. A position stop,
 obstacle or forbidden stretch of rail must be checked separately.
 
 A **theorem** is a statement with a proof. Lean is a language in which
-a checker can verify each step. The result about possible times above is
-called [`Position1D.exists_moves_iff`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/Position1D.lean).
-It concerns exact real numbers. A separate [contract on the code](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/motion/src/plan.rt)
+a checker can verify each step. For this trip the statement “a motion exists exactly when $T\ge8$”
+includes both the bound and the option of waiting. Its general form is [`Position1D.exists_moves_iff`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/Position1D.lean).
+It concerns exact real numbers. A separate [contract on the code](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/src/plan.rt)
 states what a successful call must deliver. An unsuccessful search need
 not mean an impossible trip.
 
