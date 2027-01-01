@@ -92,7 +92,7 @@ def performance_main():
         fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), dpi=150, sharey=True)
         fig.subplots_adjust(left=.18, right=.97, top=.75, bottom=.12, wspace=.12)
         fig.text(.035, .91, "Calls with a jerk limit", weight="bold", size=15)
-        fig.text(.035, .845, "Median (circle) and 99th percentile (bar) in µs", color=theme["text2"])
+        fig.text(.035, .845, "Median (circle) and p99 (bar), log µs. Triangle at 0.02 µs for values at or below clock cost.", color=theme["text2"])
         for n, ax in zip((1, 7), axes):
             ax.set_title("One joint" if n == 1 else "Seven joints", loc="left", weight="bold", size=11)
             ax.set_xscale("log")
@@ -109,9 +109,10 @@ def performance_main():
                 for side, offset, color in zip(("library", "ruckig"), (-.16, .16), theme["series"]):
                     row = rows[what, n, start][side + suffix]
                     x, y = np.median(row["median_ns"]) / 1000, row["p99_ns"] / 1000
-                    ax.plot([x, y], [i + offset] * 2, color=color, linewidth=1.6)
-                    ax.plot(y, i + offset, "|", color=color, markersize=8, markeredgewidth=1.6)
-                    ax.plot(x, i + offset, "o", color=color, markersize=5)
+                    floor = rows[what, n, start]["clock_ns"] / 1000
+                    ax.plot([max(x, floor), max(y, floor)], [i + offset] * 2, color=color, linewidth=1.6)
+                    ax.plot(max(y, floor), i + offset, "|", color=color, markersize=8, markeredgewidth=1.6)
+                    ax.plot(max(x, floor), i + offset, "<" if x <= floor else "o", color=color, markersize=5)
         handles = [plt.Line2D([], [], color=c, marker="o", label=s) for c, s in zip(theme["series"], ("Library", "Ruckig"))]
         fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(.98, .97), ncol=2, frameon=False)
         save(fig, f"timings-{name}.png", theme)
