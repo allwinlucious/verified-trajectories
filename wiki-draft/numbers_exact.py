@@ -58,3 +58,9 @@ if __name__ == "__main__":
         peak = root(d)
         print("triangle", d, peak, 2*peak, peak**2/2)
     assert advance((F(9, 2), 3, 0), 0, 1)[0] == F(15, 2)
+
+    # Chapter 2
+    assert trip(F(13, 2), 1, 3, 2, 0)[0] == (2, 0, 1)
+    assert advance((0, 1, -1), 0, 1)[:2] == (F(1, 2), 0)
+    assert advance((0, 1, -1), 0, 2)[:2] == (0, -1)
+    print("direct, peak squared", F(1+2, 2), 15+F(1+4, 2))
