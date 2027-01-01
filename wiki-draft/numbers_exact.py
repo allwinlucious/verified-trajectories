@@ -147,6 +147,12 @@ if __name__ == "__main__":
     assert F(3, 4)*6 < 5 <= F(3, 4)*7 < F(11, 2) <= F(3, 4)*8
 
     # Chapter 7
+    assert F(11, 4)+F(1, 2) == F(13, 4)
+    assert advance((F(131, 24), 3, -1), 1, 1) == (F(65, 8), F(5, 2), 0)
+    for z, sign in [(F(3928775, 10**7), -1), (F(3928776, 10**7), 1)]:
+        w = F(5, 2)+z*z
+        assert sign*((F(5, 2)+w)*z+w*(w+1)/2-F(55, 8)) > 0
+        assert F(6940105, 10**6) < F(7, 2)+2*z+w < F(6940115, 10**6)
     first = advance((0, 4, 0), -1, 1)
     back = advance(first, 0, F(1, 2))
     assert first == (F(23, 6), F(7, 2), -1)
