@@ -1626,6 +1626,10 @@ first two joints together in cycles of 0.125 s begin their main parts after 10 a
 after 78 cycles (9.75 s). A single joint marked for a line gets its own way back. Two copies of the first joint
 asked to stay on a line give `Line` at joint 0.
 
+Changing just the lower limit can start a return. Take the same limits with `v_min = −2`, moving from position 0
+at speed −2 with zero acceleration to rest at −10. After one cycle of 0.125 s the speed is still −2.
+Setting `v_min = −1` then starts a return of 1 s. The next command has speed −1.984375 and acceleration 0.25.
+
 The [rounding test](#what-is-refused) uses the smaller speed magnitude even when the larger limit
 leaves ample room for the ramp. With speeds in [−9, 0.000001], acceleration in [−1, 1] and jerk 10⁶, from (0, 100)
 the return takes 0.0050995 s. From (0, 2600) the speed error bound exceeds 2⁻²⁰ times 0.000001 and the start is refused.

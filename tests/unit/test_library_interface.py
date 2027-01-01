@@ -1436,6 +1436,27 @@ class Wrapper(unittest.TestCase):
             motion.plan_joints([line] * 2)
         self.assertEqual(refused.exception.joint, 0)
 
+    def test_new_lower_speed_limit_starts_a_return(self):
+        ask = dict(current=(0, -2, 0), target=(-10, 0, 0), v_min=-2, v_max=2, a_min=-1, a_max=2, j_max=2)
+        held = motion.plan(**ask)
+        cycle = 0.125
+        now = held.sample(cycle)
+        changed = dict(ask, current=now, v_min=-1)
+        fresh = motion.replan(held, 1, cycle, **changed)
+        self.assertEqual(fresh.recovery, 1)
+        self.assertEqual(fresh.sample(1)[1:], (-1, 2))
+        self.assertEqual(bytes(fresh._raw), bytes(motion.plan(**changed)._raw))
+        # A controller that ignores v_min keeps cruising at the forbidden speed.
+        self.assertEqual(held.sample(2 * cycle)[1:], (-2, 0))
+        wanted = fresh.sample(cycle)
+        self.assertEqual(wanted[1:], (-1.984375, 0.25))
+        single, pair = motion.Controller(cycle), motion.JointController(cycle)
+        self.assertEqual(single.update(**ask).state, now)
+        self.assertEqual([o.state for o in pair.update([motion.Joint(**ask)] * 2).joints], [now, now])
+        for out in [single.update(**changed), *pair.update([motion.Joint(**changed)] * 2).joints]:
+            self.assertTrue(out.new_calculation)
+            self.assertEqual(out.state, wanted)
+
     def test_rounding_against_each_speed_limit(self):
         for sign, hi, lo in ((1, 1e-6, -9), (-1, 9, -1e-6)):
             limits = dict(target=(0, 0, 0), v_max=hi, v_min=lo, a_max=1, j_max=1e6)
