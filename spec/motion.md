@@ -276,8 +276,12 @@ binary64 (chapter 4).
 
 ### Promise: too long means that nothing was found
 
-`TrajectoryDuration` says that the request keeps every rule and that no motion of at most 7000 s was found. If all limits are
-given and the least time is above 7000 s, it is always the answer. Where the least motion has a formula, more is proved of it:
+The planner caps the duration of an answer at 7000 s. `TrajectoryDuration` says that the request keeps every rule and that the
+planner found no answer within that time. The least time to the exact target can exceed 7000 s even when a short motion ends
+within the allowed error. For example, from `(0, 2000, 0)` to `(2500.625 − 2⁻³⁶, 2001, 0)` under limits `(3000, 1, 4)`, the
+joint travels 2500.625 m in 1.25 s. It misses by `2⁻³⁶ m`, less than the allowed `2⁻⁴³·3000·1.25 m`.
+
+For some requests the error says more.
 
 - for a stop, and for [a change of the speed](#promise-a-change-of-the-speed), it says that every one takes more than 7000 s;
 - for a joint from rest to rest in position control with a jerk limit and `w = 0`, between two different places of at most `2⁹⁹⁶ m`, with every limit given
@@ -292,8 +296,8 @@ with a timing (chapter 6), the two together have it. With a minimum duration or 
 found among the durations that they allow. A move that takes 4 s alone gets it with a minimum of 6999 s and cycles of 999 s: 7 cycles are
 6993 s, and 8 are 7992 s.
 
-Motions up to exactly 7000 s are answered, with and without a jerk limit. One corner is left out: beside a rate next to `10⁹`, a speed or
-acceleration limit next to `10⁻⁶` may be refused within the last `10⁻⁶ s`. The contract bounds the returned duration by 7001 s and not by
+The cap includes 7000 s, with and without a jerk limit. Beside a rate next to `10⁹`, a speed or
+acceleration limit next to `10⁻⁶` may lead to a refusal within the last `10⁻⁶ s`. The contract bounds the returned duration by 7001 s and not by
 7000 s, which leaves room for rounding.
 
 - **Contract:** `motion plan: planned` (`Unfound`, `Formed`), `motion plan: late`, `outside plan: late` (`Refused-late`, from rest to rest), `motion plan: safe`
@@ -348,7 +352,7 @@ that are there. Finite limits from `10⁹` on are refused, so that a slip in an 
   moves that need a little less are refused although they could be answered. For [a change of the speed](#promise-a-change-of-the-speed) only the
   shortest motion itself counts: the answer is `LimitRange` if `|a0|` is more than `10⁹` or its peak is `10⁹` or more.
 - `LimitRange` for a request with a missing limit says, like `TrajectoryDuration`, that it keeps every rule and that no motion was found.
-  A motion that cannot be done in 7000 s gets one of the two.
+  If no answer is found within 7000 s for such a bounded request, it gets one of the two.
 
 - **Contract:** `motion plan: planned` (`Stands`, `Opened`, `Unfound`).
 - **Neither proved nor tested:** that `Unbounded` input has no fastest motion. There is an argument for it.
@@ -522,15 +526,33 @@ however far apart they are. It is what chapter 7 says of a stop, which is the ch
 
 ### Promise: a short move is made
 
-With `w = 0` between two states at rest only motions that end exactly on the target count for the least time, and a single joint has to move to a target beside it.
+Take a joint in position control at rest at both ends, with `w = 0` and distance `D > 0`. Measure its displacement over the
+phases, before the step onto the target. With a jerk limit only exact arrivals count for the least time.
+
+- For one joint with three positive finite limits, the same in both directions, the rest formula moves towards the target and
+  misses by at most `2⁻⁴⁶·D`. This holds for `plan` between positions of magnitude at most `2⁹⁹⁶ m` whenever an exact motion
+  takes less than `7000·(1 − 2⁻⁴³) s`. Even a subnormal distance counts. A rounded sample can still equal the start.
+  For example, from 0 to `2⁻²⁰ m` with limits `(2²⁹, 1, 1)` the move takes `2⁻⁵ s`. Halfway the joint has gone `2⁻²¹ m`,
+  although the ordinary allowance of `2⁻¹⁹ m` would let it stand still.
+- Without a jerk limit the direct rest formula gives the same direction and a miss of at most `2⁻³⁸·D` including the rounding
+  of the ramps. The search can take over, for example when the peak speed is small beside the speed limit.
+- For each joint of the rest call `plan_axes` (chapter 5) the miss is at most `2⁻⁴⁷·D` for `D ≥ 2⁻⁹⁸⁵ m`, even beside a slower joint. Below that, the
+  bound in [the table](#11-all-tolerances) still holds. Its `2⁻¹⁰³⁴ m` for underflow can cover the whole distance.
+- For a searched motion, including limits per direction and joints of `plan_joints`, use the whole position allowance in
+  the table, including rounding and underflow. If it is at most `e·D` with `e < 1`, the motion goes towards the target and
+  misses by at most `e·D`. There is no promise of the small shares of the direct formulas here.
+
 With `w > 0` a joint at rest can stay where it is for a target at rest within `w`. For example, from 0 to 0.5 mm with `w = 1 mm` it takes 0 s. Where the bounds contain no share of a limit, every error at the end is bounded by the motion's own size as well: these are the rows *next to its
 own size* of [the table](#11-all-tolerances).
 
-By position the end may miss `w + k·T + r`, whatever the size of the move. So beside a slower joint of its group a move that is shorter than that may be
-left out: at a speed limit of 1 m/s one of less than 0.11 pm for each second with a jerk limit, and of 4 fm without one.
+Beside a slower joint in `plan_joints`, the allowance can cover the whole move. At a speed limit of 1 m/s this can happen
+below 0.11 pm for each second with a jerk limit, or 4 fm without one. Such a move may be left out.
 If any joint in a group has a positive position tolerance and a joint has less than `1e-50` to travel, the planner may find no answer.
 
-- **Contract:** `fast one::plan` (`Lands`), `motion plan: least` (`Rests-own`).
+- **Contract:** `fast one::formula: progress` (`Travels`), `motion plan: late`, `outside plan: late` and `ffi motion_plan` (`Made`),
+  `fast parabola_plan::resting: told` (`Bow-Progress`), `motion plan_axes: planned` (`Advances`).
+  For the search, `motion plan: planned` and `group_motion together` use `Arrives-at` and `Drives` (`Closer`), or
+  `Bow-Drives` and `Bow-Words` (`Bow-End`).
 
 ### Promise: the target is held
 

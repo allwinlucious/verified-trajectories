@@ -570,14 +570,25 @@ fn rounded(x: Watched, size: f64) -> Option<u64>
     toward_zero(x.at, allowance(x, reach(0.0, size, CLOSE)))
 }
 
+// The speed is already known within 2^-85 of the size of its terms.
+#[inline(always)]
+#[total]
+fn speed_word(x: Watched, size: f64) -> Option<u64>
+    requires { Normal x.at × Upto 302 size × IsSize size }
+    ensures { Each result λ w. (X : ℚ) → Holding (part 85 ⊠ val size ⊞ part 190) x.at x.sure X → specs.Toward w (nat 1) X }
+{
+    let bound = fused(size, 3.2311742677852644e-26, 6.525304467998525e-55);
+    toward_zero(x.at, if x.sure { 0.0 } else { bound })
+}
+
 // More than the length s, for a walk that asks for no more of a row.
 #[inline(always)]
 #[total]
 fn enough(s: Pair) -> Option<f64>
     requires { Within 200 s }
-    ensures { Each result λ u. (part 300 ≼ exact s) × IsFinite u × (abs (val u ⊟ nat 7 ⊠ part 2 ⊠ exact s) ≼ part 50 ⊠ exact s) }
+    ensures { Each result λ u. (part 300 ≼ exact s) × IsFinite u × (abs (val u ⊟ nat 33 ⊠ part 5 ⊠ exact s) ≼ part 50 ⊠ exact s) }
 {
-    if below(s, 4.909093465297727e-91) { None } else { Some(product(s.high, 1.75)) }
+    if below(s, 4.909093465297727e-91) { None } else { Some(product(s.high, 1.03125)) }
 }
 
 // A phase, and not more of it than `u`: with that, its length is known without an error. Where it is not, there is no answer.
@@ -714,8 +725,9 @@ fn before(e: (Pair, f64), x: Watched, push: f64, long: f64) -> (Watched, f64)
 // The state of a joint of two rows that has gone little of a long way.
 #[inline(never)]
 #[total]
-fn early(m: &Shared, t: Pair) -> Option<Found>
+fn early(m: &Shared, t: Pair, span: f64) -> Option<Found>
     requires { Plain m.now × Normal t × (𝟘 ≺ exact t) × (exact t ≺ value m.now.t) }
+    requires span { IsFinite span × (abs (val span ⊟ nat 17 ⊠ part 4 ⊠ val t.0) ≼ part 50 ⊠ abs (val t.0) ⊞ part 1000) }
     ensures { Each result λ x. Owns m.now x (owned m.now (referred m.now (value m.now.j ⊠ exact t))) }
 {
     let long = doubled(t.high);
@@ -728,7 +740,7 @@ fn early(m: &Shared, t: Pair) -> Option<Found>
     let u = enough(s.at)?;
     let x = along(&low(m, all, unsure)?, false, b, s, u, unsure)?;
     let y = along(&high(m, all, unsure)?, false, b, s, u, unsure)?;
-    Some(own(m, curved(m, merged(m, x, y), Codes { up: 0, down: 0 }, t, doubled(long), false), false))
+    Some(own(m, curved(m, merged(m, x, y), Codes { up: 0, down: 0 }, t, doubled(span), false), false))
 }
 
 // The speed and the acceleration of a joint of two rows, counted from the end, where little is left of what they add up. The place is not.
@@ -804,12 +816,13 @@ fn steps(m: &Shared, t: Pair, span: f64, sure: bool) -> Option<Moment>
     let mut v = rounded(x.v, x.fast);
     let mut a = rounded(x.a, x.push);
     if p.is_none() || v.is_none() || a.is_none() {
-        if let Some(y) = early(m, t) {
+        // Cover the walk through 33/32 of the scaled time, with room for both products to round.
+        if let Some(y) = early(m, t, product(t.high, 1.0625)) {
             if p.is_none() {
                 p = rounded(plus(y.way, p0), reach(p0, y.far, 1.0));
             }
             if v.is_none() {
-                v = rounded(y.v, y.fast);
+                v = speed_word(y.v, y.fast);
             }
             if a.is_none() {
                 a = rounded(y.a, y.push);

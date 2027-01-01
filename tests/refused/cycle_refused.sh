@@ -216,8 +216,8 @@ refused "a walk from the end that begins at the start" "quick-along-walk-require
   "if ends { [turned(p6)," "if false { [turned(p6),"
 refused "the acceleration near the start taken for the speed" "quick-steps-returns" src/quick.rt \
   "            if v.is_none() {
-                v = rounded(y.v, y.fast);" "            if v.is_none() {
-                v = rounded(y.a, y.push);"
+                v = speed_word(y.v, y.fast);" "            if v.is_none() {
+                v = speed_word(y.a, y.push);"
 
 # ---- The counted search of rattle/recovery: its number is specs.probes of the word returned, and at most 93.
 next_package recovery
