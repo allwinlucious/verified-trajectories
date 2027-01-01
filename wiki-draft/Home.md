@@ -1,7 +1,7 @@
 # How soon can a joint arrive?
 
 A slide carries a part from the loading station at 0 m to a fixture at 15 m.
-Its position along the rail is one **joint**, a coordinate we can control.
+Its position along the rail is one **joint**, a coordinate the motor can control.
 It must come to rest at the fixture. The motor can change its velocity by
 1 m/s each second, up to 3 m/s in either direction. Budget 5 s for the
 trip and the slide would have to move at its speed limit the entire time.
@@ -38,17 +38,7 @@ numbers. A sample from the program can differ in the last digits.
 Chapter 8 explains the allowances and why a small change near the
 gates can alter the time by seconds.
 
-## Symbols to look up as they appear
-
-- $t$ is an instant measured from the start, $T$ a duration and $T_*$ the least possible duration. $s$ denotes another time.
-- $p,v,a,j$ are position, signed velocity, acceleration and jerk. Subscripts $0$ and $f$ mark start and requested finish. $D=p_f-p_0$ is signed displacement.
-- $V,A,J$ are positive limits on the magnitudes of velocity, acceleration and jerk. $e$ is the reciprocal of the jerk limit, zero when jerk is unrestricted.
-- $w$ is the intermediate velocity, $c$ the cruise time and $\tau(x)$ the time to change velocity by magnitude $x$ between zero accelerations.
-- $T_0,D_0$ describe the time and displacement of a direct change without a jerk limit. $t_1,t_2$ are the times of the changes on either side of the cruise.
-- $M$ is the greatest velocity on a proposed trip. $\delta$ is the length of the averaging window.
-- $\mathcal D_i$ is the set of possible durations for joint $i$. $n$ counts control periods.
-- $L(T),U(T)$ are the smallest and largest displacements in time $T$. $m$ is the weight of the larger one in a mixture.
-- $T_r$ is recovery time, $b$ the requested position tolerance, $k$ a velocity allowance and $r$ a position allowance for rounding. For a single joint in Chapter 8, $S$ is the largest speed at a join or the target. $u$ is the unit roundoff. $h$ is the control period.
+[Symbols and units](10-checking-the-promises.md#symbols-and-units) are at the end of the book.
 
 ## Checking the arithmetic
 
@@ -56,7 +46,7 @@ From the repository root, run the [fraction calculations](numbers_exact.py) with
 `docker compose run --rm -T py python wiki-draft/numbers_exact.py`.
 They use rational numbers throughout and need only Python 3. The chapter
 examples also need the Python package in `python/motion` and the shared
-library. Each block starts afresh. [Chapter 10](10-checking-the-promises.md#check-the-edition)
+library. Each block starts afresh. [Chapter 10](10-checking-the-promises.md#where-this-is-in-the-code)
 shows how to build the library for the examples and how to check the
 proofs separately. Source links point to
-[the edition used here](https://github.com/allwinlucious/verified-trajectories/tree/d943cbbd522b08fd096bc3db6335d39048dbbe6e).
+[the edition used here](https://github.com/allwinlucious/verified-trajectories/tree/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6).

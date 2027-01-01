@@ -38,7 +38,7 @@ loses another $9/2$ m. In 7 s at most $21-9=12$ m remain.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/area-dark.svg">
-  <img src="figures/area-light.svg" width="760" alt="In eight seconds the slide covers two triangles of 9/2 m and a rectangle of 6 m. The two missing corners cost 9 m.">
+  <img src="figures/area-light.svg" width="760" alt="Seven seconds give 12 m. One more second of cruise raises that to 15 m. The two missing corners cost 9 m.">
 </picture>
 
 The dashed line is the velocity ceiling. In 8 s the available rectangle
@@ -50,8 +50,9 @@ area.
 
 ## What if the corners meet?
 
-At any instant the slide can have gained at most $At$ since the start.
-It must still be able to lose its velocity in the remaining $T-t$.
+Starting from rest gives $v(t)\le 0+At$. Finishing at rest gives
+$v(t)\le 0+A(T-t)$, since the slide must be able to brake to zero in
+the time left. Each zero comes from a different end of the trip.
 For example, 6 s into a proposed 7 s trip, the motor could have
 reached 3 m/s long ago. But with just 1 s left, even 2 m/s would
 carry it past the deadline still moving. The bound from the finish
@@ -68,26 +69,30 @@ For $T<2V/A$ the two sloping lines meet
 below the ceiling. The graph is a triangle of height $AT/2$, so its
 area is $AT^2/4$. For longer trips the rectangle loses two corners,
 each of area $V^2/(2A)$. At the changeover the area is $V^2/A$.
-For our slide the changeover comes at 6 s and 9 m. The 15 m request
+For the slide the changeover comes at 6 s and 9 m. The 15 m request
 therefore uses the trapezoid. Set $15=3T-9$ and solve for $T$ to
-recover 8 s. In general solve $D=AT^2/4$ below the changeover and
-$D=VT-V^2/A$ above it. For $D\ge0$ the least duration is
+recover 8 s. For either direction, measure distance as $|D|$ before
+choosing the branch. For $D<0$ turn the velocity graph upside down.
+Solve $|D|=AT^2/4$ below the changeover and $|D|=VT-V^2/A$ above it.
+The least duration $T_*$ is
 
 $$
 T_*=\begin{cases}
-2\sqrt{D/A} & D\le V^2/A,\\
-D/V+V/A & D\ge V^2/A .
+2\sqrt{|D|/A} & |D|\le V^2/A,\\
+|D|/V+V/A & |D|\ge V^2/A .
 \end{cases}
 $$
 
 The areas grow with time. Every shorter graph has too little area.
-Waiting at rest supplies any extra time. For a trip in the opposite
-direction use $|D|$ and turn the velocity graph upside down.
+Waiting at rest supplies any extra time.
+The proof checks that a trip between rest states exists exactly when
+the allowed time is at least this long.
 
 ## Ask for a motion
 
 The Python call takes two states in the order (position, velocity,
-acceleration). Omitting `j_max` permits acceleration jumps. For this
+acceleration), then the limits in the order speed, acceleration and
+optionally jerk. Omitting `j_max` permits acceleration jumps. For this
 single joint the starting acceleration is ignored and the requested
 final acceleration must be zero. `plan` returns a description of a
 whole motion, called a trajectory. Its `duration` is in seconds.
@@ -99,7 +104,15 @@ import motion
 
 trip = motion.plan((0, 0, 0), (15, 0, 0), v_max=3, a_max=1)
 print(trip.duration, trip.sample(1), trip.sample(4))
-print(trip.phases())
+for phase in trip.phases():
+    print(phase)
+```
+
+```text
+8.0 State(p=0.5, v=1.0, a=1.0) State(p=7.5, v=3.0, a=0.0)
+Phase(start=0.0, length=3.0, jerk=0.0, p=0.0, v=0.0, a=1.0)
+Phase(start=3.0, length=2.0, jerk=0.0, p=4.5, v=3.0, a=0.0)
+Phase(start=5.0, length=3.0, jerk=0.0, p=10.5, v=3.0, a=-1.0)
 ```
 
 The three lengths are 3, 2 and 3 s. The first sample is one second
@@ -112,13 +125,6 @@ for small differences between hand calculations and returned numbers.
 The limits concern the motion along one coordinate. A position stop,
 obstacle or forbidden stretch of rail must be checked separately.
 
-A **theorem** is a statement with a proof. Lean is a language in which
-a checker can verify each step. For this trip the statement “a motion exists exactly when $T\ge8$”
-includes both the bound and the option of waiting. Its general form is [`Position1D.exists_moves_iff`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/Position1D.lean).
-It concerns exact real numbers. A separate [contract on the code](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/src/plan.rt)
-states what a successful call must deliver. An unsuccessful search need
-not mean an impossible trip.
-
 ## Exercises
 
 1. Move the fixture to 4 m. What are the peak velocity and duration?
@@ -130,6 +136,13 @@ not mean an impossible trip.
 1. The triangle has duration $2\sqrt4=4$ s and height 2 m/s.
 2. At $D=3^2/1=9$ m the triangle lasts 6 s. Its tip at 3 s is at
    $9/2$ m. A longer trip has a cruise.
+
+## Where this is in the code
+
+[Position1D.exists_moves_iff](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/lean/Trajectories/Position1D.lean) is the theorem
+(the statement with its proof) for exact real numbers. The
+[contract for plan](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/motion/src/plan.rt) says what a successful call must
+deliver. A search can fail even when a motion exists.
 
 ---
 
