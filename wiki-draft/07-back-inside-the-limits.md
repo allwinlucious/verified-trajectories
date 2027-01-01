@@ -81,10 +81,12 @@ a reduced recovery cap based on $2\sqrt{JV}$, rounded down.
 Read [the recovery rules](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#4-starting-outside-the-limits)
 before using the formula outside the example.
 
-More generally the comparison requires an acceleration excess to be
-removed at full jerk, the acceleration bound to hold thereafter, and
-speed to stray no further than the initial state and removing its
-acceleration force it to. Position is free. The ordinary limits do
+In position control with a jerk bound, a competing recovery must
+remove any acceleration excess at full jerk and respect the
+acceleration limit thereafter. Its speed can stray only as far as
+the starting velocity and the unavoidable change while removing
+the initial acceleration allow. Here $a_0=0$, so a rival that
+speeds up beyond 4 m/s first does not count. Position is free. The ordinary limits do
 not hold throughout recovery. The contract bounds the excursion
 and allows a small step where the rounded end state is brought
 inside. `recovery` rounds the time upwards, so sampling there reaches
@@ -107,9 +109,12 @@ second all 9 s. With a half-second period they both finish on tick 18.
 The second slide was already moving while the first was braking.
 
 The group search treats each recovery as time already spent.
-Minimum durations and cycle counts include it. It neither stretches
-the recovery nor raises the limits to avoid a detour in a group
-waiting for recovery. On a line the leader sets both recovery phase
+Minimum durations and cycle counts include it. If the subtraction
+is inexact, `Left-for` in `Paced.antt` takes the largest binary64
+number no greater than the time left. Each main trip can thus end
+up to one rounding step early. All report the same group duration.
+The planner neither stretches recovery nor raises limits to avoid
+a detour in a group waiting for recovery. On a line the leader sets both recovery phase
 times and the other joints scale its rate. Staying on the line at
 every instant during recovery is tested.
 
