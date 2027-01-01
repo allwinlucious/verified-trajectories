@@ -14,7 +14,10 @@ plan. Give it the state just commanded as the next current state.
 If the request and its timing stay the same, this lets the controller
 recognize the expected input. It advances the clock and evaluates
 the held plan. A changed target, relevant limit or unexpected state
-can require a new plan.
+can require a new plan. In position control changing `tolerance`
+also changes the request. At the second tick the returned position is
+the binary64 value just below $1/6$. Pass it back unchanged. The
+third tick still comes from the original motion at $3/2$ s.
 
 ```python
 import motion
@@ -54,7 +57,9 @@ $s$ seconds the velocity is $v_f+a_fs$ and the position advances
 by $v_fs+a_fs^2/2$ from the finish selected in Chapter 8. A nonzero
 $a_f$ can eventually drive the joint past its speed limit. Send the
 next request in time. A recovery ending exactly on a tick with no
-main motion has a [boundary exception](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#promise-finished-means-arrived).
+main motion has a [boundary exception](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#promise-finished-means-arrived).
+On that tick the rounding step between parts can still show up.
+The usual end-state guarantee holds from the next tick.
 
 Pass `whole_cycles=True` when the end must coincide with a tick.
 The stored duration can round upwards, so the exact product on
@@ -62,17 +67,32 @@ that tick can lie just below the stored duration. In this mode a
 time strictly above its preceding representable neighbour counts
 as reaching the end. Changing the period later can move the finish
 between ticks. A minimum duration counts from the update that plans.
-Keep it unchanged while following.
+Keep it unchanged while following. Changing the requested minimum
+or the whole-cycle flag replans every joint. Changing the period
+with `set_cycle` alone keeps the motion.
+
+For instance, add `min_duration=9.25, whole_cycles=True` to the
+update above. A timed moving joint is planned as a group of one.
+Tick 18 is too early and tick 19 gives 9.5 s. The slide can take
+that long because both ends are at rest. With the moving gates,
+asking for at least 2 s instead gives 5 s, the first time across
+the gap. If recovery alone brings a joint to rest at its target,
+it can finish even before the minimum.
 
 For several joints use `JointController` and return each command to
-the corresponding joint. A changed member of a synchronized group
-can require replanning the whole group. An independent joint can
-keep its own clock. A controller's timing applies even to independent
-moving joints. In `plan_joints` timing applies to the group.
-The single-cycle contracts and the tests across a whole group loop
-have different scope. In particular, the planned finish tick for
-every group motion across the entire loop is tested.
-<!-- check at release: compare timed single-joint and synchronized controller paths with the rebuilt group planner. -->
+the corresponding joint. With half-second ticks and whole cycles,
+the synchronized gate pair of Chapter 6 finishes together on tick 10.
+Changing either request replans the group. An unchanged independent
+joint keeps its motion and clock if timing and list length stay fixed.
+
+The controller applies timing to every moving joint, treating each
+independent one as a separate group of one. Standing and switched-off
+joints ignore it. In a direct call to `plan_joints`, only the group
+uses the timing. The controller's [`plan_joints_each`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/outside_joints/src/timing.rt)
+makes this distinction. The theorem [`ends-in-its-cycle`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/joint_loop/proofs/Ends.antt)
+covers one moving joint over the loop with a fixed period and the
+command passed back. For every motion of a synchronized group the
+corresponding claim over the entire loop is tested.
 
 ## Why keeping the remainder matters
 
@@ -83,17 +103,21 @@ takes a held trajectory, the count already commanded, a fixed nominal
 period and the request. Pass the exact sample returned at the
 floating-point product `count * cycle`. With the same request it
 keeps the remainder unless a new plan is strictly shorter. Reset the
-count only on replacement.
+count only on replacement. In Python `new is followed` tells you
+that `motion.replan` returned the held object. For example, after
+two half-second commands the original plan has 8 s left. If a
+replacement is accepted, the next sample is half a second into that
+replacement. Otherwise sample the original at $3/2$ s.
 
 The time left is then a quantity that decreases. One cycle consumes
 a period and replacement cannot add time back. The
-[`arrives` theorem](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/outside/proofs/Arrives.antt) counts
+[`arrives` theorem](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/outside/proofs/Arrives.antt) counts
 recovery too. Its loop assumes successful samples, the same request,
 the proper count, the last command passed back and a fixed period.
 Within the count bound of $2^{53}$ cycles it gives arrival by the
 original schedule allowing one cycle for rounding. A changing measured
 state breaks the argument. For a controller following unchanged inputs,
-[`one-calculation` and `from-the-plan`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/joint_loop/proofs/Passed.antt)
+[`one-calculation` and `from-the-plan`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/joint_loop/proofs/Passed.antt)
 are the results to read.
 
 ## Stop from the last command
@@ -141,7 +165,8 @@ not check that a motor obeys them or provide certified protection.
 
 1. The clock reads $2(1/2)+1/4=5/4$ s. `ctl.set_cycle(0.25)` alone
    leaves `new_calculation` false on the next unchanged request.
-2. Eight more ticks give tick 16. The general bound is $3+2=5$ s,
+2. Eight more ticks give tick 16. The stop has its own clock,
+   so `out.time` reads 4 s at that tick. The general bound is $3+2=5$ s,
    one second longer than this stop.
 
 ---
