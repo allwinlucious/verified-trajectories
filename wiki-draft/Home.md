@@ -42,7 +42,7 @@ precision of a returned answer.
 - $t$ is an instant measured from the start, $T$ a duration and $T_*$ the least possible duration. $s$ denotes another time.
 - $p,v,a,j$ are position, signed velocity, acceleration and jerk. Subscripts $0$ and $f$ mark start and requested finish. $D=p_f-p_0$ is signed displacement.
 - $V,A,J$ are positive limits on the magnitudes of velocity, acceleration and jerk. $e$ is reciprocal jerk limit, zero when jerk is unrestricted.
-- $w$ is the intermediate velocity, $c$ the cruise time and $\\tau(x)$ the time to change velocity by magnitude $x$ between zero accelerations.
+- $w$ is the intermediate velocity, $c$ the cruise time and $\tau(x)$ the time to change velocity by magnitude $x$ between zero accelerations.
 - $L(T),U(T)$ are the smallest and largest displacements in time $T$. $m$ is the weight of the larger one in a mixture.
 - $T_r$ is recovery time, $b$ the requested position tolerance, $k$ a velocity allowance and $r$ a position allowance for rounding. $u$ is the unit roundoff. $h$ is the control period.
 

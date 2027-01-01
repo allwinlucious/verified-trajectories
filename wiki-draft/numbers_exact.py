@@ -51,3 +51,10 @@ if __name__ == "__main__":
     for i in range(19):
         t = F(i, 2)
         print("clock", t, *slide(t))
+
+    # Chapter 1
+    assert 7*3-3**2 == 12 and 8*3-3**2 == 15
+    for d in (4, 9):
+        peak = root(d)
+        print("triangle", d, peak, 2*peak, peak**2/2)
+    assert advance((F(9, 2), 3, 0), 0, 1)[0] == F(15, 2)
