@@ -535,7 +535,7 @@ def refusals():
     # A held motion whose words are not a trajectory is refused, also by a stop that is under way.
     controller.stop(1.0, 1.0, 1.0)
     whole = memory(controller)
-    for place, word in ((9, 0x7FF0 << 48), (0, 0x7FF8 << 48), (6, 0), ("row", 8), ("flip", 2)):
+    for place, word in ((9, 0x7FF0 << 48), (0, 0x7FF8 << 48), (6, 0), ("row", 9), ("flip", 2)):
         trajectory = own(controller)
         if isinstance(place, int):
             trajectory.words[place] = word

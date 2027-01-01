@@ -80,9 +80,10 @@ typedef struct {
 
 /* Limits in [1e-6, 1e9). MOTION_VELOCITY does not read v_max. For one joint each may instead be INFINITY, for no
  * limit, or 0, for what must never change: v_max = 0 is a joint that must not move, a_max = 0 one that keeps its speed.
- * With a_max and j_max both INFINITY in MOTION_POSITION the speed jumps: the motion goes at v_max to the target. A sample at a jump
+ * In MOTION_POSITION with finite v_max and both a_max and j_max INFINITY, a joint at rest within tolerance of a target at rest stays there.
+ * Otherwise the speed jumps and the motion goes at v_max to the target. A sample at a jump
  * gives the speed after it, at t = 0 already that of the motion and from the end on the target's, and the acceleration is 0.
- * current.v does not change this motion. If it is past v_max the joint is first brought back, as from any state outside the limits: a hold at
+ * If current.v is past v_max the joint is first brought back, as from any state outside the limits: a hold at
  * the largest number below 1e9 as acceleration, about 1e-9 s for each m/s past it.
  * Other finite values are refused, also from 1e9 on. With j_max = INFINITY target.a must be 0 and current.a is not used, except for a joint with MOTION_LINE
  * beside others: pass the acceleration that it has. Where the speeds of the group are near 0 and neither the targets nor the ways tell how fast it moves
@@ -111,7 +112,7 @@ typedef struct motion_limits {
 
 /* Every value that is read must be finite, except the limits, which may be INFINITY as motion_limits says.
  * In position control tolerance is an extra distance allowed at the end of each move, in the unit of p.
- * It must be between 0 and 1e9 inclusive, and 0 without a jerk limit. Initialize the whole request to get 0 by default.
+ * It must be between 0 and 1e9 inclusive. Initialize the whole request to get 0 by default.
  * MOTION_VELOCITY does not read target.p or tolerance.
  * |target.a| must be at most a_max and, in position control, |target.v| at most v_max; with v_min and a_min, target.a and target.v must be between
  * the two limits, and so must each speed below. In position control
@@ -280,7 +281,6 @@ uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double
 #define MOTION_RULE_TARGET_PAST_SPEED 15 /* |target.v| is past v_max */
 #define MOTION_RULE_TARGET_PAST_ACCELERATION 16 /* |target.a| is past a_max */
 #define MOTION_RULE_TOLERANCE 21 /* tolerance must be between 0 and 1e9 inclusive */
-#define MOTION_RULE_TOLERANCE_WITHOUT_JERK 22 /* a positive position tolerance requires a finite j_max */
 #define MOTION_RULE_CURRENT_PAST_SPEED 17 /* |current.v| is past v_max */
 #define MOTION_RULE_CURRENT_PAST_ACCELERATION 18 /* |current.a| is past a_max */
 #define MOTION_RULE_NO_STOP 19 /* removing current.a at j_max takes the speed past v_max */
@@ -344,7 +344,7 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint
  * if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in motion_plan, but not on a line. Position control
  * without any limit is MOTION_UNBOUNDED in a group, also in the target state. A joint without a jerk limit in a group
- * may miss the position of its target by 2^-48 * v_max * T, by 2^-49 of how far both positions are from 0 if it starts or ends in motion,
+ * may miss the position of its target by tolerance plus 2^-48 * v_max * T, by 2^-49 of how far both positions are from 0 if it starts or ends in motion,
  * and by the rounding 8 * 2^-53 * s * T, where s is its greatest speed on the way and T the duration. MOTION_LIMIT_RANGE is
  * also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not need the time by
  * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there,
