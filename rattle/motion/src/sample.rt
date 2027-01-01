@@ -24,14 +24,14 @@ ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌
 
 /// A planned motion: plain words, which `plan` fills in. Words that `plan` did not fill in may be
 /// passed too: `sample` and `duration` read them as the phases they spell, and refuse them where a
-/// word is ∞ or NaN, the row is not one of the eight, the flip is not 0 or 1, or the jerk `j` is not
+/// word is ∞ or NaN, the row is not one of the nine, the flip is not 0 or 1, or the jerk `j` is not
 /// positive.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Trajectory {
     /// Which solver's phases these words are: 0 velocity, 1 velocity_state, 2 velocity_state for a position,
     /// 3 position_jerk_general, 4 position_jerk, 5 position, 6 position between two
-    /// velocities, 7 as 3, but after the end the joint goes on from the place that it reached.
+    /// velocities, 7 as 3 and 8 as 2, but after the end the joint goes on from the place that it reached.
     pub row: u32,
     /// Whether the solver solved the mirrored move: 0 or 1.
     pub flip: u32,
@@ -388,7 +388,7 @@ pub fn phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: 
         velocity_phase(len, acc, tr, i, work)
     } else if tr.row == 1 {
         ramp_phase(len, acc, tr, i, s0, s1, work)
-    } else if tr.row == 2 {
+    } else if tr.row == 2 || tr.row == 8 {
         position_phase(len, acc, tr, i, work)
     } else if tr.row == 3 {
         general_phase(len, acc, tr, i, s0, s1, work)
@@ -552,7 +552,7 @@ fn step(na: &mut F, nw: &mut F, nq: &mut F, nleft: &mut F, len: &F, sets: bool, 
 pub fn velocity_row(row: u32) -> bool
     ensures { result ≡ specs.velocity_row row }
 {
-    row < 2 || row == 6 || row == 7
+    row < 2 || row == 6 || row == 7 || row == 8
 }
 
 // The state at the start, in the scaled units: a0, j v0 and 6 j² p0.
@@ -933,7 +933,7 @@ fn forward(tr: &Trajectory) -> bool
 {
     if tr.row == 0 {
         at_most_word(0, tr.w1)
-    } else if tr.row == 1 || tr.row == 2 {
+    } else if tr.row == 1 || tr.row == 2 || tr.row == 8 {
         at_most_word(0, tr.w0) && at_most_word(0, tr.w1) && at_most_word(0, tr.w2)
     } else if tr.row == 3 || tr.row == 7 {
         let a = if tr.flip == 1 { negated(tr.a0) } else { tr.a0 };
@@ -953,15 +953,15 @@ fn forward(tr: &Trajectory) -> bool
     }
 }
 
-// Whether every word is a finite number, the row is one of the eight, the flip is 0 or 1 and, under a positive jerk,
+// Whether every word is a finite number, the row is one of the nine, the flip is 0 or 1 and, under a positive jerk,
 // no phase takes a negative time. The exact arithmetic would read the words of ∞ and NaN as numbers of size 2^1024 and
-// more, a row past 7 as row 6, a flip past 1 as 0, and a negative length as a motion that runs backward.
+// more, a row past 8 as row 6, a flip past 1 as 0, and a negative length as a motion that runs backward.
 #[total]
 pub fn wellformed(tr: &Trajectory) -> bool
     ensures { result ≡ true → specs.Proper tr.now }
     ensures back { result ≡ false → ¬ (specs.Proper tr.now) }
 {
-    if tr.row > 7 {
+    if tr.row > 8 {
         return false;
     }
     if tr.flip > 1 {
