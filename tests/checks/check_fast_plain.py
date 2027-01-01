@@ -3,7 +3,7 @@
     python3 tests/checks/check_fast_plain.py build/fast_any_shared [REQUESTS] [SEED]
 
 The proof says that no answer is wrong; `clauses` reads the same contract (rattle/fast/specs/Parabola.antt) in fractions. An answer is a time and the speed between two ramps
-at the full acceleration. It ends at exactly the target's speed and misses its place by `k T + r` at most, and no motion that misses by half of that is shorter. `first` finds the
+at the full acceleration. It ends at exactly the target's speed and misses its place by `w + k T + r` at most, and no motion that misses by half of that is shorter. `first` finds the
 least time of these: in one direction the joints get further than the target except in one stretch of time at most, so a group has few times to look at.
 No proof says that there is an answer: at most `MOST_REFUSED` of the requests of each kind may go without one, but for those that take more than 7000 s.
 Answers that earlier planners gave and that the contract still refuses are in fast_plain_wrong.txt with the clause that they break.
@@ -61,9 +61,9 @@ def missed(p0, v0, pf, vf):
     return Near((abs(p0) + abs(pf)) * 2.0**-49 if v0 or vf else 0.0, 0.0)
 
 
-def request(p0, v0, pf, vf, v, a, down=0.0):
-    """The last one is the limit of the speed down, 0 for that up."""
-    return Joint(0, 0, State(p0, v0, 0.0), State(pf, vf, 0.0), Limits(v, a, math.inf, -down, -a if down else 0.0), missed(p0, v0, pf, vf))
+def request(p0, v0, pf, vf, v, a, down=0.0, *, tolerance=0.0):
+    """The speed limit down defaults to that up. The tolerance is in position units."""
+    return Joint(0, 0, State(p0, v0, 0.0), State(pf, vf, 0.0), Limits(v, a, math.inf, -down, -a if down else 0.0, tolerance), missed(p0, v0, pf, vf))
 
 
 def asked(q):
@@ -72,7 +72,7 @@ def asked(q):
     up, down = max(F(limits.v_max), u), max(F(-limits.v_min or limits.v_max), -u)
     if not limits.v_min:
         up = down = max(up, down)
-    return F(q.target.p) - F(q.current.p), u, w, up, down, F(limits.a_max), max(up, down) / 2**48, F(q.near.apart)
+    return F(q.target.p) - F(q.current.p), u, w, up, down, F(limits.a_max), max(up, down) / 2**48, F(limits.tolerance) + F(q.near.apart)
 
 
 def decimal(x):
@@ -156,7 +156,7 @@ def lifted(q):
     settled = b + c * abs(c) / (2 * F(j)) if c else b
     if q.limits.v_min not in (0, -q.limits.v_max) or q.limits.v_max > 999999999 or max(abs(b), abs(settled)) > v or abs(c) > a:
         return q
-    return Joint(q.mode, q.control, q.current, q.target, Limits(v, a, j, 0.0, 0.0), q.near)
+    return Joint(q.mode, q.control, q.current, q.target, Limits(v, a, j, 0.0, 0.0, q.limits.tolerance), q.near)
 
 
 def plan(library, joints):
@@ -264,6 +264,23 @@ def main():
     if plan(library, [q])[0] == 0:
         failed = True
         print("an answer to a request in velocity control")
+
+    for p, d, w in ((2.**50, 2., 1e-20), (2.**77, 2.**29, 1e9), (2.**78, 2.**29, 1e9)):
+        joint = request(p, 1., p + d, 1., 1e6, 1e6, tolerance=w)
+        for group in ([joint], [joint, joint]):
+            code, under, answers = plan(library, group)
+            if code or judged(under, answers) or any(row.time != 0 for row in answers):
+                failed = True
+                print("wrong answer with rounding and a distance", p, d, w, len(group), code)
+
+    for sign in (-1, 1):
+        joint = request(0., .2, sign * 2., .1, 1., 2., .7, tolerance=.1)
+        waiting = request(.5, 0., -.5, 0., .9, 1., .8, tolerance=1.)
+        for group in ([joint], [waiting], [joint, waiting]):
+            code, under, answers = plan(library, group)
+            if code or judged(under, answers) or waiting in group and answers[-1].w != 0:
+                failed = True
+                print("wrong answer with a distance and limits per direction", sign, len(group), code)
 
     for n, apart in ((1, False), (1, True), (2, False), (7, False), (3, True)):
         for kind in KINDS:

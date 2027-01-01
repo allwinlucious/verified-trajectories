@@ -15,14 +15,15 @@ const FAR: u64 = 9110782046170513408;
 pub type Row = (u64, u64, u64, u64, u64);
 
 /// Position control with a jerk limit: at the rate j along the two rows, for the duration t. `weight` is that of the second one. The joint goes from the
-/// position, speed and acceleration `from` to those of `to`.
+/// position, speed and acceleration `from` to those of `to`. After the end it goes on from the position of `to`, or, if it `drifts`, from the one that it reached.
 #[total]
-pub fn blend(t: u64, j: u64, weight: u64, low: Row, high: Row, from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
+pub fn blend(t: u64, j: u64, weight: u64, low: Row, high: Row, from: (u64, u64, u64), to: (u64, u64, u64), drifts: bool) -> Shared
     ensures words { specs.Blended t j weight low high result }
+    ensures after { result.down ≡ cond drifts 1 0 }
     ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
 {
     Shared {
-        kind: 0, down: 0, t: t, j: j, p0: from.0, v0: from.1, a0: from.2, pf: to.0, vf: to.1, af: to.2, weight: weight,
+        kind: 0, down: if drifts { 1 } else { 0 }, t: t, j: j, p0: from.0, v0: from.1, a0: from.2, pf: to.0, vf: to.1, af: to.2, weight: weight,
         l0: low.0, l1: low.1, l2: low.2, l3: low.3, l4: low.4,
         h0: high.0, h1: high.1, h2: high.2, h3: high.3, h4: high.4,
         rp: from.0, rv: from.1, ra: from.2, rvf: to.1, raf: to.2, num: ONE, den: ONE,
@@ -31,14 +32,14 @@ pub fn blend(t: u64, j: u64, weight: u64, low: Row, high: Row, from: (u64, u64, 
 
 /// A motion to one level, `found.1` and down if `found.0`, for the duration t. Its kind says what changes at the rate j (`sample::Shared`).
 #[total]
-pub fn levelled(kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
-    ensures words { specs.Levelled kind t j found result }
+pub fn levelled(kind: u32, after: u64, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64)) -> Shared
+    ensures words { specs.Levelled-at after kind t j found result }
     ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
 {
     let down: u32 = if found.0 { 1 } else { 0 };
     Shared {
         kind: kind, down: down, t: t, j: j, p0: from.0, v0: from.1, a0: from.2, pf: to.0, vf: to.1, af: to.2, weight: 0,
-        l0: found.1, l1: 0, l2: 0, l3: 0, l4: 0, h0: 0, h1: 0, h2: 0, h3: 0, h4: 0,
+        l0: found.1, l1: 0, l2: 0, l3: 0, l4: 0, h0: after, h1: 0, h2: 0, h3: 0, h4: 0,
         rp: from.0, rv: from.1, ra: from.2, rvf: to.1, raf: to.2, num: ONE, den: ONE,
     }
 }
@@ -50,8 +51,8 @@ const BLANK: Shared = Shared {
 
 /// The same at the end of a list, written where it stays: a motion that is put together elsewhere and then copied at once holds the processor up.
 #[total]
-pub fn add_level(out: &mut Vec<Shared>, kind: u32, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64))
-    ensures { (r : _) × (out.new ≡ out.old ++ [ r ]) × specs.Levelled kind t j found r × specs.Ends r from.0 from.1 from.2 to.0 to.1 to.2 }
+pub fn add_level(out: &mut Vec<Shared>, kind: u32, after: u64, t: u64, j: u64, found: (bool, u64), from: (u64, u64, u64), to: (u64, u64, u64))
+    ensures { (r : _) × (out.new ≡ out.old ++ [ r ]) × specs.Levelled-at after kind t j found r × specs.Ends r from.0 from.1 from.2 to.0 to.1 to.2 }
 {
     let n = out.len();
     out.push(BLANK);
@@ -67,6 +68,7 @@ pub fn add_level(out: &mut Vec<Shared>, kind: u32, t: u64, j: u64, found: (bool,
     m.vf = to.1;
     m.af = to.2;
     m.l0 = found.1;
+    m.h0 = after;
     m.rp = from.0;
     m.rv = from.1;
     m.ra = from.2;
@@ -90,10 +92,10 @@ pub fn coast(placed: bool, t: u64, from: (u64, u64, u64), to: (u64, u64, u64)) -
     let size = from.2 % HIGH;
     let down = from.2 >= HIGH;
     if !placed {
-        levelled(3, t, ONE, (down, size), from, to)
+        levelled(3, 0, t, ONE, (down, size), from, to)
     } else if size == 0 {
-        levelled(2, t, ONE, (false, 0), from, to)
+        levelled(2, 0, t, ONE, (false, 0), from, to)
     } else {
-        levelled(2, t, size, (down, FAR), from, to)
+        levelled(2, 0, t, size, (down, FAR), from, to)
     }
 }

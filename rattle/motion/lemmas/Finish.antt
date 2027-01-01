@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use Bool, ◌+◌, ◌-◌, ◌/◌, ◌≡◌
 from Prim.Native.Nat use ◌^◌
 from Rattle.motion.specs use
     value, Size, advance, initial, target, exact, length-of, Toward, Given, Scale, Fit-target, six-jj, Accelerates, Speeds, Unramped,
-    At-place, Moved-on, Holds-exact, Holds-target, a-target, v-target, p-target, velocity_row
+    At-place, settles, settles-as, Moved-on, Holds-exact, Holds-target, a-target, v-target, p-target, velocity_row
 from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in
 from Rattle.motion.types use sample-Trajectory, input-Input, input-State, input-Control, Position, Velocity
 from std.Bool use cond
@@ -89,12 +89,19 @@ velocities tr V scale along start end = let V0 = low-size _ V start in flows tr 
 
 -- ---- From the end on.
 
--- The exact state is the target, moved on.
-pub holds-exact : (i : input-Input) (tr : sample-Trajectory) → Scale tr → Lengths (phases tr)
+-- A joint that is held at its target is moved by position.
+pub settled : (i : input-Input) → settles i ≡ Position → i.control ≡ Position
+settled i is = by i.control is where
+    by : (c : input-Control) → settles-as c (to_bits i.tolerance) ≡ Position → c ≡ Position
+    by Position _ = refl
+    by Velocity is = is
+
+-- The exact state is the target, moved on; with a tolerance the place is the one reached.
+pub holds-settled : (i : input-Input) (tr : sample-Trajectory) → Scale tr → Lengths (phases tr)
     → value tr.af ≡ a-target i → value tr.vf ≡ v-target i
-    → (i.control ≡ Position → (velocity_row tr.row ≡ Bool.false) × (value tr.pf ≡ p-target i))
+    → (settles i ≡ Position → (velocity_row tr.row ≡ Bool.false) × (value tr.pf ≡ p-target i))
     → Holds-exact i tr
-holds-exact i tr scale lengths acc speed place t τ pos later after =
+holds-settled i tr scale lengths acc speed place t τ pos later after =
     let j = value tr.j in
     let short : sum (phases tr) ≼ j ⊠ t = subst (λ z. z ≼ j ⊠ t) (length-is tr) later in
     let reached = run (phases tr) (initial tr) in
@@ -107,12 +114,22 @@ holds-exact i tr scale lengths acc speed place t τ pos later after =
         ap (λ s. s.1) is
         ∙ ring (reify atom) (unfold alike in tt)
         ∙ (λ n. j ⊠ (speed n ⊞ acc n ⊠ τ)) in
-    (a, w, moved i.control refl is)
+    (a, w, moved (settles i) refl is)
   where
-    moved : (c : input-Control) → i.control ≡ c
+    moved : (c : input-Control) → settles i ≡ c
         → exact tr t ≡ advance Q0 (value tr.j ⊠ τ) (target tr (run (phases tr) (initial tr)))
         → Moved-on c i tr τ (exact tr t).2
-    moved Velocity _ _ = tt
+    moved Velocity _ is = λ free.
+        let j = value tr.j in
+        let reached = run (phases tr) (initial tr) in
+        let q : (target tr reached).2 ≡ reached.2 =
+            ap (λ b. cond b reached.2 ((6 // (2 ^ 0)) ⊠ (j ⊠ j ⊠ value tr.pf))) free in
+        ap (λ s. s.2) is
+        ∙ ap (λ x. x ⊞ (6 // (2 ^ 0)) ⊠ ((j ⊠ value tr.vf) ⊠ (j ⊠ τ))
+                     ⊞ (3 // (2 ^ 0)) ⊠ (value tr.af ⊠ ((j ⊠ τ) ⊠ (j ⊠ τ)))
+                     ⊞ Q0 ⊠ ((j ⊠ τ) ⊠ (j ⊠ τ) ⊠ (j ⊠ τ))) q
+        ∙ ring (reify atom) (unfold alike in tt)
+        ∙ (λ n. reached.2 ⊞ six-jj tr ⊠ (speed n ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (acc n ⊠ (τ ⊠ τ))))
     moved Position c is =
         let j = value tr.j in
         let found = place c in
@@ -126,6 +143,13 @@ holds-exact i tr scale lengths acc speed place t τ pos later after =
                      ⊞ Q0 ⊠ ((j ⊠ τ) ⊠ (j ⊠ τ) ⊠ (j ⊠ τ))) q
         ∙ ring (reify atom) (unfold alike in tt)
         ∙ (λ n. six-jj tr ⊠ (found.1 n ⊞ speed n ⊠ τ ⊞ (1 // (2 ^ 1)) ⊠ (acc n ⊠ (τ ⊠ τ))))
+
+-- The same for a row that is held at the target.
+pub holds-exact : (i : input-Input) (tr : sample-Trajectory) → Scale tr → Lengths (phases tr)
+    → value tr.af ≡ a-target i → value tr.vf ≡ v-target i
+    → (i.control ≡ Position → (velocity_row tr.row ≡ Bool.false) × (value tr.pf ≡ p-target i))
+    → Holds-exact i tr
+holds-exact i tr scale lengths acc speed place = holds-settled i tr scale lengths acc speed (λ held. place (settled i held))
 
 -- What the samples read from the end on, from what the exact state is there.
 pub holds-target : (i : input-Input) (tr : sample-Trajectory) → Scale tr → Holds-exact i tr
@@ -158,7 +182,7 @@ holds-target i tr scale held fit-p fit-v fit-a t out s pos later =
         let v : value (to_bits out.v) ≡ v-target i =
             reads wv out.v i.target.v j (exact tr time).1 fit-v tv scale
                 (is.1 ∙ ap (λ x. j ⊠ (v-target i ⊞ x ⊠ τ)) flat ∙ ring (reify atom) (unfold alike in tt)) got-v in
-        (v, λ still. place i.control is.2 flat still tp got-p))
+        (v, λ still. place (settles i) is.2 flat still tp got-p))
   where
     place : (c : input-Control) → Moved-on c i tr
                 (end-time (value tr.j) (value tr.j ⊠ value (to_bits t) ⊟ length-of tr) scale).0
@@ -216,7 +240,7 @@ pub arrival : (i : input-Input) (tr : sample-Trajectory) (t : ℚ) (out : input-
     → (value (to_bits out.a) ≡ a-target i)
       × (a-target i ≡ Q0
          → (value (to_bits out.v) ≡ v-target i)
-           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+           × (v-target i ≡ Q0 → At-place (settles i) (value (to_bits out.p)) (p-target i)))
 arrival i tr t out fit held after scale given over =
     let j = value tr.j in
     let found = end-time j (j ⊠ t ⊟ length-of tr) scale in
@@ -227,7 +251,7 @@ arrival i tr t out fit held after scale given over =
     (a, λ flat.
       (reads given.1 out.v i.target.v j (exact tr t).1 fit.1 given.4 scale
           (is.1 ∙ ap (λ x. j ⊠ (v-target i ⊞ x ⊠ τ)) flat ∙ ring (reify atom) (unfold alike in tt)) given.7
-      , λ still. place i.control τ is.2 flat still))
+      , λ still. place (settles i) τ is.2 flat still))
   where
     place : (c : input-Control) (τ : ℚ) → Moved-on c i tr τ (exact tr t).2 → a-target i ≡ Q0 → v-target i ≡ Q0
         → At-place c (value (to_bits out.p)) (p-target i)

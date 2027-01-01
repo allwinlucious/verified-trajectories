@@ -19,7 +19,7 @@ from Rattle.group_motion.specs.Lemmas.Taken use ruled-of, sided-of
 from Rattle.group_motion.specs.Lines use is-placed
 from Rattle.group_motion.specs.Pace use Left
 from Rattle.group_motion.specs.Seen use All-limits, Limits-jerk, Limits-plain, lower-of, plainly, Said-as, Sees
-from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Sides-shared, Speeds, target-limit, Target-within
+from Rattle.joint_modes.specs use Aimed-shared, Accelerates, is-position, Keeps-shared, Sides-shared, Speeds, target-limit, Target-within
 from Rattle.joint_modes.specs.Lemmas.Costing use astray
 from Rattle.joint_modes.specs.Lemmas.AtOneRate use rates-loose
 from Rattle.joint_modes.specs.Lemmas.Capped use end-of-range
@@ -217,23 +217,28 @@ rate-some i h = by i.control h
 
 -- What a motion says of its end, by control, where the target is its own.
 abbrev pub Ended : input-Input → sample-Shared → Type 0
-Ended i m = (is-position i.control ≡ true → (S.has-target m ≡ true) × (value m.pf ≡ p-target i)) × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i) × (m.kind ≢ 4)
+Ended i m = (is-position i.control ≡ true → Aimed-shared i m × (value m.pf ≡ p-target i)) × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i) × (m.kind ≢ 4)
 
 abbrev pub At-place : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
-At-place i d y l m = S.Levelled 2 d (to_bits y.limits.a_max) l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0
+At-place i d y l m = S.Levelled-at (cond (zero? (to_bits i.tolerance)) 0 1) 2 d (to_bits y.limits.a_max) l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0
 
 abbrev pub At-speed : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
 At-speed i d y l m = S.Levelled 1 d (to_bits y.limits.a_max) l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a)
+
+-- Two rows end at the target where there is no tolerance.
+pub continues : (i : input-Input) (m : sample-Shared) → (b : Bool) → zero? (to_bits i.tolerance) ≡ b → S.has-target m ≡ b → Aimed-shared i m
+continues i m true z on = (inl on, λ some. absurd (false≢true (sym some ∙ z)))
+continues i m false some off = (inr some, λ _. off)
 
 pub ended-of : (i : input-Input) (u r : ℚ) (d : ℕ) (y : plain-Joint) (e : mixed-Either) (m : sample-Shared) → (placed i ≡ true → plainly i ≡ true → value 0 ≡ a-target i) → Said-as u r i d (y, e) m → Ended i m
 ended-of i u r d y (Jerk q) m none (jerky, said) =
     let ends = said.5 in
     let there : placed i ≡ true = (none-of-not (placed i) _ jerky) in
-    (λ _. (ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) said.0, ap value ends.3), ap value ends.5, ap value ends.4, λ four. omega only (said.0, four))
+    (λ _. (continues i m (zero? (to_bits i.tolerance)) refl (grind (said.0, said.1)), ap value ends.3), ap value ends.5, ap value ends.4, λ four. omega only (said.0, four))
 ended-of i u r d y (Plain q) m none (plain, (l, _, level)) = elim (which (placed i)) [
     | inl there ↦
       let (levelled, ends) = subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) there level in
-      (λ _. (ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) levelled.0, ap value ends.3), ap value ends.5 ∙ none there plain, ap value ends.4, λ four. omega only (levelled.0, four))
+      (λ _. (continues i m (zero? (to_bits i.tolerance)) refl (grind (levelled.0, levelled.6.5)), ap value ends.3), ap value ends.5 ∙ none there plain, ap value ends.4, λ four. omega only (levelled.0, four))
     | inr free ↦
       let (levelled, ends) = subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) free level in
       (λ at. absurd (false≢true (sym free ∙ placed-by i.control at)), ap value ends.5, ap value ends.4, λ four. omega only (levelled.0, four))
@@ -306,7 +311,7 @@ low-none full i r t x even (_, _, (l, held, kinds)) =
         (g.1, g.2)
     by false (_, h) =
         let g = subst (λ b. cond b (Given-jerk-sides full i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r x.current x.target t l) (Given-jerk full i.limits r x.current x.target t l)) even h in
-        (g.1, g.2.0)
+        (g.1, g.2)
 
 higher-plain : (x y : plain-Joint) → Worded x.limits → Limit x.limits.v_max → Limit x.limits.a_max → x.limits.j_max ≡ inf false → y.limits.j_max ≡ inf false → Beside-of x y → Higher x.limits y.limits
 higher-plain x y worded V A jx jy beside =

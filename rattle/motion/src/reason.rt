@@ -20,6 +20,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
 ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { use Rattle.motion.specs.Rules as Rules };
 ghost { from Rattle.pairs.specs use size };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat as whole, 𝟘, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
@@ -48,6 +49,7 @@ pub enum Rule {
     CurrentPastAcceleration,
     NoStop,
     TargetUnreachable,
+    Tolerance,
 }
 
 /// The rule, the joint, counted from 0, and the value that the rule is about.
@@ -61,7 +63,7 @@ pub struct Reason {
 // The rule of this number.
 #[total]
 fn rule_at(k: u32) -> Rule
-    requires { (1 ≤ k) × (k ≤ 20) }
+    requires { (1 ≤ k) × (k ≤ 21) }
     ensures { number result ≡ k }
 {
     match k {
@@ -81,9 +83,10 @@ fn rule_at(k: u32) -> Rule
         14 => Rule::TargetNotHeld,
         15 => Rule::TargetPastSpeed,
         16 => Rule::TargetPastAcceleration,
-        17 => Rule::CurrentPastSpeed,
-        18 => Rule::CurrentPastAcceleration,
-        19 => Rule::NoStop,
+        17 => Rule::Tolerance,
+        18 => Rule::CurrentPastSpeed,
+        19 => Rule::CurrentPastAcceleration,
+        20 => Rule::NoStop,
         _ => Rule::TargetUnreachable,
     }
 }
@@ -155,7 +158,7 @@ fn applying(input: &Input) -> u64
 fn turning_back(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
     requires {
         (input.now.control ≡ Position) × (unlimited input.now ≡ false)
-        × Before (HoldsAt input.now.control (unlimited input.now) input.now) 19
+        × Before (HoldsAt input.now.control (unlimited input.now) input.now) 20
     }
     requires raised { Raised input.now r }
     ensures { result ≡ true → Settles input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
@@ -237,6 +240,7 @@ fn holds_usual(input: &Input, speed: u64, rule: Rule) -> bool
         Rule::CurrentPastAcceleration => unlimited || acceleration_within(a0, a),
         Rule::NoStop => !placed || unlimited || turning_back(input, speed, v0, a0, false),
         Rule::TargetUnreachable => !placed || unlimited || turning_back(input, speed, vf, af, true),
+        Rule::Tolerance => !placed || tolerable(input),
     }
 }
 
@@ -246,7 +250,7 @@ fn escapes(input: &Input, r: u64, u: u64, b: u64, mirrored: bool) -> bool
     requires { Speeding input.now r }
     requires asked {
         (input.now.control ≡ Position) × (specs.extended input.now ≡ true) × (specs.frozen input.now ≡ false)
-        × Before (HoldsEven input.now) 19
+        × Before (HoldsEven input.now) 20
     }
     ensures { result ≡ true → Escapes input.now (specs.value u) (cond mirrored (qneg (specs.value b)) (specs.value b)) }
     ensures back {
@@ -292,6 +296,7 @@ fn holds_open(input: &Input, speed: u64, rule: Rule) -> bool
         Rule::CurrentPastAcceleration => frozen(input) || unlimited || a == INFINITY || close(a0, a),
         Rule::NoStop => frozen(input) || !placed || unlimited || escapes(input, speed, v0, a0, false),
         Rule::TargetUnreachable => frozen(input) || !placed || unlimited || escapes(input, speed, vf, af, true),
+        Rule::Tolerance => !placed || tolerable(input),
         _ => true,
     }
 }
@@ -328,6 +333,7 @@ fn holds_sided(input: &Input, rule: Rule) -> bool
         Rule::CurrentPastAcceleration => sides::rate_near(a0, &input.limits),
         Rule::NoStop => !placed || sides::stoppable(input, v0, a0, false),
         Rule::TargetUnreachable => !placed || sides::stoppable(input, vf, af, true),
+        Rule::Tolerance => !placed || spare(input.tolerance.to_bits()),
     }
 }
 
@@ -367,6 +373,7 @@ fn named_value(input: &Input, rule: Rule) -> f64
         Rule::TargetPosition => input.target.p,
         Rule::TargetVelocity | Rule::TargetPastSpeed | Rule::TargetUnreachable => input.target.v,
         Rule::TargetAcceleration | Rule::TargetNotHeld | Rule::TargetPastAcceleration => input.target.a,
+        Rule::Tolerance => input.tolerance,
         Rule::Control | Rule::Line | Rule::Joints | Rule::Distance => f64::from_bits(0),
     }
 }
@@ -377,7 +384,7 @@ fn broken_sided(input: &Input) -> Option<Rule>
     ensures { First (HoldsSided input.now.control input.now) result }
 {
     let mut k: u32 = 1;
-    while k <= 20 {
+    while k <= 21 {
         let rule = rule_at(k);
         if !holds_sided(input, rule) {
             return Some(rule);
@@ -395,7 +402,7 @@ fn broken(input: &Input) -> Option<Rule>
     let special = extended(input);
     let speed = if special { speeding(input) } else { applying(input) };
     let mut k: u32 = 1;
-    while k <= 20 {
+    while k <= 21 {
         let rule = rule_at(k);
         if !holds(input, special, speed, rule) {
             return Some(rule);
@@ -403,6 +410,28 @@ fn broken(input: &Input) -> Option<Rule>
         k += 1;
     }
     None
+}
+
+/// The word for 1e9, the greatest position tolerance.
+pub const MOST_TOLERANCE: u64 = 4741671816366391296;
+
+#[inline(always)]
+#[total]
+pub fn tolerable(input: &Input) -> bool
+    ensures { result ≡ true → Rules.Tolerable (to_bits input.now.tolerance) }
+    ensures back { result ≡ false → ¬ (Rules.Tolerable (to_bits input.now.tolerance)) }
+{
+    spare(input.tolerance.to_bits())
+}
+
+// Whether the distance is in [0, 1e9].
+#[inline(always)]
+#[total]
+fn spare(w: u64) -> bool
+    ensures { result ≡ true → Rules.Tolerable w }
+    ensures back { result ≡ false → ¬ (Rules.Tolerable w) }
+{
+    zero(w) || w <= MOST_TOLERANCE
 }
 
 // A limit as most inputs have it.
@@ -443,6 +472,9 @@ fn surely(input: &Input) -> bool
     requires { sided_as input.now ≡ false }
     ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
 {
+    if !tolerable(input) {
+        return false;
+    }
     let (s, e, l) = (&input.current, &input.target, &input.limits);
     let (v, a, j) = (l.v_max, l.a_max, l.j_max);
     let free = j.to_bits() == INFINITY;
@@ -464,6 +496,9 @@ fn surely(input: &Input) -> bool
 fn surely_open(input: &Input) -> bool
     ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
 {
+    if !tolerable(input) {
+        return false;
+    }
     let (s, e, l) = (&input.current, &input.target, &input.limits);
     let (v, a, j) = (l.v_max, l.a_max, l.j_max);
     let fast = v.to_bits() == INFINITY;
@@ -521,6 +556,9 @@ fn surely_sided(input: &Input) -> bool
     requires { sided_as input.now ≡ true }
     ensures { result ≡ true → (s : Which) → HoldsSided input.now.control input.now s }
 {
+    if !spare(input.tolerance.to_bits()) {
+        return false;
+    }
     let (s, e, l) = (&input.current, &input.target, &input.limits);
     let (rise, fall, j) = (l.a_max, f64::from_bits(sides::rate_low(l)), l.j_max);
     if !s.p.is_finite() || !usual(rise) || !usual(fall) || !usual(j) {
@@ -614,7 +652,7 @@ fn broken_axis(axis: &Axis) -> Option<Rule>
         return None;
     }
     let mut k: u32 = 1;
-    while k <= 20 {
+    while k <= 21 {
         let rule = rule_at(k);
         if !holds_axis(axis, rule) {
             return Some(rule);

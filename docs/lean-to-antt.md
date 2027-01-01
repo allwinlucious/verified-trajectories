@@ -124,7 +124,7 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:243-246](../rattle/fast/src/one.rt#L243-L246)
+[rattle/fast/src/one.rt:191-194](../rattle/fast/src/one.rt#L191-L194)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
@@ -150,18 +150,21 @@ theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (h
   exact Ramp.fastest_isLeast (abs_le.1 hv0) (abs_le.1 hvf)
 ```
 
-Motions that end near enough count too, up to half of what the answer may miss, and the answer may take a rounding longer than each:
+At the target speed a motion of duration `s` counts if it misses the position by at most half of `k.0·s + k.1` plus `2⁻⁵¹·k.1`.
+Here `k.0` is the rate and `k.1` is the caller's distance plus the allowance for position rounding, rounded down.
+The extra term makes sure half the full sum counts. For each such motion, `Bow-Least` bounds `(1 − 2⁻³⁹)·t` by
+`s + k.rate/(2·q.a)`, where `t` is the answer's duration.
 
-[rattle/fast/specs/Parabola.antt:37-40](../rattle/fast/specs/Parabola.antt#L37-L40)
+[rattle/fast/specs/Parabola.antt:45-48](../rattle/fast/specs/Parabola.antt#L45-L48)
 
 ```antt
 abbrev pub Counted-by : (up down : ℚ) → ℚ × ℚ → Plain-Ask → ℝ → Type 1
 Counted-by up down k q s =
     (x : ℝ) × ChangesIn (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real down) (real up) (real q.a) s
-    × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real ((1 // 2) * k.1)))
+    × C.◌≤◌ (C.abs x) (C.◌+◌ (C.◌*◌ (real ((1 // 2) * k.0)) s) (real (((1 // 2) + part 51) * k.1)))
 ```
 
-[rattle/fast/specs/Parabola.antt:64-67](../rattle/fast/specs/Parabola.antt#L64-L67)
+[rattle/fast/specs/Parabola.antt:72-75](../rattle/fast/specs/Parabola.antt#L72-L75)
 
 ```antt
 abbrev pub Bow-Least : (up down : Float) → parabola-Near → Plain-Ask → Float → Type 1

@@ -44,9 +44,9 @@ use ramps::fixed::{ F, at_most, blank, set_constant, set_decode, set_times };
 use ramps::nat::{ D, constant, decode, plus, times };
 use pairs::exact::{ Pair, two_prod, two_sum };
 use pairs::pair::{ above, exactly };
-use shared_motion::jerk::jerk_at;
+use shared_motion::jerk::from_rows;
 use shared_motion::quick;
-use shared_motion::sample::{ Shared, read as read_shared };
+use shared_motion::sample::{ Shared, read_turns as read_shared };
 use switches::moment::{ moment, moments };
 use switches::own;
 #[derive(Copy, Clone, Drop)] pub struct Clock { pub count: u64, pub passed: u128, }
@@ -479,9 +479,9 @@ from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, false, length
   , true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use value, Finite, Zero, Size, Scale, Timely, Wellformed, exact, length-of, one,
-  infinity, over, six-jj, j-limit, v-limit, v-target, a-target, p-target, p-start, v-start, At-place,
-  Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn, Lasts as LastsOwn, extended,
+from Rattle.motion.specs use zero?, value, Finite, Zero, Size, Scale, Timely, Wellformed, exact, length-of, one
+  , infinity, over, six-jj, j-limit, v-limit, v-target, a-target, p-target, p-start, v-start, At-place, settles
+  , Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn, Lasts as LastsOwn, extended,
   frozen
 from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Answer use Always, Planned as Solved, Safe
@@ -621,8 +621,8 @@ members (j ∷ js) =
   cond (grouped j) [axis j.input] [] ++ members js
 abbrev pub resting : input-Input → Bool
 resting i =
-  is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && (not (extended i) && not
-  (sided i))))
+  is-position i.control && (quiet i && (not (eqb (to_bits i.limits.j_max) infinity) && (not (extended i) && (
+  not (sided i) && zero i.tolerance))))
 abbrev pub is-line : joints-Mode → Bool
 is-line Line =
   true
@@ -673,6 +673,10 @@ waiting (j ∷ js) [] =
   []
 waiting (j ∷ js) (w ∷ ws) =
   cond (grouped j) (w ∷ waiting js ws) (waiting js ws)
+abbrev pub starts : ℕ
+  × List Pair → List Pair
+starts s =
+  unwaited s.0 ++ s.1
 abbrev pub Place : List joints-Joint → ℕ → ℕ → Type 0
 Place js k n =
   (j : joints-Joint)
@@ -1111,6 +1115,7 @@ Keeps-own i tr =
   × (Zero (to_bits i.target.a)
   ⊎ Target-within i))
   × Directed i tr
+  × Rattle.motion.specs.Continues i tr
 abbrev pub Rates-shared : sample-Shared → ℚ → ℚ → Type 0
 Rates-shared m l h =
   (t : ℚ) → Q0 ≺ t → Inside (S.exact m t) .0 (value m.den ⊠ l) (value m.den ⊠ h)
@@ -1124,6 +1129,11 @@ Sides-shared i m =
   × Rates-shared m (a-sides i.limits) .0 (a-sides i.limits) .1)
   × (i.control ≡ Position → Positive (v-sides i.limits)
   × Speeds-shared m (v-sides i.limits) .0 (v-sides i.limits) .1)
+abbrev pub Aimed-shared : input-Input → sample-Shared → Type 0
+Aimed-shared i m =
+  ((S.has-target m ≡ true)
+  ⊎ (zero? (to_bits i.tolerance) ≡ false))
+  × (zero? (to_bits i.tolerance) ≡ false → S.has-target m ≡ false)
 abbrev pub Keeps-shared : input-Input → sample-Shared → Type 0
 Keeps-shared i m =
   S.Formed m
@@ -1131,7 +1141,7 @@ Keeps-shared i m =
   × (is-position i.control ≡ true → Speeds (Shared m) (v-room i)
   × (Q0 ≼ v-room i)
   × Size (v-target i) (v-room i)
-  × (S.has-target m ≡ true)
+  × Aimed-shared i m
   × (value m.pf ≡ p-target i))
   × (value m.af ≡ a-target i)
   × (value m.vf ≡ v-target i)
@@ -1206,7 +1216,7 @@ abbrev pub At-target : input-Input → input-State → Type 0
 At-target i out =
   (value (to_bits out.a) ≡ a-target i)
   × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
-  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+  × (v-target i ≡ Q0 → At-place (settles i) (value (to_bits out.p)) (p-target i)))
 
 == rattle/joint_modes/specs/Settle.antt
 from RattleGenerated.Prelude use Bool, List, [], false, true, ◌&&◌, ◌||◌, ◌∷◌

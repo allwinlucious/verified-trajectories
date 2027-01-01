@@ -9,7 +9,7 @@ from Rattle.fast.specs.PlainSided use other-limit
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, parabola-Near, plain-Plan
 pub from Rattle.motion.specs.Seen use larger-of
 from Rattle.motion.specs.Seen use
-    Limited, Rate-close, Rate-free, Sees-jerk, Sees-plain, Serves-both, Shrinks, Sided-raised, Any-rate, Speed-close, Speed-near, Speed-free, Stands, Stands-side, Unit, Worded, Words-jerk, Words-plain, May-miss, moving
+    Limited, Rate-close, Rate-free, Passed-on, Sees-jerk, Sees-plain, Serves-both, Shrinks, Sided-raised, Any-rate, Speed-close, Speed-near, Speed-free, Stands, Stands-side, Unit, Worded, Words-jerk, Words-plain, May-miss, moving
 from Rattle.motion.specs.Sides use HoldsSided
 from Rattle.motion.types use
     input-Control, input-Error, input-Input, input-Limits, InvalidInput, Position, reason-Rule, sample-Trajectory, TrajectoryDuration, Velocity
@@ -37,8 +37,9 @@ abbrev pub Held-sides : one_check-State → one_check-Limits → one_check-Limit
 Held-sides s l m = Worded m × T (fits binary64 m.v_min) × T (fits binary64 m.a_min) × ((m ≡ l) ⊎ Sided-raised s l m) × Serves-both l
 
 -- The limits l for a motion of the time t, in units: each stands for the given one, and what a motion reaches is counted under the larger one of two.
-abbrev pub Limits-jerk-sides : input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
-Limits-jerk-sides g r s e t l =
+abbrev pub Limits-jerk-sides : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Limits-jerk-sides i r s e t l =
+    let g = i.limits in
     let j = val g.j_max in
     let v = larger-of g.v_max (low-speed g) in
     let a = larger-of g.a_max (low-rate g) in
@@ -46,14 +47,14 @@ Limits-jerk-sides g r s e t l =
     let close = Rate-close (val s.a) (val e.a) j t v (r * r) in
     let free-speed = Speed-free (val s.v) (val e.v) t (λ g. Limited a r g ⊎ free g) in
     let close-speed = Speed-near (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited a r g ⊎ close g) in
-    (l.j_max ≡ g.j_max)
+    (l.j_max ≡ g.j_max) × Passed-on i.tolerance r l.tolerance
     × Stands g.a_max r l.a_max free Any-rate × Stands (low-rate g) r (neg l.a_min) free Any-rate
     × Stands-side (low-speed g) g.v_max (r * r) l.v_max free-speed close-speed × Stands-side g.v_max (low-speed g) (r * r) (neg l.v_min) free-speed close-speed
 
 abbrev pub Smooth-sides : input-Input → sample-Trajectory → Type 1
 Smooth-sides i tr =
     (u r : ℚ) × (s e : one_check-State) × (l m : one_check-Limits) × (q : one-Plan)
-    × (Unit u r × (u ≤ nat 1)) × Sees-jerk i r s e × Limits-jerk-sides i.limits r s e (val q.time) l × Held-sides s l m × Sided-Planned-jerk s e m q × Words-jerk i u r q tr
+    × (Unit u r × (u ≤ nat 1)) × Sees-jerk i r s e × Limits-jerk-sides i r s e (val q.time) l × Held-sides s l m × Sided-Planned-jerk s e m q × Words-jerk i u r q tr
 
 -- By velocity: the acceleration has the limits of the speed, and both rates are the jerk limit.
 abbrev pub Limits-plain-sides : input-Input → (r c : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
@@ -61,7 +62,7 @@ Limits-plain-sides i r c s e t l =
     let a = c * val i.limits.j_max in
     let free = Speed-free (val s.v) (val e.v) t (λ g. g ≡ a) in
     let close = Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
-    (l.j_max ≡ inf false) × (val l.a_max ≡ a) × (l.a_min ≡ neg l.a_max)
+    (l.j_max ≡ inf false) × (val l.a_max ≡ a) × ((l.a_min ≡ neg l.a_max) × (val l.tolerance ≡ 𝟘))
     × Stands i.limits.a_max (r * c) l.v_max free close × Stands (low-rate i.limits) (r * c) (neg l.v_min) free close
 
 abbrev pub Plainly-sides : input-Input → sample-Trajectory → Type 1

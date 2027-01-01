@@ -187,15 +187,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats; in the first piece up to two more, at its ends |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
-| fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
-| fast | `src/group_answer.rt` | `gently` | loop | 1 | the range | at most 64 | the same with limits for each direction, in floats |
-| fast | `src/group_near.rt` | `mixed_closely` | loop | 3 | the range | 2, each with up to 5, then 2 | one motion in a given time, with its check, in floats |
 | fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/mixed.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
-| fast | `src/near.rt` | `crossing` | loop | 1 | the steps left | at most 256: it ends within 1e-6 of the root, and of any two steps one halves what is left | one value of a function, in floats |
-| fast | `src/near.rt` | `finer` | loop | 1 | the range | at most 2 | what a motion misses, in pairs of floats |
-| fast | `src/near.rt` | `polish` | loop | 1 | the steps left | at most 64: each step but two halves what the motion misses | one step of Newton's rule, in pairs of floats |
-| fast | `src/one.rt` | `plan` | loop | 2 | the range | 2, each with at most 6 inside | one motion checked, with the test that none is shorter, in floats |
 | fast | `src/one_answer.rt` | `closer` | loop | 1 | the range | at most 8 | one step towards a root, in pairs of floats |
 | fast | `src/one_answer.rt` | `held` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
 | fast | `src/one_answer.rt` | `quartic` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
@@ -282,15 +275,17 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
 | group_motion | `src/quick.rt` | `searched` | loop | 1 | the joints left | `n` | one place filled |
 | group_motion | `src/quick.rt` | `blanks` | loop | 1 | `n - i` | `n` | one place filled |
+| group_motion | `src/quick.rt` | `originals` | loop | 1 | the joints left | `n` | one copy of the limits when a limit is missing |
 | group_motion | `src/quick.rt` | `solved` | loop | 1 | the joints left | `n` | two limits widened, in floats |
 | group_motion | `src/quick.rt` | `tried` | loop | 2 | the joints left | `n` each | three places filled; one sum of floats |
 | group_motion | `src/quick.rt` | `longest_left` | loop | 1 | the joints left | `n` | a few operations on floats |
 | group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
 | group_motion | `src/quick.rt` | `when` | loop | 1 | the joints left | `n` | three divisions, in floats |
+| group_motion | `src/quick.rt` | `all_still` | loop | 1 | the joints left | `n`, or up to the first joint in motion at an end | a few comparisons of floats |
 | group_motion | `src/quick.rt` | `filled` | loop | 1 | the joints left | `n` | two limits in place of missing ones, in floats |
 | group_motion | `src/quick.rt` | `standing` | loop | 1 | the joints left | `n` | a few operations on floats |
 | group_motion | `src/quick.rt` | `finished` | loop | 1 | the joints left | `n` | one place written |
-| group_motion | `src/quick.rt` | `some_moves` | loop | 1 | the joints left | `n`, or up to the first joint that is in motion at an end | a few comparisons of floats |
+| group_motion | `src/quick.rt` | `some_moves` | loop | 1 | the joints left | `n`, or up to the first joint in motion or with a tolerance | a few comparisons of floats |
 | group_motion | `src/quick.rt` | `plan_in` | loop | 3 | the joints left, twice, and `left` | `n` each, then at most 3 rounds | one joint in units of the group; one time guessed, in floats; one plan of the group, in floats, a second one where the largest limit stands in for a missing one, and at most three loops over the joints; run at most twice in a call: a tiny motion in seconds first |
 | group_motion | `src/quick.rt` | `unit_of` | loop | 1 | the joints left | `n`, or up to the first joint that is not tiny | a few operations on floats |
 | group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |
@@ -302,6 +297,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `stray` | loop | 1 | the joints left | `n` | at most five exact comparisons |
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
 | group_motion | `src/line.rt` | `uneven` | loop | 1 | the joints left | `n`, or up to the first joint on the line whose limits differ by direction | one test |
+| group_motion | `src/line.rt` | `tolerant` | loop | 1 | the joints left | `n`, or up to the first joint on the line without a tolerance | one test |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `woven` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `apart` | loop | 1 | the joints left | `n`, or up to the first joint on the line that starts at another time | two compares |
@@ -317,6 +313,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/joints.rt` | `dealt` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
 | joint_modes | `src/joints.rt` | `waiting` | loop | 1 | the joints left | `n` | one copy |
+| joint_modes | `src/joints.rt` | `starts` | loop | 1 | the joints left | at most 16 | count one member |
 | joint_modes | `src/joints.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `lined` | loop | 1 | `length joints - i` | `n`, or up to the first joint on the line | one test |
 | joint_modes | `src/joints.rt` | `none_endless` | loop | 1 | `length joints - i` | `n`, or up to the first joint without any limit | one test |
@@ -328,6 +325,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/slices.rt` | `place` | loop | 1 | `length joints - i` | `n`, or up to the joint that a refusal names | compares of one joint |
 | joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
+| joint_loop | `src/slices.rt` | `calculate` | library | 1 | none | at most `n` | one copy of a joint, only for the prefix before the first retained motion |
 | outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
 | outside_joints | `src/joints.rt` | `one_surely_strays` | loop | 1 | `length joints - i` | `n`, or up to the first joint that is surely outside | a few compares of floats |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |

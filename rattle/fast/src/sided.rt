@@ -1,23 +1,26 @@
 #![dialect(Rust)]
 
-//! One joint with a jerk limit whose limits may differ by direction. Equal ones are left to `one`. Its motion is the furthest one in one of the two
-//! directions at the time at which `gaps` says that the joint opens. The check asks whether it lands, as for equal limits, under the larger limits of
-//! the two directions, and of `gaps` whether the joint is shut before.
+//! A joint with a jerk limit and limits per direction. Alone it takes a furthest row when the joint opens.
+//! In a group it takes a mix of two such rows at the common time. The landing check uses the larger limits,
+//! then each row in use is checked against the limits of its direction.
 
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 
 use pairs::exact::Pair;
-use pairs::once::{by, larger, smaller};
+use pairs::once::{by, larger, plus, rounded, smaller};
 use ramps::near::{N, at_most, constant, decode, plus as added_to, times as multiplied};
 
-use crate::gaps::{self, first_sided, seen_sided};
-use crate::level::{Exact, Row, Sums, View, exact, view};
-use crate::near::{self, Found, polish, pulse, reach, room, sharp, span, summed, taken};
+use crate::gaps::{self, Seen, first_sided, seen_sided};
+use crate::group::{self, spanned};
+use crate::group_check::{Move, coasts, fair, glides, halts, rests, rides, stays, whole};
+use crate::level::{Row, Sums, View, view};
+use crate::near::{self, span, summed};
 use crate::one::{self, Plan};
 use crate::one_check::{Limits, State, bounded, faults, turned};
 use crate::plain_check::{counts, range, sized};
 use crate::plain_sided::{below, equal};
+use crate::search::{BESIDE, Checks, Reason};
 use crate::twice::{max, min};
 use crate::why;
 
@@ -167,7 +170,7 @@ pub(crate) fn may<level l>(x: &Sided, part: f64) -> f64
     requires { specs.Sided-Held x.now × specs.Share-of part }
     ensures may { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Slight-by q (specs.bounds x.now) result }
 {
-    smaller(room(&x.wide, part), by(by(2.7284841053187847e-12, part), by(smaller(x.up, x.down), x.jerk)))
+    smaller(near::room(&x.wide, part), by(by(2.7284841053187847e-12, part), by(smaller(x.up, x.down), x.jerk)))
 }
 
 /// What `near::unbeaten` promises, for these limits, for a motion of so many seconds times the jerk limit.
@@ -194,172 +197,35 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
     keeps(x, v, row) && faults(&x.wide, v, time, row) == 0
 }
 
-// The search: it may give anything, since `right` decides.
-
-/// The shorter one of `best` and these words, if they land.
-#[total]
-fn better<level l>(x: &Sided, v: &View, row: Row, best: Option<Found>) -> Option<Found>
-    where l >= 1, logic l
-    requires { specs.Seen x.now.wide v.now × specs.Sided-Held x.now }
-{
-    let (first, last, _) = seen(x, v);
-    let row = Row { p: min(max(row.p, v.b), first), z: min(max(row.z, -v.f), last), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
-    if !bounded(&row) {
-        return best;
-    }
-    let time = summed(&row);
-    let new = Found { v: *v, row, time, root: near::NONE };
-    if let Some(old) = &best {
-        if near::lasting(old) <= near::lasting(&new) {
-            return best;
-        }
-    }
-    if lands(x, v, time, &row) { Some(new) } else { best }
-}
-
-/// The words of the search made to end at the target itself.
-#[total]
-fn closer<level l>(x: &Sided, down: bool, row: &Row) -> Option<Found>
-    where l >= 1, logic l
-    requires { specs.Sided-Held x.now }
-{
-    let t = &x.wide;
-    let v = sharp(t, &view(t, down));
-    let e: Exact = exact(t, &v);
-    let row = turned(v.back, row);
-    let (first, last, top) = seen(x, &v);
-    let long = row.p + row.p + row.z + row.z + row.h + row.k + row.c;
-    let m = row.p.mul_add(row.p + row.h, v.l);
-    // Below the speed limit the solver has a cruise only for what it rounds.
-    let cruises = (row.c > 1e-12 * long) & (m >= 0.999999999 * top * x.jerk);
-    let own = view(&x.wide, down);
-    let q = if cruises { row } else { Row { c: 0.0, ..row } };
-    // A peak at the limit is held, and what it lacks is time.
-    let q = Row { h: if (q.p >= first) & (q.h == 0.0) { 1e-300 } else { q.h }, k: if (q.z >= last) & (q.k == 0.0) { 1e-300 } else { q.k }, ..q };
-    let first = better(x, &own, polish(&e, &v, &q, true), None);
-    if let Some(a) = &first {
-        if ends_close(t, &e, a) {
-            return first;
-        }
-    }
-    let second = better(x, &own, polish(&e, &v, &row, true), None);
-    match &second {
-        Some(a) if ends_close(t, &e, a) => second,
-        _ => None,
-    }
-}
-
-/// Whether the words miss the target by no more than 32 roundings of the speed that they reach. Where a hold ends or begins on the way to it the
-/// polishing stops too early, at words that may land all the same.
-#[total]
-fn ends_close(t: &Sums, e: &Exact, a: &Found) -> bool {
-    let q = &a.row;
-    let speed = min(t.u.high.abs() + t.w.high.abs() + q.p * (q.p + q.h) + q.z * (q.z + q.k), t.speed.high);
-    near::off(e, q).2 <= 3.552713678800501e-15 * speed * a.time.high
-}
-
 /// The plan of a motion that the search found, if that answers: the one test that every answer passes.
 #[total]
-fn answer<level l>(x: &Sided, a: &Found, near: bool) -> Option<Plan>
+fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
     where l >= 1, logic l
     requires { specs.Sided-Held x.now }
     ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
 {
-    let v = view(&x.wide, a.v.down);
-    let row = turned(v.back != a.v.back, &a.row);
+    let v = view(&x.wide, down);
+    let row = turned(v.back, q);
     if !bounded(&row) {
         return None;
     }
     let time = summed(&row);
-    if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time)) { Some(one::done(&x.wide, &v, time, &row, near)) } else { None }
+    if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
 }
 
-/// The motion to the target itself, first upwards.
+/// At the first opening one extreme reaches the target within the errors. Try the larger share first.
+/// A single row keeps the jerk at zero or at a limit, also when the rounded share is between zero and one.
 #[total]
-fn straight<level l>(x: &Sided, rows: &[Row; 2]) -> Option<Plan>
+fn opened<level l>(x: &Sided, m: &Move) -> Option<Plan>
     where l >= 1, logic l
     requires { specs.Sided-Held x.now }
     ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
 {
-    if let Some(a) = closer(x, false, &rows[0]) {
-        if let Some(p) = answer(x, &a, false) {
-            return Some(p);
-        }
-    }
-    answer(x, &closer(x, true, &rows[1])?, false)
-}
-
-/// The motion of these words in one direction.
-#[total]
-fn told<level l>(x: &Sided, down: bool, row: &Row) -> Option<Plan>
-    where l >= 1, logic l
-    requires { specs.Sided-Held x.now }
-    ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
-{
-    let v = view(&x.wide, down);
-    answer(x, &better(x, &v, turned(v.back, row), None)?, true)
-}
-
-/// The same in the first of the two directions that answers.
-#[total]
-fn beside<level l>(x: &Sided, rows: &[Row; 2]) -> Option<Plan>
-    where l >= 1, logic l
-    requires { specs.Sided-Held x.now }
-    ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
-{
-    match told(x, false, &rows[0]) {
-        Some(p) => Some(p),
-        None => told(x, true, &rows[1]),
-    }
-}
-
-/// `pulse` in one direction.
-#[total]
-fn short(x: &Sided, down: bool) -> Row {
-    let v = view(&x.wide, down);
-    turned(v.back, &pulse(&x.wide, &v))
-}
-
-#[inline(always)]
-#[total]
-fn long(row: &Row) -> f64 {
-    2.0 * (row.p + row.z) + row.h + row.k + row.c
-}
-
-/// The first motion that answers where the joint opens with `rows`: that to the target itself, else next to a jump the one that ends beside it, as
-/// `one::plan` has them.
-#[total]
-fn opened<level l>(x: &Sided, rows: &[Row; 2]) -> Option<Plan>
-    where l >= 1, logic l
-    requires { specs.Sided-Held x.now }
-    ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
-{
-    if let Some(p) = straight(x, rows) {
+    let down = m.mix < 0.5;
+    if let Some(p) = answer(x, down, &gaps::extreme(&x.wide, m, down)) {
         return Some(p);
     }
-    // With very uneven limits the two are as far apart as the tolerance of the time. Then the one that takes a tenth of the errors is still near both.
-    if let Some(less) = first_sided(x, 0.1) {
-        if long(&less[0]) <= 1.000000001 * long(&rows[0]) {
-            if let Some(p) = straight(x, &less) {
-                return Some(p);
-            }
-            if let Some(p) = beside(x, &less) {
-                return Some(p);
-            }
-        }
-    }
-    if let Some(p) = beside(x, rows) {
-        return Some(p);
-    }
-    if let Some(more) = first_sided(x, 0.9) {
-        if let Some(p) = beside(x, &more) {
-            return Some(p);
-        }
-    }
-    if let Some(p) = beside(x, &[short(x, false), short(x, true)]) {
-        return Some(p);
-    }
-    beside(x, &first_sided(x, 0.84)?)
+    answer(x, !down, &gaps::extreme(&x.wide, m, !down))
 }
 
 /// The motion that takes no time, of a joint that is at its target already.
@@ -387,6 +253,41 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     apart(start, target, limits)
 }
 
+/// Try the speed limit, then the quadratic for two acceleration holds.
+/// The ordinary landing and least-time tests decide whether the guess answers.
+#[total]
+fn estimate(x: &Sided) -> Option<(bool, Row)>
+    requires { specs.Sided-Held x.now }
+{
+    let down = x.wide.d2.high < 0.0;
+    let v = view(&x.wide, down);
+    let (a, d, speed) = seen(x, &v);
+    let m = speed * x.jerk;
+    let (p, h) = gaps::change_by(m - v.l, a);
+    let (z, k) = gaps::change_by(m - v.r, d);
+    let left = v.x2 - crate::level::way(&v, m, p, h, z, k);
+    let q = if left >= 0.0 {
+        Row { p, h, z, k, c: 0.5 * left / m }
+    } else {
+        // Each side contributes (m + l)(a + (m - l)/a).
+        let t = 0.5 * a * d;
+        let y = v.x2 - v.l * (a - v.l / a) - v.r * (d - v.r / d);
+        let peak = (t * t + y * (a * d / (a + d))).sqrt() - t;
+        let (h, k) = ((peak - v.l) / a - a, (peak - v.r) / d - d);
+        if !(h >= 0.0 && k >= 0.0) {
+            return None;
+        }
+        Row { p: a, h, z: d, k, c: 0.0 }
+    };
+    // If the allowed misses are large on the scale of this motion, the first opening
+    // can be much earlier than the exact target. Leave it to the search.
+    let peak = v.l + q.p * (q.p + q.h);
+    if !(x.wide.speed.high <= 8.0 * peak && x.wide.once <= 9.094947017729282e-13 * x.wide.d2.high.abs()) {
+        return None;
+    }
+    Some((down, turned(v.back, &q)))
+}
+
 #[inline(never)]
 #[total]
 fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
@@ -398,18 +299,199 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
     if x.wide.here {
         return Ok(stands(&x));
     }
+    if let Some((down, row)) = estimate(&x) {
+        if let Some(p) = answer(&x, down, &row) {
+            return Ok(p);
+        }
+    }
     let found = first_sided(&x, 0.87);
     if let Some(rows) = &found {
         if let Some(p) = opened(&x, rows) {
             return Ok(p);
         }
     }
-    // A way so short that its words need more than the peaks: there the wider limits do as well, and `one` has such words.
-    if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk, x.tolerance)) {
-        let v = View { back: q.back, ..view(&x.wide, q.down) };
-        if let Some(p) = answer(&x, &Found { v, row: q.row, time: taken(&q.row), root: near::NONE }, q.near) {
-            return Ok(p);
-        }
-    }
     Err(if found.is_none() { why::LONG } else { why::CHECK })
+}
+
+/// The same joint in a group, with its view for the search.
+#[derive(Copy, Clone, Drop)]
+pub struct Near {
+    x: Sided,
+    q: Seen,
+}
+
+impl Near {
+    /// An arrival to try as the leader. The group checks every motion and excludes earlier times separately.
+    #[total]
+    pub(crate) fn proposed(&self) -> Option<f64>
+        requires { (q : _) × specs.Asks-sided q self.now }
+    {
+        let (down, r) = estimate(&self.x)?;
+        let ends = self.x.wide.af - self.x.wide.a0;
+        let span = 2.0 * (r.p + r.z) + r.h + r.k + r.c;
+        Some((span + if down { -ends } else { ends }) / self.x.jerk)
+    }
+
+    #[total]
+    pub(crate) fn excludes<level l>(&self, to: f64) -> bool
+        where l >= 1, logic l
+        requires { ((q : _) × specs.Asks-sided q self.now) × specs.Plain-Time to }
+        ensures { result ≡ true → (q : _) → specs.Asks-sided q self.now → specs.Never-until q to }
+    {
+        if !(to <= 8000.0) {
+            return false;
+        }
+        gaps::barred(&self.x.wide, &self.q, to, 0.51, true).unwrap_or(false)
+    }
+
+
+    #[total]
+    pub fn new(x: &Sided) -> Near
+        requires { specs.Sided-Held x.now }
+        ensures { (result.x ≡ x.now) × specs.Viewed-sided x.now result.q }
+    {
+        Near { x: *x, q: seen_sided(x) }
+    }
+}
+
+/// A limit of the speed, times the jerk limit, with a room that is a share of the larger one: the words of a row are rounded, and so is the speed that
+/// they reach, by a share of the speeds at its ends. Those can be as large as the other limit.
+#[inline(always)]
+#[total]
+fn room(x: &Sided, top: f64) -> f64
+    requires { specs.Sided-Held x.now × specs.Upto 30 top × specs.At-most specs.nought (specs.val top) }
+    ensures room { specs.Sided-Room x.now top result }
+{
+    let most = rounded(x.wide.speed);
+    smaller(plus(by(top, x.jerk), by(most, 2.8e-14)), most)
+}
+
+/// Whether both rows of the mix keep the limits of their directions.
+#[total]
+fn keeps_mix<level l>(x: &Sided, time: f64, span: f64, q: &Move) -> bool
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures keeps { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' x.now.wide → specs.Sided-Fits q' x.now → specs.Is-time time → specs.Fair time → specs.Spans q' time span → specs.Sided-Keeps-mix time q' (specs.bounds x.now) q.now }
+{
+    let s = &x.wide;
+    ((q.mix == 1.0) || rides(s, true, time, span, &q.low, x.fall, x.rise, room(x, x.down)))
+        && ((q.mix == 0.0) || rides(s, false, time, span, &q.high, x.rise, x.fall, room(x, x.up)))
+}
+
+/// The motion, if it gets to the target in the time and keeps the limits.
+#[total]
+fn driven<level l>(x: &Sided, time: f64, span: f64, mut q: Move) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    if group::lands(&x.wide, time, &mut q) && keeps_mix(x, time, span, &q) { Some(q) } else { None }
+}
+
+/// A motion of this time, within what may be missed.
+#[total]
+fn found<level l>(x: &Sided, q: &Seen, time: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Ready q.now }
+    ensures drives { (m : _) → result ≡ Some m → specs.Sided-Driven x.now time m }
+{
+    let s = &x.wide;
+    if !fair(time) {
+        return None;
+    }
+    if (time == 0.0) & s.here {
+        return Some(halts(s, time));
+    }
+    let span = spanned(s, time);
+    if rests(s) || coasts(s) && glides(s, time, span) {
+        return driven(x, time, span, stays(s, time, span));
+    }
+    if time == 0.0 {
+        return None;
+    }
+    let (m, _) = gaps::mix(s, &whole(s, span), time, x.rise, x.fall, x.up * x.jerk, x.down * x.jerk);
+    if let Some(answer) = driven(x, time, span, m) {
+        return Some(answer);
+    }
+    driven(x, time, span, gaps::edge(s, q, time)?)
+}
+
+impl<level l> Checks<l> for Near where l >= 1 {
+    type Answer = Move;
+    type Best = ();
+    ghost holds = { specs.Asks-sided };
+    ghost says = { λ m. specs.jerked m };
+    ghost knows = { specs.Knows-uneven };
+
+    #[total]
+    fn least(&self) -> f64 {
+        gaps::shortest(&self.x.wide)
+    }
+
+    #[total]
+    fn gap(&self, time: f64) -> Option<(Reason, f64)> {
+        gaps::gap(&self.x.wide, &self.q, time)
+    }
+
+    #[total]
+    fn easy(&self, time: f64) -> bool {
+        gaps::easy(&self.x.wide, &self.q, time)
+    }
+
+    #[total]
+    fn soon(&self, time: f64) -> f64 {
+        if gaps::easy(&self.x.wide, &self.q, time) { time } else { time * BESIDE }
+    }
+
+    #[total]
+    fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool {
+        gaps::shut(&self.x.wide, &self.q, reason, from, to)
+    }
+
+    #[total]
+    fn moves(&self, time: f64) -> Option<Move> {
+        found(&self.x, &self.q, time)
+    }
+
+    #[total]
+    fn about(&self) -> f64 {
+        // Give a possible turn room in the ranking. Allow for slowing to rest,
+        // covering the extra distance and speeding up again under the smaller limits.
+        self.proposed().unwrap_or_else(|| {
+            let x = &self.x;
+            if x.tolerance > 0.0 {
+                return group::roughly(&x.wide);
+            }
+            let s = &x.wide;
+            let way = s.d2.high.abs() * 0.5;
+            let cap = min(x.rise, x.fall);
+            let speed = min(x.up, x.down) * x.jerk;
+            let ramp = s.a0.abs() + s.af.abs();
+            let change = s.u.high.abs() + s.w.high.abs() + 0.5 * ramp * ramp;
+            let slow = ramp + cap + change / cap;
+            let way = way + 0.5 * slow * change;
+            (slow + way / speed + (4.0 * way / cap).sqrt() + cap) / x.jerk
+        })
+    }
+
+    // Of a motion of its own nothing is known.
+    #[total]
+    fn alone(&self) -> Option<(f64, (), bool)> {
+        None
+    }
+
+    #[total]
+    fn joins(&self, _best: &(), _time: f64) -> Option<Move> {
+        None
+    }
+
+    #[total]
+    fn comes(&self, time: f64) -> Option<Move> {
+        found(&self.x, &self.q, time)
+    }
+
+    #[total]
+    fn bars(&self, _best: &(), _to: f64) -> bool {
+        false
+    }
 }

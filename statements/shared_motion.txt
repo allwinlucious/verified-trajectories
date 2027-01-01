@@ -24,19 +24,20 @@ pub const HIGH: u64 =
 pub type Row =
   (u64, u64, u64, u64, u64);
 #[total] pub fn blend(t: u64, j: u64, weight: u64, low: Row, high: Row, from:(u64, u64, u64), to:(u64, u64, u64
-  )) -> Shared
+  ), drifts: bool) -> Shared
   ensures words { specs.Blended t j weight low high result }
+  ensures after { result.down ≡ cond drifts 1 0 }
   ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
-#[total] pub fn levelled(kind: u32, t: u64, j: u64, found:(bool, u64), from:(u64, u64, u64), to:(u64, u64, u64
-  )) -> Shared
-  ensures words { specs.Levelled kind t j found result }
+#[total] pub fn levelled(kind: u32, after: u64, t: u64, j: u64, found:(bool, u64), from:(u64, u64, u64), to:(
+  u64, u64, u64)) -> Shared
+  ensures words { specs.Levelled-at after kind t j found result }
   ensures ends { specs.Ends result from.0 from.1 from.2 to.0 to.1 to.2 }
-#[total] pub fn add_level(out: &mut Vec<Shared>, kind: u32, t: u64, j: u64, found:(bool, u64), from:(u64, u64,
-  u64), to:(u64, u64, u64))
+#[total] pub fn add_level(out: &mut Vec<Shared>, kind: u32, after: u64, t: u64, j: u64, found:(bool, u64), from
+  :(u64, u64, u64), to:(u64, u64, u64))
   ensures
     { (r : _)
   × (out.new ≡ out.old ++ [r])
-  × specs.Levelled kind t j found r
+  × specs.Levelled-at after kind t j found r
   × specs.Ends r from.0 from.1 from.2 to.0 to.1 to.2 }
 #[total] pub fn coast(placed: bool, t: u64, from:(u64, u64, u64), to:(u64, u64, u64)) -> Shared
   requires
@@ -68,9 +69,9 @@ use motion::sample::toward;
 use pairs::pair::exactly;
 use ramps::fixed::{ F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times };
 use ramps::input::finite;
-ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Worded, driven, coded, jolt };
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Saved, Worded, driven, coded, jolt };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
-ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌*◌ as ◌⊠◌ };
 #[total] pub fn turning(ps: &Room, n: usize, s: &F, left: &mut F, next: &mut F, work: &mut u64) -> u32
   requires
     { (n ≤ 7)
@@ -89,6 +90,18 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
   × (t.now.3 ≤ 19) }
   ensures { JerkAt m.now t.now.0 result }
   ensures steps { work.new ≤ work.old + 241244 + 40 * (t.now.3 - 18) }
+  ensures passes { at_least work.old 1 ≤ work.new }
+#[total] pub fn from_rows(m: &Shared, t: &F, codes:(u32, u32, u64, bool), work: &mut u64) -> f64
+  requires { specs.Formed m.now
+  × (qzero ≼ t.now.0) }
+  requires reach { (t.now.1 ≤ 1074)
+  × (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 19) }
+  requires saved
+    { Saved m.now (specs.value m.now.j ⊠ t.now.0) codes
+  × (codes.3 ≡ true → t.now.0 ≺ specs.value m.now.t) }
+  ensures { JerkAt m.now t.now.0 result }
+  ensures steps { work.new + codes.2 ≤ work.old + 241244 + 40 * (t.now.3 - 18) }
   ensures passes { at_least work.old 1 ≤ work.new }
 #[total] pub fn jerk(m: &Shared, t: f64) -> Result<f64, Error>
   ensures { Jerked m.now t result }
@@ -155,8 +168,8 @@ ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
 ghost { from Rattle.motion.specs.Quick use Based, Roomy, Rounds, Stands, Tells, Timed };
 ghost
-  { from Rattle.pairs.specs use Adds, Holding, IsFinite, IsNothing, IsSize, Least, Normal, SumNear, Upto, Within,
-  exact, part, val }
+  { from Rattle.pairs.specs use Adds, Holding, IsFinite, IsNothing, IsSize, Least, Within, Normal, SumNear, Upto,
+  Within, exact, part, val }
   ;
 ghost { from Rattle.ramps.specs use Each };
 ghost
@@ -214,6 +227,7 @@ const MOST: u64 =
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
 use crate::jerk::turning;
+ghost { from Rattle.shared_motion.specs.Jerk use Saved };
 use crate::phases::{ Phase, Room, level, row, signed };
 use crate::quick;
 use motion::input::{ Error, State };
@@ -265,6 +279,18 @@ use ramps::input::finite;
   ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) }
   ensures least { at_least work.old result.1 ≤ work.new }
   ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
+#[total] pub fn read_turns(m: &Shared, t: &F, work: &mut u64) ->(Result<State, Error>, u64, u64,(u32, u32, u64
+  , bool))
+  requires { (t.now.1 ≤ 1074)
+  × (t.now.2 ≤ 17)
+  × (t.now.3 ≤ 19) }
+  ensures { specs.Read m.now t.now.0 result.0 }
+  ensures most { result.1 ≤ 300 }
+  ensures limbs { result.2 ≤ 336 }
+  ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) + result.3.2 }
+  ensures least { at_least work.old result.1 ≤ work.new }
+  ensures saved { Saved m.now (specs.value m.now.j ⊠ t.now.0) result.3 }
+  ensures during { result.3.3 ≡ true → t.now.0 ≺ specs.value m.now.t }
 #[total] pub fn time(t: u64, number: &mut F, zero: &mut F, work: &mut u64) -> bool
   ensures { result ≡ true → specs.Time t }
   ensures back { result ≡ false → ¬ (specs.Time t) }
@@ -279,7 +305,7 @@ use ramps::input::finite;
 == rattle/shared_motion/specs/Jerk.antt
 from RattleGenerated.Prelude use Err, List, Ok, Result, Bool, [], eqb, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use None, Some
+from RattleGenerated.Prelude use None, Some, true, false, ◌≤◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Rounded
 from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
@@ -336,6 +362,16 @@ Jerked m t (Err InvalidInput) =
   ⊎ (¬ (Formed m))
 Jerked m t (Err _) =
   ⊥
+abbrev pub Saved : sample-Shared → ℚ → (ℕ
+  × ℕ
+  × ℕ
+  × Bool) → Type 0
+Saved m s c =
+  (c.2 ≤ 12742)
+  × (c.3 ≡ false → c.2 ≡ 0)
+  × (c.3 ≡ true → (m.kind ≡ 0)
+  × (c.0 ≡ coded (low m) s)
+  × (c.1 ≡ coded (high m) s))
 
 == rattle/shared_motion/specs/Lemmas.antt
 pub mod Forming
@@ -526,7 +562,8 @@ times-den m x =
   (value m.den ⊠ x.0, value m.den ⊠ x.1, value m.den ⊠ x.2)
 abbrev pub has-target : sample-Shared → Bool
 has-target m =
-  cond (eqb m.kind 0) true (cond (eqb m.kind 2) true (eqb m.kind 4))
+  cond (eqb m.kind 0) (eqb m.down 0) (cond (eqb m.kind 2) (eqb m.h0 0) (cond (eqb m.kind 4) (eqb m.h0 0) false
+  ))
 abbrev pub arrived : sample-Shared → State3
 arrived m =
   let x =
@@ -682,7 +719,7 @@ Row =
 abbrev pub Blended : (t j part : ℕ) → (low high : Row) → sample-Shared → Type 0
 Blended t j part low high m =
   (m.kind ≡ 0)
-  × (m.down ≡ 0)
+  × (m.down ≤ 1)
   × (m.t ≡ t)
   × (m.j ≡ j)
   × Itself m
@@ -693,28 +730,35 @@ abbrev pub Weighed : sample-Shared → Type 0
 Weighed m =
   (Q0 ≼ value m.weight)
   × (value m.weight ≼ 1 // 1)
-abbrev pub Unused : sample-Shared → Type 0
-Unused m =
+abbrev pub Unused-at : ℕ → sample-Shared → Type 0
+Unused-at after m =
   (m.weight ≡ 0)
   × (m.l1 ≡ 0)
   × (m.l2 ≡ 0)
   × (m.l3 ≡ 0)
   × (m.l4 ≡ 0)
-  × (m.h0 ≡ 0)
+  × (m.h0 ≡ after)
   × (m.h1 ≡ 0)
   × (m.h2 ≡ 0)
   × (m.h3 ≡ 0)
   × (m.h4 ≡ 0)
-abbrev pub Levelled : (kind t j : ℕ) → Bool
+abbrev pub Unused : sample-Shared → Type 0
+Unused =
+  Unused-at 0
+abbrev pub Levelled-at : (after kind t j : ℕ) → Bool
   × ℕ → sample-Shared → Type 0
-Levelled kind t j (down, x) m =
+Levelled-at after kind t j (down, x) m =
   (m.kind ≡ kind)
   × (m.down ≡ cond down 1 0)
   × (m.t ≡ t)
   × (m.j ≡ j)
   × (m.l0 ≡ x)
   × Itself m
-  × Unused m
+  × Unused-at after m
+abbrev pub Levelled : (kind t j : ℕ) → Bool
+  × ℕ → sample-Shared → Type 0
+Levelled =
+  Levelled-at 0
 abbrev pub Constant : (t p v a : ℕ) → sample-Shared → Type 0
 Constant t p v a m =
   (τ : ℚ) → Q0 ≺ τ → τ ≼ value t → along m (value m.j ⊠ τ) ≡ scaled (value m.j) (value p ⊞ value v ⊠ τ ⊞ (1 //

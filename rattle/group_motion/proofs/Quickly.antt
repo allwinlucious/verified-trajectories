@@ -1,6 +1,7 @@
 -- The plan of a group by the planner in floating point.
 from RattleGenerated.Prelude use ThisTarget
 mod Quickly ⦃this_target : ThisTarget⦄ where
+from Rattle.group_motion.specs use originals
 from RattleGenerated.Prelude use Ok
 from Rattle.group_motion.types use quick-Found
 from Rattle.group_motion.specs use founds, told
@@ -33,11 +34,13 @@ from Rattle.group_motion.specs use
 from Rattle.group_motion.specs.Asked use Found, Waits-for
 from Rattle.group_motion.specs.Seen use Soonest, Used
 from Rattle.group_motion.types use quick-Answers, quick-Asking, quick-Kind, quick-When
-from Rattle.motion.specs.Seen use At-rest, Halved, Seconds
+from Rattle.motion.specs.Seen use At-rest, Halved, On-target, Seconds
 from Rattle.motion.types use input-Limits
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.pairs.specs use Pair, part
 from Rattle.core.specs.Traits.Clone use all_equal, AreClones, Equal, same as same-clone
+from Rattle.group_motion.crate.proofs.Times use same-val
+from Rattle.group_motion.crate.proofs.Even use zero-float
 from RattleFloats.Ieee use binary64, Float, of_bits
 use RattleFloats.Ieee as F
 use RattleFloats.Proofs.Real as R
@@ -105,7 +108,7 @@ quick-some_moves-loop-i-preserved k n a before at some =
         let is : k.element-joints.value ≡ a = some-injective _ _ (sym k.element-joints.is ∙ ap (λ i. get_elem? k.args.joints.now i) (sym now) ∙ at) in
         elim k.not-then-not-loose.branch [
           | inl w ↦ absurd (true≢false (sym w.if-not-loose.is ∙ k.loose.ensures.value ∙ ap (λ a. unlimited a.input) is ∙ some))
-          | inr w ↦ subst (λ a. At-rest a.input.current a.input.target) is (w.moves.ensures.value w.if-moves.is)
+          | inr w ↦ subst (λ a. At-rest a.input.current a.input.target × On-target a.input) is (w.moves.ensures.value w.if-moves.is, same-val _ _ w.if-tolerance-ne0.is ∙ zero-float)
         ]
     ]
 
@@ -114,18 +117,22 @@ quick-some_moves-returns k _ n a at some =
     k.loop-i.invariant n a (let short = within _ n a at in omega only (short, k.loop-i-test.is, k.len.ensures.value)) at some
 
 pub quick-plan-plan_in-requires-clause-unit {𝓁} : quick-plan-plan_in-requires-clause-unit-goal {𝓁}
-quick-plan-plan_in-requires-clause-unit _ = (0, unit-one, inl refl, λ _ _ _ _. inl refl)
+quick-plan-plan_in-requires-clause-unit _ = (0, unit-one, inl refl, λ _ _ _ _. (inl refl, inl refl))
 
 pub quick-plan-plan_in-then-some_moves-requires-clause-unit {𝓁} : quick-plan-plan_in-then-some_moves-requires-clause-unit-goal {𝓁}
 quick-plan-plan_in-then-some_moves-requires-clause-unit k =
     let u = k.unit_of-unit.result in
     let (n, halved, small) = k.unit_of-unit.ensures.value in
-    let (m, halved', least) = k.fine.ensures.value n halved in
+    let scale : (j : ℕ) × Halved k.if-resting.scale j = elim k.if-resting.branch [
+        | inl w ↦ (0, subst (λ u. Halved u 0) (sym w.scale-is) unit-one)
+        | inr w ↦ (n, subst (λ u. Halved u n) (sym w.scale-is) halved)
+      ] in
+    let (m, halved', least) = k.fine.ensures.value scale.0 scale.1 in
     let when : (val k.args.pace.now.cycle ≤ nat 1) × (val k.args.pace.now.least ≤ nat 1) = elim (named-small k.args.pace.now k.most.result n k.requires.fair k.most.ensures.value small) [
         | inl z ↦ absurd (under-one u n halved k.if-unit-lt.is z)
         | inr h ↦ h
       ] in
-    (m, halved', inr when, λ _ _ _ _. inr (inr least))
+    (m, halved', inr when, λ _ _ _ _. (inr (inr least), inr (inr least)))
   where
     never : nat 1 ≺ nat 1 → ⊥
     never h = lin h (reify atom) unfold follows in tt
@@ -138,8 +145,8 @@ pub quick-plan-plan_in-2-requires-clause-unit {𝓁} : quick-plan-plan_in-2-requ
 quick-plan-plan_in-2-requires-clause-unit k =
     let (n, halved, small) = k.unit_of-unit.ensures.value in
     (n, halved, named-small k.args.pace.now k.most.result n k.requires.fair k.most.ensures.value small, elim k.not-then-unit-lt.branch [
-      | inl w ↦ λ _ _ _ _. inl (whole-one k.unit_of-unit.result n halved w.if-unit-lt.is)
-      | inr w ↦ λ m a at some. inr (inl (w.some_moves.ensures.value w.if-some_moves.is m a at some))
+      | inl w ↦ λ _ _ _ _. let one = whole-one k.unit_of-unit.result n halved w.if-unit-lt.is in (inl one, inl one)
+      | inr w ↦ λ m a at some. let still = w.some_moves.ensures.value w.if-some_moves.is m a at some in (inr (inl still.0), inr (inl still.1))
     ])
   where
     whole-one : (u : Float) (n : ℕ) → Halved u n → F.lt u (of_bits binary64 4607182418800017408) ≡ false → nat (2 ^ n) ≡ nat 1
@@ -161,7 +168,7 @@ quick-plan_in-solved-requires k =
     let fit = fits js pace n w kind k.requires.fair when in
     let all : k.loop-i.i ≡ length js = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len-n.ensures.value) in
     let ys = k.loop-i.plain in
-    let first = firsts js k.args.unit k.loop-i.limits ys ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 (inr (k.if-not-free.is, refl)) in
+    let first = firsts js k.args.unit (originals k.loop-i.plain) ys ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 (inr (k.if-not-free.is, refl)) in
     let same : length k.deref_mut.result.old ≡ length js = ap length k.deref_mut.ensures.before ∙ first.0 in
     (subst (Room kind) (sym same) k.kind_of-kind.ensures.value, subst (Waits-fit w kind) (sym same) fit)
 
@@ -175,9 +182,9 @@ quick-plan_in-solved-2-requires k =
     let fit = fits js pace n w kind k.requires.fair when in
     let all : k.loop-i.i ≡ length js = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len-n.ensures.value) in
     let ys = k.filled-first.result.0 in
-    let given-firsts : Given-firsts k.loop-i.plain k.loop-i.limits ys k.loop-i.free =
-          inl (subst₂ (λ xs ls. (length ys ≡ length xs) × Filled xs ls ys) k.deref-4.ensures.value k.deref-5.ensures.value k.filled-first.ensures.joints) in
-    let first = firsts js k.args.unit k.loop-i.limits k.loop-i.plain ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 given-firsts in
+    let given-firsts : Given-firsts k.loop-i.plain (originals k.loop-i.plain) ys k.loop-i.free =
+          inl (subst₂ (λ xs ls. (length ys ≡ length xs) × Filled xs ls ys) k.deref-5.ensures.value (k.deref-6.ensures.value ∙ k.originals-limits.ensures.value ∙ ap originals k.deref.ensures.value) k.filled-first.ensures.joints) in
+    let first = firsts js k.args.unit (originals k.loop-i.plain) k.loop-i.plain ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 given-firsts in
     let same : length k.deref_mut-2.result.old ≡ length js = ap length (k.deref_mut-2.ensures.before ∙ cloned ys k.clone-joints.result k.clone-joints.ensures.value) ∙ first.0 in
     (subst (Room kind) (sym same) k.kind_of-kind.ensures.value, subst (Waits-fit w kind) (sym same) fit)
 
@@ -191,16 +198,16 @@ quick-plan_in-alone-requires k =
     let fit = fits js pace n w kind k.requires.fair when in
     let all : k.loop-i.i ≡ length js = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len-n.ensures.value) in
     let ys = k.filled-first.result.0 in
-    let given-firsts : Given-firsts k.loop-i.plain k.loop-i.limits ys k.loop-i.free =
-          inl (subst₂ (λ xs ls. (length ys ≡ length xs) × Filled xs ls ys) k.deref-4.ensures.value k.deref-5.ensures.value k.filled-first.ensures.joints) in
-    let first = firsts js k.args.unit k.loop-i.limits k.loop-i.plain ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 given-firsts in
+    let given-firsts : Given-firsts k.loop-i.plain (originals k.loop-i.plain) ys k.loop-i.free =
+          inl (subst₂ (λ xs ls. (length ys ≡ length xs) × Filled xs ls ys) k.deref-5.ensures.value (k.deref-6.ensures.value ∙ k.originals-limits.ensures.value ∙ ap originals k.deref.ensures.value) k.filled-first.ensures.joints) in
+    let first = firsts js k.args.unit (originals k.loop-i.plain) k.loop-i.plain ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 given-firsts in
     let xs = k.deref_mut-2.result.new in
     let old-is : k.deref_mut-2.result.old ≡ ys = k.deref_mut-2.ensures.before ∙ cloned ys k.clone-joints.result k.clone-joints.ensures.value in
     let held : All-held ys xs = subst (λ ys. All-held ys xs) old-is k.solved-2.ensures.held in
     let many : length xs ≡ length js = held.0 ∙ first.0 in
     let time = k.in-Ok-solved.field-0.1 in
-    let stood : Standing ys xs k.loop-i.limits w.waits time k.standing-rest.result.0 k.standing-rest.result.1 (length ys) =
-        subst₂ (λ ls ws. Standing ys xs ls ws time k.standing-rest.result.0 k.standing-rest.result.1 (length ys)) k.deref-in-Ok-3.ensures.value k.deref-in-Ok-4.ensures.value
+    let stood : Standing ys xs (originals k.loop-i.plain) w.waits time k.standing-rest.result.0 k.standing-rest.result.1 (length ys) =
+        subst₂ (λ ls ws. Standing ys xs ls ws time k.standing-rest.result.0 k.standing-rest.result.1 (length ys)) (k.deref-in-Ok-3.ensures.value ∙ k.originals-limits.ensures.value ∙ ap originals k.deref.ensures.value) k.deref-in-Ok-4.ensures.value
           (subst₂ (λ ys xs. Standing ys xs k.deref-in-Ok-3.result.now k.deref-in-Ok-4.result.now time k.standing-rest.result.0 k.standing-rest.result.1 (length ys))
             k.deref-in-Ok.ensures.value (k.deref-in-Ok-2.ensures.value ∙ sym k.deref_mut-2.ensures.after) (k.standing-rest.ensures.value k.if-near.is)) in
     let (bs, many-b, rest-is, left-is, serves) = stood in
@@ -242,7 +249,7 @@ quick-plan_in-returns-then-not-free k =
     let fit = fits js pace n w kind k.requires.fair when in
     let all : k.loop-i.i ≡ length js = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len-n.ensures.value) in
     let ys = k.loop-i.plain in
-    let first = firsts js k.args.unit k.loop-i.limits ys ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 (inr (k.if-not-free.is, refl)) in
+    let first = firsts js k.args.unit (originals k.loop-i.plain) ys ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 (inr (k.if-not-free.is, refl)) in
     let xs = k.deref_mut.result.new in
     let held : All-held ys xs = subst (λ ys. All-held ys xs) k.deref_mut.ensures.before k.solved.ensures.held in
     let many : length xs ≡ length js = held.0 ∙ first.0 in
@@ -259,7 +266,7 @@ quick-plan_in-returns-then-not-free k =
           | inl u ↦
             let r = u.in-Some-finished.field-0 in
             subst (λ r. Quick js pace (told out r)) (sym u.value-is)
-              (concludes js pace k.args.unit n w kind k.loop-i.limits ys xs k.borrow-deref_mut.new out wide time r (λ _. true) k.requires.ready k.requires.fair halved when fit
+              (concludes js pace k.args.unit n w kind (originals k.loop-i.plain) ys xs k.borrow-deref_mut.new out wide time r (λ _. true) k.requires.ready k.requires.fair halved when fit
                 (k.loop-i.invariant.1.0 ∙ all) first held answer
                 (λ m y l at-y at-l.
                   let (a, at-a) = elem-at js m (subst (λ i. m <ₙ i) first.0 (within ys m y at-y)) in
@@ -280,9 +287,9 @@ quick-plan_in-returns-then-alone k =
     let fit = fits js pace n w kind k.requires.fair when in
     let all : k.loop-i.i ≡ length js = omega only (k.loop-i.invariant.0, k.loop-i-test.is, k.len-n.ensures.value) in
     let ys = k.filled-first.result.0 in
-    let given-firsts : Given-firsts k.loop-i.plain k.loop-i.limits ys k.loop-i.free =
-          inl (subst₂ (λ xs ls. (length ys ≡ length xs) × Filled xs ls ys) k.deref-4.ensures.value k.deref-5.ensures.value k.filled-first.ensures.joints) in
-    let first = firsts js k.args.unit k.loop-i.limits k.loop-i.plain ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 given-firsts in
+    let given-firsts : Given-firsts k.loop-i.plain (originals k.loop-i.plain) ys k.loop-i.free =
+          inl (subst₂ (λ xs ls. (length ys ≡ length xs) × Filled xs ls ys) k.deref-5.ensures.value (k.deref-6.ensures.value ∙ k.originals-limits.ensures.value ∙ ap originals k.deref.ensures.value) k.filled-first.ensures.joints) in
+    let first = firsts js k.args.unit (originals k.loop-i.plain) k.loop-i.plain ys k.loop-i.free k.loop-i.i n all halved k.loop-i.invariant.1 given-firsts in
     let xs = k.deref_mut-2.result.new in
     let old-is : k.deref_mut-2.result.old ≡ ys = k.deref_mut-2.ensures.before ∙ cloned ys k.clone-joints.result k.clone-joints.ensures.value in
     let held : All-held ys xs = subst (λ ys. All-held ys xs) old-is k.solved-2.ensures.held in
@@ -294,8 +301,8 @@ quick-plan_in-returns-then-alone k =
     let fit-xs = subst (Waits-fit w kind) (sym many) fit in
     let (q0, reads0, last0) = not-before w kind xs out wide time answer in
     let many-l = k.loop-i.invariant.1.0 ∙ all in
-    let stood : Standing ys xs k.loop-i.limits w.waits time k.standing-rest.result.0 k.standing-rest.result.1 (length ys) =
-        subst₂ (λ ls ws. Standing ys xs ls ws time k.standing-rest.result.0 k.standing-rest.result.1 (length ys)) k.deref-in-Ok-3.ensures.value k.deref-in-Ok-4.ensures.value
+    let stood : Standing ys xs (originals k.loop-i.plain) w.waits time k.standing-rest.result.0 k.standing-rest.result.1 (length ys) =
+        subst₂ (λ ls ws. Standing ys xs ls ws time k.standing-rest.result.0 k.standing-rest.result.1 (length ys)) (k.deref-in-Ok-3.ensures.value ∙ k.originals-limits.ensures.value ∙ ap originals k.deref.ensures.value) k.deref-in-Ok-4.ensures.value
           (subst₂ (λ ys xs. Standing ys xs k.deref-in-Ok-3.result.now k.deref-in-Ok-4.result.now time k.standing-rest.result.0 k.standing-rest.result.1 (length ys))
             k.deref-in-Ok.ensures.value (k.deref-in-Ok-2.ensures.value ∙ sym k.deref_mut-2.ensures.after) (k.standing-rest.ensures.value k.if-near.is)) in
     let (bs, many-b, rest-is, left-is, serves) = stood in
@@ -304,7 +311,7 @@ quick-plan_in-returns-then-alone k =
       | inl v ↦
         let r = v.in-Some-finished-2.field-0 in
         subst (λ r. Quick js pace (told out r)) (sym v.value-is)
-          (concludes js pace k.args.unit n w kind k.loop-i.limits ys xs k.borrow-deref_mut-2.new out wide time r (flag bs) k.requires.ready k.requires.fair halved when fit many-l first held answer
+          (concludes js pace k.args.unit n w kind (originals k.loop-i.plain) ys xs k.borrow-deref_mut-2.new out wide time r (flag bs) k.requires.ready k.requires.fair halved when fit many-l first held answer
             (λ n y l at-y at-l. serves n (flag bs n) y l (flag-at bs n (subst (λ m. n <ₙ m) (sym many-b) (within ys n y at-y))) at-y at-l)
             (elim k.after-if-held-n.branch [
               | inl u ↦ elim u.after-if-held-n-then-near.branch [

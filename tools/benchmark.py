@@ -2,14 +2,8 @@
 
     python tools/benchmark.py animate                 docs/media/{optimal,sync,trapezoid}-{light,dark}.gif
     python tools/benchmark.py one-idea                docs/media/{ramps,tie}-{light,dark}.png
-    python tools/benchmark.py ruckig                  docs/media/ruckig-range-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
-    python tools/benchmark.py state-speed             docs/media/state-speed-{light,dark}.png
-    python tools/benchmark.py sample-speed            docs/media/sample-speed-{light,dark}.png
-    python tools/benchmark.py general-speed           docs/media/general-solver-native-{light,dark}.png
-    python tools/benchmark.py cycle-speed             docs/media/cycle-speed-{light,dark}.png
-    python tools/benchmark.py front-page              docs/media: the two figures of docs/math.md on the fastest move
-    python tools/benchmark.py moves                   docs/media/moves-{light,dark}.png
+    python tools/benchmark.py front-page              docs/media/speed-{light,dark}.png
 """
 import json
 import sys
@@ -26,11 +20,7 @@ from matplotlib.animation import FuncAnimation, PillowWriter  # noqa: E402
 from matplotlib.patches import FancyBboxPatch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-TESTS = ROOT / "tests" / "checks"
-BUILD, MEDIA = ROOT / "build", ROOT / "docs" / "media"
-DATA = ROOT / "docs" / "data" / "readme-figures.json"
-sys.path[:0] = [str(TESTS), str(ROOT / "tests" / "random")]
-import common  # noqa: E402
+MEDIA = ROOT / "docs" / "media"
 
 
 # ---------------------------------------------------------------------------
@@ -86,194 +76,9 @@ def apply_theme(plt, theme, font_size=11):
     })
 
 
-# ---------------------------------------------------------------------------
-# The figure of three moves (the wiki's first page)
-# ---------------------------------------------------------------------------
-
-PROGRAMS = {
-    "velocity": ("Velocity", ["velocity"]),
-    "position": ("Position, rest to rest", ["position", "--profiles"]),
-    "scurve": ("Velocity, jerk limit", ["scurve", "--profiles"]),
-    "position_jerk": ("Position, jerk limit, rest to rest", ["position_jerk", "--profiles"]),
-    "brake": ("Guaranteed stop", ["brake", "--profiles"]),
-    "velocity_state": ("Velocity, any state", ["velocity_state"]),
-    "position_state": ("Position, any state", ["position_state"]),
-    "position_jerk_state": ("Position, jerk limit, moving states", ["position_jerk_moving"]),  # answered by position_jerk_general
-}
-
-
-def phases(program, f, x=None):
-    """The returned profile as (duration, jerk) pairs; the last value of the format is in each crate's spec."""
-    if program == "brake":
-        return list(zip(f[:8:2], f[1:8:2]))
-    if program == "position_jerk_state":
-        return [(float(t), float(j)) for t, j in common.pjgeneral_phases(x, f)]
-    r1, h1, c, r2, h2, k = f[0], f[1], f[2], f[0], f[1], f[3]
-    return list(zip((r1, h1, r1, c, r2, h2, r2), (k, 0., -k, 0., -k, 0., k)))
-
-
-def replay(move, n=200):
-    """Velocity, acceleration and jerk along the returned phases, integrated exactly (constant jerk per phase)."""
-    t0, (v, a), out = 0., move["start"], []
-    for d, j in move["phases"]:
-        if d > 0:
-            s = np.linspace(0, d, n)
-            out.append((t0 + s, v + a * s + j * s * s / 2, a + j * s, np.full(n, j)))
-            t0, v, a = t0 + d, v + a * d + j * d * d / 2, a + j * d
-    return [np.concatenate(c) for c in zip(*out)]
-
-
-def moves_main():
-    data = json.loads(DATA.read_text())
-    for name, theme in THEMES.items():
-        apply_theme(plt, theme, 12)
-        grid, (blue, orange) = theme["grid"], theme["series"][:2]
-        fig, axes = plt.subplots(3, 3, figsize=(12, 6.6), dpi=150, sharex="col", sharey="row")
-        fig.subplots_adjust(left=.085, right=.985, top=.9, bottom=.09, wspace=.08, hspace=.14)
-        for col, move in enumerate(data["moves"]):
-            t, *curves = replay(move)
-            axes[0, col].set_title(move["title"], loc="left", fontsize=13, pad=10)
-            for row, (y, limit) in enumerate(zip(curves, move["limits"])):
-                ax = axes[row, col]
-                ax.grid(color=grid, linewidth=.8)
-                ax.set_axisbelow(True)
-                ax.tick_params(length=0)
-                for side in (-limit, limit):
-                    ax.axhline(side, color=orange, linewidth=1.4, linestyle=(0, (5, 3)))
-                ax.plot(t, y, color=blue, linewidth=2.6, solid_joinstyle="round")
-                ax.set_ylim(-1.25 * limit, 1.25 * limit)
-                ax.set_yticks([-limit, 0, limit])
-                ax.set_xlim(0, t[-1])
-            axes[2, col].set_xlabel(f"time [s], done at {t[-1]:.3f} s")
-        for ax, label in zip(axes[:, 0], ("velocity\n[m/s]", "acceleration\n[m/s²]", "jerk\n[m/s³]")):
-            ax.set_ylabel(label)
-        axes[0, 0].text(.02, 1.06, "limit", color=orange, fontsize=11, va="bottom")
-        save(fig, f"moves-{name}.png", theme)
-
-
-# ---------------------------------------------------------------------------
-# Ruckig comparison figure
-# ---------------------------------------------------------------------------
-
 def save(fig, filename, theme):
     fig.savefig(MEDIA / filename, facecolor=theme["surface"])
     plt.close(fig)
-
-
-def bar_chart(filename, titles, rows, series, size, margins, legend, bar, digits, xlabel, xlim, scale="linear"):
-    """Horizontal bars in both themes. `titles`: (height, text) of the title and the line below it; `series`: (offset,
-    label, colour of a theme, values in \u00b5s); `legend`: (height, columns); `bar`: (height, font size of the values)."""
-    for name, theme in THEMES.items():
-        apply_theme(plt, theme)
-        fig, ax = plt.subplots(figsize=size, dpi=140)
-        fig.subplots_adjust(**dict(zip(("left", "right", "top", "bottom"), margins)))
-        (title_y, title), (subtitle_y, subtitle) = titles
-        fig.text(.02, title_y, title, fontsize=16)
-        fig.text(.02, subtitle_y, subtitle, color=theme["text2"], fontsize=10)
-        for offset, label, colour, values in series:
-            bars = ax.barh([i + offset for i in range(len(rows))], values, height=bar[0], color=colour(theme), label=label)
-            ax.bar_label(bars, [f"{digits(v)} \u00b5s" for v in values], padding=4, fontsize=bar[1])
-        ax.set_xscale(scale)
-        ax.set_xlim(*xlim)
-        ax.set_xlabel(xlabel)
-        ax.set_yticks(range(len(rows)), rows)
-        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
-        ax.invert_yaxis()
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, legend[0]), ncol=legend[1], frameon=False, fontsize=10)
-        save(fig, f"{filename}-{name}.png", theme)
-
-
-def faint(theme):
-    return theme["faint"]
-
-
-def blue(theme):
-    return theme["series"][0]
-
-
-def orange(theme):
-    return theme["series"][1]
-
-
-def state_speed_main():
-    """Time per case of the two faster any-state binaries before and after, from docs/data/state-speed.json."""
-    times = json.loads((ROOT / "docs" / "data" / "state-speed.json").read_text())["us_per_case"]
-    bar_chart("state-speed", ((.92, "Time per case, before and after"),
-                              (.84, "End to end on an x86-64 cloud machine. Shorter is faster.")),
-              ["Velocity from any state", "Position from any state"],
-              [(offset, label, colour, [times[program][key] for program in ("velocity_state", "position_state")])
-               for offset, key, label, colour in ((-.26, "before", "before", faint), (0, "now", "now", blue),
-                                                  (.26, "ruckig", "Ruckig harness", orange))],
-              (9, 3.8), (.25, .97, .68, .15), (.81, 3), (.24, 9), lambda v: f"{v:.3g}", "\u00b5s per case", (0, 300))
-
-
-def sample_speed_main():
-    """Time per call of the library's sample before and after, from docs/data/sample-speed.json."""
-    rows = json.loads((ROOT / "docs" / "data" / "sample-speed.json").read_text())["motions"]
-    bar_chart("sample-speed", ((.93, "Time per sample, before and after"),
-                               (.88, "Same output, bit for bit. Mean per call, native x86-64 cloud machine. Shorter is faster.")),
-              [row["label"] for row in rows],
-              [(offset, label, colour, [row["sample_ns"][key]["median"] / 1000 for row in rows])
-               for offset, key, label, colour in ((-.2, "before", "exact numbers, halving the range", faint),
-                                                  (.2, "now", "enclosures and a guess first", blue))],
-              (9, 5.2), (.33, .96, .77, .1), (.87, 2), (.36, 9), lambda v: f"{v:.{1 if v >= 1 else 2}f}",
-              "\u00b5s per call", (0, 11.5))
-
-
-def cycle_speed_main():
-    """The usual and the slowest call of a control cycle in three libraries, from docs/data/cycle-speed.json."""
-    parts = json.loads((ROOT / "docs" / "data" / "cycle-speed.json").read_text())["parts"]
-    rows = [(part["label"], which, part[which]) for part in parts for which in ("usual", "slowest")]
-    bar_chart("cycle-speed", ((.96, "A call of the control cycle: the usual one and the slowest"),
-                              (.93, "Same output, bit for bit. Each call at its fastest of five passes, native x86-64 cloud "
-                                    "machine. Measured, not a bound.")),
-              [f"{label}, {which}" for label, which, _ in rows],
-              [(offset, label, colour, [times[key] / 1000 for *_, times in rows]) for offset, key, label, colour in (
-                  (-.27, "before", "before: exact numbers from the heap in every cycle", faint),
-                  (0, "value", "enclosures first, exact numbers in arrays returned by value", orange),
-                  (.27, "now", "now: enclosures first, exact numbers written into lent numbers", blue))],
-              (9, 9.4), (.36, .93, .84, .07), (.925, 1), (.25, 8.5), lambda v: f"{v:.{0 if v >= 10 else 1 if v >= 1 else 2}f}",
-              "\u00b5s per call (logarithmic)", (.2, 400), "log")
-
-
-def ruckig_main():
-    """Median and 99th-percentile duration error of both, from docs/data/ruckig-range.json."""
-    results = json.loads((ROOT / "docs" / "data" / "ruckig-range.json").read_text())["results"]
-    rows = [(PROGRAMS[p][0], results[p]["wide"]["groups"]["fastest"]) for p in PROGRAMS]
-    for name, theme in THEMES.items():
-        apply_theme(plt, theme)
-        fig, ax = plt.subplots(figsize=(10, 6.2), dpi=140)
-        fig.subplots_adjust(left=.30, right=.97, top=.76, bottom=.12)
-        fig.text(.02, .94, "Duration error on random inputs across the whole range", fontsize=16)
-        fig.text(.02, .885, "Distance from the proved optimum T*, in units of 2\u207b\u2075\u00b2\u00b7T*. "
-                 "Farther left is closer to the optimum.", color=theme["text2"], fontsize=10)
-        low = 0.05
-        for i, (_, group) in enumerate(rows):
-            for offset, key, colour in ((-.18, "ours_error", theme["series"][0]),
-                                        (.18, "theirs_error", theme["series"][1])):
-                median, p99 = group[key]["median"], group[key]["p99"]
-                ax.plot([max(median, low), max(p99, low)], [i + offset] * 2, color=colour, linewidth=2)
-                ax.plot(max(median, low), i + offset, "o", color=colour, markersize=8)
-                ax.plot(max(p99, low), i + offset, "o", color=colour, markersize=8,
-                        markerfacecolor=theme["surface"], markeredgewidth=2)
-        ax.set_xscale("log")
-        ax.set_xlim(low, 3e16)
-        ax.set_xticks([.1, 1, 10, 1e4, 1e8, 1e12, 4.5e15],
-                      ["0.1", "1", "10", "10\u2074", "10\u2078", "10\u00b9\u00b2", "100 %\nof T*"])
-        ax.minorticks_off()
-        ax.set_ylim(len(rows) - .5, -.5)
-        ax.set_yticks(range(len(rows)), [label for label, _ in rows])
-        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
-        ax.grid(axis="x", color=theme["grid"])
-        ax.set_axisbelow(True)
-        handles = [plt.Line2D([], [], color=theme["series"][0], marker="o", linewidth=2, label="verified binary"),
-                   plt.Line2D([], [], color=theme["series"][1], marker="o", linewidth=2, label="Ruckig"),
-                   plt.Line2D([], [], color=theme["text2"], marker="o", linewidth=0, label="median"),
-                   plt.Line2D([], [], color=theme["text2"], marker="o", linewidth=0, markeredgewidth=2,
-                              markerfacecolor=theme["surface"], label="99th percentile")]
-        fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(.01, .855), ncol=4, frameon=False,
-                   fontsize=10, labelcolor=theme["text"])
-        save(fig, f"ruckig-range-{name}.png", theme)
 
 
 def front_page_main():
@@ -635,28 +440,41 @@ def snapshots(cfg):
     return out
 
 
-def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
+def status_heights(cfg):
+    """Keep each row tall enough for its longest note throughout the history."""
+    heights = {p["id"]: 0.95 for p in cfg["phase"]}
+    for milestone in cfg["milestone"]:
+        for key, value in milestone["set"].items():
+            row = key.split(".")[0]
+            lines = textwrap.wrap(value.partition("|")[2].strip(), width=40)
+            heights[row] = max(heights[row], 0.32 + 0.15 * len(lines))
+    return heights
+
+
+def draw_status_matrix(ax, cfg, heights, cells, changed, title, subtitle, theme):
     ax.clear()
     ax.set_axis_off()
     cols, phases = cfg["columns"], [p for p in cfg["phase"] if any(f"{p['id']}.{c}" in cells for c in cfg["columns"])]
-    W, row_h = 21.0, 0.95
-    H = 1.25 + row_h * len(cfg["phase"]) + 0.9
+    W, H = ax.figure.get_size_inches()
     ax.set_xlim(0, W)
     ax.set_ylim(0, H)
     ax.text(0.1, H - 0.28, title, fontsize=15, color=theme["text"], va="center")
-    ax.text(0.1, H - 0.68, subtitle, fontsize=10.5, color=theme["text2"], va="center")
-    x0, cw, top = 4.4, (W - 4.5) / len(cols), H - 1.25
+    ax.text(0.1, H - 0.82, textwrap.fill(subtitle, width=200), fontsize=10.5, color=theme["text2"], va="center")
+    x0, cw, top = 4.4, (W - 4.5) / len(cols), H - 1.45
     for j, t in enumerate(cfg["column_titles"]):
         ax.text(x0 + j * cw + cw / 2, top, t, fontsize=11, color=theme["text2"], ha="center", va="center")
-    for i, p in enumerate(phases):
-        y = top - row_h * (i + 1)
+    bottom = top - 0.3
+    for p in phases:
+        row_h = heights[p["id"]]
+        bottom -= row_h
+        y = bottom + row_h / 2
         ax.text(0.1, y, p["name"], fontsize=10.5, color=theme["text"], va="center")
         for j, c in enumerate(cols):
             state, note = cells.get(f"{p['id']}.{c}", ("planned", ""))
             fill, ink = theme["states"][state]
             glyph, _ = STATES[state]
             key = f"{p['id']}.{c}"
-            ax.add_patch(FancyBboxPatch((x0 + j * cw + 0.06, y - 0.38), cw - 0.12, 0.76,
+            ax.add_patch(FancyBboxPatch((x0 + j * cw + 0.06, bottom + 0.09), cw - 0.12, row_h - 0.18,
                                         boxstyle="round,pad=0,rounding_size=0.08", facecolor=fill,
                                         edgecolor=theme["text"] if key in changed else (theme["grid"] if state == "na" else fill),
                                         linewidth=2.2 if key in changed else 1))
@@ -674,68 +492,32 @@ def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
             ha="right")
 
 
-def general_speed_main():
-    """Mean time per call of the general jerk-limited solver after each step, from docs/data/general-solver-native.json."""
-    data = json.loads((ROOT / "docs" / "data" / "general-solver-native.json").read_text())
-    rows = data["classes"]
-    for name, theme in THEMES.items():
-        apply_theme(plt, theme)
-        fig, ax = plt.subplots(figsize=(9, 5), dpi=140)
-        fig.subplots_adjust(left=.35, right=.96, top=.76, bottom=.1)
-        fig.text(.02, .93, "General jerk-limited solver: mean time per call", fontsize=16)
-        fig.text(.02, .88, "Same output at each step. Xeon Gold 5218, log scale. Enclosures: timed before the input checks used them too.", color=theme["text2"], fontsize=10)
-        series = [("before", "before", theme["faint"], "s"), ("tests", "unused tests left out", theme["series"][1], "D"),
-                  ("guesses", "and guesses probed first", theme["series"][0], "o"), ("numbers", "and shared faster numbers", theme["series"][2], "^"),
-                  ("enclosures", "and enclosures first", theme["series"][3], "v")]
-        for i, row in enumerate(rows):
-            ax.plot([min(row["mean_us"].values()), row["mean_us"]["before"]], [i, i], color=theme["grid"], linewidth=2, zorder=1)
-        for key, label, colour, marker in series:
-            ax.scatter([row["mean_us"].get(key, np.nan) for row in rows], range(len(rows)), s=64, color=colour, marker=marker, label=label,
-                       edgecolor=theme["surface"], linewidth=1.5, zorder=3)
-        for i, row in enumerate(rows):
-            for key, side, align in (("before", 9, "left"), (min(row["mean_us"], key=row["mean_us"].get), -9, "right")):
-                value = row["mean_us"][key]
-                ax.annotate(f"{value/1000:.1f} ms" if value >= 1000 else f"{value:.0f} \u00b5s", (value, i), (side, 0),
-                            textcoords="offset points", ha=align, va="center", fontsize=9)
-        ax.set_xscale("log")
-        ax.set_xlim(4.5, 14000)
-        ax.set_xticks([10, 100, 1000, 10000], ["10 \u00b5s", "100 \u00b5s", "1 ms", "10 ms"])
-        ax.grid(axis="x", color=theme["grid"], linewidth=.6)
-        ax.set_axisbelow(True)
-        ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
-        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
-        ax.invert_yaxis()
-        fig.text(.02, .02, "Edge cases: the last two steps were timed on a larger set of them, so they are not drawn here.", color=theme["text2"], fontsize=9)
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, .86), ncol=5, frameon=False, fontsize=9, columnspacing=1.2, handletextpad=.3)
-        save(fig, f"general-solver-native-{name}.png", theme)
-
-
 def status_main():
     cfg = load_status_config()
     snaps = snapshots(cfg)
-    W, H = 21.0, 1.25 + 0.95 * len(cfg["phase"]) + 0.9
-    frames = [k for k in range(len(snaps)) for _ in range(3)] + [len(snaps) - 1] * 9
+    heights = status_heights(cfg)
+    W, H = 21.0, 1.45 + sum(heights.values()) + 0.95
+    # One frame per milestone for 1.5 seconds, six seconds for the last.
+    frames = list(range(len(snaps))) + [len(snaps) - 1] * 3
     for theme_name, theme in THEMES.items():
         apply_theme(plt, theme)
         fig = plt.figure(figsize=(W, H), dpi=100)
         ax = fig.add_axes([0, 0, 1, 1])
         last, cells, changed = snaps[-1]
-        draw_status_matrix(ax, cfg, cells, changed, "Progress: spec → Lean → verified binary → test evidence",
+        draw_status_matrix(ax, cfg, heights, cells, changed, "Progress: spec → Lean → verified binary → test evidence",
              f"latest: {last['commit']} · {last['label']}", theme)
         fig.savefig(MEDIA / f"status-{theme_name}.png", facecolor=theme["surface"])
 
         def frame(k):
             m, cells, changed = snaps[k]
-            draw_status_matrix(ax, cfg, cells, changed, f"Commit {k + 1} of {len(snaps)}: {m['commit']}", m["label"], theme)
+            draw_status_matrix(ax, cfg, heights, cells, changed, f"Commit {k + 1} of {len(snaps)}: {m['commit']}", m["label"], theme)
 
         FuncAnimation(fig, frame, frames=frames).save(MEDIA / f"status-history-{theme_name}.gif",
-                                                       writer=PillowWriter(fps=2))
+                                                       writer=PillowWriter(fps=2 / 3))
         plt.close(fig)
 
 
-MODES = {"animate": animate_main, "one-idea": one_idea_main, "ruckig": ruckig_main, "status": status_main, "state-speed": state_speed_main,
-         "sample-speed": sample_speed_main, "general-speed": general_speed_main, "cycle-speed": cycle_speed_main,
-         "front-page": front_page_main, "moves": moves_main}
+MODES = {"animate": animate_main, "one-idea": one_idea_main, "status": status_main, "front-page": front_page_main}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in MODES:

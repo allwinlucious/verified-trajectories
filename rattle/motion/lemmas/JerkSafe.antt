@@ -14,7 +14,8 @@ from RattleFloats.Ieee use binary64, fits, Float
 from RattleTriples.Tests use T
 from Rattle.motion.specs.Lemmas.Caps use Beside, trace
 from Rattle.motion.specs.Lemmas.Floats use from-abs, word
-from Rattle.motion.specs.Seen use facing, Reads, Said-peak, Words-jerk
+from Rattle.motion.specs use settles, settles-as, zero?
+from Rattle.motion.specs.Seen use facing, row-for, Reads, Said-peak, Words-jerk
 from Rattle.pairs.specs use part, size
 from Rattle.fast.specs.Lemmas.Floats use sizes
 from Rattle.motion.specs.Lemmas.Reals use radd, rmul, rsub
@@ -30,7 +31,7 @@ use Rattle.fast.specs.Directed as Directed
 from Rattle.fast.types use one_check-Limits, one_check-State, one-Plan
 from Rattle.motion.specs.Lemmas.Calm use always, at-place, even-safe, served-low, target-in, v-low, wider-jerks, within-any, finite-acceleration, finite-bent, finite-rates, finite-target, finite-end
 from Rattle.motion.specs.Lemmas.Caps use agrees, Higher, rate-cap, settled-cap, size', speed-cap, speed-far, under
-from Rattle.motion.specs.Lemmas.Finish use wider-accelerates, wider-speeds, accelerations, holds-exact, holds-target, velocities, wider
+from Rattle.motion.specs.Lemmas.Finish use wider-accelerates, wider-speeds, accelerations, holds-exact, holds-settled, holds-target, velocities, wider
 from Rattle.motion.specs.Lemmas.Follows use along-of, each-way
 from Rattle.motion.specs.Lemmas.Formed use Fit, flag-small, zero-finite
 from Rattle.motion.specs.Lemmas.Levels use over-by, positive, stood, unit-pos
@@ -45,7 +46,7 @@ from Rattle.motion.specs.Lemmas.Landed use lands, Onwards
 from Rattle.motion.specs.Rules use HoldsFor, Jerking, Placed, unlimited
 from Rattle.motion.specs.Seen use Holding, Limited, Rate-free, Rate-raised, Smooth, Speed-free, Speed-raised
 from Rattle.motion.specs.Special use Keeps-rules
-from Rattle.motion.types use AccelerationLimit, input-Input, NoStop, Position, SpeedLimit
+from Rattle.motion.types use AccelerationLimit, input-Input, NoStop, Position, SpeedLimit, Velocity
 from RattleFloats.Ieee use fin, inf, nan
 from native.Rat use computes, leb→≤, mul-inv_of_pos
 from reals.Field.FieldLaws use rat-mul
@@ -250,6 +251,29 @@ Finite-ends i =
     Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (to_bits i.current.a)
     × Finite (to_bits i.target.p) × Finite (to_bits i.target.v) × Finite (to_bits i.target.a)
 
+-- A row 3 as the row that the request has.
+carried : (i : input-Input) (tr : sample-Trajectory) (u J N P L H : ℚ) (t : Bool) (p0 v0 a0 pf vf af j w0 w1 w2 w3 w4 : ℕ)
+    → i.control ≡ Position → Fit i → Scale (Words-of t p0 v0 a0 pf vf af j w0 w1 w2 w3 w4) → Lengths (phases (Words-of t p0 v0 a0 pf vf af j w0 w1 w2 w3 w4))
+    → Rattle.motion.specs.Holds tr (row-for i) (flag t) p0 v0 a0 pf vf af j 0 w0 w1 w2 w3 w4
+    → Walked i (Words-of t p0 v0 a0 pf vf af j w0 w1 w2 w3 w4) u J N P L H → Walked i tr u J N P L H
+carried i tr u J N P L H t p0 v0 a0 pf vf af j w0 w1 w2 w3 w4 position fit scale lengths hold walked' =
+    by (zero? (to_bits i.tolerance)) refl
+  where
+    elsewhere : Velocity ≡ Position → ⊥
+    elsewhere e = std.Bool.false≢true (ap (λ c. elim c [ Position ↦ true | Velocity ↦ false ]) e)
+    by : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → Walked i tr u J N P L H
+    by true e =
+        let hold' = subst (λ b. Rattle.motion.specs.Holds tr (cond b 3 7) (flag t) p0 v0 a0 pf vf af j 0 w0 w1 w2 w3 w4) e hold in
+        subst (λ tr. Walked i tr u J N P L H) (sym (gather tr 3 (flag t) p0 v0 a0 pf vf af j 0 w0 w1 w2 w3 w4 hold')) walked'
+    by false e =
+        let hold' = subst (λ b. Rattle.motion.specs.Holds tr (cond b 3 7) (flag t) p0 v0 a0 pf vf af j 0 w0 w1 w2 w3 w4) e hold in
+        let free : settles i ≡ Velocity = ap (λ c. settles-as c (to_bits i.tolerance)) position ∙ ap (λ b. cond b Position Velocity) e in
+        let (J-is, jerky, kept, _, _, (_, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14), timely, _, a0-is, v0-is, vf-is, af-is) = walked' in
+        let on : sample-Trajectory = record { row = 7; flip = flag t; p0 = p0; v0 = v0; a0 = a0; pf = pf; vf = vf; af = af; j = j; lim = 0; w0 = w0; w1 = w1; w2 = w2; w3 = w3; w4 = w4; } in
+        let exactly : Holds-exact i on = holds-settled i on scale lengths (ap value af-is) (ap value vf-is) (λ held. absurd (elsewhere (sym free ∙ held))) in
+        subst (λ tr. Walked i tr u J N P L H) (sym (gather tr 7 (flag t) p0 v0 a0 pf vf af j 0 w0 w1 w2 w3 w4 hold'))
+          (J-is, jerky, kept, exactly, holds-target i on scale exactly fit.3 fit.4 fit.5, (omega, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14), timely, scale, a0-is, v0-is, vf-is, af-is)
+
 pub row-walked : (i : input-Input) (tr : sample-Trajectory) (u r b f v J : ℚ) (q : one-Plan) (N P L H : ℚ) (End : ℝ → ℝ → ℝ → ℝ → Type 1)
     → Fit i → Finite-ends i → i.control ≡ Position → 𝟘 < u → u ≤ nat 1 → 𝟘 < J → J ≤ nat 1000000000 → part 20 ≤ J → val q.jerk ≡ J
     → Beside u (val i.current.a) b → Beside u (val i.target.a) f → Size (val i.current.v - u * u * v) trace → Size b (nat (2 ^ 31)) → Size f (nat (2 ^ 31))
@@ -335,7 +359,7 @@ row-walked i tr u r b f v J q N P L H End fit (p-fin, v-fin, a-fin, pt-fin, vt-f
     let scale : Scale tr' = λ back. Jp (lin (back & J-is) (reify atom) unfold follows in tt) in
     let exactly = holds-exact i tr' scale lengths refl refl (λ _. (refl, refl)) in
     let far = λ (w : ℕ) (h : In (nat (2 ^ 61)) (value w)). word-finite w (lin h.0 (reify atom) unfold follows in tt, lin h.1 (reify atom) unfold follows in tt) in
-    subst (λ tr. Walked i tr u J N P L H) (sym (gather tr 3 (flag t) _ _ _ _ _ _ _ _ _ _ _ _ _ hold))
+    carried i tr u J N P L H t _ _ _ _ _ _ _ _ _ _ _ _ is fit scale lengths hold
       (J-is, jerky, kept, exactly, holds-target i tr' scale exactly fit.3 fit.4 fit.5,
        (omega, flag-small t, p-fin, v-fin, a-fin, pt-fin, vt-fin, at-fin, word-finite jw (lin (J-is & J0) (reify atom) unfold follows in tt, lin (J-is & J-top) (reify atom) unfold follows in tt),
         zero-finite, far w0 sized.0, far w1 sized.1, far w2 sized.2, far w3 sized.3, far w4 sized.4),

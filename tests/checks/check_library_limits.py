@@ -2,6 +2,7 @@
 spec/motion.md, "a missing limit is no limit", "a zero limit holds still" and "the library takes limits per direction".
 
     docker compose run --rm rattle python3 tests/checks/check_library_limits.py
+    docker compose run --rm rattle python3 tests/checks/check_library_limits.py edges SEED
     docker compose run --rm rattle python3 tests/checks/check_library_limits.py times      how long groups with limits per direction take to plan
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
@@ -34,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import check_durations as durations  # noqa: E402
+import check_fast  # noqa: E402
 import check_fast_sided as judge  # noqa: E402
 import check_group_queries as questions  # noqa: E402
 import check_position_jerk_directional as position  # noqa: E402
@@ -1096,7 +1098,9 @@ def tightest(joints, ratios):
 
 def asked(one):
     """What a joint asks of the solvers, as a joint of tests/checks/check_durations.py. Its state is within its limits, so none of them is raised."""
-    (p0, v0, a0), (pf, vf, af), hi, p, j, control, _, lo, n = one
+    (p0, v0, a0), (pf, vf, af), hi, p, j, control, _, lo, n, tolerance = one
+    if control == "position" and tolerance != 0:
+        raise ValueError("this duration check requires the default position tolerance")
     if control == "velocity":
         return "band", (v0, vf, a0, af, n, p, j)
     return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
@@ -1247,9 +1251,17 @@ def stands(one):
     return not any((*one.current[1:], *one.target[1:])) and (one.control == "velocity" or one.current[0] == one.target[0])
 
 
-def one_group(seed):
+def one_group(seed, edges=False):
     """(what was met, None) if a group with such limits arrives together, in time, within the limits of each and on its line, else (None, why)."""
     rng = random.Random(seed)
+    if edges:
+        x, _ = check_fast.edge(rng)
+        v, a, j = x[6:]
+        line = rng.choice((True, False))
+        up, lo = ((v, a), (-2., -2.)) if x[3] > 0 else ((2., 2.), (-v, -a))
+        one = Joint(x[:3], x[3:6], *up, j, "position", "line" if line else "time", *lo)
+        other = one if line else one._replace(target=(math.nextafter(x[3], 0.), *x[4:6]))
+        return arrive(rng, [one, other], [1., 1.] if line else None, unit=rng.choice((None, .125))), None
     joints, ratios = directed_group(rng)
     try:
         return arrive(rng, joints, ratios, *rng.choice(((None, None), (rng.uniform(0, 12), None), (None, 0.004), (rng.uniform(0, 12), 0.25)))), None
@@ -1579,4 +1591,9 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["edges"]:
+        if len(sys.argv) != 3:
+            sys.exit("edges SEED")
+        print(one_group(f"edges {sys.argv[2]}", edges=True)[0])
+        sys.exit(0)
     sys.exit(times() if sys.argv[1:] == ["times"] else main())

@@ -3,7 +3,7 @@
     MOTION_LIBRARY=rattle/bazel-bin/ffi/motion_shared python3 tests/checks/check_library_words.py
 
 `sample` and `duration` take any words. A word of infinity or NaN, a row that is not one of the
-seven, or a flip other than 0 or 1 is not a trajectory, and both must answer InvalidInput for it (`specs.Wellformed` in
+eight, or a flip other than 0 or 1 is not a trajectory, and both must answer InvalidInput for it (`specs.Wellformed` in
 rattle/motion/specs/Lib.antt). The exact arithmetic reads such a word as a number of size 2^1024
 or more, so without the refusal it would return made-up finite values. Trajectories that `plan` made must still be
 sampled.
@@ -80,6 +80,8 @@ def planned():
         2: motion.plan((0, 0.5, 0), (1, 0, 0), 1, 1, inf),
         3: motion.plan((0, 0, 0.25), (1, 0, 0), 1, 1, 1),
         4: motion.plan_axes([0], [1], [1], [1], [1])[0],
+        7: motion.plan((0, 0, 0.25), (1, 0, 0), 1, 1, 1, tolerance=.1),
+        8: motion.plan((0, 0.5, 0), (1, 0, 0), 1, 1, inf, tolerance=.1),
     }
 
 
@@ -264,7 +266,7 @@ def check():
                 broken._raw.words[index] = word
                 expect(f"row {row}, {name} = {kind}", refused(broken))
         # So is a row that does not exist.
-        for other in (7, 8, 99, 2**31, 2**32 - 1):
+        for other in (9, 10, 99, 2**31, 2**32 - 1):
             broken = copy(trajectory)
             broken._raw.row = other
             expect(f"row {row} relabelled {other}", refused(broken))
@@ -276,6 +278,7 @@ def check():
 
     # A phase of negative length is none, in every function. These words are lengths of phases in the row they are of.
     lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4")}
+    lengths[7], lengths[8] = lengths[3], lengths[2]
     for row, trajectory in plans.items():
         for name in lengths[row]:
             broken = copy(trajectory)

@@ -5,15 +5,17 @@
 use pairs::exact::Pair;
 use pairs::once::by;
 
-use crate::group_answer::{Mix, gentle, moved, need, settled};
+use crate::clear::clear;
+use crate::gaps::mix;
 use crate::group_check::{
-    Move, Task, around, coasts, glides, halts, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, whole,
+    Move, coasts, glides, halts, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, whole,
 };
 use crate::level::{Row, Sums, View, view};
+use crate::near::{self, COUNTS};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
 use crate::one_check::{Root, Stretch, accept, ends, least, stretch, turned};
 use crate::plain::Joint;
-use crate::twice::max;
+use crate::twice::{max, min};
 use crate::why;
 
 /// A joint, and what is known of its fastest motion.
@@ -27,15 +29,8 @@ pub struct Known {
 }
 
 const NONE: Pair = Pair { high: 0.0, low: 0.0 };
-pub const EMPTY: Known = Known {
-    s: Sums { u: NONE, w: NONE, q0: NONE, q1: NONE, d2: NONE, speed: NONE, a0: 0.0, af: 0.0, cap: 0.0, jerk: 0.0, mass: 0.0, size: 0.0, moving: false, once: 0.0, here: false },
-    v: View { l: 0.0, r: 0.0, e: 0.0, x2: 0.0, b: 0.0, f: 0.0, cap: 0.0, free: 0.0, back: false, down: false },
-    at: Stretch { from: 0.0, to: 0.0, first: 0.0, shut: false, ends: 0, why: 0, near: false },
-    root: Root { kind: 0, x: 0.0 },
-    time: NONE,
-};
 
-/// The certified least time in seconds, rounded up.
+/// The proposed arrival time in seconds, rounded up. The group checks the motion and the earlier times separately.
 #[inline(always)]
 #[total]
 pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
@@ -100,22 +95,6 @@ pub fn alone<level l>(k: &Known, time: f64, span: f64) -> Option<Move>
     if strays_alone(&k.s, &k.v, time, span, &q) == 0 { Some(q) } else { None }
 }
 
-/// The mix of the two furthest motions of the time.
-#[inline(always)]
-#[total]
-fn mixed<level l>(s: &Sums, t: &Task, time: f64, span: f64, cap: f64, m: &Mix, closely: bool) -> Option<Move>
-    where l >= 1, logic l
-    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span t.now) }
-    ensures drives {
-        (r : _) (o : _) (q : _) → result ≡ Some r → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q time span
-        → specs.Drives time q r
-    }
-{
-    let q = moved(time, cap, m);
-    let broken = if closely { strays_closely(s, t, time, span, &q) } else { strays(s, t, time, span, &q) };
-    if broken == 0 { Some(q) } else { None }
-}
-
 /// The time in the units of the check, in which the jerk limit is 1.
 #[inline(always)]
 #[total]
@@ -124,16 +103,6 @@ pub fn spanned(s: &Sums, time: f64) -> f64
     ensures spans { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q time result }
 {
     by(time, s.jerk)
-}
-
-/// The joint's request, and a guess of its least time.
-#[inline(always)]
-#[total]
-pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
-    where l >= 1, logic l
-    ensures knows { (r : _) → result ≡ Ok r → specs.Reads q.now r.0 }
-{
-    Ok(known_of(asked(q)?))
 }
 
 /// What the joint is asked for.
@@ -206,21 +175,13 @@ pub fn arrives_in<level l>(s: &Sums, time: f64, out: &mut Move) -> bool
         return true;
     }
     let t = whole(s, span);
-    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-    if need < 1e-90 {
+    let (m, fits) = mix(s, &t, time, s.cap, s.cap, s.speed.high, s.speed.high);
+    *out = m;
+    // A tolerance can make a shorter time possible. Leave a short row to the common search.
+    if !fits {
         return false;
     }
-    let (m, cap) = gentle(&t, around(s, span), need, s.cap, s.speed.high);
-    if m.fit != 1 {
-        return false;
-    }
-    match mixed(s, &t, time, span, cap, &m, false) {
-        Some(q) => {
-            *out = q;
-            true
-        }
-        None => false,
-    }
+    strays(s, &t, time, span, out) == 0
 }
 
 #[inline(always)]
@@ -251,4 +212,50 @@ pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move) -> bool
     }
     let t = whole(s, span);
     strays(s, &t, time, span, q) == 0 || strays_closely(s, &t, time, span, q) == 0
+}
+
+const LITTLE: f64 = 3.552713678800501e-15; // 2^-48
+
+/// The row, where no length is surely left for its cruise or its longer hold with a peak that is a little lower and held for that: so its
+/// speed changes only by the square of what the peak loses.
+#[inline(always)]
+#[total]
+pub(crate) fn settle(q: &Row, sum: f64, whole: f64, b: f64, f: f64) -> Row {
+    let plain = (q.h <= 0.0) & (q.k <= 0.0) & (q.p >= 0.0) & (q.z >= 0.0);
+    let peaks = 2.0 * (q.p + q.z);
+    let left = if (q.c > 0.0) | plain { sum - (peaks + q.h + q.k) } else { sum - (peaks + min(q.h, q.k)) };
+    let least = 0.375 * LITTLE * whole;
+    if left >= least {
+        return *q;
+    }
+    let first = q.p - b >= q.z + f;
+    let hold = sum - (peaks + if first { q.k } else { q.h });
+    let by = max(0.5 * (least - hold) + 0.0625 * LITTLE * whole, 0.0);
+    if first { Row { p: q.p - by, h: hold + 2.0 * by, c: 0.0, ..*q } } else { Row { z: q.z - by, k: hold + 2.0 * by, c: 0.0, ..*q } }
+}
+
+/// The same for a joint's own fastest motion, in the direction of the view.
+#[inline(always)]
+#[total]
+fn settled(v: &View, span: f64, q: &Row) -> Row {
+    settle(q, span + v.b - v.f, span + v.b.abs() + v.f.abs(), v.b, v.f)
+}
+
+/// Whether the joint has none up to `to`, by one look at what is known of its fastest motion.
+#[inline(always)]
+#[total]
+pub(crate) fn shut_from<level l>(k: &Known, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen k.now.s k.now.v × specs.Seconds to }
+    ensures shut { result ≡ true → (q : _) → specs.Fresh q k.now → (from : _) → specs.At-most specs.nought (specs.val from) → specs.Shuts q from to }
+{
+    let last = by(by(to, k.s.jerk), 1.0000000000000009);
+    if (k.at.why != 0) | (last < 2.0194839173657902e-28) {
+        return false;
+    }
+    let may = near::room(&k.s, COUNTS);
+    let Some(still) = near::still(&k.s) else {
+        return false;
+    };
+    clear(&k.s, &k.v, &k.at, &None, last, may, may, still)
 }

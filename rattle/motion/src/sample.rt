@@ -24,14 +24,14 @@ ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌
 
 /// A planned motion: plain words, which `plan` fills in. Words that `plan` did not fill in may be
 /// passed too: `sample` and `duration` read them as the phases they spell, and refuse them where a
-/// word is ∞ or NaN, the row is not one of the seven, the flip is not 0 or 1, or the jerk `j` is not
+/// word is ∞ or NaN, the row is not one of the nine, the flip is not 0 or 1, or the jerk `j` is not
 /// positive.
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
 pub struct Trajectory {
     /// Which solver's phases these words are: 0 velocity, 1 velocity_state, 2 velocity_state for a position,
     /// 3 position_jerk_general, 4 position_jerk, 5 position, 6 position between two
-    /// velocities.
+    /// velocities, 7 as 3 and 8 as 2, but after the end the joint goes on from the place that it reached.
     pub row: u32,
     /// Whether the solver solved the mirrored move: 0 or 1.
     pub flip: u32,
@@ -44,7 +44,7 @@ pub struct Trajectory {
     /// The jerk of the phases: the jerk limit, or what the solver chose within it; 1.0 where there
     /// is no limit.
     pub j: u64,
-    /// The acceleration of the phases of row 2.
+    /// The acceleration of the phases of rows 2 and 8.
     pub lim: u64,
     pub w0: u64,
     pub w1: u64,
@@ -153,7 +153,7 @@ fn ramp_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1:
     }
 }
 
-// Row 2: accelerate at lim for w0, hold for w1, brake for w2; the other way round when flipped.
+// Rows 2 and 8 accelerate at lim for w0, hold for w1 and brake for w2, the other way round when flipped.
 #[total]
 fn position_phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, work: &mut u64) -> (bool, u32)
     ensures { specs.phase-is len.new.0 result.0 acc.new.0 result.1 (specs.position_phase tr.now i) }
@@ -388,7 +388,7 @@ pub fn phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: 
         velocity_phase(len, acc, tr, i, work)
     } else if tr.row == 1 {
         ramp_phase(len, acc, tr, i, s0, s1, work)
-    } else if tr.row == 2 {
+    } else if tr.row == 2 || tr.row == 8 {
         position_phase(len, acc, tr, i, work)
     } else if tr.row == 3 {
         general_phase(len, acc, tr, i, s0, s1, work)
@@ -396,6 +396,8 @@ pub fn phase(len: &mut F, acc: &mut F, tr: &Trajectory, i: u32, s0: &mut F, s1: 
         symmetric_phase(len, acc, tr, i, s0, s1, work)
     } else if tr.row == 5 {
         trapezoid_phase(len, acc, tr, i, s0, s1, s2, work)
+    } else if tr.row == 7 {
+        general_phase(len, acc, tr, i, s0, s1, work)
     } else {
         swept_phase(len, acc, tr, i, s0, s1, s2, s3, work)
     }
@@ -550,7 +552,7 @@ fn step(na: &mut F, nw: &mut F, nq: &mut F, nleft: &mut F, len: &F, sets: bool, 
 pub fn velocity_row(row: u32) -> bool
     ensures { result ≡ specs.velocity_row row }
 {
-    row < 2 || row == 6
+    row < 2 || row == 6 || row == 7 || row == 8
 }
 
 // The state at the start, in the scaled units: a0, j v0 and 6 j² p0.
@@ -931,9 +933,9 @@ fn forward(tr: &Trajectory) -> bool
 {
     if tr.row == 0 {
         at_most_word(0, tr.w1)
-    } else if tr.row == 1 || tr.row == 2 {
+    } else if tr.row == 1 || tr.row == 2 || tr.row == 8 {
         at_most_word(0, tr.w0) && at_most_word(0, tr.w1) && at_most_word(0, tr.w2)
-    } else if tr.row == 3 {
+    } else if tr.row == 3 || tr.row == 7 {
         let a = if tr.flip == 1 { negated(tr.a0) } else { tr.a0 };
         let f = if tr.flip == 1 { negated(tr.af) } else { tr.af };
         if !at_most_word(a, tr.w0) || !at_most_word(0, tr.w2) || !at_most_word(0, tr.w3) {
@@ -951,15 +953,15 @@ fn forward(tr: &Trajectory) -> bool
     }
 }
 
-// Whether every word is a finite number, the row is one of the seven, the flip is 0 or 1 and, under a positive jerk,
+// Whether every word is a finite number, the row is one of the nine, the flip is 0 or 1 and, under a positive jerk,
 // no phase takes a negative time. The exact arithmetic would read the words of ∞ and NaN as numbers of size 2^1024 and
-// more, a row past 6 as row 6, a flip past 1 as 0, and a negative length as a motion that runs backward.
+// more, a row past 8 as row 6, a flip past 1 as 0, and a negative length as a motion that runs backward.
 #[total]
 pub fn wellformed(tr: &Trajectory) -> bool
     ensures { result ≡ true → specs.Proper tr.now }
     ensures back { result ≡ false → ¬ (specs.Proper tr.now) }
 {
-    if tr.row > 6 {
+    if tr.row > 8 {
         return false;
     }
     if tr.flip > 1 {

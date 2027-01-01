@@ -85,6 +85,18 @@ fn quotient(m: Watched, d: Watched, guess: u64, most: f64) -> Option<u64>
     if before == 1 || before == 2 { Some(guess - 1) } else { None }
 }
 
+// A quotient of pairs. Bring in the low words of the estimate only when the high words missed.
+#[inline(always)]
+#[total]
+fn nearby(m: Watched, d: Watched, most: f64) -> Option<u64>
+    requires { Roomy m d most }
+    ensures { Each result λ w. Quotient m d most w }
+{
+    let first = quotient(m, d, guess::ratio(m.at.high, d.at.high), most);
+    if first.is_some() { return first; }
+    quotient(m, d, guess::closer(m.at, d.at), most)
+}
+
 // The same for the square of w.
 #[inline(always)]
 #[total]
@@ -127,7 +139,7 @@ fn lengths(x: Watched, a: f64, j: f64, p: f64, held: bool, most: f64) -> Option<
 {
     let jerk = float(j, true);
     let ramp = difference_of(p, a, true);
-    let w0 = quotient(ramp, jerk, guess::ratio(ramp.at.high, j), sum(p, a.abs()))?;
+    let w0 = nearby(ramp, jerk, sum(p, a.abs()))?;
     let w1 = if held { hold(x, j, p, most)? } else { 0 };
     let gain = times(jerk, f64::from_bits(w0));
     let peak = plus(gain, a);
@@ -139,7 +151,7 @@ fn lengths(x: Watched, a: f64, j: f64, p: f64, held: bool, most: f64) -> Option<
     if way == 0 {
         return None;
     }
-    let w2 = quotient(peak, jerk, guess::ratio(peak.at.high, j), reach)?;
+    let w2 = nearby(peak, jerk, reach)?;
     Some((w0, w1, w2))
 }
 
@@ -155,7 +167,7 @@ fn hold(x: Watched, j: f64, p: f64, most: f64) -> Option<u64>
     let square = times(float(p, true), p);
     let over = add(x, negative(square));
     // Below 0 it is what the pairs lost.
-    let guess = guess::ratio(over.at.high, rate.at.high);
+    let guess = guess::closer(over.at, rate.at);
     quotient(over, rate, if over.at.high <= 0.0 { 0 } else { guess }, sum(most, size(square)))
 }
 
@@ -346,6 +358,12 @@ pub(crate) fn single(v0: f64, vf: f64, a: f64) -> Option<(bool, u64)>
     let gap = difference_of(vf, v0, true);
     let up = vf >= v0;
     let way = abs(gap.at.high);
-    let w = if gap.at.low == 0.0 { share(way, a)? } else { quotient(if up { gap } else { negative(gap) }, float(a, true), guess::ratio(way, a), sum(way, way))? };
+    let w = if gap.at.low == 0.0 {
+        share(way, a)?
+    } else {
+        let distance = if up { gap } else { negative(gap) };
+        let limit = float(a, true);
+        quotient(distance, limit, guess::closer(distance.at, limit.at), sum(way, way))?
+    };
     if f64::from_bits(w) < 6999.0 { Some((up, w)) } else { None }
 }

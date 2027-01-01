@@ -16,13 +16,14 @@ from Rattle.group_motion.specs.Pace use Allows, cycle-of, last, least-of, Left, 
 from Rattle.group_motion.specs.Steady use Bound, Coasted, inert
 from Rattle.group_motion.types use group-Pace, quick-Kind, Any
 from Rattle.pairs.specs use part
-from Rattle.motion.specs use Size, Toward, infinity, mag, value
+from Rattle.motion.specs use Size, Toward, infinity, mag, value, zero?
+from Rattle.motion.specs.Special use jump-way
 from Rattle.motion.specs.Seen use
-    Worded, Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, Holding, May-miss, Peak-word, Said, Sees-jerk, Sees-plain, Sided-raised, facing, rate as rate-of, top as top-of
+    Plain-distance, Worded, Given-jerk, Given-jerk-sides, Given-plain, Given-plain-sides, Holding, May-miss, Passed-on, Peak-word, Said, Sees-jerk, Sees-plain, Sided-raised, facing, rate as rate-of, top as top-of
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
 from Rattle.pairs.specs use Pair, exact
-from Rattle.shared_motion.specs use Ends, Formed, Itself, Levelled, ONE
+from Rattle.shared_motion.specs use Ends, Formed, Itself, Levelled, Levelled-at, ONE
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
 from reals.Dedekind use ℝ
@@ -72,14 +73,18 @@ Limits-plain full i r s e t l =
     let a = val (rate-of i.control i.limits) in
     cond (sided i) (Given-plain-sides full v (lower-of i.control i.limits) a r s e t l) (Given-plain full v a r s e t l)
 
+-- The tolerance w in the units that the planner uses for the joint i.
+abbrev pub Spared-as : input-Input → (r : ℚ) → Float → Type 0
+Spared-as i r w = cond (plainly i) (Plain-distance i r (nat 1) w) (Passed-on i.tolerance r w)
+
 -- Limits for each direction, of which none is missing.
 abbrev pub All-limits : one_check-Limits → Type 0
-All-limits l = Limit l.v_max × Limit (neg l.v_min) × Limit l.a_max × Limit (neg l.a_min) × (val l.tolerance ≡ Q0)
+All-limits l = Limit l.v_max × Limit (neg l.v_min) × Limit l.a_max × Limit (neg l.a_min)
 
 -- The request x for the joint i, in units of which 1 s has r, for motions of the time t.
 abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees full i r t x =
-    (x.mode ≡ 0) × (x.control ≡ 0)
+    (x.mode ≡ 0) × ((x.control ≡ 0) × Spared-as i r x.limits.tolerance)
     × ((l : one_check-Limits) × cond (sided i) (All-limits l × ((x.limits ≡ l) ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)
        × cond (plainly i)
            (Sees-plain i r (nat 1) x.current x.target × May-miss i r (nat 1) x.near × Limits-plain full i r x.current x.target t l)
@@ -110,7 +115,7 @@ level i = cond (placed i) (to_bits i.limits.v_max) (to_bits i.limits.a_max)
 
 abbrev pub change : input-Input → ℚ
 change i =
-    cond (placed i) (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) (value (to_bits i.target.v) ⊟ value (to_bits i.current.v))
+    cond (placed i) (jump-way i) (value (to_bits i.target.v) ⊟ value (to_bits i.current.v))
 
 -- The rate is below 10⁹.
 abbrev pub Slow : input-Input → Type 0
@@ -127,7 +132,7 @@ Evenly i d m =
     × ((down : Bool) × (x : ℕ) × (down ≡ true → change i ≺ Q0) × (down ≡ false → Q0 ≼ change i)
        × (Q0 ≺ value d → Toward x (value d) (mag (change i))) × (value d ≡ Q0 → x ≡ 0)
        × cond (placed i)
-           (Levelled 4 d ONE (down, x) m
+           (Levelled-at (cond (zero? (to_bits i.tolerance)) 0 1) 4 d ONE (down, x) m
             × Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0)
            (Levelled 3 d ONE (down, x) m
             × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0))
@@ -140,11 +145,14 @@ Evens is ws s =
 
 -- ---- The pace in units
 
--- The target of every planned joint is the state that it starts in.
+-- A zero-cycle arrival may use the distance the caller allows.
+abbrev pub At-place : input-Input → Type 0
+At-place i = (val i.current.p ≡ val i.target.p) ⊎ (Rattle.motion.specs.Special.covers i ≡ true)
+
 abbrev pub All-there : List (input-Input × Pair) → Type 0
 All-there js =
     (n : ℕ) (a : input-Input × Pair) → get_elem? js n ≡ Some a
-    → (placed a.0 ≡ true → val a.0.current.p ≡ val a.0.target.p) × (val a.0.current.v ≡ val a.0.target.v)
+    → (placed a.0 ≡ true → At-place a.0) × (val a.0.current.v ≡ val a.0.target.v)
       × (eqb (to_bits a.0.limits.j_max) infinity ≡ false → val a.0.current.a ≡ val a.0.target.a)
 
 -- The planner's pace. It allows every arrival that the pace allows and that is late enough for the joints at one rate, but for one after 0 cycles of
@@ -181,7 +189,7 @@ abbrev pub Smooth-said : (u : ℚ) → input-Input → ℕ → plain-Joint → g
 Smooth-said u i d x q m =
     let b = val i.current.a in
     let f = val i.target.a in
-    (m.kind ≡ 0) × (m.down ≡ 0) × (m.t ≡ d) × (m.j ≡ to_bits x.limits.j_max) × Itself m
+    (m.kind ≡ 0) × (m.down ≡ cond (zero? (to_bits i.tolerance)) 0 1) × (m.t ≡ d) × (m.j ≡ to_bits x.limits.j_max) × Itself m
     × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a)
     × ((m.weight ≡ to_bits q.mix) × In-bits q.mix)
     × (val q.mix ≺ nat 1 → Row-said u true b f q.low (m.l0, m.l1, m.l2, m.l3, m.l4))
@@ -205,7 +213,7 @@ speed-from i = cond (placed i) i.current.v i.current.a
 abbrev pub Level-said : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
 Level-said i d x l m =
     cond (placed i)
-      (Levelled 2 d (to_bits x.limits.a_max) l m
+      (Levelled-at (cond (zero? (to_bits i.tolerance)) 0 1) 2 d (to_bits x.limits.a_max) l m
        × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0)
       (Levelled 1 d (to_bits x.limits.a_max) l m
        × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a))

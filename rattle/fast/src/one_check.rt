@@ -1,15 +1,16 @@
 #![dialect(Rust)]
 
-//! One joint with a jerk limit: the steps of the check. Everything here has to be proved. `near::check` is the whole of it.
+//! For one joint with a jerk limit, `near::right_from` checks that the row lands and that no shorter motion counts.
 
-use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::pair::{add, multiply, sqrt, subtract};
+use pairs::exact::{Pair, two_prod, two_prod_any, two_sum, two_sum_any};
+use pairs::once::{more_any, opposite_any, over_any, times_any};
+use pairs::pair::{add, add_any, multiply, multiply_any, sqrt, sqrt_any, subtract, subtract_any};
 use pairs::watched;
 use pairs::watched::Watched;
 
 use crate::level::{Row, Sums, View, exact, peak, view, way};
 use crate::plain_check::cover;
-use crate::twice::{max, min, neg, over, plus, scale, sqr, times};
+use crate::twice::{max, min, neg, over, plus, scale, scale_any, sqr, times};
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -32,7 +33,7 @@ pub struct Limits {
     pub tolerance: f64,
 }
 
-/// The levels in which the least time lies: the target is past the way of `from` and, where `shut`, before that of `to`.
+/// The search looks for the target past the way of `from` and, where `shut`, before that of `to`.
 #[derive(Copy, Clone, Drop)]
 pub struct Stretch {
     pub from: f64,
@@ -315,6 +316,21 @@ pub fn past<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bo
         → specs.IsFinite result.0 × specs.Level-misses q (specs.Side-of q v.now) (specs.val y) at_gap (specs.val result.0)
     }
 {
+    past_any(s, v, y, at_gap)
+}
+
+// A guessed level needs no bound. Only the check uses the sign, at a level it has bounded.
+#[inline(always)]
+#[total]
+fn past_any<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bool)
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures misses {
+        specs.Upto 240 y → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → result.1 ≡ true
+        → specs.IsFinite result.0 × specs.Level-misses q (specs.Side-of q v.now) (specs.val y) at_gap (specs.val result.0)
+    }
+{
     let (p, h) = peak(v, y);
     let t = y * y;
     let x = v.x2 - way(v, v.r + t, p, h, y, 0.0);
@@ -340,7 +356,7 @@ pub fn past<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bo
 #[total]
 fn past_exact<level l>(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 y }
+    requires { specs.Seen s.now v.now }
     ensures misses {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → specs.Weighs q v.now y at_gap all → result.1 ≡ true
@@ -382,7 +398,6 @@ fn past_exact<level l>(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f
 #[inline(always)]
 #[total]
 pub fn gap(v: &View) -> f64
-    ensures ending { specs.Ending v.now result }
 {
     let g = v.b * v.b - v.e;
     if (v.b > 0.0) & (g > 0.0) { g.sqrt() } else { 0.0 }
@@ -392,7 +407,6 @@ pub fn gap(v: &View) -> f64
 #[inline(always)]
 #[total]
 pub fn blur(s: &Sums, g: f64) -> f64
-    ensures blurred { specs.Blurred s.now.mass g result }
 {
     max(1e-10 * g, 4e-15 * s.mass / g)
 }
@@ -412,11 +426,6 @@ pub struct Gap {
 fn gap_of<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
-    ensures sized { specs.Sized-gap result }
-    ensures gapped {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → result.sure ≡ true → specs.Gapped q (specs.Side-of q v.now) result
-    }
 {
     let d = v.b * v.b - v.e;
     if (v.b > 0.0) & (d.abs() <= 1e-13 * s.mass) {
@@ -439,22 +448,17 @@ fn gap_of<level l>(s: &Sums, v: &View) -> Gap
 #[total]
 fn gap_exact<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Pushed v.now }
-    ensures sized { specs.Sized-gap result }
-    ensures gapped {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → result.sure ≡ true → specs.Gapped q (specs.Side-of q v.now) result
-    }
+    requires { specs.Seen s.now v.now }
 {
-    let d = subtract(sqr(v.b), exact(s, v).e).high;
+    let d = subtract_any(two_prod_any(v.b, v.b), exact(s, v).e).high;
     if d > 1e-26 * s.mass {
         let end = d.sqrt();
         let hair = max(1e-15 * end, 1e-26 * s.mass / end);
         return Gap { end, hair, past: min(end + hair, v.cap), sure: true };
     }
-    let a = two_sum(s.q0.high, s.q1.high);
-    let c = two_sum(s.u.high, -s.w.high);
-    let c = if c.high < 0.0 { neg(c) } else { c };
+    let a = two_sum_any(s.q0.high, s.q1.high);
+    let c = two_sum_any(s.u.high, -s.w.high);
+    let c = if c.high < 0.0 { opposite_any(c) } else { c };
     let whole = (s.u.low == 0.0) & (s.w.low == 0.0) & (s.q0.low == 0.0) & (s.q1.low == 0.0);
     // The other sign of c would leave twice that change of speed, which is then not next to 0.
     let same = whole & (a.high > 1e-20 * s.mass) & (a.high == 2.0 * c.high) & (a.low == 2.0 * c.low);
@@ -466,7 +470,6 @@ fn gap_exact<level l>(s: &Sums, v: &View) -> Gap
 #[total]
 fn unsure<level l>(v: &View, g: &Gap) -> bool
     where l >= 1, logic l
-    ensures clear { specs.Finite-gap v.now g.now → result ≡ false → specs.Clear-of v.now g.now }
 {
     !g.sure | ((g.end > 0.0) & ((v.f.abs() - g.end).abs() <= g.hair))
 }
@@ -475,7 +478,6 @@ fn unsure<level l>(v: &View, g: &Gap) -> bool
 #[inline(always)]
 #[total]
 fn first_level(v: &View, g: &Gap) -> (f64, bool)
-    ensures level { specs.First v.now g.now result }
 {
     let at_gap = (g.end > 0.0) & (v.f <= g.end) & (g.end >= -v.f);
     (if at_gap { g.end } else { -v.f }, at_gap)
@@ -489,7 +491,7 @@ fn read<level l>(s: &Sums, down: bool) -> (View, bool)
     requires { specs.Held s.now }
     ensures reads {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now
-        → specs.Sees q result.0 × (result.0.down ≡ down) × (result.1 ≡ true → specs.Ordered (specs.Side-of q result.0))
+        → specs.Sees q result.0 × (result.1 ≡ true → specs.Ordered (specs.Side-of q result.0))
     }
 {
     let v = view(s, down);
@@ -506,7 +508,7 @@ fn read_exact<level l>(s: &Sums, v: View) -> (View, bool)
     requires { specs.Seen s.now v }
     ensures reads {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v
-        → specs.Sees q result.0 × (result.0.down ≡ v.down) × (result.1 ≡ true → specs.Ordered (specs.Side-of q result.0))
+        → specs.Sees q result.0 × (result.1 ≡ true → specs.Ordered (specs.Side-of q result.0))
     }
 {
     let e = exact(s, &v).e.high;
@@ -520,10 +522,6 @@ fn read_exact<level l>(s: &Sums, v: View) -> (View, bool)
 #[total]
 fn waits<level l>(s: &Sums, v: &View, q: f64) -> (f64, f64)
     where l >= 1, logic l
-    ensures waits {
-        (o : _) (ask : _) → specs.Sound ask → specs.Holds o ask s.now → specs.Sees ask v.now → specs.Ordered (specs.Side-of ask v.now)
-        → (x : _) → specs.IsFinite q → specs.val q ≡ x → specs.In-cap x v.now → specs.Waits ask v.now x result
-    }
 {
     let p = if q > v.free { v.cap } else { q.mul_add(q, v.e).sqrt() };
     (q.mul_add(q, v.r) - 0.5 * p * q, 1e-13 * (s.mass + q * q + p * q))
@@ -534,13 +532,7 @@ fn waits<level l>(s: &Sums, v: &View, q: f64) -> (f64, f64)
 #[total]
 fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
-    ensures sized { specs.Upto 240 result.0 }
-    ensures turns {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → specs.Lasts-at v.now f → result.1 ≡ true
-        → specs.IsFinite result.0 × specs.Turns q (specs.Side-of q v.now) y1 lens (specs.val result.0)
-    }
+    requires { specs.Seen s.now v.now }
 {
     let (at, off) = waits(s, v, f);
     if !(at > off) {
@@ -585,29 +577,23 @@ fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool
 #[total]
 fn crest_closely<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
-    ensures sized { specs.Upto 240 result.0 }
-    ensures turns {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → specs.Lasts-at v.now f → result.1 ≡ true
-        → specs.IsFinite result.0 × specs.Turns q (specs.Side-of q v.now) y1 lens (specs.val result.0)
-    }
+    requires { specs.Seen s.now v.now }
 {
     if !sound(f) {
         return (-1.0, false);
     }
     let x = exact(s, v);
-    let limit = sqr(v.cap);
+    let limit = two_prod_any(v.cap, v.cap);
     let mut q = f;
     for i in 0..STEPS {
-        let square = add(x.e, sqr(q));
+        let square = add_any(x.e, two_prod_any(q, q));
         if !(square.high > 3e-29 * s.mass) {
             return (-1.0, false);
         }
         // In pairs: next to the level where the hold begins, a rounding would take the wrong one of the two peaks.
-        let held = subtract(square, limit).high > 0.0;
-        let p = if held { Pair { high: v.cap, low: 0.0 } } else { sqrt(square) };
-        let at = subtract(add(x.r, sqr(q)), scale(times(p, q), 0.5));
+        let held = subtract_any(square, limit).high > 0.0;
+        let p = if held { Pair { high: v.cap, low: 0.0 } } else { sqrt_any(square) };
+        let at = subtract_any(add_any(x.r, two_prod_any(q, q)), scale_any(times_any(p, q), 0.5));
         let off = 1e-28 * (s.mass + q * q);
         // The slope with a held peak, which is no less than the one without a hold.
         let steep = 2.0 * q - 0.5 * p.high;
@@ -656,13 +642,7 @@ pub fn quiet<level l>(s: &Sums, v: &View, short: f64) -> bool
 #[total]
 fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
-    ensures sized { specs.Upto 240 result.0 }
-    ensures turns {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → specs.Lasts-at v.now f → result.1 ≡ true
-        → specs.Settles-turn q (specs.Side-of q v.now) y1 lens (specs.val result.0)
-    }
+    requires { specs.Seen s.now v.now }
 {
     let (q, sure) = crest(s, v, end, hair, f);
     if sure {
@@ -678,10 +658,6 @@ fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
 fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
-    ensures far {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → specs.IsFinite x → result ≡ true → specs.Far-from q (specs.Side-of q v.now) (specs.val x)
-    }
 {
     // The second term is for what e may be off by.
     !(x.abs() <= 1e-20 * (s.size + s.mass * (v.cap + (v.e + 1e-15 * s.mass) / v.cap)))
@@ -692,11 +668,10 @@ fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
 #[total]
 fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
-    requires { specs.Seen s.now v × specs.Upto 240 from }
+    requires { specs.Seen s.now v }
     ensures onward {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → specs.Enters (specs.Side-of q v) (specs.val from) → result.1.why ≡ 0
-        → specs.Goes q result.0 result.1
+        → result.1.why ≡ 0 → specs.Ordered (specs.Side-of q result.0)
     }
     ensures sees { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q result.0 }
 {
@@ -711,18 +686,12 @@ fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
 #[total]
 fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stretch
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 from }
-    ensures passes {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → specs.Enters (specs.Side-of q v.now) (specs.val from) → specs.Less (specs.val from) specs.nought
-        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → result.why ≡ 0
-        → specs.Passes (specs.Side-of q v.now) y1 lens result
-    }
+    requires { specs.Seen s.now v.now }
 {
     let (q, sure) = turn(s, v, end, hair, -from);
     let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if sure { 0 } else { why::TIE }, near: false };
     if q > 0.0 {
-        let (x, sure, next) = past(s, v, -q, false);
+        let (x, sure, next) = past_any(s, v, -q, false);
         at.near = next;
         if !sure | !far(s, v, x) {
             at.why = why::TIE;
@@ -742,11 +711,10 @@ fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stret
 #[total]
 fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
-    requires { specs.Seen s.now v × specs.Upto 240 from }
+    requires { specs.Seen s.now v }
     ensures onward {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → specs.Enters (specs.Side-of q v) (specs.val from) → specs.Less (specs.val from) specs.nought
-        → result.1.why ≡ 0 → specs.Goes q result.0 result.1
+        → result.1.why ≡ 0 → specs.Ordered (specs.Side-of q result.0)
     }
     ensures sees { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q result.0 }
 {
@@ -760,7 +728,7 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     if at.shut | !lens {
         return (v, at);
     }
-    let (x, sure, next) = past(s, &v, -g, true);
+    let (x, sure, next) = past_any(s, &v, -g, true);
     at.near |= next;
     if !sure {
         at.why = why::TIE;
@@ -770,7 +738,7 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
         at.to = -behind;
         return (v, at);
     }
-    let (x, sure, next) = past(s, &v, g, true);
+    let (x, sure, next) = past_any(s, &v, g, true);
     at.near |= next;
     if !sure {
         at.why = why::TIE;
@@ -787,17 +755,6 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
         return (other, at);
     }
     (v, at)
-}
-
-/// `add` of `pairs` for any numbers at all: it promises nothing, and asks for nothing.
-#[inline(always)]
-#[total]
-fn guessed(x: Pair, y: Pair) -> Pair {
-    let high = x.high + y.high;
-    let t = high - x.high;
-    let low = (x.high - (high - t)) + (y.high - t) + (x.low + y.low);
-    let sum = high + low;
-    Pair { high: sum, low: (high - sum) + low }
 }
 
 /// What the end of a motion may miss, less a little for the rounding here: of the speed, and of twice the way. `whole` is its time, times the
@@ -823,10 +780,6 @@ pub fn errors(s: &Sums, whole: f64) -> (f64, f64)
 #[total]
 fn ramp(s: &Sums, v: &View) -> bool
     requires { specs.Seen s.now v.now }
-    ensures ramps {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → result ≡ true
-        → specs.Falls (specs.Side-of q v.now)
-    }
 {
     let (p, z) = (v.b, -v.f);
     if !(p + z >= 0.0) {
@@ -848,14 +801,14 @@ fn ramp_exact(s: &Sums, v: &View, speed: f64, way: f64) -> bool
 {
     let e = exact(s, v);
     let (p, z) = (v.b, -v.f);
-    let m = add(e.l, sqr(p));
-    let n = add(e.r, sqr(z));
-    let x = subtract(add(times(add(m, e.l), 2.0 * p), times(add(n, e.r), 2.0 * z)), e.x2);
-    let off = subtract(m, n).high.abs();
+    let m = add_any(e.l, two_prod_any(p, p));
+    let n = add_any(e.r, two_prod_any(z, z));
+    let x = subtract_any(add_any(times_any(add_any(m, e.l), 2.0 * p), times_any(add_any(n, e.r), 2.0 * z)), e.x2);
+    let off = subtract_any(m, n).high.abs();
     (off <= speed) & (x.high.abs() + 2.0 * off * (p + z) <= way)
 }
 
-/// The direction, and the levels between which the least time lies.
+/// The direction and a proposed interval of levels. Only the direction is used in the proof of the time.
 #[inline(always)]
 #[total]
 pub fn stretch<level l>(s: &Sums) -> (View, Stretch)
@@ -877,7 +830,7 @@ pub fn stretch<level l>(s: &Sums) -> (View, Stretch)
     let mut doubt = if unsure(&up, &g) | !sure { why::LENS } else { 0 };
     let (mut y, mut at_gap) = first_level(&up, &g);
     let mut v = up;
-    let (x, sure, next) = past(s, &up, y, at_gap);
+    let (x, sure, next) = past_any(s, &up, y, at_gap);
     if x < 0.0 {
         let (down, sure) = read(s, true);
         v = down;
@@ -924,10 +877,7 @@ pub fn newton(x: f64, at: &At) -> f64 {
 /// The same in a pair, if that is surely within 2^-59 of `long` of the root.
 #[inline(always)]
 #[total]
-pub fn near<level l>(x: f64, at: &At) -> (Pair, bool)
-    where l >= 1, logic l
-    requires { specs.Upto 140 x × specs.Finite-at at.now }
-    ensures rooted { specs.Rooted at.now (specs.val x) result }
+pub fn near(x: f64, at: &At) -> (Pair, bool)
 {
     let step = at.f.high / at.slope;
     let room = 8.673617379884035e-19 * at.long;
@@ -936,7 +886,7 @@ pub fn near<level l>(x: f64, at: &At) -> (Pair, bool)
     if !(small & (at.bend * step * step + at.off <= at.slope * room) & (1024.0 * at.bend * room <= at.slope)) {
         return (Pair { high: x, low: 0.0 }, false);
     }
-    (two_sum(x, -step), true)
+    (two_sum_any(x, -step), true)
 }
 
 const TINY: f64 = 1.262177448353619e-29; // 2^-96
@@ -946,16 +896,13 @@ const TINY: f64 = 1.262177448353619e-29; // 2^-96
 #[total]
 pub fn at_free<level l>(s: &Sums, v: &View, x: f64) -> At
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Hint x }
-    ensures free {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Less specs.nought (specs.val x) → specs.Free-at q v.now x result
-    }
+    requires { specs.Seen s.now v.now }
 {
     let e = exact(s, v);
-    let c = scale(add(e.l, e.r), 4.0);
-    let t = sqr(x);
+    let c = scale_any(add_any(e.l, e.r), 4.0);
+    let t = two_prod_any(x, x);
     At {
-        f: subtract(subtract(multiply(add(t, c), t), times(scale(e.x2, 2.0), x)), multiply(e.e, e.e)),
+        f: subtract_any(subtract_any(multiply_any(add_any(t, c), t), times_any(scale_any(e.x2, 2.0), x)), multiply_any(e.e, e.e)),
         slope: (4.0 * t.high + 2.0 * c.high) * x - 2.0 * e.x2.high,
         bend: 6.0 * t.high + c.high.abs(),
         off: TINY * ((t.high + 4.0 * s.mass) * t.high + 2.125 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * e.e.high.abs() + TINY * s.mass)),
@@ -970,18 +917,15 @@ pub fn at_free<level l>(s: &Sums, v: &View, x: f64) -> At
 #[total]
 pub fn at_held<level l>(s: &Sums, v: &View, y: f64) -> At
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Hint y }
-    ensures held {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Held-at q v.now y result
-    }
+    requires { specs.Seen s.now v.now }
 {
     let e = exact(s, v);
-    let t = sqr(y);
+    let t = two_prod_any(y, y);
     let a = v.cap;
-    let square = add(sqr(a), e.e);
-    let sum = add(e.l, e.r);
+    let square = add_any(two_prod_any(a, a), e.e);
+    let sum = add_any(e.l, e.r);
     At {
-        f: subtract(add(multiply(add(sum, t), add(square, t)), multiply(add(scale(e.r, 2.0), t), two_prod(2.0 * a, y))), times(e.x2, a)),
+        f: subtract_any(add_any(multiply_any(add_any(sum, t), add_any(square, t)), multiply_any(add_any(scale_any(e.r, 2.0), t), two_prod_any(2.0 * a, y))), times_any(e.x2, a)),
         slope: 2.0 * y * (square.high + sum.high + 2.0 * t.high) + 2.0 * a * (2.0 * e.r.high + 3.0 * t.high),
         bend: square.high + sum.high.abs() + 6.0 * t.high + 6.0 * a * y.abs(),
         off: TINY * ((s.mass + t.high) * (square.high + s.mass + t.high) + 2.0 * a * y.abs() * (2.0 * s.mass + t.high) + a * (s.size + v.x2.abs())),
@@ -996,18 +940,15 @@ pub fn at_held<level l>(s: &Sums, v: &View, y: f64) -> At
 #[total]
 pub fn at_both<level l>(s: &Sums, v: &View, m: f64) -> At
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Hint m }
-    ensures both {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Both-at q v.now m result
-    }
+    requires { specs.Seen s.now v.now }
 {
     let e = exact(s, v);
     let a = v.cap;
-    let square = sqr(a);
-    let sum = add(e.l, e.r);
-    let c = scale(subtract(subtract(subtract(multiply(square, sum), multiply(e.l, e.l)), multiply(e.r, e.r)), times(e.x2, a)), 0.5);
+    let square = two_prod_any(a, a);
+    let sum = add_any(e.l, e.r);
+    let c = scale_any(subtract_any(subtract_any(subtract_any(multiply_any(square, sum), multiply_any(e.l, e.l)), multiply_any(e.r, e.r)), times_any(e.x2, a)), 0.5);
     At {
-        f: add(times(plus(square, m), m), c),
+        f: add_any(times_any(more_any(square, m), m), c),
         slope: 2.0 * m + square.high,
         bend: 1.0,
         off: TINY * ((square.high + m.abs()) * m.abs() + square.high * s.mass + 2.0 * s.mass * s.mass + a * (s.size + v.x2.abs())),
@@ -1021,26 +962,20 @@ pub fn at_both<level l>(s: &Sums, v: &View, m: f64) -> At
 #[inline(always)]
 #[total]
 fn long_held(s: &Sums, v: &View, z: Pair) -> Pair
-    requires { specs.Seen s.now v.now × specs.Within 240 z }
-    ensures long {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Held-long q v.now z result
-    }
+    requires { specs.Seen s.now v.now }
 {
     let e = exact(s, v);
-    plus(add(scale(z, 2.0), over(add(e.e, multiply(z, z)), v.cap)), v.cap)
+    more_any(add_any(scale_any(z, 2.0), over_any(add_any(e.e, multiply_any(z, z)), v.cap)), v.cap)
 }
 
 /// The same with both peaks held and the speed n between them.
 #[inline(always)]
 #[total]
 fn long_both(s: &Sums, v: &View, n: Pair) -> Pair
-    requires { specs.Seen s.now v.now × specs.Within 240 n }
-    ensures long {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Both-long q v.now n result
-    }
+    requires { specs.Seen s.now v.now }
 {
     let e = exact(s, v);
-    plus(over(subtract(scale(n, 2.0), add(e.l, e.r)), v.cap), 2.0 * v.cap)
+    more_any(over_any(subtract_any(scale_any(n, 2.0), add_any(e.l, e.r)), v.cap), 2.0 * v.cap)
 }
 
 /// A peak and its hold from the speed g that it covers.
@@ -1092,28 +1027,19 @@ fn over_twice(x: Pair, y: Pair) -> Pair
 /// Whether the level y, off by a few roundings of `size`, is surely one of the stretch, and below the speed limit with the speed m.
 #[inline(always)]
 #[total]
-fn inside<level l>(s: &Sums, at: &Stretch, y: f64, m: f64, size: f64) -> bool
-    where l >= 1, logic l
-    ensures inside {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → (σ : _) → specs.Same-limit q σ
-        → result ≡ true → specs.Inside q σ at.now y m size
-    }
+fn inside(s: &Sums, at: &Stretch, y: f64, m: f64, size: f64) -> bool
 {
     let hair = 1e-15 * size;
     let top = s.speed.high;
     (y - at.from >= hair) & (!at.shut | (at.to - y >= hair)) & ((y <= -hair) | (top - m >= 2.0 * (y.abs() + size) * hair + 1e-15 * (s.mass + top)))
 }
 
-/// The time of the motion without a hold whose peaks have the sum x, up to a rounding, and whether it is surely the fastest.
+/// The time of the motion without a hold whose peaks have the sum x, up to a rounding, and whether it passes the root tests.
 #[inline(always)]
 #[total]
 fn free<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Hint x }
-    ensures found {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → specs.Bounds (specs.Side-of q v.now) at.now → result.1 ≡ true → specs.Found q v.now at.now result.0
-    }
+    requires { specs.Seen s.now v.now }
 {
     if !(x > 0.0) {
         return (Pair { high: x, low: 0.0 }, false);
@@ -1128,7 +1054,7 @@ fn free<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     let y = 0.5 * (z.high - q);
     // z is off by a share of `long` and e by one of `mass`: in q both count by what they are beside z.
     let size = p + f.long + (0.004 * p.abs() * f.long + 1e-13 * s.mass) / z.high;
-    (scale(z, 2.0), inside(s, at, y, v.r + y * y, size) & (v.cap - p >= 1e-15 * size) & (f.long >= 5e-13 * z.high))
+    (scale_any(z, 2.0), inside(s, at, y, v.r + y * y, size) & (v.cap - p >= 1e-15 * size) & (f.long >= 5e-13 * z.high))
 }
 
 /// The same with a hold at the first peak and the last peak x.
@@ -1136,11 +1062,7 @@ fn free<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
 #[total]
 fn held<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Hint x }
-    ensures found {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → specs.Bounds (specs.Side-of q v.now) at.now → result.1 ≡ true → specs.Found q v.now at.now result.0
-    }
+    requires { specs.Seen s.now v.now }
 {
     let f = at_held(s, v, x);
     let (z, good) = near(x, &f);
@@ -1160,11 +1082,7 @@ fn held<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
 #[total]
 fn both<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Hint x }
-    ensures found {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → specs.Bounds (specs.Side-of q v.now) at.now → result.1 ≡ true → specs.Found q v.now at.now result.0
-    }
+    requires { specs.Seen s.now v.now }
 {
     let f = at_both(s, v, x);
     let (n, good) = near(x, &f);
@@ -1180,26 +1098,16 @@ fn both<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
 #[inline(always)]
 #[total]
 pub fn fair(x: f64) -> bool
-    ensures fair { result ≡ true → specs.Hint x }
 {
     (x == 0.0) | ((x.abs() >= 1e-40) & (x.abs() < 1e40))
 }
 
-/// The time of the fastest motion with the first and the last ramp in full, so longer by b - f. None if the root is
-/// not proved to be it.
+/// The time suggested by the root, with the first and the last ramp in full. None if the root fails its tests.
 #[inline(always)]
 #[total]
 pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair>
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
-    ensures least {
-        (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
-        → specs.Located q v.now at.now → at.now.ends ≡ 0 → specs.Timed q v.now t
-    }
-    ensures found {
-        (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → specs.Bounds (specs.Side-of q v.now) at.now → specs.Found q v.now at.now t
-    }
     ensures cruises { root.now.kind ≡ 3 → specs.Cruises s.now v.now result }
 {
     let x = root.x;
@@ -1225,27 +1133,23 @@ pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<P
 pub fn ends<level l>(s: &Sums, v: &View, at: &Stretch) -> Option<Pair>
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
-    ensures first {
-        (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
-        → specs.Located q v.now at.now → at.now.ends ≢ 0 → specs.Opened q v.now t
-    }
 {
     if at.ends == 2 {
-        return Some(two_sum(2.0 * v.b, -2.0 * v.f));
+        return Some(two_sum_any(2.0 * v.b, -2.0 * v.f));
     }
     if (v.b.abs() == v.f.abs()) & (s.u.high == s.w.high) & (s.u.low == s.w.low) {
         // No change of speed: the peak is the acceleration at both ends.
-        return Some(two_sum(2.0 * v.f.abs(), if at.shut { 2.0 * v.b } else { -2.0 * v.f }));
+        return Some(two_sum_any(2.0 * v.f.abs(), if at.shut { 2.0 * v.b } else { -2.0 * v.f }));
     }
     let e = exact(s, v);
-    let y = if at.shut { sqrt(subtract(sqr(v.b), e.e)) } else { Pair { high: -v.f, low: 0.0 } };
+    let y = if at.shut { sqrt_any(subtract_any(two_prod_any(v.b, v.b), e.e)) } else { Pair { high: -v.f, low: 0.0 } };
     let first = if at.shut {
         Pair { high: 2.0 * v.b, low: 0.0 }
     } else {
-        let square = add(e.e, sqr(v.f));
-        if square.high <= v.cap * v.cap { scale(sqrt(square), 2.0) } else { plus(over(square, v.cap), v.cap) }
+        let square = add_any(e.e, two_prod_any(v.f, v.f));
+        if square.high <= v.cap * v.cap { scale_any(sqrt_any(square), 2.0) } else { more_any(over_any(square, v.cap), v.cap) }
     };
-    let time = add(first, scale(y, 2.0));
+    let time = add_any(first, scale_any(y, 2.0));
     // e is off by 2^-97 of `mass`, and the time by this over the root: a time that is much shorter than the root does not bear it.
     let long = time.high - (v.b - v.f);
     let root = if at.shut { y.high } else { min(0.5 * first.high, v.cap) };

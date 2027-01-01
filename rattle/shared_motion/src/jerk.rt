@@ -15,9 +15,9 @@ use ramps::input::finite;
 // The word of 2^100.
 const TOP: u64 = 5057542381537067008;
 
-ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Worded, driven, coded, jolt };
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Saved, Worded, driven, coded, jolt };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
-ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌*◌ as ◌⊠◌ };
 
 // The code of the rate of the phase that holds the time s. At a switch that is the phase which begins there.
 #[total]
@@ -187,6 +187,50 @@ pub fn jerk_at(m: &Shared, t: &F, work: &mut u64) -> f64
     let mut q = blank();
     let mut den = blank();
     exact(&mut q, m, t, work);
+    set_decode(&mut den, m.den, work);
+    cut(&q, &den, work)
+}
+
+// The numerator of the jerk from two phase codes, in the units of the state.
+#[total]
+fn reused(out: &mut F, m: &Shared, t: &F, codes: (u32, u32, u64, bool), work: &mut u64)
+    requires { Saved m.now (specs.value m.now.j ⊠ t.now.0) codes × (codes.3 ≡ true) × (t.now.0 ≺ specs.value m.now.t) }
+    ensures { out.new.0 ≡ jolt m.now t.now.0 }
+    ensures size { (out.new.1 ≤ 60000000000000) × (out.new.2 ≤ 137) × (out.new.3 ≤ 195) }
+    ensures steps { work.new ≤ work.old + 34000 }
+    ensures grows { work.old ≤ work.new }
+{
+    let mut j = blank();
+    let mut weight = blank();
+    let mut x = blank();
+    let mut y = blank();
+    let mut a = blank();
+    let mut b = blank();
+    let mut c = blank();
+    let mut own = blank();
+    set_decode(&mut j, m.j, work);
+    rate(&mut x, codes.0, &j, work);
+    rate(&mut y, codes.1, &j, work);
+    set_decode(&mut weight, m.weight, work);
+    mixed(&mut own, &weight, &x, &y, &mut a, &mut b, &mut c, work);
+    set_decode(&mut a, m.num, work);
+    set_times(out, &a, &own, work);
+}
+
+/// The jerk of a counted state, including in its bound the work spent saving the codes.
+#[total]
+pub fn from_rows(m: &Shared, t: &F, codes: (u32, u32, u64, bool), work: &mut u64) -> f64
+    requires { specs.Formed m.now × (qzero ≼ t.now.0) }
+    requires reach { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
+    requires saved { Saved m.now (specs.value m.now.j ⊠ t.now.0) codes × (codes.3 ≡ true → t.now.0 ≺ specs.value m.now.t) }
+    ensures { JerkAt m.now t.now.0 result }
+    ensures steps { work.new + codes.2 ≤ work.old + 241244 + 40 * (t.now.3 - 18) }
+    ensures passes { at_least work.old 1 ≤ work.new }
+{
+    if !codes.3 { return jerk_at(m, t, work); }
+    let mut q = blank();
+    let mut den = blank();
+    reused(&mut q, m, t, codes, work);
     set_decode(&mut den, m.den, work);
     cut(&q, &den, work)
 }
