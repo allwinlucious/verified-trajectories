@@ -133,8 +133,7 @@ complete is the result of a scan and not of a proof.
 only then goes on in the fastest way. A slower way back covers more ground, so a *smaller* jerk limit can give the
 shorter whole. From 3 m/s to rest over 10 m, with `V = A = 1` in both directions, it takes 8.5 s without a jerk limit
 and 8.432 s with `J = 2`. In tests with the library, all with equal limits in both directions, the time grew with `J` in
-this way by up to 9 %. With limits that differ by direction the library [refuses such a
-start](../spec/motion.md#what-is-refused-with-limits-per-direction).
+this way by up to 9 %. The [width test](../spec/motion.md#a-start-outside-limits-per-direction) applies when the limits differ by direction.
 
 **Proved**, for motions without acceleration at their ends unless another is named:
 `PositionJerkState1D.fastest_isLeast` (the fastest motion, equal limits), `PositionJerk1D.fastest_isLeast` and
@@ -808,8 +807,11 @@ With all limits 1: speed 2 without acceleration takes 1.5 s (ramp 1, hold 0.5); 
 3.5 s, and passes speed 2 on the way.
 
 **The table needs a wide speed range,** one that holds a ramp from either acceleration limit to zero:
-`2j (v_max − v_min) ≥ max(a_max, |a_min|)²`. For a narrower one no explicit way back is proved, and the program refuses
-the limits. Without a jerk limit the way back is braking at the limit, `(v0 − v_max)/|a_min|`.
+`2j (v_max − v_min) ≥ max(a_max, |a_min|)²`. For a narrower range with different limits the return is refused. With equal
+limits the acceleration magnitudes for the return are capped at `2√(j v_max)` rounded down. On reflection the
+intervals become `[−v_max, −v_min]` and `[−a_max, −a_min]`. For example, with both intervals [−1, 2] and jerk 2,
+from (3, 0) the last row gives 0.5 s of ramp and 0.75 s of hold. From (−2, 0) the reflected third row gives 1 s.
+Without a jerk limit the library takes equal limits and brakes for `(v0 − v_max)/|a_min|`.
 
 After the way back an ordinary fastest motion follows. The whole is the fastest motion *after* the fastest way back. A
 slower way back can give a shorter whole ([an example](#without-a-jerk-limit-as-the-limit-of-it)).

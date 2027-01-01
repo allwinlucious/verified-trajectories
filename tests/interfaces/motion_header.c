@@ -219,7 +219,13 @@ int main(void) {
     for (int i = 0; i <= 100; i++) CHECK(motion_move_sample(&joint_moves[1], 1.5 * i / 100, &state) == MOTION_OK && state.a > -2.000001 && state.a < 4.000001);
     CHECK(motion_move_sample(&joint_moves[1], 1.5, &state) == MOTION_OK && state.v == -2);
     modes[1].current.a = -2.1;
+    CHECK(PLAN(3) == MOTION_OK && at == MOTION_NO_JOINT && cycles == 6);
+    CHECK(motion_move_recovery(&joint_moves[1], &seconds) == MOTION_OK && seconds > 0 && seconds < 0.004);
+    CHECK(motion_move_sample(&joint_moves[1], seconds, &state) == MOTION_OK && state.a >= -2 && state.a < -1.99);
+    CHECK(motion_move_sample(&joint_moves[1], 1.5, &state) == MOTION_OK && state.v == -2);
+    modes[1].target.a = -2.1;
     CHECK(PLAN(3) == MOTION_INVALID_INPUT && at == 1);
+    modes[1].target.a = 0;
     modes[1].current.a = 0;
     modes[1].target.v = 2;
     modes[1].limits.a_min = 0;
