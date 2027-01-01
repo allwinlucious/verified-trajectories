@@ -28,6 +28,24 @@ deps = [
 ],
 )
 
+== rattle/queries/src/estimate.rt
+#![dialect(Rust)]
+use ramps::guess::power;
+use ramps::nat::{ D, lead };
+use crate::leg::{ Leg, Spot };
+use crate::number::Root;
+#[total] pub fn word(x: &Root, y: &D) -> u64
+#[total] pub fn time(g: &Leg, x: &D, lo: &D, j: &D, touch: bool, dip: &Option<Spot>) -> u64
+#[inline(always)] #[total] pub fn probe(lo: u64, hi: u64, guess: u64, step: u64) ->(u64, u64)
+  requires { (lo + 1 < hi)
+  × (hi ≤ 9218868437227405312)
+  × (0 < step)
+  × (step ≤ 81) }
+  ensures { (lo < result.0)
+  × (result.0 < hi)
+  × (0 < result.1)
+  × (result.1 ≤ 81) }
+
 == rattle/queries/src/extrema.rt
 #![dialect(Rattle)]
 ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌ };
@@ -64,9 +82,9 @@ use motion::sample::{ Trajectory, velocity_row };
 use ramps::input::finite;
 use ramps::nat::{ D, constant, copy, decode, plus, sub, times };
 use crate::extrema::open;
-use crate::leg::{ Leg, covered, size_of, speeds };
+use crate::leg::{ Leg, covered, size_of };
 use crate::number::{ leq, nought, rounded, whole };
-use crate::seek::{ Found, seek };
+use crate::seek::{ Found, pace, seek };
 #[total] pub fn timely(place: u64, start: u64) -> bool
   ensures { result ≡ true → specs.Finite place
   × specs.Time start }
@@ -180,6 +198,9 @@ impl Model for Spot { ghost Value =
   ensures size { result.1 ≤ 70368744177664 }
 #[total] pub fn dip(g: &Leg) -> Option<Spot>
   ensures { result ≡ specs.dip g.now }
+#[total] pub(crate) fn equal(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≡ y.now.0 }
 #[total] pub fn lowest(from: Spot, legs: &[Leg]) -> Spot
   ensures { result ≡ specs.lowest from legs.now }
 #[total] pub fn origin(q: &D) -> Spot
@@ -197,6 +218,7 @@ impl Model for Spot { ghost Value =
 == rattle/queries/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+mod estimate;
 pub mod extrema;
 pub mod first;
 pub mod joint;
@@ -292,10 +314,10 @@ ghost { from reals.Rational.Rat use 𝟘, ◌<◌ as ◌≺◌, ◌//◌ };
 
 == rattle/queries/src/seek.rt
 #![dialect(Rattle)]
-use ramps::nat::{ D, copy, decode, minus, sub, times };
-use crate::leg::{ Leg, Spot, dip, height, mirror };
-use crate::number::{ high, leq, low, nought, overflow };
-ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
+use ramps::nat::{ D, copy, decode, minus, times };
+use crate::leg::{ Leg, Spot, dip, equal, height, mirror };
+use crate::number::{ high, leq, low, overflow };
+ghost { from reals.Rational.Rat use leb as rat_leb, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
 #[derive(Copy, Clone, Drop)] pub enum Found { Never, At(u64), Beyond, }
 #[total] pub fn seek(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
   requires { (x.now.1 ≤ 4296)
@@ -303,6 +325,12 @@ ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, 
   × (j.now.1 ≤ 1074) }
   requires start { 𝟘 ≼ from.now.0 }
   ensures { specs.Sought legs.now x.now.0 from.now.0 j.now.0 result }
+#[total] pub(crate) fn pace(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
+  requires { (x.now.1 ≤ 4296)
+  × (from.now.1 ≤ 4296)
+  × (j.now.1 ≤ 1074) }
+  requires start { 𝟘 ≼ from.now.0 }
+  ensures { specs.Sought (specs.speeds legs.now) x.now.0 from.now.0 j.now.0 result }
 
 == rattle/queries/src/shared.rt
 #![dialect(Rattle)]

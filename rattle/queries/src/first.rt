@@ -8,9 +8,9 @@ use ramps::input::finite;
 use ramps::nat::{D, constant, copy, decode, plus, sub, times};
 
 use crate::extrema::open;
-use crate::leg::{Leg, covered, size_of, speeds};
+use crate::leg::{Leg, covered, size_of};
 use crate::number::{leq, nought, rounded, whole};
-use crate::seek::{Found, seek};
+use crate::seek::{Found, pace, seek};
 
 // Whether the words are a finite number and a time.
 #[total]
@@ -99,6 +99,33 @@ fn targeted(tr: &Trajectory, p: &D, from: &D, jj: &D, legs: &[Leg], end: &D, las
     near(tr, jj, legs, end, last)
 }
 
+// Interpret a search on positions or speeds. The end counts only after all phases miss.
+#[total]
+fn answer<level l>(found: Found, x: &D, from: &D, j: &D, there: bool, end: &D) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    requires { (x.now.1 ≤ 4296) × (from.now.1 ≤ 4296) × (j.now.1 ≤ 1074) × (end.now.1 ≤ 4398046511104) }
+    requires scale { 𝟘 ≺ j.now.0 }
+    requires start { 𝟘 ≼ from.now.0 }
+    requires reach { there ≡ true → from.now.0 ≼ end.now.0 }
+    ensures {
+        (gs : List specs.Leg) → specs.Walk gs → specs.Sought gs x.now.0 from.now.0 j.now.0 found
+          → specs.Sighted gs x.now.0 from.now.0 j.now.0 there end.now.0 result
+    }
+{
+    match found {
+        Found::At(t) => return Ok(Some(f64::from_bits(t))),
+        Found::Beyond => return Err(Error::InvalidInput),
+        Found::Never => {}
+    }
+    if !there {
+        return Ok(None);
+    }
+    match rounded(whole(end), j) {
+        Some(t) => Ok(Some(f64::from_bits(t))),
+        None => Err(Error::InvalidInput),
+    }
+}
+
 /// The first time from σ = `from` on at which the legs are at the height x, in seconds: j is their time scale. If they are
 /// never there and `there` says that the end counts as being at x, it is the σ `end`. The time is rounded down. An error only
 /// for a time too large for binary64.
@@ -112,18 +139,20 @@ pub fn first_on<level l>(all: &[Leg], x: &D, from: &D, j: &D, there: bool, end: 
     requires reach { there ≡ true → from.now.0 ≼ end.now.0 }
     ensures { specs.Sighted all.now x.now.0 from.now.0 j.now.0 there end.now.0 result }
 {
-    match seek(all, x, from, j) {
-        Found::At(t) => return Ok(Some(f64::from_bits(t))),
-        Found::Beyond => return Err(Error::InvalidInput),
-        Found::Never => {}
-    }
-    if !there {
-        return Ok(None);
-    }
-    match rounded(whole(end), j) {
-        Some(t) => Ok(Some(f64::from_bits(t))),
-        None => Err(Error::InvalidInput),
-    }
+    answer(seek(all, x, from, j), x, from, j, there, end)
+}
+
+#[total]
+fn first_speed<level l>(all: &[Leg], x: &D, from: &D, j: &D, there: bool, end: &D) -> Result<Option<f64>, Error>
+    where l >= 1, logic l
+    requires { (x.now.1 ≤ 4296) × (from.now.1 ≤ 4296) × (j.now.1 ≤ 1074) × (end.now.1 ≤ 4398046511104) }
+    requires scale { 𝟘 ≺ j.now.0 }
+    requires start { 𝟘 ≼ from.now.0 }
+    requires walk { specs.Walk (specs.speeds all.now) }
+    requires reach { there ≡ true → from.now.0 ≼ end.now.0 }
+    ensures { specs.Sighted (specs.speeds all.now) x.now.0 from.now.0 j.now.0 there end.now.0 result }
+{
+    answer(pace(all, x, from, j), x, from, j, there, end)
 }
 
 /// The first time from `after` on at which the motion is at `position`, or None if it is never there between
@@ -195,5 +224,5 @@ pub fn first_time_at_speed<level l>(tr: &Trajectory, speed: f64, after: f64) -> 
     let x = times(&times(&constant(6, 0), &j), &v);
     let from = times(&j, &decode(start));
     let there = arrives(&v, &decode(tr.vf), &from, &end);
-    first_on(&speeds(&all), &x, &from, &j, there, &end)
+    first_speed(&all, &x, &from, &j, there, &end)
 }

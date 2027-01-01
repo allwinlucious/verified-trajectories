@@ -1,0 +1,94 @@
+#![dialect(Rust)]
+
+// These estimates only choose probes. Even an infinity or a NaN leaves the bracket in charge.
+use ramps::guess::power;
+use ramps::nat::{D, lead};
+
+use crate::leg::{Leg, Spot};
+use crate::number::Root;
+
+#[total]
+fn value(x: &D) -> f64 {
+    let (h, _, k) = lead(x);
+    h * power(k)
+}
+
+#[total]
+fn numerator(x: &Root) -> f64 {
+    let n = value(&x.n);
+    let s = value(&x.r).sqrt();
+    if x.up { n + s } else { n - s }
+}
+
+#[total]
+pub fn word(x: &Root, y: &D) -> u64 {
+    (numerator(x) / (value(&x.m) * value(y))).to_bits()
+}
+
+// The descending root of a quadratic. Use the other form of the root when the subtraction cancels.
+#[total]
+fn crossing(a: f64, b: f64, c: f64) -> f64 {
+    let d = (b * b - 4.0 * a * c).sqrt();
+    if b < 0.0 { 2.0 * c / (d - b) } else { (-b - d) / (2.0 * a) }
+}
+
+// A crossing from above lies before the local minimum if that minimum is on the leg and below the
+// target. Keep the iterates inside the interval and halve it when Newton steps out.
+#[total]
+fn cubic(k: f64, a: f64, b: f64, c: f64, mut left: f64, mut right: f64) -> f64 {
+    let mut t = (left + right) * 0.5;
+    for _i in 0..12 {
+        let f = ((k * t + a) * t + b) * t + c;
+        let slope = (3.0 * k * t + 2.0 * a) * t + b;
+        let next = t - f / slope;
+        if f == 0.0 || next == t {
+            return t;
+        }
+        if f > 0.0 { left = t; } else { right = t; }
+        t = if left < next && next < right { next } else { (left + right) * 0.5 };
+    }
+    t
+}
+
+#[total]
+pub fn time(g: &Leg, x: &D, lo: &D, j: &D, touch: bool, dip: &Option<Spot>) -> u64 {
+    let scale = value(j);
+    let from = value(lo);
+    if touch {
+        return (from / scale).to_bits();
+    }
+    let start = value(&g.start);
+    let k = value(&g.rate);
+    let a = 3.0 * value(&g.a);
+    let b = 6.0 * value(&g.w);
+    let c = value(&g.q) - value(x);
+    let t = if k == 0.0 {
+        crossing(a, b, c)
+    } else {
+        let mut end = value(&g.end);
+        if let Some(low) = dip {
+            let at = numerator(&low.time) / value(&low.time.m);
+            if from < at && at < end && numerator(&low.value) <= value(x) * value(&low.value.m) {
+                end = at;
+            }
+        }
+        cubic(k, a, b, c, from - start, end - start)
+    };
+    ((start + t) / scale).to_bits()
+}
+
+// Try the estimate and its neighbours before bisecting. Each probe strictly shortens the interval.
+#[inline(always)]
+#[total]
+pub fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ 9218868437227405312) × (0 < step) × (step ≤ 81) }
+    ensures { (lo < result.0) × (result.0 < hi) × (0 < result.1) × (result.1 ≤ 81) }
+{
+    if lo < guess && guess < hi {
+        (guess, 1)
+    } else if step < 28 && step < hi - lo {
+        if guess <= lo { (lo + step, step * 3) } else { (hi - step, step * 3) }
+    } else {
+        ((lo + hi) / 2, 81)
+    }
+}

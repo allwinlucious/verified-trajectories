@@ -340,6 +340,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | outside_joints | `src/span.rt` | `latest` | loop | 1 | `length motions - i` | `n` | one exact comparison of two durations, on numbers of the heap |
 | outside_joints | `src/span.rt` | `earliest` | loop | 1 | `length motions - i` | `n` | the same |
 | outside_joints | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | one plan of a joint as a group of one, with its way back |
+| queries | `src/estimate.rt` | `cubic` | loop | 1 | the steps left | 12 | Evaluate the cubic and its slope. Bisect if the Newton step leaves the interval. |
 | queries | `src/leg.rt` | `forward` | loop | 1 | the legs left | 7 (18 for a joint of a group), the legs of a motion, or up to the first that ends before it starts | one compare of exact numbers |
 | queries | `src/leg.rt` | `lowest` | loop | 1 | the legs left | 7 (18 for a joint of a group) | the lowest point of a leg, one compare |
 | queries | `src/leg.rt` | `mirrored` | loop | 1 | the legs left | 7 (18 for a joint of a group) | one `mirror`, one `push` |
@@ -351,8 +352,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | queries | `src/shared.rt` | `ruled` | loop | 1 | the phases left | 3 | one product, one `push` |
 | queries | `src/shared.rt` | `pushed` | loop | 1 | the phases left | 3 | two products, one `push` |
 | queries | `src/shared.rt` | `staged` | loop | 1 | the stages left | 18 | one `enter`: the state after a phase, one `push` |
-| queries | `src/number.rt` | `floor` | recursion | 1 | `hi - lo`: `9.2·10^18` | 63 probes, a plain bisection | `decode`, `times`, one compare with a root |
-| queries | `src/seek.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 63 probes, a plain bisection | `decode`, `times`, one `clear`: a height of the leg and a few compares, on exact numbers |
+| queries | `src/number.rt` | `floor` | recursion | 1 | `hi - lo`: `9.2·10^18` | at most one estimate, four nearby probes and 63 bisections | `decode`, `times`, one compare with a root |
+| queries | `src/seek.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | at most one estimate, four nearby probes and 63 bisections | `decode`, `times`, one `clear`: a height of the leg and a few compares, on exact numbers |
+| queries | `src/seek.rt` | `pace` | loop | 1 | the legs left | up to 7, through the first leg that reaches the speed | Form the derivative and search it with `on`. |
 | queries | `src/seek.rt` | `seek` | loop | 1 | the legs left | 7 (18 for a joint of a group), or up to the leg that gets there | one `meet`: at most one `search` |
 
 Library calls that were looked for and not found in the proved crates: `clone` of a vector, `to_vec`,
