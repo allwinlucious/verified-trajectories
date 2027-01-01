@@ -10,12 +10,15 @@
 
 use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::once::{by, double, fused, larger, minus, plus as sum, size, smaller, twofold};
-use pairs::pair::before;
+use pairs::pair::{before, exactly};
+use pairs::once::opposite;
+use crate::plain_joint::not_less;
 
 use crate::plain_joint::Turn;
 use crate::rest::{root, share};
 use crate::plain_check::{Plain, lasting, sized};
 use crate::near::joined;
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits };
 
 /// How much of k the roots aim at. `shut` needs 0.6 of it and `within` 0.87, with the room for their rounding.
 const AIM: f64 = 0.735;
@@ -283,10 +286,19 @@ fn blocked(ramp: f64, each: f64, past: f64, top: f64, limit: f64, k: f64, near: 
     ((ramp + first) * each, (ramp + last) * each)
 }
 
+// A joint at rest can wait for any time if the distance covers the way, including its low word.
+#[inline(always)]
+#[total]
+fn stays(p: &Plain, k: Near) -> bool {
+    k.apart > 0.0 && p.v0 == 0.0 && p.vf == 0.0 &&
+        (p.d.high.abs() < k.apart || (p.d.high.abs() == k.apart && if p.d.high < 0.0 { p.d.low >= 0.0 } else { p.d.low <= 0.0 }))
+}
+
 /// The times that each direction blocks.
 #[inline(always)]
 #[total]
 pub fn gaps(p: &Plain, s: &Sums, up: f64, down: f64, k: Near) -> [(f64, f64); 2] {
+    if stays(p, k) { return [(0.0, 0.0); 2]; }
     let near = AIM * p.a * k.apart;
     [blocked(s.ramp, s.each, s.past, s.high, up, k.rate, near), blocked(s.ramp, s.each, -s.past, -s.low, down, k.rate, near)]
 }
@@ -357,8 +369,25 @@ pub fn motion(p: &Plain, s: &Sums, up: f64, down: f64, k: Near, time: f64) -> Op
     requires fits { specs.Leaning-Fits p.now up down }
     ensures lands { (m : _) → result ≡ Some m → specs.Bow-Lands up down k (specs.request p.now) time m }
 {
+    if stays(p, k) && waiting(p, k, time) {
+        return Some(Turn { time, w: 0.0 });
+    }
     let w = level(p, s, up, down, time);
     if within(p, up, down, k, time, w) { Some(Turn { time, w }) } else { None }
+}
+
+// The exact comparison matters at the boundary, where the ordinary check leaves room for rounding.
+#[inline(never)]
+#[total]
+fn waiting(p: &Plain, k: Near, time: f64) -> bool
+    requires { specs.Sane p.now × specs.Tolerance p.now k }
+    ensures {
+        result ≡ true → (up down : _) → specs.Leaning-Fits p.now up down →
+        specs.Bow-Lands up down k (specs.request p.now) time (record { time = time; w = from_bits 0 })
+    }
+{
+    let room = exactly(k.apart);
+    p.v0 == 0.0 && p.vf == 0.0 && brief(time) && not_less(room, p.d) && not_less(room, opposite(p.d))
 }
 
 /// From when on one direction reaches the target itself, if it misses it at `time`.
@@ -555,7 +584,7 @@ pub fn straight<level l>(p: &Plain, k: Near) -> Option<(Turn, bool)>
     let (turn, top) = if s.past >= 0.0 { (1.0, s.high) } else { (-1.0, -s.low) };
     let (from, to) = blocked(s.ramp, s.each, s.past.abs(), top, p.top, k.rate, AIM * p.a * k.apart);
     let first = ramped(&s);
-    let shuts = first > from && first < to;
+    let shuts = first > from && first < to && !stays(p, k);
     let (time, later) = closer(p, &s, turn, top, p.top, k, if shuts { to } else { first });
     let time = if shuts { time.max(first) } else { first };
     if !soon(p, k, time) && !shut(p, p.top, p.top, k, 0.0, time) {
