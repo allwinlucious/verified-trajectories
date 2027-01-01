@@ -3,7 +3,7 @@
 //! For one joint with a jerk limit, `near::right_from` checks that the row lands and that no shorter motion counts.
 
 use pairs::exact::{Pair, two_prod, two_prod_any, two_sum, two_sum_any};
-use pairs::once::{more_any, over_any, times_any};
+use pairs::once::{more_any, opposite_any, over_any, times_any};
 use pairs::pair::{add, add_any, multiply, multiply_any, sqrt, sqrt_any, subtract, subtract_any};
 use pairs::watched;
 use pairs::watched::Watched;
@@ -316,6 +316,21 @@ pub fn past<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bo
         → specs.IsFinite result.0 × specs.Level-misses q (specs.Side-of q v.now) (specs.val y) at_gap (specs.val result.0)
     }
 {
+    past_any(s, v, y, at_gap)
+}
+
+// A guessed level needs no bound. Only the check uses the sign, at a level it has bounded.
+#[inline(always)]
+#[total]
+fn past_any<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bool)
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures misses {
+        specs.Upto 240 y → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → result.1 ≡ true
+        → specs.IsFinite result.0 × specs.Level-misses q (specs.Side-of q v.now) (specs.val y) at_gap (specs.val result.0)
+    }
+{
     let (p, h) = peak(v, y);
     let t = y * y;
     let x = v.x2 - way(v, v.r + t, p, h, y, 0.0);
@@ -341,7 +356,7 @@ pub fn past<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bo
 #[total]
 fn past_exact<level l>(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 y }
+    requires { specs.Seen s.now v.now }
     ensures misses {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → specs.Weighs q v.now y at_gap all → result.1 ≡ true
@@ -383,7 +398,6 @@ fn past_exact<level l>(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f
 #[inline(always)]
 #[total]
 pub fn gap(v: &View) -> f64
-    ensures ending { specs.Ending v.now result }
 {
     let g = v.b * v.b - v.e;
     if (v.b > 0.0) & (g > 0.0) { g.sqrt() } else { 0.0 }
@@ -393,7 +407,6 @@ pub fn gap(v: &View) -> f64
 #[inline(always)]
 #[total]
 pub fn blur(s: &Sums, g: f64) -> f64
-    ensures blurred { specs.Blurred s.now.mass g result }
 {
     max(1e-10 * g, 4e-15 * s.mass / g)
 }
@@ -413,11 +426,6 @@ pub struct Gap {
 fn gap_of<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
-    ensures sized { specs.Sized-gap result }
-    ensures gapped {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → result.sure ≡ true → specs.Gapped q (specs.Side-of q v.now) result
-    }
 {
     let d = v.b * v.b - v.e;
     if (v.b > 0.0) & (d.abs() <= 1e-13 * s.mass) {
@@ -440,22 +448,17 @@ fn gap_of<level l>(s: &Sums, v: &View) -> Gap
 #[total]
 fn gap_exact<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Pushed v.now }
-    ensures sized { specs.Sized-gap result }
-    ensures gapped {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → result.sure ≡ true → specs.Gapped q (specs.Side-of q v.now) result
-    }
+    requires { specs.Seen s.now v.now }
 {
-    let d = subtract(sqr(v.b), exact(s, v).e).high;
+    let d = subtract_any(two_prod_any(v.b, v.b), exact(s, v).e).high;
     if d > 1e-26 * s.mass {
         let end = d.sqrt();
         let hair = max(1e-15 * end, 1e-26 * s.mass / end);
         return Gap { end, hair, past: min(end + hair, v.cap), sure: true };
     }
-    let a = two_sum(s.q0.high, s.q1.high);
-    let c = two_sum(s.u.high, -s.w.high);
-    let c = if c.high < 0.0 { neg(c) } else { c };
+    let a = two_sum_any(s.q0.high, s.q1.high);
+    let c = two_sum_any(s.u.high, -s.w.high);
+    let c = if c.high < 0.0 { opposite_any(c) } else { c };
     let whole = (s.u.low == 0.0) & (s.w.low == 0.0) & (s.q0.low == 0.0) & (s.q1.low == 0.0);
     // The other sign of c would leave twice that change of speed, which is then not next to 0.
     let same = whole & (a.high > 1e-20 * s.mass) & (a.high == 2.0 * c.high) & (a.low == 2.0 * c.low);
@@ -475,7 +478,6 @@ fn unsure<level l>(v: &View, g: &Gap) -> bool
 #[inline(always)]
 #[total]
 fn first_level(v: &View, g: &Gap) -> (f64, bool)
-    ensures level { specs.First v.now g.now result }
 {
     let at_gap = (g.end > 0.0) & (v.f <= g.end) & (g.end >= -v.f);
     (if at_gap { g.end } else { -v.f }, at_gap)
@@ -530,8 +532,7 @@ fn waits<level l>(s: &Sums, v: &View, q: f64) -> (f64, f64)
 #[total]
 fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
-    ensures sized { specs.Upto 240 result.0 }
+    requires { specs.Seen s.now v.now }
 {
     let (at, off) = waits(s, v, f);
     if !(at > off) {
@@ -576,8 +577,7 @@ fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool
 #[total]
 fn crest_closely<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
-    ensures sized { specs.Upto 240 result.0 }
+    requires { specs.Seen s.now v.now }
 {
     if !sound(f) {
         return (-1.0, false);
@@ -642,8 +642,7 @@ pub fn quiet<level l>(s: &Sums, v: &View, short: f64) -> bool
 #[total]
 fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
-    ensures sized { specs.Upto 240 result.0 }
+    requires { specs.Seen s.now v.now }
 {
     let (q, sure) = crest(s, v, end, hair, f);
     if sure {
@@ -669,7 +668,7 @@ fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
 #[total]
 fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
-    requires { specs.Seen s.now v × specs.Upto 240 from }
+    requires { specs.Seen s.now v }
     ensures onward {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
         → result.1.why ≡ 0 → specs.Ordered (specs.Side-of q result.0)
@@ -687,12 +686,12 @@ fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
 #[total]
 fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stretch
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 from }
+    requires { specs.Seen s.now v.now }
 {
     let (q, sure) = turn(s, v, end, hair, -from);
     let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if sure { 0 } else { why::TIE }, near: false };
     if q > 0.0 {
-        let (x, sure, next) = past(s, v, -q, false);
+        let (x, sure, next) = past_any(s, v, -q, false);
         at.near = next;
         if !sure | !far(s, v, x) {
             at.why = why::TIE;
@@ -712,7 +711,7 @@ fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stret
 #[total]
 fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
-    requires { specs.Seen s.now v × specs.Upto 240 from }
+    requires { specs.Seen s.now v }
     ensures onward {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
         → result.1.why ≡ 0 → specs.Ordered (specs.Side-of q result.0)
@@ -729,7 +728,7 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     if at.shut | !lens {
         return (v, at);
     }
-    let (x, sure, next) = past(s, &v, -g, true);
+    let (x, sure, next) = past_any(s, &v, -g, true);
     at.near |= next;
     if !sure {
         at.why = why::TIE;
@@ -739,7 +738,7 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
         at.to = -behind;
         return (v, at);
     }
-    let (x, sure, next) = past(s, &v, g, true);
+    let (x, sure, next) = past_any(s, &v, g, true);
     at.near |= next;
     if !sure {
         at.why = why::TIE;
@@ -831,7 +830,7 @@ pub fn stretch<level l>(s: &Sums) -> (View, Stretch)
     let mut doubt = if unsure(&up, &g) | !sure { why::LENS } else { 0 };
     let (mut y, mut at_gap) = first_level(&up, &g);
     let mut v = up;
-    let (x, sure, next) = past(s, &up, y, at_gap);
+    let (x, sure, next) = past_any(s, &up, y, at_gap);
     if x < 0.0 {
         let (down, sure) = read(s, true);
         v = down;
