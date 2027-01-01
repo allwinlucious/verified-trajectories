@@ -395,8 +395,8 @@ use pairs::watched::{ Watched, add, allowance, difference_of, doubled, float, mu
 ghost { from Prim.Native.Nat use ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌ };
 ghost { from Rattle.motion.specs use Lasts, Proper, Scale, sign, Toward, velocity_row };
 ghost
-  { from Rattle.motion.specs.Quick use Carries, coasting, Coasts, Curve, Curved, Ended, Lasting, Left, Paced,
-  Phased, Placed, Roomy, Rounds, Settled, Slight, Smooth, Sped, Timed, Does, bend, pace, passed_by, span, swing }
+  { from Rattle.motion.specs.Quick use Advances, Carries, coasting, Coasts, Curve, Curved, Ended, Lasting, Left,
+  Paced, Phased, Placed, Roomy, Rounds, Settled, Slight, Smooth, Sped, Timed, Does, pace, passed_by, span }
   ;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Holding, IsFinite, Normal, Upto, Within, exact, part, val };
@@ -413,10 +413,7 @@ use crate::sample::Trajectory;
 #[inline(always)] #[total] pub fn advance(x: Walk, jerk: u32, l: Watched, sure: bool) -> Walk
   requires { Roomy x.a.at x.twice.at x.q.at
   × Within 125 l.at }
-  ensures
-    { (E K G S X W Q L : ℚ) → Paced E K G S → 𝟘 ≼ L → Curve E G S x X W Q → Holding (K ⊠ (S ⊞ L)) l.at l.sure L →
-  Curve (E ⊞ nat 6 ⊠ K ⊞ part 95) (G ⊞ L) (S ⊞ L) result (X ⊞ sign jerk ⊠ L) (swing (sign jerk) L X W) (bend (
-  sign jerk) L X W Q) }
+  ensures { Advances x result l.at l.sure jerk }
 #[inline(never)] #[total] pub fn moment(tr: &Trajectory, t: Pair, span: f64) -> Option<Moment>
   requires { Proper tr.now
   × Timed 1000 t span }
@@ -481,6 +478,10 @@ const ONE: u64 =
   ensures { result ≡ specs.frozen input.now }
 #[total] pub(crate) fn speeding(input: &Input) -> u64
   ensures { specs.Speeding input.now result }
+#[total] pub fn same(x: &D, y: &D) -> bool
+  requires { x.now.1 + y.now.1 < 2 ^ 64 }
+  ensures { result ≡ true → x.now.0 ≡ y.now.0 }
+  ensures back { result ≡ false → ¬ (x.now.0 ≡ y.now.0) }
 #[total] pub fn covers(input: &Input) -> bool
   ensures { result ≡ covered input.now }
 #[total] pub fn resting_place(input: &Input) -> u64
@@ -489,6 +490,8 @@ const ONE: u64 =
   ⊎ (result ≡ to_bits input.now.target.p) }
 #[inline(always)] #[total] pub(crate) fn steady(input: &Input, v: u64, t: u64) -> Trajectory
   ensures { result ≡ steady_on input.now v t }
+#[total] pub fn bent(input: &Input) -> u64
+  ensures { result ≡ bent_of input.now }
 #[total] pub fn jump_place(input: &Input) -> u64
   ensures { result ≡ jump_place_of input.now }
 #[total] pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
@@ -3166,6 +3169,10 @@ swing k l a w =
 abbrev pub bend : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
 bend k l a w q =
   q ⊞ l ⊠ (w ⊠ nat 3 ⊞ l ⊠ (a ⊞ k ⊠ l ⊞ a ⊞ a))
+abbrev pub Advances : curve-Walk → curve-Walk → Pair → Bool → ℕ → Type 0
+Advances x y l sure c =
+  (E K G S X W Q L : ℚ) → Paced E K G S → 𝟘 ≼ L → Curve E G S x X W Q → Holding (K ⊠ (S ⊞ L)) l sure L → Curve
+  (E ⊞ nat 6 ⊠ K ⊞ part 95) (G ⊞ L) (S ⊞ L) y (X ⊞ sign c ⊠ L) (swing (sign c) L X W) (bend (sign c) L X W Q)
 abbrev pub Sped : sample-Trajectory → ℚ → ℚ → Type 0
 Sped tr w v =
   nat 2 ⊠ (value tr.j ⊠ (v ⊟ value tr.v0)) ≡ w
@@ -5038,9 +5045,12 @@ to-go Position i =
   held-way i
 to-go Velocity i =
   Q0
+abbrev pub Joined-at : input-Input → ℕ → Type 0
+Joined-at i a =
+  (2 // 1) ⊠ (value a ⊠ held-way i) ≡ v-target i ⊠ v-target i ⊟ v-start i ⊠ v-start i
 abbrev pub Joined : input-Input → Type 0
 Joined i =
-  (2 // 1) ⊠ (a-start i ⊠ held-way i) ≡ v-target i ⊠ v-target i ⊟ v-start i ⊠ v-start i
+  Joined-at i (to_bits i.current.a)
 abbrev pub First-going : input-Input → ℚ → Type 0
 First-going i T =
   Going i T

@@ -87,6 +87,10 @@ to be 0. Only for joints on a line (chapter 5) `a0` can count here too.
 the target state within the limits. A motion of that duration is a **fastest** motion. "Fastest" on this page is always meant over
 all motions whatsoever, not only over those of some simple shape.
 
+A **group** has one arrival time for all its joints. With just one joint and no duration setting, the joint is free to take its
+own least time. Chapter 3 gives the stronger promises for that case. Chapter 5 says which joints must arrive together and how
+the library chooses their common duration.
+
 **Settled speed.** A joint cannot drop an acceleration at once. While it takes `a0` away as fast as the jerk limit allows, its
 velocity still changes, and ends at
 
@@ -411,8 +415,8 @@ within the limits, since no speed limit holds there.
 
 ## 3. One joint
 
-This chapter is about a start within the limits. What `plan` does from outside is in chapter 4; its motion from the end of the way
-back on has all promises of this chapter.
+`plan` is the call for a group of one with no duration setting. Its promises apply from a start within the limits or, for a
+start outside them, from the end of the way back (chapter 4).
 
 `plan(input)` returns a **trajectory**: the current state and up to seven **phases**. In a phase the jerk is constant: `j_max`,
 `−j_max` or 0. (Without a jerk limit there are up to three phases, and the acceleration is constant in each.) The phases say
@@ -828,8 +832,11 @@ to −1 m/s², which leaves 1.5 m/s, and it stays there for 0.5 s, until the joi
 
 ## 5. Several joints
 
-`plan_joints(joints)` plans any number of joints in one call. Each has its own state, target, tolerance, limits and control, and one
-**mode**:
+`plan_joints(joints)` plans any number of joints in one call. The joints of a group arrive together. A group of one has
+no other joint to wait for. Without a duration setting it gets its own fastest motion with all the promises of chapter 3.
+A minimum duration or a cycle applies even to a group of one.
+
+Each joint has its own state, target, tolerance, limits and control, and one **mode**.
 
 | Mode | In C | The joint |
 |---|---|---|
@@ -842,10 +849,9 @@ to −1 m/s², which leaves 1.5 m/s, and it stays there for 0.5 s, until the joi
 
 The answer has one motion for each joint, in the same order, all starting at the same instant.
 
-**The group** is the joints that arrive together: those with `Time` and `Line`, and those with `IfNecessary` whose target is in
-motion. A joint that **stands** is left out of it: at rest now and at the target, and in position control already there. It fits
-any duration and any line. Joints of a group may differ in control and in limits. A group of one joint without a duration setting
-(below) has nothing to wait for, and gets its own fastest motion.
+The group consists of the joints with `Time` and `Line` and those with `IfNecessary` whose target is in motion. A joint that
+**stands** is left out of it. It is at rest now and at the target, and in position control already there. It fits any duration
+and any line.
 
 `plan_axes` is a smaller call for the most common case: joints in position control with a jerk limit, all from rest to rest,
 together or on a line. Each joint is planned alone, and the faster ones are stretched to the time of the slowest. `plan_joints` takes the
@@ -880,10 +886,9 @@ ends close enough to count. `T` is at most `2⁻³⁸` of it and `2⁻⁴⁰ s` 
 which every joint can end exactly on its target are among them. On a line, "possible" means possible on that line, within the limits of the
 line (next promise). How close is enough:
 
-- **By position with a jerk limit** it is half of what the end may miss, as for one joint (chapter 3), with its own `w` and `V` and with `T` of the group. So a joint counts in a group as it does
-  alone. The reason: when it is asked again just before it arrives, the rest of its own motion ends a hair beside the target, because the
-  start is rounded. If less counted in a group than alone, this rest would not count there, and the group would make a detour.
-- **By position without a jerk limit** it is half of `w + k·T + r` too, as for one joint.
+- **By position** half the allowance counts, as [for one joint](#promise-the-least-time-on-the-target). With a jerk limit use
+  each joint’s own `w` and `V` and the group’s `T`. Without a jerk limit the bound is `(w + k·T + r)/2`. This lets the rest
+  of a motion count when the joint is asked again from a rounded state near its target.
 - **By velocity with a jerk limit** it is half of `k·T + r`, in accelerations and speeds.
 - **Every other joint** has the errors of its row *a group* in [the table](#11-all-tolerances).
 - Of a joint with a jerk limit whose limits differ by direction only small errors count (chapter 9).
@@ -952,7 +957,7 @@ In `plan_axes` the line always exists. The second case can happen although each 
 A joint that is `Independent`, or `IfNecessary` with a target at rest, gets a motion with all promises that `plan` makes for it
 (chapter 3), however long the others take. That it has the same bits is tested, not proved. After its own end it holds its target.
 
-- **Contract:** `joint_modes plan_joints_at: planned` (`Alone`).
+- **Contract:** `joint_modes plan_joints_at: planned` (`Alone`, and `Lonely` for a group of one without a duration setting).
 
 ### Promise: off means not planned
 
@@ -1007,7 +1012,7 @@ A hair can cost a whole cycle. From −2.567 to −2.045 m/s at 1 m/s² takes 52
 - **Lean:** `DirectionalSync.discrete_search`.
 
 Both settings are about the group. Joints outside of it keep their own fastest motion, and without a group the settings are not
-read. In C, 0 means no setting. With one of them even a single joint is planned as a group.
+read. In C, 0 means no setting.
 
 ### Promise: the joint to blame
 
