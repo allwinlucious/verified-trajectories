@@ -64,6 +64,7 @@ if __name__ == "__main__":
     assert advance((F(9, 2), 3, 0), 0, 1)[0] == F(15, 2)
 
     # Chapter 2
+    assert [(-1+F(t, 2))**2-1 for t in (0, 2, 4)] == [0, -1, 0]
     assert trip(F(13, 2), 1, 3, 2, 0)[0] == (2, 0, 1)
     assert advance((0, 1, -1), 0, 1)[:2] == (F(1, 2), 0)
     assert advance((0, 1, -1), 0, 2)[:2] == (0, -1)
