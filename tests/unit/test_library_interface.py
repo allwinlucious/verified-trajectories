@@ -528,6 +528,25 @@ class CInterface(unittest.TestCase):
         move = motion.plan(rest, goal, 1., 1., v_min=-1., a_min=-1., tolerance=.1)
         self.assertAlmostEqual(move.sample(3.).p, .9265)
 
+    def test_short_wait_in_seconds(self):
+        for top in (1e-6, INF):
+            args = (0., 0., 0.), (1e-15, 0., 0.), top, 6e8, INF
+            self.assertEqual(motion.plan(*args, tolerance=1.).duration, 0.)
+            joint = motion.Joint(*args, tolerance=1.)
+            for move in motion.plan_joints([joint, joint]):
+                self.assertEqual(move.duration, 0.)
+
+    def test_rounding_and_distance_together(self):
+        # The rounding can dominate a small distance or take the sum past 1e9.
+        for p, d, v, w in ((2.**50, 2., 1., 1e-20),
+                           (2.**77, 2.**29, 1e6, 1e9),
+                           (2.**78, 2.**29, 1e6, 1e9)):
+            args = (p, 1., 0.), (p + d, 1., 0.), v, v, INF
+            joint = motion.Joint(*args, tolerance=w)
+            for move in (motion.plan(*args, tolerance=w), *motion.plan_joints([joint, joint])):
+                self.assertEqual(move.duration, 0.)
+                self.assertEqual(move.sample(0.).p, p)
+
     def test_tolerant_ramps_in_a_group(self):
         rest = (0., 0., 0.)
         joint = motion.Joint(rest, (1., 0., 0.), 1., 1., INF, tolerance=.1, mode="line")

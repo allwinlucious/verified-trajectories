@@ -265,6 +265,14 @@ def main():
         failed = True
         print("an answer to a request in velocity control")
 
+    for p, d, w in ((2.**50, 2., 1e-20), (2.**77, 2.**29, 1e9), (2.**78, 2.**29, 1e9)):
+        joint = request(p, 1., p + d, 1., 1e6, 1e6, tolerance=w)
+        for group in ([joint], [joint, joint]):
+            code, under, answers = plan(library, group)
+            if code or judged(under, answers) or any(row.time != 0 for row in answers):
+                failed = True
+                print("wrong answer with rounding and a distance", p, d, w, len(group), code)
+
     for sign in (-1, 1):
         joint = request(0., .2, sign * 2., .1, 1., 2., .7, tolerance=.1)
         waiting = request(.5, 0., -.5, 0., .9, 1., .8, tolerance=1.)
