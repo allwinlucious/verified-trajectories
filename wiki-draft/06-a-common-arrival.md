@@ -98,15 +98,25 @@ limits, including those for each direction.
 For one jerk-limited joint, the first **opening** is the first time
 the search thinks a motion could count. There the target is usually
 at one edge of the interval. After any shortcuts in Chapter 3,
-`one.rt` for equal limits and `sided.rt` for unequal limits use
-the same two extremes and shares as the group. They try the row
-with the larger share first, then the other if needed. Returning a
+[`one.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/one.rt)
+for equal limits calls `first`, and
+[`sided.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/sided.rt)
+for unequal limits calls `first_sided`. Both go to `opening` in
+`gaps.rt`. Near a boundary the search lets the end speed move
+within an allowance. It forms the same two furthest rows and
+shares that a group can use there. The joint tries the row with
+the larger share first, then the other if needed. Returning a
 single row keeps the jerk at zero or a limit. A group can need an
 interior mixture because another joint sets the clock.
 
+On a short ramp with nearly equal nonzero accelerations, subtracting
+the two rounded values can lose much of the ramp time. The function
+`extreme` can put the time left over into a short hold at a peak.
+The landing and time checks apply to that adjusted row.
+
 ## How many openings must be considered?
 
-A joint can fail a duration test in two steps. The ends may be
+A duration can fail either of two tests. The ends may be
 impossible to join regardless of displacement. Even when they join,
 the upper motion may fall short, or the reflected one may fall short
 in its direction.
@@ -156,7 +166,7 @@ In [`search.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d94
 and that joint rules out earlier times, the search is over.
 Otherwise `meet` can ask a blocked joint for a reason and a guess
 at its next opening. For the gates at 2 s the reason is that even
-the lower motion goes too far. The guess is 5 s. The factored
+the lower motion goes too far. In exact arithmetic the next opening is 5 s. The factored
 inequality of Chapter 5 justifies the whole step. In the program
 `shut` checks intervals, allowing for rounding and the misses that
 count. For whole cycles only earlier permitted ticks matter. An
@@ -164,7 +174,10 @@ unconfirmed guess alone cannot rule out a quicker answer.
 
 Without a jerk limit, `parabola_group.rt` uses the quadratic bounds
 of Chapter 5. It can skip a verified blocked interval directly.
-Joints of both kinds can also answer the same questions in `meet`.
+For a group like the gate pair, the library can call
+`parabola_plan::plan_all`. With jerk bounds `group_all.rt` offers `plan_paced`
+and `plan_waiting`. A mixed group can use `mixed::plan_many`.
+Joints of both kinds can answer the same questions in `meet`.
 
 ## Which clock and which path?
 
