@@ -40,6 +40,7 @@ import check_fast_sided as judge  # noqa: E402
 import check_group_queries as questions  # noqa: E402
 import check_position_jerk_directional as position  # noqa: E402
 import check_reasons as rules  # noqa: E402
+import check_recovery as recovery  # noqa: E402
 import check_unlimited as layer  # noqa: E402
 import check_velocity_directional as velocity  # noqa: E402
 import common  # noqa: E402
@@ -781,6 +782,12 @@ def directed(c):
     named = reason and (reason.rule, reason.value)
     require(rules.same(named and named[1], expected and expected[1]) if named and expected and named[0] == expected[0] else named == expected,
             "the reason", expected, reason)
+    if expected and expected[0] in (rules.V0_PAST, rules.A0_PAST, rules.STOP):
+        if placed:
+            check_position_return(c, got)
+        else:
+            check_return(c["current"], c, got)
+        return f"rule {expected[0]}"
     if expected:
         require(type(got) is motion.InvalidInput and got.reason.rule == expected[0], "a wrong input", got)
         return f"rule {expected[0]}"
@@ -800,7 +807,7 @@ def directed(c):
 
 
 def numbers(got):
-    """The words of a motion without a way back, as numbers."""
+    """The words of the main part, as numbers."""
     return struct.unpack("<13d", bytes(got._raw)[8:112])
 
 
@@ -862,6 +869,24 @@ def misled():
                 continue
             raise ValueError(f"the replay misses a wrong word: {control}, {place}")
 
+    # Reverse the ramp, shorten its hold or move the join by one word.
+    c = dict(current=(0., 3., 0.), target=(0., 0., 0.), control="position", v_max=2., v_min=-1., a_max=2., a_min=-1., j_max=2.)
+    got = motion.plan(**c)
+    check_position_return(c, got)
+    for field in ("down", "hold", "speed", "acceleration"):
+        raw = type(got._raw).from_buffer_copy(got._raw)
+        if field == "down":
+            raw.down ^= 1
+        elif field == "hold":
+            raw.way[5] = 0
+        else:
+            raw.words[1 if field == "speed" else 2] -= 1
+        try:
+            check_position_return(c, motion.Trajectory(raw))
+        except ValueError:
+            continue
+        raise ValueError(f"the replay accepts the wrong {field}")
+
 
 def beside_its_own_size():
     """A joint that goes on at 1 m/s under a limit of 4096 m/s may miss its target by 2^-43 of that limit in a second, and not by more."""
@@ -888,6 +913,64 @@ def within(c, state, speed=True):
     require(-hard[1] - room <= Q(state.a) <= hard[0] + room, "past an acceleration limit", state)
 
 
+def wide_enough(c):
+    (hi, lo), hard = sizes(c)
+    return recovery.wide(-lo, hi, -hard[1], hard[0], Q(c["j_max"]))
+
+
+def check_position_return(c, got):
+    """Replay the ramp and hold exactly, then round the join on the side of each limit."""
+    if not wide_enough(c):
+        require(type(got) is motion.InvalidInput, "a narrow speed range", c, got)
+        return
+    if isinstance(got, motion.TrajectoryDuration):
+        return
+    require(isinstance(got, motion.Trajectory) and got._raw.lead == 1, "missing way back", c, got)
+    (hi, lo), (up, down) = sizes(c)
+    p, v, a, j, d, h = map(Q, struct.unpack("<6d", bytes(got._raw.way)))
+    require((p, v, a) == c["current"] and j == c["j_max"] and min(d, h) >= 0, "wrong ramp", c, got)
+    state = v, a, -lo, hi, -down, up, j
+    status, rising, phases = recovery.reference(state)
+    require(status == "ok" and got._raw.down == int(not rising), "wrong direction", c, got)
+    recovery.check_profile(state, rising, phases, d, h)
+    jerk = -j if got._raw.down else j
+    p += v*d + a*d*d/2 + jerk*d**3/6
+    v += a*d + jerk*d*d/2
+    a += jerk*d
+    p += v*h + a*h*h/2
+    v += a*h
+    w = min(hi, max(-lo, Q(toward(v))))
+    b = min(up, max(-down, Q(toward(a))))
+    settled = w + b*abs(b)/(2*j)
+    if settled > hi:
+        w = -rules.rounded_up(b*b/(2*j) - hi)
+    elif settled < -lo:
+        w = rules.rounded_up(b*b/(2*j) - lo)
+    start = numbers(got)[:3]
+    require(start == (toward(p), w, b), "wrong join", c, start, (toward(p), w, b))
+    require(-lo <= w <= hi and -lo <= Q(w) + b*abs(b)/(2*j) <= hi, "no room to stop", c, start)
+    require(got.recovery == rules.rounded_up(d+h), "wrong recovery", c, got.recovery)
+    main = type(got._raw)(got._raw.row, got._raw.flip, got._raw.words)
+    replayed(dict(c, current=start), motion.Trajectory(main), *map(float, (-lo, hi, -down, up)))
+    for k in range(13):
+        within(c, got.sample(got.recovery + (got.duration - got.recovery)*k/12))
+
+
+def check_return(current, limits, got):
+    _, v, a = current
+    bound = limits["a_max"] if a > 0 else -limits["a_min"]
+    time, then = shed(v, a, bound, limits["j_max"])
+    if time > 7000:
+        require(type(got) is motion.TrajectoryDuration, "a long ramp", current, limits, got)
+        return
+    require(isinstance(got, motion.Trajectory), "a missing ramp", current, limits, got)
+    require(got.recovery == toward(time), "wrong ramp time", current, limits, got.recovery)
+    require(got.sample(got.recovery)[1:] == then, "wrong landing", current, limits, then)
+    for k in range(13):
+        t = got.recovery + (got.duration - got.recovery)*k/12
+        within(dict(limits, control="velocity"), got.sample(t), False)
+
+
 def another_start(current, limits, got):
     """The stop from an acceleration past a limit. Where only the speed limits differ, it is the plan to rest, which has a way back."""
     lo, hi = limits["a_min"], limits["a_max"]
@@ -905,7 +988,9 @@ def another_start(current, limits, got):
         return "the acceleration limits are the same"
     room = HAIR*max(hi, -lo)
     if not lo - room <= Q(current[2]) <= hi + room:
-        require(type(got) is motion.InvalidInput, "a stop from past a limit", current, limits, got)
+        check_return(current, limits, got)
+        if isinstance(got, motion.Trajectory):
+            require(got.sample(got.duration)[1:] == (0, 0), "not at rest", current, limits)
         return "past an acceleration limit"
     require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), "a stop from a rounding past a limit", current, limits, got)
     if isinstance(got, motion.Trajectory):
@@ -1400,8 +1485,8 @@ def refused_together():
     free, one = Joint((0, 0, 0), (1, 0, 0), 1, 2, 10), Joint((0, 0, 0), (1, 0, 0), 1, 2, 10, v_min=-0.5, a_min=-1.0)
     slope = one._replace(target=(0.5, 0, 0), mode="line")
     for group, kind, place in (([free, one._replace(j_max=INF)], motion.InvalidInput, 1), ([one._replace(v_max=INF), free], motion.InvalidInput, 0),
-                               ([one, one._replace(a_min=-INF)], motion.InvalidInput, 1), ([one._replace(current=(0, -0.6, 0)), free], motion.InvalidInput, 0),
-                               ([free, one._replace(current=(0, 0, -1.1))], motion.InvalidInput, 1), ([one._replace(target=(1, -0.6, 0)), free], motion.InvalidInput, 0),
+                               ([one, one._replace(a_min=-INF)], motion.InvalidInput, 1), ([one._replace(current=(0, -0.6, 0), j_max=1), free], motion.InvalidInput, 0),
+                               ([free, one._replace(current=(0, 0, -1.1), j_max=1)], motion.InvalidInput, 1), ([one._replace(target=(1, -0.6, 0)), free], motion.InvalidInput, 0),
                                ([one._replace(mode="line"), slope._replace(target=(0.5, 0.1, 0))], motion.NoLine, 0),
                                # The second joint limits the first in one direction to less than 1e9, and in the other to more.
                                ([free._replace(v_max=INF, target=(1e3, 0, 0), mode="line"), slope._replace(target=(1e-6, 0, 0), v_max=1e5, v_min=-0.5)], motion.LimitRange, None)):
@@ -1430,15 +1515,15 @@ def refused_together():
     group = [lined((0, 3.5, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)]
     for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):
         error = attempt(call)
-        require(type(error) is motion.InvalidInput and error.joint == 1, "a start on a line outside limits that differ", error)
-    # In no ratio, the joint that is named is not in one with the first joint with equal limits outside. If there is none, the start outside comes first.
+        require(type(error) is motion.NoLine and error.joint == 1, "a start on a line outside limits that differ", error)
+    # In no ratio, the joint that is named is not in one with the first eligible joint outside.
     for group, kind, place in (([lined((0, 1.5, 0), end, *slow), lined((0, 0, 0), end, *quick, v_min=-10, a_min=-10)], motion.NoLine, 1),
-                               ([lined((0, 1.5, 0), end, *slow, v_min=-2), lined((0, 2, 0), end, *slow)], motion.NoLine, 0),
+                               ([lined((0, 1.5, 0), end, *slow, v_min=-2), lined((0, 2, 0), end, *slow)], motion.NoLine, 1),
                                # The joint outside has no jerk limit, so the other one leads.
                                ([lined((0, 1.5, 0), end, 1, 1, INF), lined((0, 0, 0), end, *slow, v_min=-2)], motion.NoLine, 0),
                                # The reference is the joint with the largest speed, the first of two.
                                ([lined((0, 0, 0), end, *slow, v_min=-2), lined((0, 0.5, 0), end, *slow), lined((0, 0.5, 0), end, *slow)], motion.NoLine, 0),
-                               ([lined((0, 0, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)], motion.InvalidInput, 1)):
+                               ([lined((0, 0, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)], motion.NoLine, 0)):
         error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
         require(type(error) is kind and error.joint == place, "a start outside on no line", group, error)
     # Neither direction of the acceleration has a limit below 1e9 on this line, and they differ.
@@ -1495,21 +1580,20 @@ def named_on_lines(rng, count):
         out, past = [n for n in beyond if not differs[n]], [n for n in beyond if differs[n]]
         for n, one in enumerate(group):
             alone = attempt(lambda: motion.plan_joints([one]))  # noqa: B023
-            require(type(alone) is motion.InvalidInput if n in past else not isinstance(alone, motion.Error) and (alone[0].recovery > 0) == (n in out),
+            narrow = n in past and not wide_enough(one._asdict())
+            require(type(alone) is motion.InvalidInput if narrow else not isinstance(alone, motion.Error) and (alone[0].recovery > 0) == (n in beyond),
                     "a joint of a line alone", one, alone)
-        odd = off_the_line(group, out)
+        odd = off_the_line(group, beyond)
         error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
-        if past and not out:
-            good, kind = type(error) is motion.InvalidInput and error.joint in past, "outside limits that differ"
-        elif odd:
-            good, kind = type(error) is motion.NoLine and error.joint in odd, "no ratio, outside equal limits" if out else "no ratio"
-        elif out:
-            good, kind = type(error) is motion.NoLine and error.joint == out[0], "outside equal limits"
+        if odd:
+            good, kind = type(error) is motion.NoLine and error.joint in odd, "no ratio"
+        elif beyond:
+            good, kind = type(error) is motion.NoLine and error.joint == beyond[0], "outside"
         else:
             good, kind = not isinstance(error, motion.Error) or type(error) is motion.NoLine, "none outside"
         require(good, "the error of a line", kind, group, odd, error)
-        seen[kind + (", others too" if past and out else "")] += 1
-    require(len(seen) == 7 and min(seen.values()) >= 10, "every kind of start on a line", seen)
+        seen[kind + (", both kinds" if past and out else ", directional" if past else ", equal" if out else "")] += 1
+    require(len(seen) == 8 and min(seen.values()) >= 10, "every kind of start on a line", seen)
     return seen
 
 

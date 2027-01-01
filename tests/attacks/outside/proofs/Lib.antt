@@ -18,15 +18,15 @@ from Rattle.attack_outside.crate.proofs.Between use
     wrong-zeros-turned_zero-requires
 from Rattle.attack_outside.specs use Today, Within-after
 from Rattle.motion.specs.Answer use Planned as Planned-main, Safe as Safe-main
-from Rattle.motion.types use input-Error, input-Input, InvalidInput
-from Rattle.outside.specs use Jerks, Lasts, Out, Planned, Recovered, Recovers, Sampled, Shed, Slow-back, State3, brim, excess, sign-bit
+from Rattle.motion.types use input-Error, input-Input, Velocity, InvalidInput
+from Rattle.outside.specs use RidesAt, an, Both, Fastest-back, Jerks, Lasts, Out, Planned, Recovered, Recovers, Sampled, Shed, Slow-between, State3, brim, excess, sign-bit
 from Rattle.outside.types use parts-Motion
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from native.Rat use total
-from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -72,11 +72,15 @@ one-way-back x l r d d' hr h h' =
 -- ---- `flung`
 
 -- No way back goes faster than its start, the limit with its room, and what the acceleration of the start still adds.
-pub no-faster : (r v : ℚ) (x s : State3) → Slow-back r v x s → x.1 ≺ s.1 → r ⊠ brim v ≺ s.1
+pub no-faster : (r n v : ℚ) (x s : State3) → Slow-between r n v x s → x.1 ≺ s.1 → r ⊠ brim v ≺ s.1
     → ((𝟘 ≼ x.0) → (2 // (2 ^ 0)) ⊠ x.1 ⊞ x.0 ⊠ x.0 ≺ (2 // (2 ^ 0)) ⊠ s.1) → ⊥
-no-faster r v x s (_, inl start) a b c = a start
-no-faster r v x s (_, inr (inl limit)) a b c = b limit
-no-faster r v x s (_, inr (inr (up, more))) a b c = c up more
+no-faster r n v x s (_, inl start) a b c = a start
+no-faster r n v x s (_, inr (inl limit)) a b c = b limit
+no-faster r n v x s (_, inr (inr (up, more))) a b c = c up more
+
+-- A falling acceleration that goes too far past the negative limit fails even if the positive limit is larger.
+pub too-low : (i : input-Input) (r : ℚ) (x s : State3) → s.0 ≺ qneg (brim (value (an i))) → ¬ (RidesAt Velocity false i 1 r x s)
+too-low i r x s past ride = past ride.0
 
 -- ---- Words that are no motion
 
@@ -115,3 +119,14 @@ wrong-today-returns k = elim k.match-plan.branch [
         (inl (record { lower = w.none.ensures.value }, subst (Planned-main k.args.input.now) w.in-Ok.is k.plan.ensures.planned, record { lower = subst (Safe-main k.args.input.now) w.in-Ok.is k.plan.ensures.safe }))
     | inr w ↦ subst (Today k.args.input.now) (sym w.value-is) (inl (subst (Planned-main k.args.input.now) w.in-Err.is k.plan.ensures.planned))
   ]
+
+-- Distinct boundaries cannot both account for the same rounded ramp if one
+-- leaves enough room for the next duration at the other.
+pub wrong-edge : (x a b j d : ℕ) → Shed x a j (Some d)
+    → value (d + 1) ⊠ value j ≼ excess x b → ¬ (Shed x b j (Some d))
+wrong-edge x a b j d given room bad = bad.3 room
+
+-- A range admitting a fastest return rules out refusal, including equality at the width boundary.
+pub cannot-refuse : (i : input-Input) (acc d h : ℕ) (up : Bool)
+    → Fastest-back i acc (Ok (d, h, up)) → ¬ (Both i acc (Err InvalidInput))
+cannot-refuse i acc d h up good bad = bad.1.0.lower.1 good.0.1

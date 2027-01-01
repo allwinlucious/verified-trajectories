@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod LoopGoals ⦃this_target : ThisTarget⦄ where
 
+from Rattle.motion.specs.Sides use low
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, cond, eqb, false, true, ⊤, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
@@ -27,7 +28,7 @@ from Rattle.outside.crate.needs use
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
     replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Err-goal, stop-stop-returns-clause-safe-goal, stop-stop-returns-clause-kept-goal, stop-stop-returns-in-Ok-goal, stop-stop-returns-in_default-goal, stop-stop-returns-then-not-outside-goal, stop-stop-returns-in-Ok-clause-safe-goal
 from Rattle.outside.specs use
-    TOP, Eased, Holdable, NotShorter, Out, Planned, Reached, Replanned, Rides, RidesAt, Keeps, Returned, Returning, Fit-state, Safe,
+    an, vn, TOP, Eased, Slow-between, Holdable, NotShorter, Out, Planned, Reached, Replanned, Rides, RidesAt, Keeps, Returned, Returning, Fit-state, Safe,
     Sampled, Shorter, Slow-back, Still-kept, Stopped, a-word, begins, facing, led, onward-time, steered, stood, v-word
 from Rattle.outside.types use parts-Lead, parts-Motion, replan-Held
 from RattleFloats.Ieee use Float
@@ -141,14 +142,14 @@ stop-stop-returns-in-Ok-clause-safe k =
 
 -- What `stop` knows of a start from which there is a way back.
 abbrev Astray : input-State → input-Limits → Type 1
-Astray s l = Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l))
+Astray s l = Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l) × Fit-state s)
 
 pub stop-stop-returns-in-Err {𝓁} : stop-stop-returns-in-Err-goal {𝓁}
 stop-stop-returns-in-Err k =
     let s = k.args.state.now in
     let l = k.args.limits.now in
     inr (subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops,
-         record { lower = (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is)) },
+         record { lower = (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is), (k.ranges.state-p.0, k.ranges.state-v.0, k.ranges.state-a.0)) },
          inl (subst₂ Returned k.halt-input.ensures.value k.in-Err-back.is k.back.ensures.value))
 
 pub stop-stop-returns {𝓁} : stop-stop-returns-goal {𝓁}
@@ -157,7 +158,7 @@ stop-stop-returns k =
     let l = k.args.limits.now in
     let astray : Astray s l =
           (subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops,
-           record { lower = (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is)) }) in
+           record { lower = (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is), (k.ranges.state-p.0, k.ranges.state-v.0, k.ranges.state-a.0)) }) in
     let back' = subst₂ Returned k.halt-input.ensures.value k.in-Ok-back.is k.back.ensures.value in
     let x = k.in-Ok-back.field-0.1 in
     let fits' : Fit-state x = (k.ranges-way.way-field-1-p.0, k.ranges-way.way-field-1-v.0, k.ranges-way.way-field-1-a.0) in
@@ -304,27 +305,38 @@ same-rides x y l all rides t from' to = pass x.control y.control refl all.0 (rid
         | inr some ↦ ap (λ b. value (to_bits (cond b (from_bits TOP) x.limits.a_max))) (all.10 ∙ some) ∙ all.4
                      ∙ sym (ap (λ b. value (to_bits (cond b (from_bits TOP) y.limits.a_max))) some)
       ]
-    At : input-Control → Bool → ℚ → ℚ → Type 0
-    At Velocity u a v = Eased a X S
-    At Position true a v = Slow-back r v X S
-    At Position false a v = Eased a X S × Slow-back r v X S
-    into : (c : input-Control) (u : Bool) (i : input-Input) → RidesAt c u i r X S → At c u (value (a-word i)) (value (v-word i))
+    down-a : (i : input-Input) → Bool → ℚ
+    down-a i b = value (low (to_bits (cond b (from_bits TOP) i.limits.a_max)) (to_bits (cond b (from_bits 0) i.limits.a_min)))
+    lower-same : value (an (stood x)) ≡ value (an (stood y))
+    lower-same = ap (down-a x) all.10 ∙ by (eqb (to_bits y.limits.a_max) infinity)
+      where
+        by : (b : Bool) → down-a x b ≡ down-a y b
+        by true = refl
+        by false = all.5
+    At : input-Control → Bool → ℚ → ℚ → ℚ → ℚ → Type 0
+    At Velocity u a v n lo = Eased (cond (eqb l.down 1) n a) X S
+    At Position true a v n lo = Slow-back r v X S
+    At Position false a v n lo = Eased (cond (eqb l.down 1) n a) X S
+        × Slow-between r (cond (eqb l.down 1) lo v) (cond (eqb l.down 1) v lo) X S
+    into : (c : input-Control) (u : Bool) (i : input-Input) → RidesAt c u i l.down r X S
+        → At c u (value (a-word i)) (value (v-word i)) (value (an i)) (value (vn i))
     into Velocity u i h = h
     into Position true i h = h
     into Position false i h = h
-    back : (c : input-Control) (u : Bool) (i : input-Input) → At c u (value (a-word i)) (value (v-word i)) → RidesAt c u i r X S
+    back : (c : input-Control) (u : Bool) (i : input-Input) → At c u (value (a-word i)) (value (v-word i)) (value (an i)) (value (vn i))
+        → RidesAt c u i l.down r X S
     back Velocity u i h = h
     back Position true i h = h
     back Position false i h = h
     pass : (c d : input-Control) → x.control ≡ c → c ≡ d
-        → RidesAt (steered c (to_bits x.limits.v_max)) (unlimited (stood x)) (stood x) r X S
-        → RidesAt (steered d (to_bits y.limits.v_max)) (unlimited (stood y)) (stood y) r X S
+        → RidesAt (steered c (to_bits x.limits.v_max)) (unlimited (stood x)) (stood x) l.down r X S
+        → RidesAt (steered d (to_bits y.limits.v_max)) (unlimited (stood y)) (stood y) l.down r X S
     pass Position Position at e h =
         let v-same : value (v-word x) ≡ value (v-word y) = (all.7 at).0 in
         back (steered Position (to_bits y.limits.v_max)) (unlimited (stood y)) (stood y)
-          (subst (λ T. T) (λ n. At (cond (all.11 at n) Velocity Position) (flag-same n) (a-same n) (v-same n))
+          (subst (λ T. T) (λ n. At (cond (all.11 at n) Velocity Position) (flag-same n) (a-same n) (v-same n) (lower-same n) ((all.7 at).1 n))
              (into (steered Position (to_bits x.limits.v_max)) (unlimited (stood x)) (stood x) h))
-    pass Velocity Velocity at e h = subst (λ a. Eased a X S) a-same h
+    pass Velocity Velocity at e h = subst (λ a. Eased a X S) (λ t. cond (eqb l.down 1) (lower-same t) (a-same t)) h
     pass Position Velocity at e h = absurd (false≢true (sym (ap is-position e)))
     pass Velocity Position at e h = absurd (false≢true (ap is-position e))
 
