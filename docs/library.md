@@ -189,9 +189,10 @@ motion.plan((0, 1, 0), (5, 1, 0), v_max=1, a_max=0)               # goes on at i
 motion.plan((0, 0, 0), (1, 0, 0), v_max=0, a_max=1, j_max=1)      # raises NoMotion: the joint must not move
 ```
 
-**With neither an acceleration nor a jerk limit the speed jumps.** The motion goes at the constant speed `v_max` straight to the target, in `|target - start| / v_max` seconds. Its position is continuous, and its speed is
-within the limit. A sample at a jump gives the speed after it: at `t = 0` already that of the motion, not the joint's own, and from the end on the target's. The acceleration is 0 in between. The start speed
-does not change this motion. Past `v_max` the joint is first brought back within it, as from any [start outside the limits](#a-start-outside-the-limits), in about `10⁻⁹ s` for each m/s past it. No drive can follow a jump, so give an acceleration limit for a motion that a machine has to follow.
+**With a speed limit alone the speed can jump.** A joint at rest within tolerance of a target at rest stays there.
+Otherwise the motion goes at the constant speed `v_max` straight to the target, in `|target - start| / v_max` seconds. Its position is continuous, and its speed is
+within the limit. A sample at a jump gives the speed after it, at `t = 0` already that of the motion and from the end on the target's. The acceleration is 0 in between.
+Past `v_max` the joint is first brought back within it, as from any [start outside the limits](#a-start-outside-the-limits), in about `10⁻⁹ s` for each m/s past it. No drive can follow a jump, so give an acceleration limit for a motion that a machine has to follow.
 
 Three errors belong to these limits, in C++ `no_motion`, `unbounded` and `limit_range`. An input whose limits are all in `[1e-6, 1e9)` never gets them.
 
@@ -223,7 +224,7 @@ motion.plan((0, 0, 0), (100, 0, 0), v_max=100, a_max=200, j_max=1000, tolerance=
 - In Rust append `tolerance: f64` after `limits` in both input structs. Give it `0.0` for the default.
 - Recompile with the new headers and use matching bindings. The request layout changed, including the request kept by a controller.
 
-The distance must be between 0 and `1e9` inclusive (rule 21). A positive distance needs a finite `j_max` (rule 22).
+The distance must be between 0 and `1e9` inclusive (rule 21).
 Velocity control and joints switched off ignore it. For different distances in a group use `plan_joints`. The shorter `plan_axes` interface always uses 0.
 
 Even an ordinary move can use up the whole distance. A joint already close enough with the right velocity and acceleration
@@ -500,8 +501,8 @@ for k in range(1, arm.cycles + 1):
     states = [joint.sample(t) for joint in arm]
 ```
 
-A joint without a jerk limit may miss the position of its target by `2⁻⁴⁸·V·T`, where `V` is its speed limit and `T` the duration, and by a rounding of the two positions if it
-starts or ends in motion. It does so where the motion to the target itself would take longer by more than rounding. That is 4 fm after a second at a limit of 1 m/s ([the table](../spec/motion.md#11-all-tolerances)).
+Without a jerk limit, each joint may miss its target by its own `tolerance` plus `2⁻⁴⁸·V·T` and rounding ([the table](../spec/motion.md#11-all-tolerances)).
+Here `V` is its speed limit and `T` the duration. On a line the smallest distance after scaling sets the distance for the whole line.
 
 The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count
 decides when the motion is over, as in the loop above. `while k * cycle < duration` runs one cycle more for about half of all numbers.

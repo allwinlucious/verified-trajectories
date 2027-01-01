@@ -25,7 +25,7 @@ from Rattle.motion.specs.Lemmas.Raised use relaxed-bound, relaxed-nonneg
 from Rattle.motion.specs.Lemmas.Words use cleared, mag-low, mag-neg, mag-pos, mono, negated, nonneg, value-one, zero-of, zero-word
 from Rattle.motion.specs.Rules use HoldsFor, Jumping, Placed, unlimited
 from Rattle.motion.specs.Sides use a-room, sided, v-room, Within-sides
-from Rattle.motion.specs.Special use coast-control, final-place, ends-at, resting-place, bent, carried, Going, Held, Keeps-rules, leaping, Leapt, Opened, Passing, Ramped, ramped, signed-limit, steady-on
+from Rattle.motion.specs.Special use jump-way, coast-control, final-place, ends-at, resting-place, bent, carried, Going, Held, Keeps-rules, leaping, Leapt, Opened, Passing, Ramped, ramped, signed-limit, steady-on
 from Rattle.motion.types use
     AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, input-Control, input-Error, input-Input, JerkLimit, Position, reason-Rule, sample-Trajectory, SpeedLimit, TargetAcceleration, TargetNotHeld,
     TargetPastSpeed, TargetPosition, TargetVelocity, Velocity
@@ -113,34 +113,39 @@ abbrev bent-as : Bool → ℕ → ℕ
 bent-as u a = cond u 0 a
 
 -- The words of `steady-on`, for a known control, with or without a jerk limit.
-abbrev words : input-Control → Bool → (p0 v a pf vf af lim t : ℕ) → sample-Trajectory
-words c u p0 v a pf vf af lim t = record {
-  row = Rattle.motion.specs.Special.rows c u; flip = 0; p0 = p0; v0 = v; a0 = bent-as u a; pf = pf; vf = vf; af = af; j = one; lim = cond u 0 lim;
+abbrev words : input-Control → Bool → Bool → (p0 v a pf vf af lim t : ℕ) → sample-Trajectory
+words c u z p0 v a pf vf af lim t = record {
+  row = Rattle.motion.specs.Special.rows c u z; flip = 0; p0 = p0; v0 = v; a0 = bent-as u a; pf = pf; vf = vf; af = af; j = one; lim = cond u 0 lim;
   w0 = 0; w1 = t; w2 = 0; w3 = 0; w4 = 0;
 }
 
 pub z0 : value 0 ≡ Q0
 z0 = zero-word
 
-flat-words : (c : input-Control) (u : Bool) (p0 v a pf vf af lim t : ℕ) → Q0 ≼ value t
-    → All-flat (value (bent-as u a)) (phases (words c u p0 v a pf vf af lim t)) × (sum (phases (words c u p0 v a pf vf af lim t)) ≡ value t)
-flat-words Position true p0 v a pf vf af lim t t0 =
+flat-position : (p0 v a pf vf af lim t : ℕ) → Q0 ≼ value t
+    → All-flat (value 0) (phases (words Position true true p0 v a pf vf af lim t)) × (sum (phases (words Position true true p0 v a pf vf af lim t)) ≡ value t)
+flat-position p0 v a pf vf af lim t t0 =
     let n0 : Q0 ≼ value 0 = lin z0 (reify atom) unfold follows in tt in
     let o : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
     let turned : qneg (value 0) ≡ value 0 = lin z0 (reify atom) unfold follows in tt in
     (((refl, inl refl, n0), ((sym z0, inl refl, t0), ((turned, inl refl, n0), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), tt))))))),
      lin z0 (reify atom) unfold follows in tt)
-flat-words Position false p0 v a pf vf af lim t t0 =
+
+flat-words : (c : input-Control) (u z : Bool) (p0 v a pf vf af lim t : ℕ) → Q0 ≼ value t
+    → All-flat (value (bent-as u a)) (phases (words c u z p0 v a pf vf af lim t)) × (sum (phases (words c u z p0 v a pf vf af lim t)) ≡ value t)
+flat-words Position true false p0 v a pf vf af lim t t0 = flat-position p0 v a pf vf af lim t t0
+flat-words Position true true p0 v a pf vf af lim t t0 = flat-position p0 v a pf vf af lim t t0
+flat-words Position false _ p0 v a pf vf af lim t t0 =
     let none : value one ⊠ value 0 ≡ Q0 = lin (multiple (value one) z0) (reify atom) unfold follows in tt in
     let n0 : Q0 ≼ value one ⊠ value 0 = lin none (reify atom) unfold follows in tt in
     let long : value one ⊠ value t ≡ value t = lin (multiple (value t) one-is) (reify atom) unfold follows in tt in
     (((refl, inr none, n0), ((refl, inl refl, lin (long & t0) (reify atom) unfold follows in tt), ((refl, inr none, n0), ((refl, inl refl, n0), ((refl, inr none, n0), ((refl, inl refl, n0), ((refl, inr none, n0), tt))))))),
      lin (none & long) (reify atom) unfold follows in tt)
-flat-words Velocity true p0 v a pf vf af lim t t0 =
+flat-words Velocity true _ p0 v a pf vf af lim t t0 =
     let o : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
     (((refl, inl refl, t0), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), tt))))))),
      lin tt (reify atom) unfold follows in tt)
-flat-words Velocity false p0 v a pf vf af lim t t0 =
+flat-words Velocity false _ p0 v a pf vf af lim t t0 =
     let none : value one ⊠ value 0 ≡ Q0 = lin (multiple (value one) z0) (reify atom) unfold follows in tt in
     let n0 : Q0 ≼ value one ⊠ value 0 = lin none (reify atom) unfold follows in tt in
     let o : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
@@ -191,7 +196,7 @@ calm : (i : input-Input) (v t : ℕ) → sided i ≡ false → Fit i → Keeps-r
     → Safe i (Ok (steady-on i v t))
 calm i v t even fit all fv t0 short same small speeds =
     let tr = steady-on i v t in
-    let (flat, long) = flat-words (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (to_bits i.current.p) v (to_bits i.current.a) (final-place i i.control) (to_bits i.target.v) (to_bits i.target.a) (cond (zero? (to_bits i.tolerance)) 0 (ends-at i i.control)) t t0 in
+    let (flat, long) = flat-words (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (zero? (to_bits i.tolerance)) (to_bits i.current.p) v (to_bits i.current.a) (final-place i i.control) (to_bits i.target.v) (to_bits i.target.a) (cond (zero? (to_bits i.tolerance)) 0 (ends-at i i.control)) t t0 in
     let A = over 1 (10 ^ 12) (a-limit i) in
     let V = over 1 (10 ^ 12) (v-limit i) in
     let A0 : Q0 ≼ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
@@ -200,7 +205,7 @@ calm i v t even fit all fv t0 short same small speeds =
           (λ is. let s = speeds is in (s.0, s.1, s.2)) in
     let (scale, acc, speed, jerk, held, there, timely, _, _) = kept in
     let fine = finite-target i all in
-    let formed : Wellformed tr = (row (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i), omega, fine.1, fv, finite-bent i all, final i.control refl, fine.0, finite-acceleration i all, one-finite, stored (unlimited i) (zero? (to_bits i.tolerance)), zero-finite,
+    let formed : Wellformed tr = (row (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (zero? (to_bits i.tolerance)), omega, fine.1, fv, finite-bent i all, final i.control refl, fine.0, finite-acceleration i all, one-finite, stored (unlimited i) (zero? (to_bits i.tolerance)), zero-finite,
           finite-time t _ t0 short (lin tt (reify atom) unfold follows in tt), zero-finite, zero-finite, zero-finite) in
     let whole : Within-all i tr A V (j-limit i) = (scale, acc, speed, (λ _. jerk _ J0), held, there, formed, timely) in
     even-safe i tr even
@@ -210,11 +215,12 @@ calm i v t even fit all fv t0 short same small speeds =
     aim : (b : Bool) → Size (v-target i) (over 1 (10 ^ 12) (v-limit i)) → (b ≡ false → Size (v-target i) (v-limit i)) → Q0 ≼ v-limit i → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i))
     aim true h at v0 = wider _ _ _ h (lin v0 (reify atom) unfold follows in tt)
     aim false h at v0 = at refl
-    row : (c : input-Control) (u : Bool) → Rattle.motion.specs.Special.rows c u ≤ 7
-    row Position true = omega
-    row Position false = omega
-    row Velocity true = omega
-    row Velocity false = omega
+    row : (c : input-Control) (u z : Bool) → Rattle.motion.specs.Special.rows c u z ≤ 8
+    row Position true true = omega
+    row Position true false = omega
+    row Position false _ = omega
+    row Velocity true _ = omega
+    row Velocity false _ = omega
     stored : (u z : Bool) → Finite (cond u 0 (cond z 0 (ends-at i i.control)))
     stored true _ = zero-finite
     stored false true = zero-finite
@@ -232,18 +238,18 @@ calm i v t even fit all fv t0 short same small speeds =
         pick true _ = goal
         pick false true = goal
         pick false false = rest _
-    placed : (c : input-Control) → i.control ≡ c → Rattle.motion.specs.settles i ≡ Position → (velocity_row (Rattle.motion.specs.Special.rows (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i)) ≡ false) × (value (final-place i i.control) ≡ p-target i)
+    placed : (c : input-Control) → i.control ≡ c → Rattle.motion.specs.settles i ≡ Position → (velocity_row (Rattle.motion.specs.Special.rows (coast-control i.control (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (zero? (to_bits i.tolerance))) ≡ false) × (value (final-place i i.control) ≡ p-target i)
     placed c _ held =
         let is = settled i held in
-        (ap (λ c. velocity_row (Rattle.motion.specs.Special.rows (coast-control c (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i))) is ∙ of (unlimited i) (sym (ap (λ c. Rattle.motion.specs.settles-as c (to_bits i.tolerance)) is) ∙ held),
+        (ap (λ c. velocity_row (Rattle.motion.specs.Special.rows (coast-control c (unlimited i) (zero? (to_bits i.tolerance))) (unlimited i) (zero? (to_bits i.tolerance)))) is ∙ of (unlimited i) (sym (ap (λ c. Rattle.motion.specs.settles-as c (to_bits i.tolerance)) is) ∙ held),
          ap (λ c. value (final-place i c)) is ∙ ap value (exactly (zero? (to_bits i.tolerance)) refl (sym (ap (λ c. Rattle.motion.specs.settles-as c (to_bits i.tolerance)) is) ∙ held)))
       where
         exactly : (b : Bool) → zero? (to_bits i.tolerance) ≡ b → cond b Position Velocity ≡ Position → final-place i Position ≡ to_bits i.target.p
         exactly false _ e = absurd (false≢true (ap (λ c. elim c [ Position ↦ true | Velocity ↦ false ]) e))
         exactly true z _ = rw z grind_qf
-        of : (u : Bool) → cond (zero? (to_bits i.tolerance)) Position Velocity ≡ Position → velocity_row (Rattle.motion.specs.Special.rows (coast-control Position u (zero? (to_bits i.tolerance))) u) ≡ false
-        of true _ = refl
-        of false h = ap (λ c. velocity_row (Rattle.motion.specs.Special.rows c false)) h
+        of : (u : Bool) → cond (zero? (to_bits i.tolerance)) Position Velocity ≡ Position → velocity_row (Rattle.motion.specs.Special.rows (coast-control Position u (zero? (to_bits i.tolerance))) u (zero? (to_bits i.tolerance))) ≡ false
+        of true h = grind_qf only h
+        of false h = ap (λ c. velocity_row (Rattle.motion.specs.Special.rows c false (zero? (to_bits i.tolerance)))) h
 
 -- ---- The answers of `opened`
 
@@ -335,11 +341,11 @@ leapt-safe i tr even fit all thawed u h = elim h [
     | inr (_, control, (s, applies, lim, (w, (to, word, brief), is))) ↦
       let S0 = limit-pos s lim in
       let S-is = mag-pos (value s) (total _ _ S0) in
-      let gone0 = mag-low (displacement i) in
+      let gone0 = mag-low (jump-way i) in
       let (w0, up) = toward-low w _ _ to gone0 word in
       let less : value w ≼ 7000 // 1 = Rattle.motion.specs.Lemmas.Limits.cancel _ _ _ S0 (lin (up & multiple (value w) S-is & brief & S-is) (reify atom) unfold follows in tt) in
       let top = speeding-low i s fit all control u applies lim in
-      let (fin, size) = leap (leb (displacement i) Q0) (leb Q0 (displacement i)) s lim top in
+      let (fin, size) = leap (leb (jump-way i) Q0) (leb Q0 (jump-way i)) s lim top in
       subst (λ tr. Safe i (Ok tr)) (sym is) (on (leaping i s) w fin w0 less (λ is. size (wide-target is)))
   ]
   where

@@ -880,15 +880,17 @@ is trusted for nothing: each motion is checked by itself, and the check goes ove
 
 ### Next to a tie, without a jerk limit
 
-The planner in doubles may miss a target by a hair, so a common duration counts where each joint ends *near* its target. How near is a number that is
-known before the motion: in the duration `t` a joint may miss its place by `k·t + r`, with `k = 2⁻⁴⁸` of its speed limit and `r` a rounding of the
+In time `t` a joint may miss its place by `w + k·t + r`. Here `w` is the caller's distance, `k` is `2⁻⁴⁸` of the speed limit and `r` is a rounding of the
 two positions, 0 between two states at rest. The speed at the end is that of the target. A motion that is compared with an answer counts if it ends at
-that speed too and misses its place by no more than half of `k·t + r`.
+that speed too and misses its place by no more than half of `w + k·t + r`.
+
+The planner adds `w` and `r` in two words and rounds down. If the sum leaves its range it keeps `w` alone.
+Between two rests it compares both words of the displacement with `w` so that a joint exactly at the boundary can stay still.
 
 Take the one ramp from speed to speed. It takes `S`, and let the target be `X` past its end. With the faster end speed `M`, a joint that has `x` longer
 than `S` gets at most `M·x + a·x²/4` past that end, or past the speed limit a straight line that touches this parabola. So the direction of `X` is blocked for `x` if
 
-    X  >  M·x + a·x²/4 + (k·(S + x) + r)/2 .
+    X  >  M·x + a·x²/4 + (w + k·(S + x) + r)/2 .
 
 The right side is convex in `x`. If the target is out of reach at two durations, it is so at all between them, and a test at both ends proves the whole stretch
 ([`parabola.rt`](../rattle/fast/src/parabola.rt)). The other direction is the same, mirrored, with limits that differ by direction too. There `M` can be

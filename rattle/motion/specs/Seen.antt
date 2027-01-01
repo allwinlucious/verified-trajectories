@@ -2,7 +2,8 @@
 -- limit that is missing.
 from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from RattleTriples.Tests use T
-from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg, of_bits, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, canonicalize, rounded, binary64, eq, fits, inf, lt, neg, of_bits, with_sign
 from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.PlainSided use other-limit
@@ -550,15 +551,26 @@ Sees-plain i r c s e =
     IsFinite s.p × Way (r * r * c * val (place i.control i.current)) (r * r * c * val (place i.control i.target)) (val e.p - val s.p)
     × Reads (r * c * val (speed i.control i.current)) s.v × Reads (r * c * val (speed i.control i.target)) e.v × (val s.a ≡ 𝟘)
 
+abbrev pub allowance : input-Control → Float → Float
+allowance Position w = w
+allowance Velocity w = of_bits binary64 0
+
+abbrev pub Plain-distance : input-Input → (r c : ℚ) → Float → Type 0
+Plain-distance i r c w = IsFinite w → Exactly-or-tiny r (r * (r * (c * val (allowance i.control i.tolerance)))) w
+
 abbrev pub Limits-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
 Limits-plain i r c s e t l =
     let a = c * val (rate i.control i.limits) in
     (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
     × Stands-even (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a))
+    × Plain-distance i r c l.tolerance
+
+abbrev pub ramp-row : input-Input → ℕ
+ramp-row i = cond (zero? (to_bits i.tolerance)) 2 8
 
 abbrev pub Ramp-words : input-Control → input-Input → (w w0 w1 w2 : ℕ) → sample-Trajectory → Bool → Type 0
 Ramp-words Position i w w0 w1 w2 tr down =
-    Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 0 0
+    Holds tr (ramp-row i) (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 0 0
 Ramp-words Velocity i w w0 w1 w2 tr down =
     Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a) w 0 w0 w1 w2 0 0
 
@@ -579,16 +591,44 @@ Moves-as s e l k q = (tries : ℕ) × Bow-Answered (moving s e l k) tries q
 abbrev pub Even : one_check-Limits → Type 0
 Even l = (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
 
+-- The divisions by the length and time units, including any rounding below the normal range.
+abbrev pub Divided : Float → Float → Float → Type 0
+Divided x u y = canonicalize y ≡ F.div binary64 (rounded binary64 x) (rounded binary64 u)
+
+abbrev pub Divisions : Float → Float → ℕ → Float → Type 0
+Divisions x u n y = ((n ≡ 1) → Divided x u y) × ((n ≡ 2) → (z : Float) × Divided x u z × Divided z u y)
+
+-- A joint in motion gets the sum of the two rounded shares in the units of the planner.
+abbrev pub Position-share : Float → Float → Type 0
+Position-share p x = canonicalize x ≡ F.mul binary64 (rounded binary64 (of_bits binary64 4386506037058863104)) (rounded binary64 (with_sign false p))
+
+-- Twice the largest excursion and displacement in the comparison fit below 2^204.
+abbrev pub Chosen : input-Input → Float → Float → Type 0
+Chosen i b d = IsFinite d ×
+    (((IsFinite b × (val d ≤ val b)) × ((d ≡ b) ⊎ (d ≡ of_bits binary64 5525916742783598592)))
+     ⊎ ((val d ≤ 𝟘) × ((val d < 𝟘) ⊎ ((F.eq (allowance i.control i.tolerance) (of_bits binary64 0) ≡ true)
+                                      × (F.le (with_sign false b) (of_bits binary64 4741671816366391296) ≡ false)))))
+
+abbrev pub Computed : input-Input → (r c : ℚ) (p0 pf v0 vf d : Float) → Type 0
+Computed i r c p0 pf v0 vf d =
+    ((val v0 ≡ 𝟘) × (val vf ≡ 𝟘) × (val d ≡ 𝟘))
+    ⊎ ((x y s u h a b : Float) × (n : ℕ) × Position-share p0 x × Position-share pf y
+        × (canonicalize s ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y))
+        × In-units u r × Halved h n × (c ≡ nat (2 ^ n)) × T (fits binary64 u) × T (fits binary64 h)
+        × Divided s h a × ((z : Float) × Divided a u z × Divided z u b)
+        × Chosen i b d)
+
 -- How far a joint may end from its place, in units in which all lengths are times r * r * c: the 2 ^ -49th of how far both places are from 0, up to
 -- the rounding of that, and nothing between two rests.
-abbrev pub Missed-by : (r c : ℚ) → (p0 pf v0 vf : Float) → parabola-Near → Type 0
-Missed-by r c p0 pf v0 vf k =
+abbrev pub Missed-by : input-Input → (r c : ℚ) → (p0 pf v0 vf : Float) → parabola-Near → Type 0
+Missed-by i r c p0 pf v0 vf k =
     IsFinite k.apart
     × (val k.apart ≤ r * r * c * ((nat 1 + part 50) * part 49 * (size (val p0) + size (val pf)) + part 1073) + part 799)
     × (IsFinite k.rate × (val k.rate ≡ 𝟘)) × (IsFinite v0 → IsFinite vf → val v0 ≡ 𝟘 → val vf ≡ 𝟘 → val k.apart ≡ 𝟘)
+    × Computed i r c p0 pf v0 vf k.apart
 
-abbrev pub Missed : (r c : ℚ) → one_check-State → one_check-State → parabola-Near → Type 0
-Missed r c a b = Missed-by r c a.p b.p a.v b.v
+abbrev pub Missed : input-Input → (r c : ℚ) → one_check-State → one_check-State → parabola-Near → Type 0
+Missed i r c a b = Missed-by i r c a.p b.p a.v b.v
 
 -- What the words need of a motion.
 abbrev pub Sound : plain-Plan → Type 0
@@ -601,7 +641,7 @@ Ramped-by i u c s e l k q tr =
 
 -- What the request may miss.
 abbrev pub May-miss : input-Input → (r c : ℚ) → parabola-Near → Type 0
-May-miss i r c = Missed-by r c (place i.control i.current) (place i.control i.target) (speed i.control i.current) (speed i.control i.target)
+May-miss i r c = Missed-by i r c (place i.control i.current) (place i.control i.target) (speed i.control i.current) (speed i.control i.target)
 
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =

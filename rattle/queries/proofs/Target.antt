@@ -117,18 +117,25 @@ abbrev Words-of : ℕ → input-Input → ℕ → ℕ → sample-Trajectory → 
 Words-of row i v w tr =
     P.Holds tr row 0 (to_bits i.current.p) v (bent i) (Z.final-place i Position) (to_bits i.target.v) (to_bits i.target.a) P.one (cond (unlimited i) 0 (cond (P.zero? (to_bits i.tolerance)) 0 (to_bits i.target.p))) 0 w 0 0 0
 
+ramp-not : (i : input-Input) (tr : sample-Trajectory) → tr.row ≡ P.Seen.ramp-row i → Asked-of tr → ⊥
+ramp-not i tr row asked = by (P.zero? (to_bits i.tolerance)) row
+  where
+    by : (b : Bool) → tr.row ≡ cond b 2 8 → ⊥
+    by true e = neither tr 2 e refl refl asked
+    by false e = neither tr 8 e refl refl asked
+
 spelled : (i : input-Input) (v w : ℕ) (tr : sample-Trajectory) (b : Bool) → tr ≡ steady-on i v w → i.control ≡ Position → unlimited i ≡ b
-    → Words-of (Z.rows (Z.coast-control Position b (P.zero? (to_bits i.tolerance))) b) i v w tr
+    → Words-of (Z.rows (Z.coast-control Position b (P.zero? (to_bits i.tolerance))) b (P.zero? (to_bits i.tolerance))) i v w tr
 spelled i v w tr b is con free =
-    (ap (λ x. x.row) is ∙ (λ n. Z.rows (Z.coast-control (con n) (free n) (P.zero? (to_bits i.tolerance))) (free n)), ap (λ x. x.flip) is, ap (λ x. x.p0) is, ap (λ x. x.v0) is, ap (λ x. x.a0) is,
+    (ap (λ x. x.row) is ∙ (λ n. Z.rows (Z.coast-control (con n) (free n) (P.zero? (to_bits i.tolerance))) (free n) (P.zero? (to_bits i.tolerance))), ap (λ x. x.flip) is, ap (λ x. x.p0) is, ap (λ x. x.v0) is, ap (λ x. x.a0) is,
      ap (λ x. x.pf) is ∙ ap (Z.final-place i) con, ap (λ x. x.vf) is, ap (λ x. x.af) is, ap (λ x. x.j) is, ap (λ x. x.lim) is ∙ ap (λ c. cond (unlimited i) 0 (cond (P.zero? (to_bits i.tolerance)) 0 (Z.ends-at i c))) con,
      ap (λ x. x.w0) is, ap (λ x. x.w1) is, ap (λ x. x.w2) is, ap (λ x. x.w3) is, ap (λ x. x.w4) is)
 
 -- In velocity control its row has no target position.
 speedy : (i : input-Input) (v w : ℕ) (tr : sample-Trajectory) → tr ≡ steady-on i v w → i.control ≡ Velocity → Asked-of tr → ⊥
-speedy i v w tr is con asked = pick (unlimited i) (ap (λ x. x.row) is ∙ (λ n. Z.rows (Z.coast-control (con n) (unlimited i) (P.zero? (to_bits i.tolerance))) (unlimited i)))
+speedy i v w tr is con asked = pick (unlimited i) (ap (λ x. x.row) is ∙ (λ n. Z.rows (Z.coast-control (con n) (unlimited i) (P.zero? (to_bits i.tolerance))) (unlimited i) (P.zero? (to_bits i.tolerance))))
   where
-    pick : (b : Bool) → tr.row ≡ Z.rows Velocity b → ⊥
+    pick : (b : Bool) → tr.row ≡ Z.rows Velocity b (P.zero? (to_bits i.tolerance)) → ⊥
     pick true h = neither tr 0 h refl refl asked
     pick false h = neither tr 1 h refl refl asked
 
@@ -175,15 +182,15 @@ held-near i tr sv sa (T, (going, least), brief, (w, near, low, is)) asked = elim
       | inr free ↦
         let words = spelled i _ w tr false is con free in
         let h : Words-of 4 i (to_bits i.current.v) w tr = elim (which (P.zero? (to_bits i.tolerance))) [
-          | inl z ↦ subst (λ b. Words-of (Z.rows (Z.coast-control Position false b) false) i (to_bits i.current.v) w tr) z words
-          | inr z ↦ absurd (neither tr 1 (words.0 ∙ ap (λ b. Z.rows (Z.coast-control Position false b) false) z) refl refl asked)
+          | inl z ↦ subst (λ b. Words-of (Z.rows (Z.coast-control Position false b) false b) i (to_bits i.current.v) w tr) z words
+          | inr z ↦ absurd (neither tr 1 (words.0 ∙ ap (λ b. Z.rows (Z.coast-control Position false b) false b) z) refl refl asked)
         ] in
         let quiet = quiet-start tr h.0 asked.0 in
         let v0 = ap value (sym h.3) ∙ zero-of tr.v0 sv quiet.0 in
         let a0 = ap value (sym (h.4 ∙ ap (λ b. cond b 0 (to_bits i.current.a)) free)) ∙ zero-of tr.a0 sa quiet.1 in
         let none' : T ≼ Q0 = least Q0 (held-rest i T con free going v0 a0) in
         absurd (asked.1 (subst (λ z. z ≼ Q0) (sym (short tr i _ w h)) (lin (round.1 & none') (reify atom) unfold follows in tt)))
-      | inl free ↦ absurd (neither tr 2 (spelled i _ w tr true is con free).0 refl refl asked)
+      | inl free ↦ absurd (ramp-not i tr (spelled i _ w tr true is con free).0 asked)
     ]
 ]
 
@@ -192,9 +199,9 @@ held-near i tr sv sa (T, (going, least), brief, (w, near, low, is)) asked = elim
 leapt-not : (i : input-Input) (tr : sample-Trajectory) → unlimited i ≡ true → Leapt i (Ok tr) → Asked-of tr → ⊥
 leapt-not i tr free (inl (_, is)) asked = elim (control-is i.control) [
   | inr con ↦ speedy i _ 0 tr is con asked
-  | inl con ↦ neither tr 2 (spelled i _ 0 tr true is con free).0 refl refl asked
+  | inl con ↦ ramp-not i tr (spelled i _ 0 tr true is con free).0 asked
 ]
-leapt-not i tr free (inr (_, con, (s, _, limit, (w, (near, low, brief), is)))) asked = neither tr 2 (spelled i _ w tr true is con free).0 refl refl asked
+leapt-not i tr free (inr (_, con, (s, _, limit, (w, (near, low, brief), is)))) asked = ramp-not i tr (spelled i _ w tr true is con free).0 asked
 
 -- ---- What `plan` answers
 
@@ -202,7 +209,7 @@ ok-not : (tr : sample-Trajectory) (e : input-Error) → Ok tr ≡ Err e → ⊥
 ok-not tr e h = absurd (grind_qf only (h))
 
 plainly-not : (i : input-Input) (tr : sample-Trajectory) → tr.lim < 2 ^ 64 → Plainly i tr → Asked-of tr → ⊥
-plainly-not i tr sl h asked = elim (pulled i tr h) [ | inl one ↦ neither tr 1 one refl refl asked | inr (two, _) ↦ neither tr 2 two refl refl asked ]
+plainly-not i tr sl h asked = elim (pulled i tr h) [ | inl one ↦ neither tr 1 one refl refl asked | inr (two, _) ↦ ramp-not i tr two asked ]
 
 row-not : (i : input-Input) (tr : sample-Trajectory) → tr.row ≡ P.Seen.row-for i → Asked-of tr → ⊥
 row-not i tr row asked = by (P.zero? (to_bits i.tolerance)) row

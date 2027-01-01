@@ -5,14 +5,15 @@ from Rattle.fast.specs.Group use even, wide
 from Rattle.fast.specs.Lemmas.Floats use both, sizes
 from Rattle.fast.specs.Lemmas.Moving use Both-ways, equal-zero
 from Rattle.fast.specs.Parabola use missing
+from Rattle.fast.specs.ParabolaGroup use Distance
 from Rattle.fast.specs.ParabolaPlan use Bow-Planned
 from Rattle.fast.specs.ParabolaRamps use Bow-Words
 from Rattle.fast.specs.Group use Saves
 from Rattle.fast.specs.PlainClause use covered, ended, lasted, Plain-Ask, Plain-Asks, reached, Words
 from Rattle.fast.types use one_check-Limits, one_check-State, parabola-Near, plain_check-Ramps, plain-Joint, plain-Plan, plain_joint-Turn
 from Rattle.motion.specs.Lemmas.Levels use lift-most
-from Rattle.motion.specs.Seen use Holding, Moves-as, moving, Stands-even, Worded
-from Rattle.motion.types use input-Input
+from Rattle.motion.specs.Seen use allowance, Plain-distance, Holding, Moves-as, moving, Stands-even, Worded
+from Rattle.motion.types use input-Input, Velocity
 from Rattle.pairs.specs use part, size
 from RattleFloats.Ieee use binary64, Float, inf, of_bits
 from RattleFloats.Proofs.Compare use le_iff
@@ -26,21 +27,35 @@ from std.Bool use cond
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-zero-is : val (of_bits binary64 0) ≡ 𝟘
+pub zero-is : val (of_bits binary64 0) ≡ 𝟘
 zero-is = unfold val computes in refl
+
+pub no-room : (i : input-Input) → i.control ≡ Velocity → val (allowance i.control i.tolerance) ≡ 𝟘
+no-room i kind = ap (λ c. val (allowance c i.tolerance)) kind ∙ zero-is
+
+-- Follow the caller's zero through the change of units, a raised limit and the addition of the rounding allowance.
+pub nearby : (i : input-Input) (s : one_check-State) (l m : one_check-Limits) (r c : ℚ) (a e : Float)
+    → val (allowance i.control i.tolerance) ≡ 𝟘 → Plain-distance i r c l.tolerance → Holding i s l m → Distance m.tolerance a e → val e ≤ val a + part 800
+nearby i s l m r c a e none scaled held (inl (_, same, _)) = lin (ap val same) (reify atom) unfold follows in tt
+nearby i s l m r c a e none scaled held (inr (sane, _, _, bound, _, _, _)) =
+    let same : m.tolerance ≡ l.tolerance = elim held [ | inl is ↦ ap (λ m. m.tolerance) is | inr raised ↦ raised.6 ] in
+    let small : val l.tolerance ≤ part 800 = elim (scaled (subst IsFinite same sane.0)) [
+        | inl is ↦ lin (is & multiple (r * r * c) none) (reify atom) unfold follows in tt
+        | inr (_, _, tiny) ↦ lin (tiny & sizes (val l.tolerance)) (reify atom) unfold follows in tt
+      ] in lin (small & ap val same & bound) (reify atom) unfold follows in tt
 
 -- The request that the planner answered, and the rate K that its answer may miss, which is a share of the speed limit.
 abbrev Fair : plain-Joint → plain-Plan → Type 0
 Fair x q =
     (ask : Plain-Ask) × (K : ℚ) × Plain-Asks x.current x.target (even x).limits ask × (K ≤ (nat 1 + part 40) * (part 48 * ask.v))
-    × (𝟘 ≤ val q.ramps.time) × Bow-Words ask.v ask.v (K, val x.near.apart) ask q.down q.ramps × (ask.a ≡ val q.rate)
+    × (𝟘 ≤ val q.ramps.time) × ((e : Float) × Distance x.limits.tolerance x.near.apart e × Bow-Words ask.v ask.v (K, val e) ask q.down q.ramps) × (ask.a ≡ val q.rate)
 
 fair : (x : plain-Joint) (q : plain-Plan) → Both-ways x.limits → IsFinite x.near.rate → val x.near.rate ≡ 𝟘 → Bow-Told x q → Fair x q
 fair x q lows finite none (y, (_, _, _, inr (differ, (asks, _, _))), _, _, _, _, _) = absurd (differ (equal-zero x.limits asks.5.1.0 asks.2.0 lows))
 fair x q lows finite none (y, (_, _, ((_, least, _, _), apart, rate), inl (_, (asks, sane), up, down)), time, _, _, words, rate-is) =
     (request y.p, val y.k.rate, asks, most, time.1,
-     subst (λ e. Bow-Words (val y.p.top) (val y.p.top) (val y.k.rate, val e) (request y.p) q.down q.ramps) apart
-       (subst (λ d. Bow-Words (val y.p.top) (val d) (missing y.k) (request y.p) q.down q.ramps) down (subst (λ u. Bow-Words (val u) (val y.down) (missing y.k) (request y.p) q.down q.ramps) up words)),
+     (y.k.apart, apart,
+       (subst (λ d. Bow-Words (val y.p.top) (val d) (missing y.k) (request y.p) q.down q.ramps) down (subst (λ u. Bow-Words (val u) (val y.down) (missing y.k) (request y.p) q.down q.ramps) up words))),
      asks.4.3 ∙ ap val (sym rate-is))
   where
     V0 : 𝟘 ≤ val y.p.top
@@ -56,7 +71,7 @@ abbrev pub Even-answer : one_check-State → one_check-State → one_check-Limit
 Even-answer s e m k q =
     (ask : Plain-Ask) × (K : ℚ) × (V : ℚ) × ((ask.d ≡ val e.p - val s.p) × (ask.u ≡ val s.v) × (ask.w ≡ val e.v) × (ask.a ≡ val q.rate) × (𝟘 ≤ ask.a) × (part 20 ≤ ask.a))
     × Counts (size ask.u) V ask.v × (V ≤ nat 1000000000) × (V ≤ val m.v_max + part 42 * val m.v_max)
-    × (K ≤ (nat 1 + part 40) * (part 48 * ask.v)) × (𝟘 ≤ val q.ramps.time) × Bow-Words ask.v ask.v (K, val k.apart) ask q.down q.ramps
+    × (K ≤ (nat 1 + part 40) * (part 48 * ask.v)) × (𝟘 ≤ val q.ramps.time) × ((b : Float) × Distance m.tolerance k.apart b × Bow-Words ask.v ask.v (K, val b) ask q.down q.ramps)
 
 pub even-answer : (s e : one_check-State) (m : one_check-Limits) (k : parabola-Near) (q : plain-Plan) → Worded m → Both-ways m → IsFinite k.rate → val k.rate ≡ 𝟘
     → Moves-as s e m k q → Even-answer s e m k q
@@ -64,20 +79,20 @@ even-answer s e m k q worded lows finite none (tries, found) = at (eqb tries 2) 
   where
     x : plain-Joint
     x = moving s e m k
-    own : (l : one_check-Limits) → Fair (moving s e l k) q → (Limit l.v_max → val l.v_max ≤ val m.v_max + part 42 * val m.v_max) → Even-answer s e m k q
-    own l (ask, K, asks, most, late, words, a-is) near =
+    own : (l : one_check-Limits) → l.tolerance ≡ m.tolerance → Fair (moving s e l k) q → (Limit l.v_max → val l.v_max ≤ val m.v_max + part 42 * val m.v_max) → Even-answer s e m k q
+    own l same (ask, K, asks, most, late, (b, room, words), a-is) near =
         let (LV, LA, _) = asks.1 in
         (ask, K, val l.v_max, (asks.4.0, asks.4.1, asks.4.2, a-is, lin (asks.4.3 & LA.1) (reify atom) unfold follows in tt, lin (asks.4.3 & LA.1) (reify atom) unfold follows in tt),
-         asks.5, lin (total _ _ (λ h. LV.2 h)) (reify atom) unfold follows in tt, near LV, most, late, words)
+         asks.5, lin (total _ _ (λ h. LV.2 h)) (reify atom) unfold follows in tt, near LV, most, late, (b, subst (λ w. Distance w k.apart b) same room, words))
     kept : Bow-Told x q → Even-answer s e m k q
-    kept told = own m (fair x q lows finite none told) (λ V. lin V.1 (reify atom) unfold follows in tt)
+    kept told = own m refl (fair x q lows finite none told) (λ V. lin V.1 (reify atom) unfold follows in tt)
     raised : Bow-Raised x q → Even-answer s e m k q
     raised (y, _, _, inl (inl (inl (_, room, is), _)), told) =
-        own (wide (even x)).limits (fair (wide (even x)) q (zero-is, zero-is) finite none (subst (λ y. Bow-Told y q) is told)) (λ _. lift-most m.v_max worded.0 room.0.0)
+        own (wide (even x)).limits refl (fair (wide (even x)) q (zero-is, zero-is) finite none (subst (λ y. Bow-Told y q) is told)) (λ _. lift-most m.v_max worded.0 room.0.0)
     raised (y, _, _, inl (inl (inr (_, is), _)), told) =
-        own (even x).limits (fair (even x) q (zero-is, zero-is) finite none (subst (λ y. Bow-Told y q) is told)) (λ V. lin V.1 (reify atom) unfold follows in tt)
+        own (even x).limits refl (fair (even x) q (zero-is, zero-is) finite none (subst (λ y. Bow-Told y q) is told)) (λ V. lin V.1 (reify atom) unfold follows in tt)
     raised (y, _, _, inl (inr (inl (_, room, is), _, _)), told) =
-        own (wide x).limits (fair (wide x) q lows finite none (subst (λ y. Bow-Told y q) is told)) (λ _. lift-most m.v_max worded.0 room.0.0)
+        own (wide x).limits refl (fair (wide x) q lows finite none (subst (λ y. Bow-Told y q) is told)) (λ _. lift-most m.v_max worded.0 room.0.0)
     raised (y, _, _, inl (inr (inr (_, is), _, _)), told) = kept (subst (λ y. Bow-Told y q) is told)
     raised (y, _, _, inr (_, is), told) = kept (subst (λ y. Bow-Told y q) is told)
     at : (a b : Bool) → cond a ((first : plain_joint-Turn) × Bow-Planned x first × Saves first.time q.ramps.time × Bow-Raised x q) (cond b (Bow-Raised x q) (Bow-Told x q)) → Even-answer s e m k q
