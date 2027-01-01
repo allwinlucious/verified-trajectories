@@ -495,33 +495,16 @@ pub fn brief(d: f64, speeds: (f64, f64), rates: (f64, f64), l: &Given) -> Option
 }
 
 #[total]
-fn attempt<level l>(start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
-    where l >= 1, logic l
-    ensures planned { (p : _) → result ≡ Ok p → Planned_found start.now target.now limits.now p }
-{
-    // A tolerance beyond the range of the search cannot improve on an answer of zero seconds.
-    if limits.tolerance >= HUGE && limits.tolerance.is_finite() {
-        let exact = Limits { tolerance: 0.0, ..*limits };
-        let p = one::plan(start, target, &exact)?;
-        if p.time == 0.0 {
-            return Ok(p);
-        }
-        return Err(why::INPUT);
-    }
-    let mut tries = 0;
-    one::plan_raised(start, target, limits, &mut tries)
-}
-
-#[total]
 fn smoothly<level l>(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
     where l >= 1, logic l
     requires rules { Keeps_rules input.now }
     ensures found { (q : _) → result ≡ Ok q → Smooth_by input.now start.now target.now limits.now q }
 {
-    match attempt(start, target, limits) {
+    let mut tries = 0;
+    match one::plan_raised(start, target, limits, &mut tries) {
         Err(why::START) => {
             let more = wider(start, limits);
-            attempt(start, target, &more)
+            one::plan_raised(start, target, &more, &mut tries)
         }
         found => found,
     }
@@ -1233,29 +1216,13 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
 }
 
 #[total]
-fn attempt_sides<level l>(start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
-    where l >= 1, logic l
-    ensures planned { (p : _) → result ≡ Ok p → Sided_Planned_jerk start.now target.now limits.now p }
-{
-    if limits.tolerance >= HUGE && limits.tolerance.is_finite() {
-        let exact = Limits { tolerance: 0.0, ..*limits };
-        let p = sided::plan(start, target, &exact)?;
-        if p.time == 0.0 {
-            return Ok(p);
-        }
-        return Err(why::INPUT);
-    }
-    sided::plan(start, target, limits)
-}
-
-#[total]
 fn turned<level l>(start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
     where l >= 1, logic l
     requires { Serves_both limits.now }
     ensures found { (q : _) → result ≡ Ok q → (m : _) × Held_sides start.now limits.now m × Sided_Planned_jerk start.now target.now m q }
 {
-    match attempt_sides(start, target, limits) {
-        Err(why::START) => attempt_sides(start, target, &wider_sides(start, limits)),
+    match sided::plan(start, target, limits) {
+        Err(why::START) => sided::plan(start, target, &wider_sides(start, limits)),
         found => found,
     }
 }

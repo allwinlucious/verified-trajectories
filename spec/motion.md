@@ -138,7 +138,7 @@ That takes 4 s at least. So the possible durations are 0 s and everything from 4
 | `v_max` | from `10⁻⁶` to below `10⁹`, or `∞`, or 0 | in velocity control |
 | `a_max`, `j_max` | the same | |
 | `v_min`, `a_min` | 0, `−v_max` and `−a_max`: equal limits; other numbers: chapter 9 | `v_min` in velocity control |
-| `tolerance` | finite and at least 0, and 0 without a jerk limit. The default is 0 | in velocity control or when switched off |
+| `tolerance` | from 0 to `1e41` inclusive, and 0 without a jerk limit. The default is 0 | in velocity control or when switched off |
 | time to sample at | finite, `≥ 0` | |
 | cycle time | from `10⁻⁶` to `10³` s | |
 | `min_duration` of a group (chapter 5) | finite, `≥ 0`; `−0.0` counts as 0 | without a group |
@@ -318,7 +318,7 @@ the input as invalid. For `plan_axes`, whose joints are at rest, a reason is giv
 | 14 | target not held | without a jerk limit: `af = 0` |
 | 15 | target velocity | position control: `\|vf\| ≤ v_max` |
 | 16 | target acceleration | with a jerk limit: `\|af\| ≤ a_max` |
-| 21 | tolerance | the distance is finite and at least 0 |
+| 21 | tolerance | the distance is from 0 to `1e41` inclusive |
 | 22 | tolerance without a jerk limit | with `j_max = ∞` the distance is 0 |
 | 17 | current velocity | position control: `\|v0\|` within `v_max` and the small excess |
 | 18 | current acceleration | with a jerk limit: `\|a0\|` within `a_max` and the small excess |

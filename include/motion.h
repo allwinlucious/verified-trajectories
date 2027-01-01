@@ -111,7 +111,7 @@ typedef struct motion_limits {
 
 /* Every value that is read must be finite, except the limits, which may be INFINITY as motion_limits says.
  * In position control tolerance is an extra distance allowed at the end of each move, in the unit of p.
- * It must be finite and at least 0, and 0 without a jerk limit. Initialize the whole request to get 0 by default.
+ * It must be between 0 and 1e41 inclusive, and 0 without a jerk limit. Initialize the whole request to get 0 by default.
  * MOTION_VELOCITY does not read target.p or tolerance.
  * |target.a| must be at most a_max and, in position control, |target.v| at most v_max; with v_min and a_min, target.a and target.v must be between
  * the two limits, and so must each speed below. In position control
@@ -279,7 +279,7 @@ uint32_t motion_jerk(const motion_trajectory *MOTION_RESTRICT trajectory, double
 #define MOTION_RULE_TARGET_NOT_HELD 14 /* no jerk limit, and target.a is not 0: the target cannot be held */
 #define MOTION_RULE_TARGET_PAST_SPEED 15 /* |target.v| is past v_max */
 #define MOTION_RULE_TARGET_PAST_ACCELERATION 16 /* |target.a| is past a_max */
-#define MOTION_RULE_TOLERANCE 21 /* tolerance must be finite and at least 0 */
+#define MOTION_RULE_TOLERANCE 21 /* tolerance must be between 0 and 1e41 inclusive */
 #define MOTION_RULE_TOLERANCE_WITHOUT_JERK 22 /* a positive position tolerance requires a finite j_max */
 #define MOTION_RULE_CURRENT_PAST_SPEED 17 /* |current.v| is past v_max */
 #define MOTION_RULE_CURRENT_PAST_ACCELERATION 18 /* |current.a| is past a_max */
