@@ -102,8 +102,21 @@ The proofs are only worth as much as what they state. Check the [spec](spec/moti
 
 ## Performance
 
-[docs/performance.md](docs/performance.md) has the setup and the numbers, next to [Ruckig](https://github.com/pantor/ruckig)
-on the same inputs. They are older than the present planner and will be measured again.
+Both libraries ran on the same core of an AMD Ryzen 7 9850X3D under Linux on WSL2.
+Median µs per call on the same inputs, with a jerk limit unless stated.
+
+| Call | Joints | Library | [Ruckig](https://github.com/pantor/ruckig) |
+|---|---:|---:|---:|
+| Moving to moving | 1 | 0.09 | 0.35 |
+| Moving to rest | 2 | 0.72 | 0.57 |
+| Rest to rest, no jerk limit | 3 | 0.29 | 0.21 |
+| Rest to rest | 7 | 0.80 | 1.37 |
+| Cycle that follows | 7 | 0.38 | 0.081 |
+| Cycle that replans | 7 | 2.40 | 3.25 |
+| Sample all joints | 7 | 0.25 | 0.03 |
+| Stop | 1 | 0.12 | 0.05 |
+
+[Full tables, 99th percentiles and measurement method](docs/performance.md)
 
 ## Folders
 
