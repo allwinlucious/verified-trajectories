@@ -11,7 +11,7 @@ use crate::plan::{INFINITY, near, relaxed, settled};
 use crate::sample::{Trajectory, rounded_counted};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Special use jump-place as jump_place_of, covers as covered, resting-place as resting, Both-within as Both_within, Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
+ghost { from Rattle.motion.specs.Special use jump-place as jump_place_of, covers as covered, resting-place as resting, Both-within as Both_within, Held, Joined-at as Joined_at, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
 ghost { from reals.Rational.Rat use leb as at_most_q, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
@@ -128,7 +128,7 @@ fn passing(g: &D, r: &D, work: &mut u64) -> Option<u64>
 }
 
 #[total]
-fn same(x: &D, y: &D) -> bool
+pub fn same(x: &D, y: &D) -> bool
     requires { x.now.1 + y.now.1 < 2 ^ 64 }
     ensures { result ≡ true → x.now.0 ≡ y.now.0 }
     ensures back { result ≡ false → ¬ (x.now.0 ≡ y.now.0) }
@@ -214,7 +214,7 @@ fn inside(x: u64, y: u64, l: u64) -> bool
 
 // The acceleration that counts at the start: without a jerk limit it may jump, and then to 0 alone.
 #[total]
-fn bent(input: &Input) -> u64
+pub fn bent(input: &Input) -> u64
     ensures { result ≡ bent_of input.now }
 {
     if input.limits.j_max.to_bits() == INFINITY { 0 } else { input.current.a.to_bits() }
@@ -282,27 +282,28 @@ fn held(input: &Input) -> Result<Trajectory, Error>
     // What changes, and at which rate.
     let flat = same(&b, &none);
     let (g, r, rate) = if flat { (far, decode(v0), v0) } else { (gain, b, a0) };
-    if (placed && nought(input.limits.v_max.to_bits())) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input)) {
+    if (placed && nought(input.limits.v_max.to_bits())) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input, input.current.a.to_bits())) {
         return Err(Error::NoMotion);
     }
     if !limit(rate % 9223372036854775808) {
-        return Err(Error::LimitRange);
-    }
-    match passing(&g, &r, &mut 0) {
-        Some(t) => Ok(steady(input, v0, t)),
-        None => Err(Error::TrajectoryDuration),
+        Err(Error::LimitRange)
+    } else {
+        match passing(&g, &r, &mut 0) {
+            Some(t) => Ok(steady(input, v0, t)),
+            None => Err(Error::TrajectoryDuration),
+        }
     }
 }
 
 // Whether the way and the speeds fit together at one acceleration: 2 a d = vf² - v0².
 #[total]
-fn joined(input: &Input) -> bool
-    ensures { result ≡ true → Joined input.now }
-    ensures back { result ≡ false → ¬ (Joined input.now) }
+pub fn joined(input: &Input, a: u64) -> bool
+    ensures { result ≡ true → Joined_at input.now a }
+    ensures back { result ≡ false → ¬ (Joined_at input.now a) }
 {
     let (v, w) = (decode(input.current.v.to_bits()), decode(input.target.v.to_bits()));
     let d = difference(&decode(resting_place(input)), &decode(input.current.p.to_bits()));
-    same(&times(&constant(2, 0), &times(&decode(input.current.a.to_bits()), &d)), &sub(&times(&w, &w), &times(&v, &v)))
+    same(&times(&constant(2, 0), &times(&decode(a), &d)), &sub(&times(&w, &w), &times(&v, &v)))
 }
 
 #[total]

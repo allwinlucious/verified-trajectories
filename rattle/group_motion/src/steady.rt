@@ -5,12 +5,12 @@
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌ };
 
-use motion::extended::{extended, frozen, resting_place};
+use motion::extended::{bent as start, extended, frozen, resting_place, same};
 use motion::input::{Control, Input};
 use motion::plan::near;
 use motion::sample::rounded;
 use ramps::input::{finite, limit};
-use ramps::nat::{D, at_most, constant, decode, difference, minus, sub, times};
+use ramps::nat::{D, at_most, constant, decode, difference, minus, times};
 use shared_motion::build::coast;
 use shared_motion::sample::Shared;
 
@@ -66,23 +66,6 @@ pub fn inert(input: &Input) -> bool
     if frozen(input) { return true; }
     !placed(input) && input.limits.a_max.to_bits() == INFINITY && input.limits.j_max.to_bits() == INFINITY
         && alike(input.current.v.to_bits(), input.target.v.to_bits())
-}
-
-// The acceleration at the start, which a joint without a jerk limit does not have.
-#[total]
-fn start(input: &Input) -> u64
-    ensures { result ≡ specs.start input.now }
-{
-    if input.limits.j_max.to_bits() == INFINITY { 0 } else { input.current.a.to_bits() }
-}
-
-#[total]
-fn same(x: &D, y: &D) -> bool
-    requires { x.now.1 + y.now.1 < 2 ^ 64 }
-    ensures { result ≡ true → x.now.0 ≡ y.now.0 }
-    ensures back { result ≡ false → ¬ (x.now.0 ≡ y.now.0) }
-{
-    at_most(x, y) && at_most(y, x)
 }
 
 // Whether a state that is held is within the limit l.
@@ -151,12 +134,8 @@ fn joined(input: &Input) -> bool
     ensures back { result ≡ false → ¬ (specs.Joined input.now) }
 {
     let a = start(input);
-    let v = decode(input.current.v.to_bits());
-    let w = decode(input.target.v.to_bits());
-    if a % HIGH == 0 { return same(&v, &w); }
-    if !placed(input) { return true; }
-    let d = difference(&decode(resting_place(input)), &decode(input.current.p.to_bits()));
-    same(&times(&constant(2, 0), &times(&decode(a), &d)), &sub(&times(&w, &w), &times(&v, &v)))
+    if a % HIGH == 0 { return same(&decode(input.current.v.to_bits()), &decode(input.target.v.to_bits())); }
+    !placed(input) || motion::extended::joined(input, a)
 }
 
 #[total]
