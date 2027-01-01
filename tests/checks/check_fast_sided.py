@@ -147,6 +147,8 @@ def short_moves():
             u, b, j = sign * .25, sign * 1., sign * .25
             target = State(u*t + b*t*t/2 + j*t*t*t/6, u + b*t + j*t*t/2, b + j*t)
             yield Request(0, State(0, u, b), target, Limits(3, 3, 1, -2.5, -2.5)), F(t)
+            for low in (0., -3.):
+                yield Request(0, State(0, u, b), target, Limits(3, 3, 1, low, low)), F(t)
         # The lower bound from distance over speed is below 10^-20 s.
         yield Request(0, State(0, 0, 0), State(sign * 1.4e-20, 0, 0), Limits(2, 3, 50, -1, -2)), F(1e-6)
 

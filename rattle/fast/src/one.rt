@@ -2,15 +2,14 @@
 
 //! One joint with a jerk limit.
 
-use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::exact::Pair;
 use pairs::once::{minus, smaller};
-use pairs::pair::{above, subtract};
 
 use crate::parabola::Near;
 use crate::level::{Row, Sums, View, view};
-use crate::gaps::first;
-use crate::near::{Found, balanced, fastest, pulse, right_from, span, summed};
-use crate::one_answer::{closer, guess, length, words};
+use crate::gaps::{extreme, first};
+use crate::group_check::Move;
+use crate::near::{Found, fastest, right_from, span, summed};
 use crate::one_check::{CRUISE, Limits, State, Stretch, accept, bounded, range, stretch, turned};
 use crate::plain::Joint;
 use crate::raise;
@@ -41,10 +40,10 @@ pub fn done<level l>(s: &Sums, v: &View, time: Pair, row: &Row, near: bool) -> P
     Plan { down: v.down, back: v.back, row: *row, time: smaller(span(s, v, time) / s.jerk, 7000.0), near, jerk: s.jerk }
 }
 
-/// The plan of a motion in the reading `from`, if that answers. `at` is the stretch of the request in the reading `seen`.
+/// The plan of a motion in the given reading, if that answers. `at` is the stretch of the request in the reading `seen`.
 #[inline(always)]
 #[total]
-fn answer<level l>(s: &Sums, from: &View, found: &Row, seen: &View, at: &Stretch, cruise: &Option<Pair>, close: bool) -> Option<Plan>
+fn answer<level l>(s: &Sums, down: bool, back: bool, found: &Row, seen: &View, at: &Stretch, cruise: &Option<Pair>, close: bool) -> Option<Plan>
     where l >= 1, logic l
     requires {
         specs.Held s.now
@@ -53,8 +52,8 @@ fn answer<level l>(s: &Sums, from: &View, found: &Row, seen: &View, at: &Stretch
     requires cruise { specs.Cruises s.now seen.now cruise.now }
     ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered q p }
 {
-    let v = view(s, from.down);
-    let row = turned(v.back != from.back, found);
+    let v = view(s, down);
+    let row = turned(v.back != back, found);
     if !bounded(&row) {
         return None;
     }
@@ -65,7 +64,7 @@ fn answer<level l>(s: &Sums, from: &View, found: &Row, seen: &View, at: &Stretch
 /// The first of these motions that answers, one in each direction.
 #[inline(always)]
 #[total]
-fn either<level l>(s: &Sums, seen: &View, at: &Stretch, cruise: &Option<Pair>, rows: Option<[Row; 2]>) -> Option<Plan>
+fn either<level l>(s: &Sums, seen: &View, at: &Stretch, cruise: &Option<Pair>, m: &Move) -> Option<Plan>
     where l >= 1, logic l
     requires {
         specs.Held s.now
@@ -74,23 +73,11 @@ fn either<level l>(s: &Sums, seen: &View, at: &Stretch, cruise: &Option<Pair>, r
     requires cruise { specs.Cruises s.now seen.now cruise.now }
     ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered q p }
 {
-    let [up, low] = rows?;
-    let v = view(s, false);
-    let row = turned(v.back, &up);
-    if let Some(p) = answer(s, &v, &row, seen, at, cruise, true) {
+    let down = m.mix < 0.5;
+    if let Some(p) = answer(s, down, false, &extreme(s, m, down), seen, at, cruise, true) {
         return Some(p);
     }
-    let v = view(s, true);
-    let row = turned(v.back, &low);
-    answer(s, &v, &row, seen, at, cruise, true)
-}
-
-/// The peak in this direction that is over at once.
-#[inline(always)]
-#[total]
-fn short(s: &Sums, down: bool) -> Row {
-    let v = view(s, down);
-    turned(v.back, &pulse(s, &v))
+    answer(s, !down, false, &extreme(s, m, !down), seen, at, cruise, true)
 }
 
 /// Whether this is a way from rest to rest that the formula has the motion for.
@@ -160,63 +147,20 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
         return Ok(Plan { down: false, back: false, row, time: 0.0, near: false, jerk: limits.j_max });
     }
     let (v, at) = stretch(&s);
-    // Beside such a speed limit what the end may miss is much to this motion: the one to the target itself is too long.
-    // Not so between two states at rest, and where one ramp gets there (`ends` is 2): nothing is shorter.
-    let small = s.mass <= 3.0517578125e-5 * s.speed.high; // 2^-15
-    if small && (at.ends != 2) & (s.mass > 0.0) && let Some(p) = either(&s, &v, &at, &None, first(&s, 0.9)) {
-        return Ok(p);
-    }
     let quick = fastest(&s, v, &at);
     let cruise = cruising(&quick);
-    let mut own = None;
     if let Some(x) = &quick {
-        if let Some(p) = answer(&s, &x.v, &x.row, &v, &at, &cruise, false) {
+        if let Some(p) = answer(&s, x.v.down, x.v.back, &x.row, &v, &at, &cruise, false) {
             return Ok(p);
         }
-        own = Some((x.v, x.row));
     }
-    let root = closer(&s, &v, &guess(&v, s.speed.high, &at));
-    let long = length(&v, s.speed.high, &root);
-    let whole = long - (v.b - v.f);
-    let refused = Err(if whole > 7000.0000000001 * s.jerk { why::REFUSED } else if whole > 6999.9999999999 * s.jerk { why::LONG } else { why::CHECK });
-    if let Some(x) = &quick {
-        // A motion that ends beside the target may last a hair less, but one to the target is too long. If that takes much longer, the
-        // target may be next to a jump of the least time.
-        if (whole <= 7000.0000000001 * s.jerk)
-            && bounded(&x.row)
-            && above(subtract(subtract(summed(&x.row), two_sum(v.b, -v.f)), two_prod(7000.0, s.jerk)), 0.0)
-        {
-            return refused;
-        }
-    } else if (at.why == 0) & (at.ends == 0) {
-        // Where a hold just begins, the root is on the edge of its formula and has no certain neighbours: it is taken as it is.
-        let row = words(&v, s.speed.high, &root, Pair { high: long, low: 0.0 });
-        if let Some(p) = answer(&s, &v, &row, &v, &at, &cruise, false) {
+    let found = first(&s, 0.9);
+    if let Some(rows) = &found {
+        if let Some(p) = either(&s, &v, &at, &cruise, rows) {
             return Ok(p);
         }
-        own = Some((v, row));
     }
-    // It may only just get there, so first nearly all counts that the check allows. A motion that is over at once gets a peak that is as good
-    // as exact, and then counts what surely passes the check.
-    if let Some(p) = either(&s, &v, &at, &cruise, first(&s, 0.9)) {
-        return Ok(p);
-    }
-    if let Some(p) = either(&s, &v, &at, &cruise, Some([short(&s, false), short(&s, true)])) {
-        return Ok(p);
-    }
-    for down in [false, true] {
-        let w = view(&s, down);
-        for row in balanced(&s, &w, false) {
-            if let Some(row) = row && let Some(p) = answer(&s, &w, &row, &v, &at, &cruise, true) {
-                return Ok(p);
-            }
-        }
-    }
-    // Something nearly as near may be shorter. Where none of the others answers, only what counts is asked for.
-    if let Some((w, row)) = &own && let Some(p) = answer(&s, w, row, &v, &at, &cruise, true) {
-        return Ok(p);
-    }
-    refused
+    Err(if found.is_none() { why::LONG } else { why::CHECK })
 }
 
 /// The motion under limits raised by a hair, where none was found under those given and the joint starts and arrives in motion.

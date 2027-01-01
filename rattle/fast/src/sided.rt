@@ -213,31 +213,6 @@ fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
     if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
 }
 
-/// When the peaks are much larger than their difference, put the last digits of the duration in a hold.
-#[inline(always)]
-#[total]
-fn fitted(x: &Sided, down: bool, q: &Row, time: f64) -> Row {
-    let sign = if down { -1.0 } else { 1.0 };
-    let (b, f, span) = (sign * x.start.a, sign * x.target.a, time * x.jerk);
-    if !(span < b.abs()) || q.c > 0.0 {
-        return *q;
-    }
-    let (p, z) = (q.p, q.z);
-    let extra = span - ((p - b) + (p + z) + (z + f));
-    // Lowering a peak by one unit frees two units of time. Leave the other hold in place.
-    let fit = |peak: f64, least: f64, hold: f64| {
-        let lower = if hold < 0.0 { max(least, peak - (2.220446049250313e-16 * peak.abs() - 0.5 * hold)) } else { peak };
-        (lower, max(0.0, hold + 2.0 * (peak - lower)))
-    };
-    if p - b >= z + f {
-        let (p, h) = fit(p, max(b, -z), extra - q.k);
-        Row { p, h, ..*q }
-    } else {
-        let (z, k) = fit(z, max(-f, -p), extra - q.h);
-        Row { z, k, ..*q }
-    }
-}
-
 /// At the first opening one extreme reaches the target within the errors. Try the larger share first.
 /// A single row keeps the jerk at zero or at a limit, also when the rounded share is between zero and one.
 #[total]
@@ -247,11 +222,10 @@ fn opened<level l>(x: &Sided, m: &Move) -> Option<Plan>
     ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
 {
     let down = m.mix < 0.5;
-    let (a, b) = if down { (&m.low, &m.high) } else { (&m.high, &m.low) };
-    if let Some(p) = answer(x, down, &fitted(x, down, a, m.time)) {
+    if let Some(p) = answer(x, down, &gaps::extreme(&x.wide, m, down)) {
         return Some(p);
     }
-    answer(x, !down, &fitted(x, !down, b, m.time))
+    answer(x, !down, &gaps::extreme(&x.wide, m, !down))
 }
 
 /// The motion that takes no time, of a joint that is at its target already.
