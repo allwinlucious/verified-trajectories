@@ -557,6 +557,13 @@ def gathered(rng, kind, jerk, n):
         asked = [found]
         for _ in range(100 * n):
             if len(asked) == n:
+                # The same phases still fit with a limit a few numbers above the speed or acceleration they reach.
+                if kind == "at the speed limit" and rng.random() < .5:
+                    given, phases = asked[0]
+                    v, a, j = given[6:]
+                    v = math.nextafter(v, INF, steps=rng.randint(1, 100))
+                    a = math.nextafter(a, INF, steps=rng.randint(0, 100))
+                    asked[0] = ((*given[:6], v, a, j), phases)
                 rng.shuffle(asked)
                 return asked
             if not jerk and given[8] == INF and rng.random() < .2:
