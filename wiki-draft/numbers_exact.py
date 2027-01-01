@@ -116,3 +116,15 @@ if __name__ == "__main__":
     free = advance((0, 4, -1), 0, 1)
     assert 1+trip(15-free[0], 3, 3, 0, 0)[2] == F(19, 3)
     print("recovery", *first, "then", *back)
+
+    # Chapter 8
+    u = F(1, 2**53)
+    k = F(3, 2**43)
+    assert 9*k == F(27, 2**43) and F(9, 2**38)+F(1, 2**40) == F(37, 2**40)
+    assert 2*u < F(3, 2**49)
+    assert F(2)-2*u == F(2**53-1, 2**52)
+    for d in (F(27, 2), 14, 15):
+        print("position, duration, miss", d, trip(d, 0, 3, 0, 1)[2], 15-d)
+    sixth = F(2**55//6, 2**55)
+    assert sixth < F(1, 6) < sixth+F(1, 2**55)
+    print("rounded first position", sixth, "budget", 9*k)
