@@ -185,6 +185,9 @@ Since acceleration may jump without a jerk limit, only the position and speed ma
 [chapter 3](#promise-the-least-time-on-the-target). It gives no extra room for a miss of speed or acceleration.
 The calls for axes from rest to rest (`plan_axes`, `check_axes` and `shortest_times`) use 0.
 
+Between two rests without a jerk limit, a joint already within the distance stays where it is. This includes a joint
+with a speed limit alone. It can wait there while other joints move.
+
 **Every move can use up the tolerance**, even one that saves very little time. With `w = 0.01 mm` a move of 1 m
 can stop 0.01 mm short. At 1 m/s that saves about 0.01 ms. Near a jump of the least time the same distance can save
 a whole detour. The joint goes on from the place it reached. A series of relative moves measured from that place can
@@ -351,7 +354,8 @@ that are there. Finite limits from `10⁹` on are refused, so that a slip in an 
 
 ### Promise: with a speed limit alone, the speed jumps
 
-In position control without an acceleration and a jerk limit, and with a finite `v_max`, the motion goes at the speed `V` straight
+In position control without an acceleration and a jerk limit, and with a finite `v_max`, a joint at rest within the tolerance of a target at rest stays there.
+Otherwise the motion goes at the speed `V` straight
 to the target and takes `|pf − p0| / V`. Its speed **jumps** at the start, from `v0` to that of the motion, and at the end to
 `vf`. No motion within `V` whose position does not jump is shorter. `v0` counts only in one way: a small excess of it raises `V`.
 
@@ -478,7 +482,7 @@ A joint that is in its target state already gets a motion of 0 s. By position wi
 its position and within `k` of its speed, both less at most two billionths of them for the rounding of the comparison, alone and in a group. That it is
 0 s is tested. Within half of `w + r` and of `k` it is proved that the motion takes at most `2⁻⁴⁰ s`.
 
-- **Contract:** `motion plan: planned` (`Smooth` with a jerk limit in position control, `Plainly` without one, with what it may miss in `May-miss`, and for velocity under a
+- **Contract:** `motion plan: planned` (`Smooth` with a jerk limit in position control, `Plainly` without one, with the distance in `Plain-distance` and the rounding in `May-miss`, and for velocity under a
   jerk limit with `af ≠ 0`; `Ramped`, `Opened`), which say how the request and the answer of the planner belong together; `fast one::plan`
   (`Lands`, `Unbeaten`), `fast parabola_plan::plan` (`Bow-Answered`: `Bow-Lands`, `Bow-Least`, `Bow-Words`), `motion checked::missed` (`Missed`).
 - **Tested, not proved:** `r` and `k` for an answer of less than 7 ms from or to a state in motion. The contract lets it be planned in units of at most
@@ -994,7 +998,8 @@ common duration might exist with a speed or an acceleration of `10⁹` or more w
 It is not if the other joints alone need the time anyway, or if nothing shorter is allowed: `T` is 0 s, exactly `min_duration`, or
 the first whole number of cycles from there. A joint that alone is `LimitRange` gives the whole call that error.
 
-A joint in position control **with a speed limit alone** can take every time from `|pf − p0| / V` on: it goes at one speed, which
+A joint in position control **with a speed limit alone** can wait for any time between two rests within the tolerance.
+Otherwise it can take every time from `|pf − p0| / V` on. It goes at one speed, which
 jumps at the start and at the end, as in chapter 2. Its speed is at most `V` all the way.
 
 On a **line** the speed never jumps: if no joint of the line has an acceleration or a jerk limit, the answer is `LimitRange`, and
