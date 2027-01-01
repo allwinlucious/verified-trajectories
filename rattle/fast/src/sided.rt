@@ -180,7 +180,16 @@ pub fn unbeaten<level l>(x: &Sided, time: f64) -> bool
     requires { specs.Sided-Held x.now }
     ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
 {
-    gaps::unbeaten(&x.wide, &seen_sided(x), time, true)
+    excludes(x, time, &None)
+}
+
+#[total]
+fn excludes<level l>(x: &Sided, time: f64, hint: &Option<Row>) -> bool
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now }
+    ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
+{
+    gaps::unbeaten(&x.wide, &seen_sided(x), time, true, hint)
 }
 
 /// Whether the words land and keep the limits.
@@ -210,7 +219,7 @@ fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
         return None;
     }
     let time = summed(&row);
-    if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
+    if lands(x, &v, time, &row) && excludes(x, span(&x.wide, &v, time), &Some(*q)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
 }
 
 /// At the first opening one extreme reaches the target within the errors. Try the larger share first.
@@ -254,21 +263,19 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
 }
 
 /// Try the speed limit, then the quadratic for two acceleration holds.
-/// The ordinary landing and least-time tests decide whether the guess answers.
+/// The caller checks the landing and excludes shorter motions.
+#[inline(always)]
 #[total]
-fn estimate(x: &Sided) -> Option<(bool, Row)>
-    requires { specs.Sided-Held x.now }
-{
-    let down = x.wide.d2.high < 0.0;
-    let v = view(&x.wide, down);
-    let (a, d, speed) = seen(x, &v);
-    let m = speed * x.jerk;
+pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) -> Option<Row> {
     let (p, h) = gaps::change_by(m - v.l, a);
     let (z, k) = gaps::change_by(m - v.r, d);
-    let left = v.x2 - crate::level::way(&v, m, p, h, z, k);
+    let left = v.x2 - crate::level::way(v, m, p, h, z, k);
     let q = if left >= 0.0 {
         Row { p, h, z, k, c: 0.5 * left / m }
     } else {
+        if !holds {
+            return None;
+        }
         // Each side contributes (m + l)(a + (m - l)/a).
         let t = 0.5 * a * d;
         let y = v.x2 - v.l * (a - v.l / a) - v.r * (d - v.r / d);
@@ -282,9 +289,21 @@ fn estimate(x: &Sided) -> Option<(bool, Row)>
     // If the allowed misses are large on the scale of this motion, the first opening
     // can be much earlier than the exact target. Leave it to the search.
     let peak = v.l + q.p * (q.p + q.h);
-    if !(x.wide.speed.high <= 8.0 * peak && x.wide.once <= 9.094947017729282e-13 * x.wide.d2.high.abs()) {
+    if !(s.speed.high <= 8.0 * peak && s.once <= 9.094947017729282e-13 * s.d2.high.abs()) {
         return None;
     }
+    Some(q)
+}
+
+/// Read the row in the direction of the move, starting at its actual start.
+#[total]
+fn estimate(x: &Sided) -> Option<(bool, Row)>
+    requires { specs.Sided-Held x.now }
+{
+    let down = x.wide.d2.high < 0.0;
+    let v = view(&x.wide, down);
+    let (a, d, speed) = seen(x, &v);
+    let q = direct(&x.wide, &v, a, d, speed * x.jerk, true)?;
     Some((down, turned(v.back, &q)))
 }
 
@@ -341,7 +360,7 @@ impl Near {
         if !(to <= 8000.0) {
             return false;
         }
-        gaps::barred(&self.x.wide, &self.q, to, 0.51, true).unwrap_or(false)
+        gaps::barred(&self.x.wide, &self.q, to, 0.51, true, &None).unwrap_or(false)
     }
 
 
