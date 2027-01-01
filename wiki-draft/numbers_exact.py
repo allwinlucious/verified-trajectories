@@ -106,6 +106,9 @@ if __name__ == "__main__":
     print("remaining, correction", 15-p, v*a-a**3/3)
 
     # Chapter 5
+    for jerk, square in [(F(3, 8), 9), (F(1, 2), 7), (F(1), 4)]:
+        assert 1+3/jerk == square
+        assert F(5, 2)-square+3/jerk == F(3, 2)
     for t in range(1, 10):
         w = F(3-t, 2)
         distance = F(5, 2)-w*w

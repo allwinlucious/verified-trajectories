@@ -39,6 +39,11 @@ the velocity change. The exact set of durations is therefore
 $\{1\}\cup[5,\infty)$. Read this as “one second or any time from
 five seconds onwards.”
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/gates-dark.svg">
+  <img src="figures/gates-light.svg" width="760" alt="One second gives the requested area. The least area in two seconds is too large. A five-second route cancels part of its area by reversing.">
+</picture>
+
 A time is **blocked** here if it lies after the first arrival yet
 admits no motion to the requested state. Testing a single time and
 then discarding all earlier times on failure would throw away the
@@ -47,27 +52,34 @@ one-second answer.
 ## A jump when a limit is added
 
 Now require zero acceleration at both gates and any finite positive
-jerk limit. A one-second transfer would need acceleration 1 almost
-everywhere. Starting at zero and rising continuously loses a positive
-area. Every such trip also obeys the old acceleration bound, so the
+jerk limit. During the first $\epsilon=\min(1,1/(2J))$
+seconds, acceleration is at most $Jt\le1/2$. Even allowing full
+acceleration for the rest of the second gives
+
+$$
+v(1)-v(0)=\int_0^1 a(t)\,dt\le\epsilon/2+1-\epsilon<1.
+$$
+
+This rules out the isolated second. Every such trip also obeys the old acceleration bound, so the
 gap survives. The least time is at least 5 s, however large $J$ is.
 
 Try $J=1$. The direct change now takes 2 s and covers 3 m.
-For a trough at $w=-q$, with $q\ge0$, both changes reach the
-acceleration limit. Chapter 3 gives times $2+q$ and $3+q$.
+For a trough at $w=-z$, with $z\ge0$, both changes reach the
+acceleration limit. Chapter 3 gives times $2+z$ and $3+z$.
 At that duration the lower graph of Chapter 4 covers
 
 $$
-L(5+2q)=\frac{(1-q)(2+q)+(2-q)(3+q)}2=4-q-q^2.
+L(5+2z)=\frac{(1-z)(2+z)+(2-z)(3+z)}2=4-z-z^2.
 $$
 
 Setting this equal to $3/2$ gives
-$q=(\sqrt{11}-1)/2$ and $T=4+\sqrt{11}$ s. Check the root without
-rounding it. At $q=1$ the area is 2, at $q=3/2$ it is $1/4$,
-and it decreases throughout $0\le q\le3$. The trough fits the speed
+$z=(\sqrt{11}-1)/2$ and $T=4+\sqrt{11}$ s. Check the root without
+rounding it. At $z=1$ the area is 2, at $z=3/2$ it is $1/4$,
+and it decreases throughout $0\le z\le3$. The trough fits the speed
 limit. To exclude every earlier time, recall that times below 5 s
-already failed. At 5 s the lower graph just touches zero velocity
-($q=0$). As $q$ grows to the root, $5+2q$ runs through every
+already failed. At 5 s this smooth lower graph just touches zero velocity
+($z=0$) and covers 4 m. The five-second gate trip above reaches
+$-1$ m/s and covers $3/2$ m. It needs acceleration jumps. As $z$ grows to the root, $5+2z$ runs through every
 remaining earlier time, and even the lower graph goes too far.
 
 ## Why the limit is five
@@ -78,24 +90,33 @@ each velocity by the mean over the preceding $\delta$ seconds.
 The new acceleration is the difference of the two window-end
 velocities divided by $\delta$. Its magnitude is at most $A$, and
 its change per second at most $2A/\delta$, since both ends move.
-Choose $\delta=2A/J$. The averaged trip starts and ends with zero
-acceleration and lasts $\delta$ longer.
+Choose $\delta=2A/J$. Start the new clock at the original first gate,
+$p(0)=1/2$ m. At $t=0$ the whole window $[-\delta,0]$ reads
+$v_0=1$, so the mean is 1 and its derivative is zero. At $T+\delta$
+the window reads $v_f=2$ throughout. Integrate the mean velocity
+from that starting position to get the new path.
 
 To count its area, think of averaging copies delayed by every amount
-from zero to $\delta$. A delay of $s$ adds $sv_0$ at the start
-and $(\delta-s)v_f$ at the end. The average extra area is
-$(v_0+v_f)\delta/2$. Start with a trip shorter **in distance** by
-that much. For the gates this means $D=3/2-3/J$. In the preceding
-formula for $L(T)$ the later solution is $3+2\sqrt{1+3/J}$ for
-$J\ge1$. Add $2/J$ for smoothing. This upper bound tends to 5,
-which matches the lower bound. Between rest states the extra area
+from zero to $\delta$. A delay of $d$ adds $dv_0$ at the start
+and $(\delta-d)v_f$ at the end. The average extra area is
+$(v_0+v_f)\delta/2$. Start with a trip shorter **in signed displacement**
+by that much. For the gates this means $D=3/2-3/J$. Solve
+$5/2-w^2=3/2-3/J$ on the later branch. Its trough
+$w=-\sqrt{1+3/J}$ must stay above or at $-3$. This requires
+$1+3/J\le9$, or **$J\ge3/8$** in these units. At $J=1/2$ the
+trough is $-\sqrt7$, still inside. The unsmoothed trip lasts
+$3+2\sqrt{1+3/J}$ s. Add $2/J$ for smoothing. This upper bound
+tends to 5, matching the lower bound. Between rest states the extra area
 vanishes, so the least times differ by at most $2A/J$.
 
-[`OneIdea.average`, `least_near_rest`, `alone` and `alone_tends`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/OneIdea.lean)
-formalize these steps. Substituting $e=0$ in a profile and taking a
-limit of optimal times are different operations at this jump.
+The proof checks that the fastest times approach five seconds even
+though removing the jerk limit outright gives one second.
 
-A `Joint` packages a current state, target and limits. `plan_joints`
+A `Joint` takes the current and target states, then the speed,
+acceleration and optional jerk limits. Each state lists position,
+velocity and acceleration. The remaining fields in order are control
+(position or velocity), mode (how to coordinate joints), lower velocity
+and acceleration limits and position tolerance. `plan_joints`
 takes a list of these requests and returns motions in the same order.
 Index `[0]` selects the first. Even with one joint, `min_duration`
 sets a lower bound. The answer can come later.
@@ -109,6 +130,13 @@ for lower in (1, 2, 5):
 print(motion.plan(gate.current, gate.target, 3, 1, 1).duration)
 ```
 
+```text
+1 1.0000000000000007
+2 5.0
+5 5.0
+7.3166247903554
+```
+
 The first three times are approximately 1, 5 and 5 s. In the first
 case the direct change lands on the gate. In the second the minimum
 excludes that isolated time, so the search has to cross the gap.
@@ -120,7 +148,7 @@ closer and a direct ramp can still count under Chapter 8's rules.
 
 1. What is the least possible displacement in 3 s? Check the first
    permitted arrival by changing `lower` to 3.
-2. On the five-second trip, when is the slide furthest back? Use
+2. On the five-second trip without a jerk limit, when is the slide furthest back? Use
    `extrema()` on the motion with a minimum of 5 s.
 
 ### Answers
@@ -128,6 +156,13 @@ closer and a direct ramp can still count under Chapter 8's rules.
 1. The trough is zero, giving $5/2$ m. The gate trip must wait until 5 s.
 2. The second zero of velocity occurs at 3 s. The slide then lies
    $1/2$ m behind the first gate, at position 0.
+
+## Where this is in the code
+
+[OneIdea.lean](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/lean/Trajectories/OneIdea.lean) gives the averaging construction
+(`average`), its rest bound (`least_near_rest`) and the gate lower
+bound and limit (`alone`, `alone_tends`). The limit only needs an
+upper bound for sufficiently large jerk.
 
 ---
 
