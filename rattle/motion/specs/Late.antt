@@ -1,14 +1,16 @@
 -- When a refusal says that there is no motion. One joint from rest to rest under limits that are given, and the same in both directions, is refused
 -- only if each of its motions takes 7000 s, but for a 2⁻⁴³th of that. With a tolerance other motions count too, and nothing is said.
-from RattleGenerated.Prelude use Err, false, Lift, Ok, Result, ⊤
+from RattleGenerated.Prelude use Err, false, Ok, Result
 from RattleFloats.Ieee use binary64, Float, of_bits
-from Rattle.fast.specs use Rest-late
-from Rattle.fast.types use one_check-Limits, one_check-State
+from Rattle.fast.specs use Progress, Rest-asked, Rest-late
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Seen use Words-jerk
 from Rattle.motion.specs.Sides use sided
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use input-Control, input-Error, input-Input, input-Limits, input-State, Position, sample-Trajectory
 from RattleFloats.Value use IsFinite, val
-from reals.Rational.Rat use 𝟘
+from reals.Rational.Rat use nat, 𝟘
 from std.Path use ◌≡◌
 
 abbrev pub as-given : input-State → one_check-State
@@ -20,6 +22,20 @@ even-limits l = record { v_max = l.v_max; a_max = l.a_max; j_max = l.j_max; v_mi
 abbrev pub Late : input-Input → Type 1
 Late i = Rest-late (as-given i.current) (as-given i.target) (even-limits i.limits)
 
+-- With a unit of one the five phase parameters are copied exactly, even below the normal range.
+abbrev pub Copied : one-Plan → sample-Trajectory → Type 0
+Copied q tr =
+    (value tr.w0 ≡ val q.row.p) × (value tr.w1 ≡ val q.row.z) × (value tr.w2 ≡ val q.row.h)
+    × (value tr.w3 ≡ val q.row.k) × (value tr.w4 ≡ val q.row.c)
+
+-- The answer before the continuation. If the rest formula declines at the time cap,
+-- the search can still find a row, so the stronger conclusion needs a shorter competitor.
+abbrev pub Made : input-Input → sample-Trajectory → Type 1
+Made i tr =
+    Rest-asked (as-given i.current) (as-given i.target) (even-limits i.limits) → (Late i → ⊥)
+    → (q : one-Plan) × Progress (as-given i.current) (as-given i.target) (even-limits i.limits) q
+    × Words-jerk i (nat 1) (nat 1) q tr × Copied q tr
+
 abbrev pub Refused-late : input-Input → Result sample-Trajectory input-Error → Type 1
-Refused-late i (Ok _) = Lift ⊤
+Refused-late i (Ok tr) = Keeps-rules i → i.control ≡ Position → sided i ≡ false → IsFinite i.tolerance × (val i.tolerance ≡ 𝟘) → Made i tr
 Refused-late i (Err _) = Keeps-rules i → i.control ≡ Position → sided i ≡ false → IsFinite i.tolerance × (val i.tolerance ≡ 𝟘) → Late i
