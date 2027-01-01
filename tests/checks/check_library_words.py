@@ -80,6 +80,8 @@ def planned():
         2: motion.plan((0, 0.5, 0), (1, 0, 0), 1, 1, inf),
         3: motion.plan((0, 0, 0.25), (1, 0, 0), 1, 1, 1),
         4: motion.plan_axes([0], [1], [1], [1], [1])[0],
+        7: motion.plan((0, 0, 0.25), (1, 0, 0), 1, 1, 1, tolerance=.1),
+        8: motion.plan((0, 0.5, 0), (1, 0, 0), 1, 1, inf, tolerance=.1),
     }
 
 
@@ -264,7 +266,7 @@ def check():
                 broken._raw.words[index] = word
                 expect(f"row {row}, {name} = {kind}", refused(broken))
         # So is a row that does not exist.
-        for other in (8, 9, 99, 2**31, 2**32 - 1):
+        for other in (9, 10, 99, 2**31, 2**32 - 1):
             broken = copy(trajectory)
             broken._raw.row = other
             expect(f"row {row} relabelled {other}", refused(broken))
@@ -276,6 +278,7 @@ def check():
 
     # A phase of negative length is none, in every function. These words are lengths of phases in the row they are of.
     lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4")}
+    lengths[7], lengths[8] = lengths[3], lengths[2]
     for row, trajectory in plans.items():
         for name in lengths[row]:
             broken = copy(trajectory)
