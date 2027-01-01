@@ -11,7 +11,7 @@ graph with hundreds of turns.
 Take any trip from rest to rest with zero acceleration at both ends.
 Call its greatest velocity $M$. It is positive for a positive displacement.
 At an interior maximum the acceleration is zero, since velocity has
-stopped increasing and is about to fall or stay flat. Reaching $M$
+a nonzero slope would give a still larger velocity on one side. Reaching $M$
 and leaving it therefore require at least $2\tau(M)$ in total.
 
 Consider the first $\tau(M)$ seconds. Draw the fastest change to $M$
@@ -46,7 +46,8 @@ For the proposed 8 s trip, if $M\le1$ even the rectangle gives at
 most 8 m. For $1\le M\le3$ the bound becomes $M(7-M)$.
 It increases up to 3 on this interval, giving at most 12 m.
 At 9 s the bound is $M(8-M)$ on the same interval and reaches 15
-only at 3. Every shorter time reduces the bound for every positive
+only at 3. Below 1 m/s the rectangle alone gives at most 9 m.
+Every shorter time reduces the bound for every positive
 $M$. The nine-second construction attains it.
 
 In general restrict $M$ by $M\le V$ and $2\tau(M)\le T$.
@@ -54,9 +55,11 @@ For a fixed $T$, increasing $M$ within these restrictions increases
 the upper area. To see it, the slope of $M(T-\tau(M))$ is
 $T-\tau(M)-M\tau'(M)$, where the prime means rate of change with
 respect to $M$. Both branches give $M\tau'(M)\le\tau(M)$.
-The largest allowed peak wins. This gives either a cruise at $V$
+Indeed $M\tau'(M)$ is $\tau(M)/2$ on the square-root branch
+and $M/A$ on the other. The slope is therefore at least
+$T-2\tau(M)\ge0$. The largest allowed peak wins. This gives either a cruise at $V$
 or two changes that just meet. The real-number result is
-[`PositionJerk1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/PositionJerk1D.lean).
+[`PositionJerk1D.fastest_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/PositionJerk1D.lean).
 
 ## What changes at moving ends?
 
@@ -112,7 +115,9 @@ height that gives the required area.
 Subtract this acceleration from any rival's. The difference starts
 nonpositive, cannot decrease on the falling line and ends nonnegative.
 Its integral starts at zero and ends at zero. It can only fall and then
-rise, so it never becomes positive. Thus the rival is nowhere faster.
+rise, so it never becomes positive. This integral is the rival's velocity minus the chosen velocity,
+because the two start at the same velocity. Integrate once more
+and the rival's displacement cannot be larger.
 
 For a hand check, compare the 8 s motion that covers 12 m with one
 that waits 1 s at each end and reaches only 2 m/s. Its two changes
@@ -125,8 +130,12 @@ triangle can only repay the velocity lost during the first.
   <img src="figures/comparison-light.svg" width="760" alt="The delayed acceleration first falls below the upper motion and later exceeds it. Its velocity difference falls from zero to minus one and returns to zero.">
 </picture>
 
-If the upper motion would pass $V$, recalculate the two sides to
-meet velocity $V$ at zero acceleration. Cruise for the time left.
+Under the settled velocity conditions a peak above $V$ can occur
+only where acceleration crosses zero on the falling line. For
+example, give the slide 9 s without enforcing the speed ceiling.
+Each half lasts $9/2$ s, so $\tau(M)=M+1$ gives $M=7/2$.
+To enforce the ceiling, recalculate the two sides to
+meet velocity $V$ at zero acceleration. Cruise for the time left, here $9-4-4=1$ s.
 On the first side the rival's velocity difference ends at most zero,
 since it cannot pass $V$. The same fall and rise argument still
 works. Read the other side backwards. In between, use the speed limit.
@@ -146,25 +155,35 @@ D'&=D+(v_0a_0-v_fa_f)e-(a_0^3-a_f^3)e^2/3 .
 \end{aligned}
 $$
 
-The primes here label the extended trip. A negative signed extension
-cuts a piece off the start. At the finish the correction is subtracted.
-Cutting the first second off the slide leaves $T=8$, $D=89/6$,
-$v_0=1/2,a_0=1$. The correction restores $T'=9,D'=15$.
+These are signed corrections along lines of slope $+J$. At the
+start add $a_0/J$ seconds, cutting time away if $a_0<0$. At the
+finish subtract $a_f/J$ seconds, adding time if $a_f<0$. The
+primed velocities belong to these lines. They differ in purpose
+from the settled velocities used to check the limits.
 
-Always check that the ramps actually pass through the given end
-accelerations. If the middle line never crosses zero there may be no
-intermediate steady velocity at all. Use the acceleration construction
-directly in that case. A duration can even fail the area check.
-<!-- check at release: compare signed extensions, the one-sign acceleration case and speed clipping with the rebuilt planner. -->
+Cut the first second off the slide's trip. Now $T=8$, $D=89/6$,
+$v_0=1/2$ and $a_0=1$. The starting line reaches back to
+$v'_0=1/2-1/2=0$, whereas settling *forward* gives 1. Adding
+$1/2-1/3=1/6$ m restores $T'=9,D'=15$.
 
-[`Directional.Upper.greatest`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/DirectionalContact.lean#L451)
-and [`Directional.closed_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/DirectionalClosed.lean#L205)
+A computed ramp must still pass through its endpoint acceleration
+in the right order. If the falling line stays on one side of zero,
+there is no cruise point on it. Use the acceleration construction
+directly. For instance, between $t=1/2$ and $t=1$ on our slide
+acceleration rises from $1/2$ to 1. The entire half second is needed
+for that rise. A shorter duration fails even before checking area.
+For short changes like this, the program can measure acceleration
+relative to the mean of the two ends to keep small differences
+visible in the arithmetic.
+
+[`Directional.Upper.greatest`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalContact.lean#L451)
+and [`Directional.closed_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/DirectionalClosed.lean#L205)
 supply the general comparison and a least time under their endpoint
 and limit assumptions. A contact occurs when an extreme displacement
 just reaches the request. The proof reduces possible first contacts to
 a finite list by eliminating phase lengths, with equations of degree
 at most four and explicit cruises. That is a mathematical description.
-It does not require the executable to solve quartics.
+The executable can instead bound the distances at trial times.
 
 ## Exercises
 
@@ -176,6 +195,7 @@ It does not require the executable to solve quartics.
 ### Answers
 
 1. The bound gives 12 m. The peak is 3 and the cruise has zero length.
+   The two adjacent seconds of jerk $-1$ form one 2 s phase.
 2. The remaining trip takes 8 s. Three seconds in, the state is $(6,3,0)$.
    In Python `1/6` is rounded, so compare to the precision of the call.
 
