@@ -1,11 +1,19 @@
 -- Without a jerk limit, with the tolerance as a number: the joints as they are asked, from what the steps promise.
 from RattleGenerated.Prelude use [], ◌∷◌, ThisTarget
 mod ParabolaPlan ⦃this_target : ThisTarget⦄ where
+from Rattle.fast.crate.needs use parabola_plan-total-by-d-requires-goal, parabola_plan-total-returns-goal
+from Rattle.fast.crate.proofs.FloatSizes use no_less
+from Rattle.fast.crate.proofs.PlainBase use not_less
+from Rattle.fast.specs.Lemmas.Floats use high_near
+from Rattle.pairs.specs use IsSum, OneOf
+from RattleFloats.Ieee use binary64
+from RattleFloats.Solve.Rat use multiple
+
 from RattleFloats.Proofs.FloatOps use eq_iff
 from RattleTriples.Tests use T
 from reals.Rational.RatLaws use ≤_dec
 from Rattle.fast.specs.ParabolaGroup use Distance
-from Rattle.fast.crate.needs use parabola_plan-distance-returns-then-w-eq0-goal, parabola_plan-distance-total-requires-goal, parabola_plan-total-two_sum-s-requires-goal, parabola_plan-total-returns-goal
+from Rattle.fast.crate.needs use parabola_plan-distance-returns-then-w-eq0-goal, parabola_plan-distance-total-requires-goal, parabola_plan-total-two_sum-s-requires-goal
 
 from Rattle.fast.crate.needs use parabola_plan-allowed-returns-clause-allowed-goal
 from Rattle.fast.crate.needs use
@@ -466,7 +474,7 @@ parabola_plan-plan_all-returns-clause-declines k failed = elim k.match-first-2.b
 
 
 pub parabola_plan-distance-returns-then-w-eq0 {𝓁} : parabola_plan-distance-returns-then-w-eq0-goal {𝓁}
-parabola_plan-distance-returns-then-w-eq0 k = (k.requires.1, inl ((none _ k.if-w-eq0.is).1, refl))
+parabola_plan-distance-returns-then-w-eq0 k = ((k.requires.1.0, k.requires.1.1, lin k.requires.1.2 (reify atom) unfold follows in tt), inl ((none _ k.if-w-eq0.is).1, refl, k.requires.0.0))
 
 pub parabola_plan-distance-total-requires {𝓁} : parabola_plan-distance-total-requires-goal {𝓁}
 parabola_plan-distance-total-requires k =
@@ -478,19 +486,58 @@ parabola_plan-total-two_sum-s-requires k =
     ((a.0, lin (plain _ a.1 & a.2) (reify atom) unfold follows in tt),
      (b.0, lin (plain _ b.1 & b.2) (reify atom) unfold follows in tt))
 
+factor : val (bits 4607182418800017404) ≡ nat 1 - part 51
+factor = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+high : (w r h l : Float) → Apart w → Apart r → T (F.fits binary64 h) → T (F.fits binary64 l) → IsSum w r (h, l)
+    → (𝟘 ≤ val h) × (val h ≤ power 32) × (size (val l) ≤ part 53 * (val w + val r))
+high w r h l W R H L ((hf, lf, eq), sum) =
+    let S = val h + val l in
+    let ne = high_near h l (hf, H) (lf, L) eq & plain S (lin (sum & W.1 & R.1) (reify atom) unfold follows in tt) & sizes (val h - S) & sum in
+    (lin (ne & W.1 & R.1) (reify atom) unfold follows in tt, lin (ne & W.2 & R.2) (reify atom) unfold follows in tt,
+     Rattle.fast.crate.proofs.PlainBase.both _ _ (lin ne (reify atom) unfold follows in tt) (lin ne (reify atom) unfold follows in tt))
+
+pub parabola_plan-total-by-d-requires {𝓁} : parabola_plan-total-by-d-requires-goal {𝓁}
+parabola_plan-total-by-d-requires k =
+    let h = k.fields_of-s.high in
+    let s = subst (IsSum k.args.w k.args.rounding) k.fields_of-s.is k.two_sum-s.ensures.sum in
+    let (a, b, _) = high _ _ _ _ k.requires.0 k.requires.1 k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 s in
+    let x = val (bits 4607182418800017404) * val h in
+    let m = multiple (val h) factor in
+    (tt, s.0.0, lin (plain x (lin (a & m) (reify atom) unfold follows in tt) & m & b) (reify atom) unfold follows in tt)
+
+maximum : (a b d : Float) (S : ℚ) → IsFinite a → IsFinite b → OneOf a b d → val a ≤ S → val b ≤ S → IsFinite d × (val d ≤ S)
+maximum a b d S A B (inl is) x y = (subst IsFinite (sym is) A, lin (x & ap val is) (reify atom) unfold follows in tt)
+maximum a b d S A B (inr is) x y = (subst IsFinite (sym is) B, lin (y & ap val is) (reify atom) unfold follows in tt)
+
 pub parabola_plan-total-returns {𝓁} : parabola_plan-total-returns-goal {𝓁}
+unfolding F.fits
 parabola_plan-total-returns k =
     let (W, R, nz) = k.requires in
     let w = k.args.w in
+    let r = k.args.rounding in
+    let S = val w + val r in
     let p : 𝟘 < val w = elim (≤_dec (val w) 𝟘) [ inl a ↦ absurd (nz (≤_antisymm _ _ a W.1)) | inr b ↦ b ] in
-    let P : Float → Type 0 = λ d. Apart d × Distance w k.args.rounding d in
-    elim k.after-if-allowed-1.branch [
-      | inl a ↦
-        let D = k.allowed.ensures.allowed a.if-allowed-1.is in
-        let lo = most _ _ W.0 D.0 a.if-d-w.is in
-        let hi : val k.if-low-lt0.d ≤ exact k.two_sum-s.result = elim (≤_dec (val k.if-low-lt0.d) (exact k.two_sum-s.result)) [
-            inl ok ↦ ok | inr bad ↦ absurd (false≢true (sym a.if-not-below.is ∙ a.below.ensures.exact.1 bad))
-          ] in
-        subst P (sym a.value-is) (D, inr (W, p, lo, lin (hi & k.two_sum-s.ensures.sum.1) (reify atom) unfold follows in tt))
-      | inr a ↦ subst P (sym a.value-is) (W, inr (W, p, lin tt (reify atom) unfold follows in tt, lin R.1 (reify atom) unfold follows in tt))
-    ]
+    let h = k.fields_of-s.high in
+    let l = k.fields_of-s.low in
+    let s = subst (IsSum w r) k.fields_of-s.is k.two_sum-s.ensures.sum in
+    let (a, _, b) = high _ _ _ _ W R k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0 s in
+    let d = k.if-low-lt0.d in
+    let e : IsFinite d × (val d ≤ S) × (S ≤ (nat 1 + part 50) * val d) = elim k.if-low-lt0.branch [
+      | inl z ↦
+        let below = less l (bits 0) s.0.1 tt z.if-low-lt0.is in
+        let step : part 1074 ≤ neg (val l) = elim (≤_dec (part 1074) (neg (val l))) [
+            inl ok ↦ ok | inr bad ↦ absurd (below (no_less (bits 0) l tt k.ranges-fields_of-s.s-low.0 tt s.0.1 (λ back. bad (lin (back & no) (reify atom) unfold follows in tt)))) ] in
+        let u = val (bits 4607182418800017404) * val h in
+        let m = multiple (val h) factor in
+        let near = z.by-d.ensures.close.1 & sizes (val z.by-d.result - u) & plain u (lin (m & a) (reify atom) unfold follows in tt) & m & ap val z.d-is & step & b & sizes (val l) & s.1 in
+        (subst IsFinite (sym z.d-is) z.by-d.ensures.close.0, lin near (reify atom) unfold follows in tt, lin near (reify atom) unfold follows in tt)
+      | inr z ↦
+        let near = not_less l (bits 0) s.0.1 tt z.if-low-lt0.is & no & ap val z.d-is & b & sizes (val l) & s.1 & a in
+        (subst IsFinite (sym z.d-is) s.0.0, lin near (reify atom) unfold follows in tt, lin near (reify atom) unfold follows in tt)
+    ] in
+    let (m, top) = maximum w r _ S W.0 R.0 k.larger.ensures.one (lin R.1 (reify atom) unfold follows in tt) (lin W.1 (reify atom) unfold follows in tt) in
+    let (D, bound) = maximum _ d _ S m e.0 k.larger-2.ensures.one top e.1 in
+    let more = k.larger.ensures.most & k.larger-2.ensures.most in
+    ((D, lin (more & W.1) (reify atom) unfold follows in tt, lin (bound & R.2 & W.2) (reify atom) unfold follows in tt),
+     inr (W, p, lin more (reify atom) unfold follows in tt, bound, lin more (reify atom) unfold follows in tt, lin (more & e.2) (reify atom) unfold follows in tt, R))
