@@ -22,7 +22,7 @@ ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use At-rest as At_rest, Seconds, Exactly, Passed-on as Passed_on, On-target as On_target, Stood, Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain, Even, Missed, moving as moves_from, Moves-as as Moves_as, Sound };
+ghost { from Rattle.motion.specs.Seen use allowance, Plain-distance as Plain_distance, At-rest as At_rest, Seconds, Exactly, Passed-on as Passed_on, On-target as On_target, Stood, Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain, Even, Missed, moving as moves_from, Moves-as as Moves_as, Sound };
 ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -892,6 +892,26 @@ pub fn told(start: &State, target: &State, by: Units) -> (State, State)
     (State { p: from, v: paced(start.v, by), a: 0.0 }, State { p: to, v: paced(target.v, by), a: target.a })
 }
 
+#[inline(always)]
+#[total]
+fn allowed(input: &Input) -> f64
+    ensures { result ≡ allowance input.now.control input.now.tolerance }
+{
+    match input.control {
+        Control::Position => input.tolerance,
+        Control::Velocity => 0.0,
+    }
+}
+
+/// A distance scales as length times the square of the time scale.
+#[inline(always)]
+#[total]
+pub fn plain_distance(input: &Input, by: Units) -> f64
+    ensures { (r : _) (k : ℕ) → In_units by.time r → Halved by.length k → Plain_distance input.now r (whole (2 ^ k)) result }
+{
+    over(over(allowed(input), by.length, 1), by.time, 2)
+}
+
 /// What a joint without a jerk limit may miss of its place in these units: the 2^-49th of how far both places are from 0, which their rounding takes
 /// up anyway. Nothing between two rests.
 #[total]
@@ -948,10 +968,11 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
 {
     let free = missing(v);
     let near = missed(start, target, by);
+    let distance = plain_distance(input, by);
     let (start, target) = told(start, target, by);
     let (v, a) = (counted(over(over(v, by.length, 1), by.time, 1)), over(a, by.length, 1));
     if !missing(v) && target.v != 0.0 {
-        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: 0.0 }, near, by, work) {
+        if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: distance }, near, by, work) {
             return Ok(tr);
         }
     }
@@ -959,7 +980,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     let mut left: u32 = 2;
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
-        let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: 0.0 };
+        let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: distance };
         t = match ramps(input, &start, &target, &limits, near, by, work) {
             Ok((tr, time)) => {
                 if does(v, top, reach(start.v, target.v, a, time)) {
@@ -989,7 +1010,7 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
-    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: 0.0 };
+    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0, tolerance: input.tolerance };
     if let Some(q) = parabola_plan::resting(&moving(&start, &target, &limits, Near::NONE)) {
         return Ok(ramped(input, &q, Units { time: 1.0, length: 1.0 }));
     }
