@@ -12,7 +12,7 @@ use pairs::once::{by, larger, plus, rounded, smaller};
 use ramps::near::{N, at_most, constant, decode, plus as added_to, times as multiplied};
 
 use crate::gaps::{self, Seen, first_sided, seen_sided};
-use crate::group::{self, roughly, spanned};
+use crate::group::{self, spanned};
 use crate::group_check::{Move, coasts, fair, glides, halts, rests, rides, stays, whole};
 use crate::level::{Row, Sums, View, view};
 use crate::near::{self, span, summed};
@@ -21,7 +21,7 @@ use crate::one_check::{Limits, State, bounded, faults, turned};
 use crate::plain_check::{counts, range, sized};
 use crate::plain_sided::{below, equal};
 use crate::search::{BESIDE, Checks, Reason};
-use crate::twice::max;
+use crate::twice::{max, min};
 use crate::why;
 
 /// The request under the larger limits, and the limits that count for its start: each a size, up and down.
@@ -455,7 +455,23 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[total]
     fn about(&self) -> f64 {
-        self.proposed().unwrap_or_else(|| roughly(&self.x.wide))
+        // Give a possible turn room in the ranking. Allow for slowing to rest,
+        // covering the extra distance and speeding up again under the smaller limits.
+        self.proposed().unwrap_or_else(|| {
+            let x = &self.x;
+            if x.tolerance > 0.0 {
+                return group::roughly(&x.wide);
+            }
+            let s = &x.wide;
+            let way = s.d2.high.abs() * 0.5;
+            let cap = min(x.rise, x.fall);
+            let speed = min(x.up, x.down) * x.jerk;
+            let ramp = s.a0.abs() + s.af.abs();
+            let change = s.u.high.abs() + s.w.high.abs() + 0.5 * ramp * ramp;
+            let slow = ramp + cap + change / cap;
+            let way = way + 0.5 * slow * change;
+            (slow + way / speed + (4.0 * way / cap).sqrt() + cap) / x.jerk
+        })
     }
 
     // Of a motion of its own nothing is known.
