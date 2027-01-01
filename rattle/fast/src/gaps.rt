@@ -176,9 +176,7 @@ fn timely(time: f64) -> bool
 /// The motion that gets furthest in the direction `sign` in the time, with the end `may` faster than the target if the time allows it.
 #[inline(always)]
 #[total]
-fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64) -> Far
-    requires { specs.Ready q.now }
-{
+fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64) -> Far {
     let span = time * q.jerk;
     let (b0, f0) = (sign * q.b, sign * q.f);
     let (first, last) = q.caps(sign);
@@ -447,6 +445,44 @@ fn ramp<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
     if strays_alone(s, &v, time, span, &q) == 0 { Some(q) } else { None }
 }
 
+/// The share of the upward row is the distance left by the downward row divided by the distance between them.
+#[inline(always)]
+#[total]
+fn blend(s: &Sums, q: &Seen, time: f64, span: f64, up: &Far, down: &Far) -> Move {
+    let mix = if up.over <= 0.0 { 1.0 } else if down.over <= 0.0 { 0.0 } else { down.over / (up.over + down.over) };
+    let long = span + s.a0.abs() + s.af.abs();
+    let within = |x: &Row, sign: f64| {
+        let (b, f, (first, last)) = (sign * s.a0, sign * s.af, q.caps(sign));
+        settle(&Row { p: min(max(x.p, b), first), z: min(max(x.z, -f), last), ..*x }, span + (b - f), long, b, f)
+    };
+    let (high, low) = (within(&up.row, 1.0), within(&down.row, -1.0));
+    let cap = max(max(max(high.p, high.z), max(low.p, low.z)), max(s.a0.abs(), s.af.abs()));
+    Move { time, cap, mix, low, high, kinds: 0 }
+}
+
+/// Keep both rows small for a small move in a long time. The first cap allows twice the acceleration needed
+/// for the change of speed or the way left after the mean speed. If either row falls short, use the full limits.
+#[total]
+pub(crate) fn mix(s: &Sums, q: &Seen, time: f64, span: f64) -> Move
+    requires { specs.Ready q.now }
+{
+    let way = left(q, time);
+    let per = 1.0 / span;
+    let need = 2.0 * per * max(q.change.abs(), 2.0 * way.abs() * per);
+    let cap = max(need, max(q.b.abs(), q.f.abs()));
+    if cap < q.cap {
+        let small = Seen { rise: min(q.rise, cap), fall: min(q.fall, cap), ..*q };
+        let up = furthest(&small, 1.0, time, way, 0.0, 0.0);
+        let down = furthest(&small, -1.0, time, way, 0.0, 0.0);
+        if (min(up.over, down.over) >= 0.0) & (max(up.slow, down.slow) <= 0.0) {
+            return blend(s, &small, time, span, &up, &down);
+        }
+    }
+    let up = furthest(q, 1.0, time, way, 0.0, 0.0);
+    let down = furthest(q, -1.0, time, way, 0.0, 0.0);
+    blend(s, q, time, span, &up, &down)
+}
+
 /// The motion next to an opening: of the two furthest ones that end with the errors that the search counts, the mix that gets to the target.
 #[total]
 pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
@@ -455,7 +491,6 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
     ensures drives { (m : _) → result ≡ Some m → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q m }
 {
     let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
-    let mix = if up.over <= 0.0 { 1.0 } else if down.over <= 0.0 { 0.0 } else { down.over / (up.over + down.over) };
     let span = spanned(s, time);
     let long = span + s.a0.abs() + s.af.abs();
     if span <= (s.a0 - s.af).abs() + 1.5e-14 * long {
@@ -463,13 +498,8 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
             return Some(q);
         }
     }
-    let within = |x: &Row, sign: f64| {
-        let (b, f, (first, last)) = (sign * s.a0, sign * s.af, q.caps(sign));
-        settle(&Row { p: min(max(x.p, b), first), z: min(max(x.z, -f), last), ..*x }, span + (b - f), long, b, f)
-    };
-    let (high, low) = (within(&up.row, 1.0), within(&down.row, -1.0));
-    let cap = max(max(max(high.p, high.z), max(low.p, low.z)), max(s.a0.abs(), s.af.abs()));
-    let q = Move { time, cap, mix, low, high, kinds: 0 };
+    let q = blend(s, q, time, span, &up, &down);
+    let (mix, high, low) = (q.mix, q.high, q.low);
     if strays_closely(s, &whole(s, span), time, span, &q) == 0 {
         return Some(q);
     }
