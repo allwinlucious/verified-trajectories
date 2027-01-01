@@ -29,18 +29,19 @@ error bound on duration.
 
 Consider a single position request with the slide's finite, symmetric
 limits, starting inside, in ordinary seconds. Denote the caller's
-extra position allowance by $b$ (`tolerance`, called `w` in the
-specification). It ranges from zero to $10^9$ inclusive and defaults
+extra position allowance by $b$ (`tolerance`). It ranges from zero to $10^9$ inclusive and defaults
 to zero. It applies with or without a jerk limit, to each joint in
 position control. Velocity control ignores it. The distance adds no
 velocity or acceleration allowance.
-Let $r$ be zero between rest states and
+The factors $2^{-43},2^{-48},2^{-49}$ are chosen error budgets.
+In units of $u$ they are 1024, 32 and 16. The mechanics of the slide
+do not determine them. Let $r$ be zero between rest states and
 $2^{-49}(|p_0|+|p_f|)$ otherwise. This accounts for the scale of
 both positions, even if their difference is tiny.
 
 First distinguish the limits along the trip from the accuracy at
 its end. From a start within the given limits, the bounds along the
-trip allow speed and acceleration to exceed $V$ and $A$ by a share
+trip allow speed and acceleration to exceed $V$ and $A$ by a fraction
 of at most $10^{-12}$. The jerk limit holds exactly except for the
 small increase near a jump described below.
 
@@ -52,26 +53,49 @@ gives $27/2^{43}$ m. A slower motion still uses the velocity **limit**
 in this calculation.
 
 Without a jerk limit keep $b$ and use the nominal $k=2^{-48}V$.
-The detailed position row adds phase rounding $8uST$ to $b+kT+r$,
-where $S$ is the greatest velocity magnitude at phase joins and
-the target. The velocity miss is bounded by $8uS$. For the shifted
+The position bound adds phase rounding $8uV_cT$ to $b+kT+r$,
+where $V_c$ is the greatest velocity magnitude at phase joins and
+the target. The velocity miss is bounded by $8uV_c$. For the shifted
 gate even $k/2=3/2^{49}$ times one second covers the single step.
-Use [the full table](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#11-all-tolerances) for the
-rounding of the coefficients themselves, underflow, changed time
-units, missing limits, directional limits and groups. Substituting
-zero for a missing bound can give a false guarantee.
+The exact rules also account for rounding the coefficients,
+underflow and missing limits. A missing limit cannot be replaced by zero.
 
-In particular, for a trip shorter than 7 ms with a moving end the
-ordinary values of $r$ and $k$ are only tested. The contract allows
-a change of time units. Also a tolerance below $10^{-60}$ in planner
-units can count as zero. Check the [input rules](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#what-is-too-small-to-count)
-when the scales differ greatly.
+For a trip shorter than 7 ms with a moving end, the ordinary values
+of $r$ and $k$ are only tested. If planning in seconds fails, the
+contract permits time units as small as a fraction of a microsecond.
+Even 7000 units of $2^{-20}$ s give only 6.676 ms, hence the round
+cutoff of 7 ms. Positions can then be measured from the start.
+A tolerance below $10^{-60}$ in planner units can count as zero.
+
+## Can a short move disappear?
+
+Take the slide from rest at 0 to rest at $2^{-20}$ m with $b=0$
+and limits $(V,A,J)=(2^{29},1,1)$. Four equal ramps of length
+$2^{-7}$ s give peak velocity $2^{-14}$ and total time $2^{-5}$ s.
+The ordinary allowance $kT=2^{-19}$ m covers twice the distance.
+Yet the direct rest formula must move towards the target. Halfway
+the slide has gone $2^{-21}$ m.
+
+For one such joint with finite positive equal limits in both directions,
+the checked miss **before** switching to the requested position is
+at most $2^{-46}|D|$. This holds for distinct positions of magnitude
+at most $2^{996}$ m when an exact trip takes less than
+$7000(1-2^{-43})$ s. Even a distance smaller than the smallest
+normal binary64 number counts. A rounded sample can still equal
+the start. Without a jerk limit the direct rest formula gives
+$2^{-38}|D|$, but the search can take over.
+
+For a rest group planned by `plan_axes` the bound is $2^{-47}|D|$
+per joint for $|D|\ge2^{-985}$ m. For a searched motion, including
+a general group, compare the **full** miss budget with $|D|$.
+A smaller budget guarantees progress. A larger one can cover a whole
+small move beside a slower joint.
 
 ## What must a competing motion achieve?
 
 Compare a successful jerk-limited answer of duration $T$ with an
-admissible rival of duration $s$ ending with the prescribed
-acceleration. Let $x,y$ be the rival's signed position and velocity
+rival of duration $s$ starting at the same state, obeying the
+limits throughout and ending with the prescribed acceleration. Let $x,y$ be the rival's signed position and velocity
 errors. Its end must pass the backward settled-velocity check. The
 ordinary comparison uses a smaller allowance so the calculation has
 room for rounding.
@@ -84,13 +108,21 @@ The $s|y|$ term converts a velocity error into a distance. A rival
 using its whole velocity allowance of $k/2$ has only $(b+r)/2$
 left for position.
 
-In [`Clause.antt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Clause.antt),
-`Within` combines the settled check (`Keeps-at`), these inequalities
-(`Counts-by`) and one more condition (`Or-exact`). The field `q.r`
-contains **both** $b$ and $r$. If neither end is moving and this
-sum is zero, both errors must vanish. With positive $b$, even a
-rest-to-rest rival can use the inequalities. `NoLater` applies
-the following time bound to every rival that passes.
+**There is a separate exactness test.** At least one of the
+following must hold.
+
+- A requested endpoint has nonzero velocity or acceleration.
+- The combined distance allowance $b+r$ is positive.
+- Both $x$ and $y$ vanish.
+
+For a rest request with $b=0$ only the last choice remains. For
+example, at $s=9$ the pair $x=27/2^{44},y=0$ passes both inequalities,
+yet fails this test. It is the extra condition that excludes it.
+With $b>0$ the second choice already holds.
+
+The proof checks two different promises. The returned motion must
+land within its full budget. Against **each** rival that passes the
+stricter tests, its time must satisfy
 
 $$
 T\le s+2^{-38}s+2^{-40}\ {\rm s}.
@@ -103,28 +135,33 @@ eligible endpoint, yet the comparison does not require the planner
 to beat that particular solution. Hence the opening calculation
 alone cannot predict the returned duration.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/interval-dark.svg">
+  <img src="figures/interval-light.svg" width="760" alt="For zero velocity error the caller accepts 12 to 18 m. Rivals count from about 13.5 to 16.5 m. The untimed jerk-limited call returns about 12.469 m.">
+</picture>
+
+The point marks the untimed call at the end of the chapter.
+The tiny rounding allowances are invisible at this scale. A landing
+inside the outer interval still has to pass the time test.
+
 Without a jerk limit a comparison trip must have the exact target
 velocity. Every such admissible trip with $|x|\le(b+ks+r)/2$ counts.
 The planner rounds the combined distance down for the landing and
 allows for this in the comparison. For $b=3$ the 13.5 m trip now
 takes $13.5/3+3=7.5$ s and counts. The 12 m trip takes 7 s and
 again uses the full allowance.
-[`Bow-Least`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Parabola.antt) bounds the
-planned time before phase rounding by
-$(1-2^{-39})AT\le As+k/2$ in the symmetric case. The rest
-formula in `parabola_plan.rt` calls `parabola.rt` with that distance
-and rate. A slide at rest already within $b$ of its rest target can
+Before rounding the phases the symmetric time bound is
+$(1-2^{-39})AT\le As+k/2$. A slide at rest already within $b$ of its rest target can
 stay there. For moving ends the planner can try a peak or cruise
 directly before working through blocked times.
 
 ## Which times count together?
 
-For a group, [`NoLater-on`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Paced.antt)
-uses the $2^{-38}s+2^{-40}$ seconds of slack for the common clock.
+For a group, the comparison uses the $2^{-38}s+2^{-40}$ seconds of slack for the common clock.
 A competing time must be representable in binary64, meet the timing
 request and leave each joint a counted motion after its recovery.
-Each uses its own $b$. With equal limits and a jerk bound, `Reaches` in `Group.antt`
-uses the same `Within` as one joint. For these position moves with
+Each uses its own $b$. With equal limits and a jerk bound, the same
+rival tests apply as for one joint. For these position moves with
 nonzero limits the group rounds displacement once. Without a jerk
 bound the displacement is exact and the rival needs the requested
 velocity. The shared motion also ends at that velocity exactly.
@@ -144,6 +181,11 @@ for jerk in (1, float("inf")):
     print(group.cycles, group[0].sample(10))
 ```
 
+```text
+17 State(p=13.500000000001025, v=0.0, a=0.0)
+15 State(p=13.5, v=0.0, a=0.0)
+```
+
 The example run used 17 and 15 ticks respectively. Both slides held
 a position near 13.5 m. The untimed calls below can finish between
 ticks.
@@ -151,21 +193,26 @@ ticks.
 For unequal directions, use the larger speed limit for $V$.
 The rival must also fit the directional limits, including its
 backward settled velocity. Write $V_s$ for the smaller speed limit
-in magnitude. [`Slight`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/specs/Sided.antt)
-adds two tests, alone and in a group. With $g=(3/4)2^{-39}V_s$,
+in magnitude. Two extra tests apply, alone and in a group. With $g=(3/4)2^{-39}V_s$,
 require $|y|\le g$ and $|x|\le (b+r)/2+gs$. This matters when
 one direction is much slower than the other.
 
+For example, set the positive speed limit to 3 and the negative
+one to $-1/16$ m/s, keeping $A=J=1$. Then $k/2=3/2^{44}$ and
+$g=3/2^{45}$ m/s. At $s=9$, with $b=3$ and $x=0$, a velocity
+error $y=5/2^{45}$ passes the ordinary half-budget tests but fails
+$|y|\le g$. In a call, supply the lower bound as `v_min=-1/16`.
+
 ## When can the limits change?
 
-A small starting excess, up to a share $10^{-12}$ for the symmetric
+A small starting excess, up to a fraction $10^{-12}$ for the symmetric
 case, can count as inside with the effective limit raised to cover
 the starting velocity, acceleration or settled velocity. Use the
 limits that count in the formulas above. The target gets no such
 allowance.
 
 Near a jump between moving states the
-planner may increase eligible limits by at most a share $2^{-42}$
+planner may increase eligible limits by at most a fraction $2^{-42}$
 if this saves a factor of at least $1+2^{-10}$ or it found no
 ordinary answer. A finite limit moves up 1024 binary64 steps, capped
 at the last number below $10^9$. A missing limit stays missing.
@@ -182,8 +229,26 @@ limits. A group waiting for recovery gets no such retry.
 The planner records whether there was an ordinary answer. The public
 library does not expose that distinction, so the saving test is a
 planner guarantee. Finding every useful shortcut and accepting every
-rounded state again are tested. [The exact exceptions](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#promise-a-start-next-to-a-jump)
-matter for a group or for different limits in each direction.
+rounded state again are tested.
+
+Move the second gate back by $2^{-43}$ m, or 512 steps below 2.
+Without jerk limits the direct ramp at $A=1$ overshoots by that
+amount, more than the ordinary landing budget. Raising $A$ by
+1024 steps above 1 gives $A'=1+2^{-42}$. The direct ramp then
+covers $1.5/A'$ m, slightly **less** than the requested distance.
+A tiny extra piece can fill the gap. The first phase reveals the
+raised acceleration.
+
+```python
+import motion
+
+trip = motion.plan((0.5, 1, 0), (2-2**-43, 2, 0), 3, 1)
+print(trip.duration, trip.phases()[0].a)
+```
+
+```text
+0.9999999999998862 1.0000000000002274
+```
 
 ## Read the motion once
 
@@ -191,7 +256,7 @@ matter for a group or for different limits in each direction.
 rounds each component once towards zero. For example $1/6$ becomes
 $\lfloor 2^{55}/6\rfloor/2^{55}$ since the spacing there is
 $2^{-55}$. The floor means the greatest integer no larger than its
-argument. [The sampler](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/motion/src/sample.rt) can use
+argument. The sampler can use
 a pair of floating-point numbers and a bound on the remaining
 error. If the entire interval rounds to one value, that answer is
 settled. Otherwise it can fall back to exact arithmetic. Repeatedly
@@ -215,6 +280,14 @@ for jerk in (1, float("inf")):
 print(motion.plan((0.5, 1, 0), (2-2**-52, 2, 0), 3, 1).duration)
 ```
 
+```text
+1 0 9.0 State(p=15.0, v=0.0, a=0.0) 9.0
+1 3 8.156249999998517 State(p=12.468749999996623, v=0.0, a=0.0) None
+inf 0 8.0 State(p=15.0, v=0.0, a=0.0) 8.0
+inf 3 7.264999999999981 State(p=12.794999999999943, v=0.0, a=0.0) None
+1.0000000000000004
+```
+
 In the example run with $b=3$, the smooth trip stopped near 12.469 m
 after about 8.156 s. Without the jerk bound it stopped near 12.795 m
 after about 7.265 s. Both calls returned `None` for the crossing.
@@ -235,6 +308,17 @@ call took about 1 s.
 1. It is $3/2^{43}$ m/s in both cases.
 2. Yes. The cruise covers 2 m and takes $2/3$ s after the two changes
    are budgeted. The miss is 1 m, below $3/2$ m even before rounding.
+
+## Where this is in the code
+
+[Clause.antt](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/specs/Clause.antt) combines `Keeps-at`, `Counts-by` and
+`Or-exact` in `Within`. `NoLater` compares times. See
+[Slight](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/specs/Sided.antt) for directions,
+[Bow-Least](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/specs/Parabola.antt) for jumps in acceleration and
+[NoLater-on](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/specs/Paced.antt) for groups.
+The specification gives the [full budgets](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/spec/motion.md#11-all-tolerances),
+[short moves](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/spec/motion.md#promise-a-short-move-is-made) and
+[raised limits](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/spec/motion.md#promise-a-start-next-to-a-jump).
 
 ---
 
