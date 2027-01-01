@@ -18,7 +18,9 @@ mkdir -p build && git archive --prefix=verified-trajectories/ -o build/sources.t
 packaging/check_archive.sh build/sources.tar.gz
 ```
 
-It belongs before every release, and takes about three hours for both on 15 processors, most of it for downloads and proofs.
+Allow several hours for both systems, including downloads. The script starts a privileged container on each run for its own Docker daemon.
+To repeat one system, pass `debian` or `fedora` after the archive name. Check `build/check_archive/<system>/` for one log per step.
+A leading dash marks an offline step. If the Lean download fails, its offline check can fail too because the cache is incomplete.
 Before publishing, check the [release notes](../packaging/RELEASE.md) against the version and the [measurements](performance.md).
 
 ## The Lean proofs
