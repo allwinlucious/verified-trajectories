@@ -427,7 +427,10 @@ minimum times, whole cycles and both, with jerk limits, without them and with a 
 Of the 151,339 known requests, 36 had no answer. One was a pair at the speed limit with a jerk limit.
 The other 35 had exactly one wait and a minimum duration without whole cycles. Without jerk limits there were
 13 refusals for two joints and eight for seven. With limits chosen per joint there were eight and six.
-The short check with seed 1 also fails on this population, with 12 refusals. The check allows none.
+The short check with seed 1 also failed on this population, with 12 refusals. The check allows none.
+
+Replaying the same requests after the [corrections to the search](progress.md) gave 151,339 right answers.
+All 151,303 previous answers arrived within the time tolerance of their earlier durations. The short check passed.
 
 ### Seven joints in the check
 
@@ -479,6 +482,10 @@ through 7000 s. All 1,376 status 9 refusals admit an exact motion at 7000 s. The
 532 moving to rest and 571 moving to moving. [The record](data/planner-checks.json) gives the inputs.
 In every miss the positive acceleration limit was below 0.000402 and the jerk limit above 3.69 million.
 The 15,405 unexamined refusals in the second draw returned status 8.
+
+Repeating the three draws after tightening the bound on earlier arrivals in `64ba2af9` recovered
+all 1,376 misses. The other 1,549 refusals in the varying-scale draw remained. Every previous
+answer across the 720,000 requests was identical.
 
 ## Where Ruckig differs from the spec
 
@@ -589,6 +596,7 @@ generator's test of the final state. A duration refusal alone does not establish
 
 The four [missed requests](data/planner-checks.json) have equal limits in both directions. The exact table gives
 arrival times of 590.714, 4.1334, 1,231.182 and 3,234.293 s, rounded here. Three have one joint and one has three.
+After tightening the bound on earlier arrivals in `64ba2af9`, `motion.plan_joints` answered all four within the time tolerance.
 
 ### Minimum durations and whole cycles
 
