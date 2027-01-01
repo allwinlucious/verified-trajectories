@@ -655,6 +655,7 @@ def restarted(planner, rng, jerk, n, far=False):
 PACES = ("a duration", "cycles", "both")
 WAITING = "waits at rest"
 LATER = "after waits"
+ONE_WAIT = "one joint waits"
 NAMES = {True: "jerk limit", False: "no jerk limit", None: "both kinds"}
 MANY = 16  # more joints than this need memory of the caller
 
@@ -732,9 +733,21 @@ def allowing(rng, kind, jerk, n, pace):
         asked, waits = zip(*(late(rng, jerk, time) for _ in range(n)))
         return list(asked), least, cycle, time, list(waits)
     while True:
-        found = gathered(rng, kind, jerk, n)
+        found = gathered(rng, "at a tie", jerk, n - 1) if kind == ONE_WAIT else gathered(rng, kind, jerk, n)
         cycle, time, least = paces(rng, pace, sum(length for length, _ in found[0][1]))
+        if kind == ONE_WAIT:
+            time = F(up(time))
+            if time < F(.01):
+                continue
         if (not cycle or cycle >= 1e-9) and all(longer(given, phases, time) for given, phases in found):
+            if kind == ONE_WAIT:
+                given, wait = late(rng, jerk, time)
+                at = rng.randrange(n)
+                asked = [x for x, _ in found]
+                asked.insert(at, given)
+                waits = [(0.0, 0.0)] * n
+                waits[at] = wait
+                return asked, least, cycle, time, waits
             return [given for given, _ in found], least, cycle, time, None
 
 
@@ -916,6 +929,27 @@ def fixed(planner):
         said, longest = judged(planner, asked, time)
         failed |= said != "right"
         print(f"{'ok' if said == 'right' else 'FAIL':5}{what}: {said}, {'no time' if longest is None else f'{float(longest):.6g} s'} where {float(time):.6g} s is enough")
+    # One ramp ends at 1. The other joint goes steadily for just the last 2^-30 s.
+    h = 2**-30
+    ramp = (0, 0, 0, .5, 1, 0, 2, 1, INF)
+    steady = (0, 1, 0, h, 1, 0, 2, 1, INF)
+    waited = on_pace(planner, [ramp, steady], .5, 0, F(1), [(0, 0), (1 - h, 0)])
+    if waited != ("right", 1):
+        print("FAIL the first shared time after a wait", waited)
+        failed = True
+
+    # The second joint ends at the speed limit with positive acceleration. Both joints must arrive without raising it.
+    pair = [(0.6787927257352804, 0.5205940723058127, 0., 0.6787933690388631, 0.5205940723414146, 0.,
+             0.520594072341428, 0.6911800672094686, 93.29589822816386),
+            (0., 3.319527809829119, 0., 4.101975511802959e-06, 3.319527809829174, 5.547379787152308e-07,
+             3.319527809829174, 1.9128745077673868, 1.5294787438985646)]
+    # The acceleration holds last nearly 10 s each. Each ramp takes only 10^-14 s.
+    wide = (0., 0., 0., .0001, 0., 0., .001, 1e-6, 1e8)
+    for asked, time in [(pair, 1.235710542823892e-6), ([wide, wide], 20.00000000000002)]:
+        said, _ = judged(planner, asked, F(time))
+        if said != "right":
+            print("FAIL shared arrival", said, asked)
+            failed = True
     return failed
 
 
@@ -1075,9 +1109,9 @@ def main():
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk]
     rows += [(kind, True, 1) for kind in DRAWN]
     # Fewer of the kinds with a pace, which are many or slow to draw. A tiny move takes less than any cycle.
-    rows += [((kind, pace), jerk, n) for jerk in (True, False, None) for kind in (*KINDS[:2], "tiny move", WAITING, LATER) for pace in PACES[:1 if kind == "tiny move" else 3]
+    rows += [((kind, pace), jerk, n) for jerk in (True, False, None) for kind in (*KINDS[:2], "tiny move", WAITING, LATER, ONE_WAIT) for pace in PACES[:1 if kind == "tiny move" else 3]
              for n in ((2, 7) if jerk is not None else (2, 7, MANY + 8))]
-    counted = [max(count // (16 if kind[0] == LATER else 4), 1) if isinstance(kind, tuple) else count for kind, _, _ in rows]
+    counted = [max(count // (16 if kind[0] in (LATER, ONE_WAIT) else 4), 1) if isinstance(kind, tuple) else count for kind, _, _ in rows]
     parts = [[min(BLOCK, most - at) for at in range(0, most, BLOCK)] for most in counted]
     found = each(block, [(f"{seed} {kind} {jerk} {n} {i}", sys.argv[1], kind, jerk, n, part) for (kind, jerk, n), of in zip(rows, parts) for i, part in enumerate(of)], 1)
     for (kind, jerk, n), of, count in zip(rows, parts, counted):
