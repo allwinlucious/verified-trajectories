@@ -756,30 +756,47 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat, found: &mut Answers) -> R
 {
     let unit = unit_of(asked_by, most(pace.least, pace.cycle));
     // First in seconds: in units of so short a time a given speed limit is past the range of the planner, and the end may miss a share of it.
-    if unit < 1.0 && some_moves(asked_by) {
-        if let Ok(r) = plan_in(asked_by, pace, 1.0, found) {
+    let mut resting = false;
+    if unit < 1.0 && some_moves(asked_by, &mut resting) {
+        // At rest a tolerance alone can cause this trial. Keep the shorter unit available for any uncovered way.
+        if let Ok(r) = plan_in(asked_by, pace, 1.0, resting, found) {
             return Ok(r);
         }
         // The smallest unit can put another joint's tolerance beyond the range of the search.
-        if unit < 1e-19 {
-            if let Ok(r) = plan_in(asked_by, pace, fine(1.0), found) {
+        if resting && unit < 1e-19 {
+            if let Ok(r) = plan_in(asked_by, pace, fine(1.0), true, found) {
                 return Ok(r);
             }
         }
-        return plan_in(asked_by, pace, fine(unit), found);
+        return plan_in(asked_by, pace, fine(unit), false, found);
     }
-    plan_in(asked_by, pace, unit, found)
+    plan_in(asked_by, pace, unit, false, found)
 }
 
-// Whether a joint with a jerk limit starts or ends in motion.
+// Whether the planner would use the short unit first with zero tolerances.
 #[total]
-fn some_moves(joints: &[Asking]) -> bool
+fn all_still(joints: &[Asking]) -> bool {
+    let mut i = 0;
+    while i < joints.len() {
+        let own = &joints[i].input;
+        if !loose(own) && moves(&own.current, &own.target) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// Whether a joint with a jerk limit starts or ends in motion or allows a miss.
+#[total]
+fn some_moves(joints: &[Asking], resting: &mut bool) -> bool
     ensures { result ≡ false → specs.All-rest joints.now }
 {
     let mut i = 0;
     while i < joints.len() {
         let own = &joints[i].input;
         if !loose(own) && (moves(&own.current, &own.target) || own.tolerance != 0.0) {
+            *resting = own.tolerance != 0.0 && all_still(joints);
             return true;
         }
         i += 1;
@@ -789,7 +806,7 @@ fn some_moves(joints: &[Asking]) -> bool
 
 // `plan` in units of `unit`.
 #[total]
-fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, found: &mut Answers) -> Result<(f64, u64, Found), Fault>
+fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, trial: bool, found: &mut Answers) -> Result<(f64, u64, Found), Fault>
     where l >= 1, logic l
     requires some { 0 < length asked_by.now }
     requires ready { specs.All-ready asked_by.now }
@@ -811,7 +828,7 @@ fn plan_in<level l>(asked_by: &[Asking], pace: &Beat, unit: f64, found: &mut Ans
         let own = &asked_by[i].input;
         let l = in_units(own, unit);
         let q = asked(own, &l, unit);
-        if q.current.p == q.target.p && own.current.p != own.target.p && !moves(&own.current, &own.target) && !loose(own) && !motion::extended::covers(own) {
+        if (trial || own.tolerance != 0.0) && q.current.p == q.target.p && own.current.p != own.target.p && !moves(&own.current, &own.target) && !loose(own) && !motion::extended::covers(own) {
             return Err(LATE);
         }
         free = free || without(&l);

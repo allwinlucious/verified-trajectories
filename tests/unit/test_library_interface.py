@@ -450,6 +450,17 @@ class CInterface(unittest.TestCase):
                             expected = origin + 3 * elapsed + 9 * elapsed**2 / 2
                             self.assertEqual(move.sample(t).p, model.toward_zero(expected))
 
+    def test_tiny_way_beside_a_longer_motion(self):
+        tiny = motion.Joint((0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.)
+        self.assertEqual(motion.plan_joints([tiny], cycle=.001).cycles, 1)
+        self.assertEqual(motion.plan_joints([tiny], min_duration=1.)[0].duration, 1.)
+        moving = motion.Joint((0., .5, 0.), (1., 0., 0.), 1., 1., 1.)
+        for w in (0., .1):
+            first, second = motion.plan_joints([tiny, moving._replace(tolerance=w)])
+            self.assertEqual(first.duration, second.duration)
+            self.assertGreater(first.duration, 0.)
+            self.assertEqual(first.sample(first.duration).p, 1e-61)
+
     def test_tiny_way_outside_the_tolerance(self):
         args = (0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.
         for low in (None, -.5):

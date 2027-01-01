@@ -287,10 +287,11 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/quick.rt` | `longest_left` | loop | 1 | the joints left | `n` | a few operations on floats |
 | group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
 | group_motion | `src/quick.rt` | `when` | loop | 1 | the joints left | `n` | three divisions, in floats |
+| group_motion | `src/quick.rt` | `all_still` | loop | 1 | the joints left | `n`, or up to the first joint in motion at an end | a few comparisons of floats |
 | group_motion | `src/quick.rt` | `filled` | loop | 1 | the joints left | `n` | two limits in place of missing ones, in floats |
 | group_motion | `src/quick.rt` | `standing` | loop | 1 | the joints left | `n` | a few operations on floats |
 | group_motion | `src/quick.rt` | `finished` | loop | 1 | the joints left | `n` | one place written |
-| group_motion | `src/quick.rt` | `some_moves` | loop | 1 | the joints left | `n`, or up to the first joint that is in motion at an end | a few comparisons of floats |
+| group_motion | `src/quick.rt` | `some_moves` | loop | 1 | the joints left | `n`, or up to the first joint in motion or with a tolerance | a few comparisons of floats |
 | group_motion | `src/quick.rt` | `plan_in` | loop | 3 | the joints left, twice, and `left` | `n` each, then at most 3 rounds | one joint in units of the group; one time guessed, in floats; one plan of the group, in floats, a second one where the largest limit stands in for a missing one, and at most three loops over the joints; run at most twice in a call: a tiny motion in seconds first |
 | group_motion | `src/quick.rt` | `unit_of` | loop | 1 | the joints left | `n`, or up to the first joint that is not tiny | a few operations on floats |
 | group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |
