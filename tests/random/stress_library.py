@@ -630,8 +630,10 @@ def open_verdict(case, code, raw, given=None):
     row = {("velocity", True): "velocity", ("velocity", False): "velocity_state", ("position", True): "position_state",
            ("position", False): "position_jerk_general" if solved else "held"}[control, j == INF]
     names = "p0 v0 a0 pf vf af j lim".split()
+    # A held row with a jerk limit repeats the requested position for replanning (steady-on in Special).
+    lim = pf if row == "held" else a if solved and row == "position_state" else 0.0
     want = (p0, v0, 0.0 if j == INF else a0, pf if control == "position" else 0.0, vf, af, j if solved and j < INF else 1.0,
-            a if solved and row == "position_state" else 0.0)
+            lim)
     for name, word, x in zip(names, raw.words, want):
         require(word == struct.unpack("Q", struct.pack("d", x))[0], f"the word {name} is not that of the input")
     fast, hard = (given or case)[7:9]

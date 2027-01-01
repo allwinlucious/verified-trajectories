@@ -242,6 +242,16 @@ class StressLibrary(unittest.TestCase):
                 self.assertFalse(model.starts_outside(case))
                 self.assertEqual(model.open_problem(case)[1][-2], 1.)
 
+    def test_held_speed_repeats_the_position_for_replanning(self):
+        case = (P, 0., .5, 0., 1., .5, 0., 1., 0., 1.)
+        words = (0., .5, 0., 1., .5, 0., 1., 1., 0., 2., 0., 0., 0.)
+        raw = motion._Trajectory(4, 0, struct.unpack("13Q", struct.pack("13d", *words)))
+        self.assertEqual(model.open_verdict(case, 0, raw)[:2], ("ok", "held"))
+        for wrong in (0, raw.words[7] ^ 1, raw.words[7] ^ (1 << 63)):
+            with self.subTest(word=wrong), self.assertRaisesRegex(ValueError, "word lim"):
+                raw.words[7] = wrong
+                model.open_verdict(case, 0, raw)
+
     def test_rejects_an_output_that_is_one_unit_off(self):
         for record in RECORDED:
             for i in range(4):
