@@ -438,6 +438,26 @@ class FastChecker(unittest.TestCase):
             with self.subTest(code=code, tries=tries), patch.object(check_fast, "faulty", lambda *_: 0):
                 self.assertEqual(check_fast.once_more(planner, x), said)
 
+    def test_a_second_try_must_match_the_raised_plan_and_save_time(self):
+        x = (-7.1462449620552855, .38400610619548314, -2.0785500553294316,
+             -7.146244962055267, .3840061061953832, -2.0785500553294924,
+             .6080934472975897, 2.2118970161938543, 26.479732896541147)
+        q = check_fast.lifted(check_fast.joint(x))
+        y = (*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max)
+        own = words(-2.078550055329097, 2.0785500553294924, 3.3109364361922654e-16, 0., 0., given=x)
+        other = words(-2.0785500553290976, 2.0785500553294924, 4.169831365592508e-16, 0., 0., given=y)
+
+        def raised(_, out, tries):
+            tries._obj.value = 1
+            out._obj.row, out._obj.words = other.row, other.words
+            return 0
+
+        planner = SimpleNamespace(library=SimpleNamespace(fast_raised_plan=raised))
+        close = words(*other.words[8:], given=x)
+        for first, second, result in ((own, other, "right"), (own, own, "wrong"), (close, other, "wrong")):
+            with patch.object(check_fast, "planned", side_effect=[(0, [(None, first)]), (0, [(None, second)])]):
+                self.assertEqual(check_fast.once_more(planner, x), (result, False))
+
     def test_rows_next_to_the_longest_time(self):
         for given, row, short in LAST:
             self.assertEqual(spare(given, row) >= 0, short, row)

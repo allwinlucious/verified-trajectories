@@ -239,14 +239,21 @@ def once_more(planner, x):
     if code:
         return "refused" if code == NO_ANSWER else "wrong", False
     first, ((_, own),) = planned(planner, [x])
-    if tries.value in (2, 3):
+    # one::plan_raised sets 1 for either outcome of a second try. A changed answer must be
+    # the plan under exactly the raised limits and must earn the saving too.
+    changed = jerk and tries.value == 1 and bytes(r) != bytes(own)
+    if changed or tries.value in (2, 3):
         q = lifted(joint(x))
         y = (*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max)
+        if changed:
+            code, ((_, other),) = planned(planner, [y])
+            if code or bytes(r) != bytes(other):
+                return "wrong", False
     else:
         q, y = joint(x), x
     if (tries.value == 3) != (first != 0) or faulty(y, q, r, False):
         return "wrong", False
-    if tries.value == 2 and lasts(r, steps(y, q, r)) * (1 + F(1, 2 ** 11)) > lasts(own, steps(x, joint(x), own)):
+    if (changed or tries.value == 2) and lasts(r, steps(y, q, r)) * (1 + F(1, 2 ** 11)) > lasts(own, steps(x, joint(x), own)):
         return "wrong", False
     return "right", tries.value == 3
 
