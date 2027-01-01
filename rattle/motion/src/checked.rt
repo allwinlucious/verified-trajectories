@@ -22,7 +22,7 @@ ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use allowance, Plain-distance as Plain_distance, At-rest as At_rest, Seconds, Exactly, Passed-on as Passed_on, On-target as On_target, Stood, Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain, Even, Missed, moving as moves_from, Moves-as as Moves_as, Sound };
+ghost { from Rattle.motion.specs.Seen use Divisions, allowance, Plain-distance as Plain_distance, At-rest as At_rest, Seconds, Exactly, Passed-on as Passed_on, On-target as On_target, Stood, Allowed, Roomy, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Peak-word as Peak_word, Said, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Common, In-place as In_place, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Shrinks, Given-jerk as Given_jerk, Given-plain as Given_plain, Instead, Ordinary-ends as Ordinary_ends, Reached-jerk as Reached_jerk, Reached-plain as Reached_plain, Even, Missed, moving as moves_from, Moves-as as Moves_as, Sound };
 ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Sided, Smooth-sides as Smooth_sides, Plainly-sides as Plainly_sides, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
@@ -95,6 +95,7 @@ pub fn faint(x: f64) -> bool
 pub fn over(x: f64, unit: f64, n: u32) -> f64
     requires { n ≤ 3 }
     ensures { Scales x unit n result }
+    ensures divisions { Divisions x unit n result }
     ensures half { IsFinite x → size (val x) ≼ (2 ^ 100) // 1 → IsFinite unit → val unit ≡ 2 // 1 → IsFinite result }
     ensures one { IsFinite x → Halved unit 0 → IsFinite result }
     ensures full { (k : ℕ) → Halved unit k → IsFinite x → size (scaled (whole (2 ^ k)) n (val x)) ≼ (2 ^ 1020) // 1 → IsFinite result }
@@ -944,7 +945,10 @@ fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64
     let mut by = Units { time: 1.0, length: 1.0 };
     let limits = Given { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
     if let Some(t) = brief(target.p - start.p, (start.v, target.v), (0.0, 0.0), &limits) {
-        by.time = unit_below(t);
+        // In a short unit the scaled distance can exceed the range even for a joint that can wait.
+        if !(input.tolerance != 0.0 && matches!(input.control, Control::Position) && crate::extended::covers(input)) {
+            by.time = unit_below(t);
+        }
     }
     match slid(input, start, target, v, a, by, work) {
         // The planner refuses the last part of a second before 7000. In units of 2 s that is not the last.

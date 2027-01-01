@@ -10,7 +10,7 @@ from Rattle.motion.crate.needs use checked-plain_distance-returns-goal, checked-
 from Rattle.motion.crate.proofs.Places use is-exact
 from Rattle.motion.crate.proofs.Reaching use near-up, square-nonneg
 from Rattle.motion.crate.proofs.Wider use from-T, is-true, size-of
-from Rattle.motion.specs.Seen use Exactly-or-tiny, Missed
+from Rattle.motion.specs.Seen use Computed, Exactly-or-tiny, Missed
 from Rattle.pairs.specs use part, power, size
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use binary64, canonicalize, fin, Float, inf, nan, of_bits, rounded
@@ -20,7 +20,7 @@ from RattleFloats.Proofs.FloatOps use eq_iff
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from RattleFloats.Support.Numbers use pow_pos
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use false, true, ◌&&◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, false, true, ◌&&◌, ◌≡◌
 from RattleTriples.Tests use T
 from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from native.Rat use nat_mono
@@ -58,13 +58,13 @@ zeros x e = plain x (lin e (reify atom) unfold follows in tt) ∙ e
 abbrev NONE : parabola-Near
 NONE = record { apart = of_bits binary64 0; rate = of_bits binary64 0 }
 
-none : (r c : ℚ) (a b : one_check-State) → 𝟘 ≤ c → Missed r c a b NONE
-none r c a b c0 =
+none : (r c : ℚ) (a b : one_check-State) → 𝟘 ≤ c → Computed r c a.p b.p a.v b.v (of_bits binary64 0) → Missed r c a b NONE
+none r c a b c0 why =
     let (_, _, a0) = sizes (val a.p) in
     let (_, _, b0) = sizes (val b.p) in
     let S : 𝟘 ≤ (nat 1 + part 50) * part 49 * (size (val a.p) + size (val b.p)) + part 1073 = lin (a0 & b0) (reify atom) unfold follows in tt in
     let R : 𝟘 ≤ r * r = square-nonneg r in
-    (tt, lin (R ✕ c0 ✕ S & nothing) (reify atom) unfold follows in tt, (tt, nothing), λ _ _ _ _. nothing)
+    (tt, lin (R ✕ c0 ✕ S & nothing) (reify atom) unfold follows in tt, (tt, nothing), (λ _ _ _ _. nothing), why)
 
 -- In units: exact for the lengths, and up to a trace for the time.
 in-units : (r c y z p : ℚ) {o : Float} → Exactly-or-tiny r (r * (r * y)) o → y ≡ c * z → 𝟘 ≤ c → z ≤ p → val o ≤ r * r * c * p + part 799
@@ -105,8 +105,19 @@ checked-plain_distance-returns k r n units halved D =
     subst (λ z. Exactly-or-tiny r (r * (r * z)) k.over-2.result)
       (is-exact n _ _ _ refl s-is ∙ ap (λ x. nat (2 ^ n) * val x) k.allowed.ensures.value) o-is
 
+zero-speed : (x : Float) → F.eq x (of_bits binary64 0) ≡ true → val x ≡ 𝟘
+zero-speed (fin a b c) h = (eq_iff (fin a b c) _ tt tt).0 (subst T (sym h) tt) ∙ nothing
+zero-speed (inf _) h = absurd (false≢true h)
+zero-speed (nan _ _ _) h = absurd (false≢true h)
+
+both : (x y : Bool) → x && y ≡ true → (x ≡ true) × (y ≡ true)
+both true y h = (refl, h)
+both false y h = absurd (false≢true h)
+
 pub checked-missed-returns-then-v-v {𝓁} : checked-missed-returns-then-v-v-goal {𝓁}
-checked-missed-returns-then-v-v k r n units halved = none r (nat (2 ^ n)) k.args.start.now k.args.target.now (low n)
+checked-missed-returns-then-v-v k r n units halved =
+    let (a, b) = both _ _ k.if-v-v.is in
+    none r (nat (2 ^ n)) k.args.start.now k.args.target.now (low n) (inl (zero-speed _ a, zero-speed _ b, nothing))
 
 pub checked-missed-returns {𝓁} : checked-missed-returns-goal {𝓁}
 checked-missed-returns k r n units halved =
@@ -114,6 +125,15 @@ checked-missed-returns k r n units halved =
     let b = k.args.target.now in
     let still : IsFinite a.v → IsFinite b.v → val a.v ≡ 𝟘 → val b.v ≡ 𝟘 → ⊥ = λ V W v w.
           false≢true (sym k.if-v-v.is ∙ ap₂ (λ x y. x && y) (from-T _ ((eq_iff a.v _ V tt).1 (v ∙ sym nothing))) (from-T _ ((eq_iff b.v _ W tt).1 (w ∙ sym nothing)))) in
+    let y = k.over-apart.result in
+    let flag = F.le (F.with_sign false y) (of_bits binary64 4741671816366391296) in
+    let same = ap (λ z. F.le z (of_bits binary64 4741671816366391296)) k.abs-3.ensures.value in
+    let computed : (d : Float) → ((flag ≡ true) × (d ≡ y)) ⊎ ((flag ≡ false) × (val d ≡ 𝟘)) → Computed r (nat (2 ^ n)) a.p b.p a.v b.v d = λ d h.
+          inr (k.mul.result, k.mul-2.result, k.add.result, k.args.by.time, k.args.by.length, k.over.result, y, n,
+            k.mul.ensures.value ∙ ap (λ z. F.mul binary64 (rounded binary64 SHARE) (rounded binary64 z)) k.abs.ensures.value,
+            k.mul-2.ensures.value ∙ ap (λ z. F.mul binary64 (rounded binary64 SHARE) (rounded binary64 z)) k.abs-2.ensures.value,
+            k.add.ensures.value, units, halved, refl, k.ranges.by-time.0, k.ranges.by-length.0,
+            k.over.ensures.divisions.0 refl, k.over-apart.ensures.divisions.1 refl, h) in
     elim k.if-abs-le.branch [
       | inl w ↦
         let y = k.over-apart.result in
@@ -127,6 +147,6 @@ checked-missed-returns k r n units halved =
         let D' : val k.add.result ≤ (nat 1 + part 50) * part 49 * (size (val a.p) + size (val b.p)) + part 1073 =
               lin ((near-up _ _ q0 (added k.mul.result k.mul-2.result M' N' k.add.result k.add.ensures.value (lin (plain _ q0 & m2 & n2) (reify atom) unfold follows in tt))).1 & m1 & n1 & (sizes (val a.p)).2 & (sizes (val b.p)).2)
                 (reify atom) unfold follows in tt in
-        subst (Missed r (nat (2 ^ n)) a b) (sym w.value-is) ((D, in-units r (nat (2 ^ n)) (val k.over.result) (val k.add.result) _ o-is (is-exact n _ _ _ refl s-is) (low n) D', (tt, nothing), λ V W v w'. absurd (still V W v w')))
-      | inr w ↦ subst (Missed r (nat (2 ^ n)) a b) (sym w.value-is) (none r (nat (2 ^ n)) a b (low n))
+        subst (Missed r (nat (2 ^ n)) a b) (sym w.value-is) ((D, in-units r (nat (2 ^ n)) (val k.over.result) (val k.add.result) _ o-is (is-exact n _ _ _ refl s-is) (low n) D', (tt, nothing), λ V W v w'. absurd (still V W v w'), computed y (inl (sym same ∙ w.if-abs-le.is, refl))))
+      | inr w ↦ subst (Missed r (nat (2 ^ n)) a b) (sym w.value-is) (none r (nat (2 ^ n)) a b (low n) (computed _ (inr (sym same ∙ w.if-abs-le.is, nothing))))
     ]
