@@ -1,0 +1,144 @@
+# 6. A common arrival
+
+**If one slide needs 1 s and another needs 2 s, can both arrive in
+2 s?** Let the first travel between the gates. Let a second, identical
+slide travel 1 m from rest to rest. Neither has a jerk limit yet.
+The second slide's triangle has height 1 and base 2. The first cannot
+take 2 s. The earliest common time is **5 s**. For example, give the
+second a triangle with base 5 and height $2/5$. Its area is 1 and
+the acceleration magnitude is $4/25$.
+
+## Intersect the clocks
+
+Each joint has a set of possible durations. The common set contains
+the times in every set at once. In the example the sets are
+$\{1\}\cup[5,\infty)$ and $[2,\infty)$. If all the targets are at rest,
+each joint can wait after arriving. Then taking the largest individual
+minimum works. With moving ends that maximum is still a lower bound.
+
+Try the lower bound. If a joint excludes the whole stretch from there
+up to a later time, move to that time and ask **all** the joints
+again. No earlier common answer has been lost. The italic point in
+this argument is the *whole stretch*. A single failed trial proves
+nothing about the times on either side.
+
+```python
+import motion
+
+gate = motion.Joint((0.5, 1, 0), (2, 2, 0), 3, 1)
+short = motion.Joint((0, 0, 0), (1, 0, 0), 3, 1)
+pair = motion.plan_joints([gate, short])
+print(motion.span(pair), [p.duration for p in pair])
+```
+
+The default mode `"time"` requests shared arrival. `span` reports
+the first and last finishes. A joint already standing at its target
+can be left out of the group and finish at time zero.
+
+## Produce a motion at the chosen time
+
+Return to the 15 m trip with $J=1$. Give the second slide half the
+distance. At $T=9$ s the greatest and least possible displacements
+between rest states are 15 and $-15$ m. At every instant take three
+quarters of the upper velocity and one quarter of the lower one.
+The result is half the upper velocity, so its area is $15/2$ m.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/mix-dark.svg">
+  <img src="figures/mix-light.svg" width="760" alt="Two opposite velocity profiles enclose a third. Three quarters of the top and one quarter of the bottom give half the positive velocity everywhere.">
+</picture>
+
+In general first check that the end velocities and accelerations can
+be joined in time $T$. Fix the starting position. Let the two extreme
+motions cover $L(T)$ and $U(T)$ as in Chapter 4. A fraction $m$ of
+the upper motion mixed with $1-m$ of the lower one covers
+$L(T)+m(U(T)-L(T))$. Solve for the desired fraction.
+
+$$
+L(T)\le D\le U(T),\qquad m=\frac{D-L(T)}{U(T)-L(T)} .
+$$
+
+When the extremes agree, only that displacement works and either
+motion suffices. Otherwise the inequalities give $0\le m\le1$.
+Integration carries the same mixture from acceleration to velocity
+and position. Equal endpoint velocities and accelerations stay equal.
+Every weighted mean stays between its inputs, including the change
+of acceleration over any interval. All the bounds survive. Thus the
+inequalities are sufficient as well as necessary.
+
+With a jerk limit build each extreme from the changes, holds and
+endpoint corrections of Chapters 3 and 4. Each has at most six
+internal switches. Their combined switch times cut the mixture into
+at most thirteen pieces. Its jerk can lie strictly between the two
+limiting values. The figure is one valid choice. Shared arrival alone
+does not prescribe the shape taken by a faster joint.
+<!-- check at release: compare fixed-time mixing, coincident extremes and switch handling with the final jerk-limited group path. -->
+
+## How many openings must be considered?
+
+A joint can fail a duration test in two steps. The ends may be
+impossible to join regardless of displacement. Even when they join,
+the upper motion may fall short, or the reflected one may fall short
+in its direction.
+
+To see the first failure, take $v_0=v_f=0$, $a_0=a_f=1$ with
+$A=J=1$. In duration $T$ the acceleration is at least
+$\max(1-t,1-T+t)$. Its area $T-T^2/4$ is positive for $0<T<4$.
+No choice of target position cancels that change in velocity.
+
+For the second failure, follow the greatest displacement as duration
+increases. Before a cruise its slope first decreases and then increases.
+A horizontal target can therefore leave two stretches below it, one
+before a local high point and one around a later low point. The cruise
+adds a rising straight line. The proof uses tangent bounds on each
+part, so it need not assume a smooth join at the speed limit.
+
+[`Openings.two_pieces` and `blocked_four`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d/lean/Trajectories/Openings.lean)
+give at most two excluded intervals per direction, **in addition**
+to the test of whether the ends join. The speed range must straddle
+zero, both acceleration capacities must be positive, and the endpoints
+must fit including the settled velocities, with the target read
+backwards. The file sets the jerk limit to one by dividing positions,
+velocities and accelerations and their bounds by $J$. Times stay in
+seconds. This theorem concerns exact endpoint states. It does not
+count attempts by the numerical search.
+<!-- check at release: compare the opening search and how earlier intervals are ruled out for groups with a jerk limit. -->
+
+## Which clock and which path?
+
+A minimum duration starts the search later. A period $h$ restricts
+it to whole multiples of $h$. For the two gates and the short slide,
+$h=3/4$ s gives six periods at $9/2$ s, still blocked, and seven at
+$21/4$ s, allowed. Use `pair.cycles` when passing `cycle=0.75`.
+The shared duration is rounded upwards from the exact product.
+
+`plan_axes` is a shorter call for rest-to-rest moves. Its stretched
+phase lengths can round separately. Use `plan_joints` for a shared
+duration or for modes such as `"independent"`. A joint marked `"off"`
+continues at its current acceleration with no limit check.
+
+A line imposes another condition. Each displacement must be a fixed
+multiple of one reference displacement throughout. Velocities and
+accelerations must have matching ratios. Divide each limit by the
+magnitude of its ratio, swap directions for a negative ratio, and
+take the tightest bounds on the reference. A zero ratio means rest.
+The line may take longer or be impossible. `NoLine` reports failure
+instead of silently leaving the line.
+<!-- check at release: verify the shared clock, line scaling and directional limits against the final group implementation. -->
+
+## Exercises
+
+1. Set `min_duration=5.5` and `cycle=0.75` on the gate pair. How many
+   periods are needed?
+2. Use `motion.plan_axes([0,0], [15,7.5], [3,3], [1,1], [1,1], line=True)`.
+   Where are the slides at $9/2$ s?
+
+### Answers
+
+1. Seven periods give $21/4<11/2$. Eight give 6 s, which both can take.
+2. The first is halfway at $15/2$ m. The second follows at half scale,
+   giving $15/4$ m. Check each `sample(4.5)`.
+
+---
+
+[The missing seconds](05-the-missing-seconds.md) · [Contents](Home.md) · [Back inside the limits](07-back-inside-the-limits.md)

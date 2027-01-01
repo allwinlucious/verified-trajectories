@@ -96,3 +96,12 @@ if __name__ == "__main__":
         print("trough magnitude, displacement", q, d)
     # For an irrational root, verify coefficients after substituting q=(sqrt(11)-1)/2.
     assert F(1, 4)-F(1, 2)+F(11, 4) == F(5, 2)
+
+    # Chapter 6
+    assert 2*root(1) == 2 and F(2, 5)*F(5, 2) == 1
+    assert F(2, 5)/F(5, 2) == F(4, 25)
+    m = (F(15, 2)+15)/30
+    assert m == F(3, 4) and (2*m-1)*slide(F(9, 2))[0] == F(15, 4)
+    assert 2*(7-1)+1 == 13
+    print("ticks", *(F(3, 4)*n for n in (6, 7, 8)))
+    assert F(3, 4)*6 < 5 <= F(3, 4)*7 < F(11, 2) <= F(3, 4)*8
