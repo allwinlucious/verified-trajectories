@@ -14,20 +14,30 @@ cd "$(dirname "$0")/.."
 steps="demo library -usage call check-demos -check-demos crates proofs built-tests tests -limits package lean-download -lean"
 
 system=
+image=
 trap '[ -z "$system" ] || docker rm -f -v "$system" > /dev/null
-  docker image rm motion-check-archive-debian motion-check-archive-fedora > /dev/null 2>&1 || true' EXIT
+  [ -z "$image" ] || docker image rm "$image" > /dev/null' EXIT
 failed=0
 [ $# -gt 0 ] || set -- debian fedora
 for name; do
   case $name in debian) base=debian:13-slim ;; fedora) base=fedora:43 ;; *) echo "no system $name" >&2; exit 2 ;; esac
   logs=build/check_archive/$name
   mkdir -p "$logs"
-  docker build -q --platform linux/amd64 --build-arg BASE="$base" -t "motion-check-archive-$name" packaging/check_archive > /dev/null
-  system=$(docker run -d --init --privileged --platform linux/amd64 -v /var/lib/docker -v /lib/modules:/lib/modules:ro "motion-check-archive-$name")
+  tag=motion-check-archive-$name-$$
+  docker build -q --platform linux/amd64 --build-arg BASE="$base" -t "$tag" packaging/check_archive > /dev/null
+  image=$tag
+  system=$(docker run -d --init --privileged --platform linux/amd64 -v /var/lib/docker -v /lib/modules:/lib/modules:ro "$image")
   docker cp -q "$archive" "$system:/sources.tar.gz"
   inside() { docker exec -u user -w /home/user "$system" "$@"; }
   inside tar -xzf /sources.tar.gz
-  started() { for _ in {1..60}; do ! inside docker info > /dev/null 2>&1 || return 0; sleep 1; done; }
+  started() {
+    for _ in {1..60}; do
+      if inside docker info > /dev/null 2>&1; then return 0; fi
+      sleep 1
+    done
+    docker logs --tail 30 "$system" >&2
+    return 1
+  }
   started
   for step in $steps; do
     network=bridge
@@ -40,5 +50,7 @@ for name; do
   done
   docker rm -f -v "$system" > /dev/null
   system=
+  docker image rm "$image" > /dev/null
+  image=
 done
 exit $failed
