@@ -63,6 +63,10 @@ def version():
 
 def commit():
     """The commit that the tree is, without any change or new file, else None."""
+    # An unpacked archive may even be inside an unrelated checkout.
+    if not (ROOT / ".git").exists():
+        return None
+
     def git(*words):
         return subprocess.run(["git", "-c", "safe.directory=*", "--no-optional-locks", *words], cwd=ROOT, check=True,
                               stdout=subprocess.PIPE, text=True).stdout.strip()
