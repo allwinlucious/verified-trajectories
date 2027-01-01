@@ -1698,7 +1698,7 @@ The planner itself computes in floating point, without exact numbers and without
 numbers that its lengths come from, with all the numbers that are tried for them.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion of one joint took at most
-3,150 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+2,930 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
