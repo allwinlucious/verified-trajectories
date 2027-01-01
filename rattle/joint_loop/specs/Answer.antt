@@ -1,17 +1,15 @@
 -- What one cycle of the control loop answers for a joint. The motion itself is stated in motion's specs: `exact tr t` is the
 -- state of the trajectory tr at the time t, over the rationals.
-from RattleGenerated.Prelude use Bool, Ok, eqb, false, true, ℕ, ◌≡◌, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Ok, false, true, ℕ, ◌≡◌, ◌&&◌
 from RattleFloats.Ieee use Float, binary64, eq, mul, of_bits, of_int
 from RattleIntegers.Integer use pos
 from RattleFloats.Rounds use round_rat
 from RattleFloats.Value use IsFinite, fl, val
-from Rattle.core.specs.Numbers.F64 use to_bits
 from Prim.Native.Nat use suc, zero, ◌^◌
-from std.Bool use not
 from reals.Rational.Rat use ℚ, nat, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
 
-from Rattle.motion.types use input-Control, Position, Velocity, input-Input
-from Rattle.motion.specs use infinity
+from Rattle.motion.types use input-Input
+from Rattle.motion.specs.Replan use same as same-request, here, unlimited
 from Rattle.joint_modes.types use timing-Timing
 from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
 from Rattle.outside_joints.specs.Clock use JerkOn, Placed
@@ -20,26 +18,9 @@ from Rattle.joint_loop.types use answer-Output
 
 -- ---- When a request is the one that is held.
 
-abbrev pub is-position : input-Control → Bool
-is-position Position = true
-is-position Velocity = false
-
-abbrev pub unlimited : Float → Bool
-unlimited j = eqb (to_bits j) infinity
-
--- Every field that is not ignored is equal, as a number: the two zeros are equal, and a NaN
--- equals nothing. Velocity control ignores the target position and v_max, and without a jerk
--- limit the current acceleration is ignored.
+-- A controller also compares the current state. With unlimited jerk it ignores the current acceleration.
 abbrev pub same : input-Input → input-Input → Bool
-same x y =
-    let position = is-position x.control in
-    let free = unlimited x.limits.j_max in
-    std.Bool.beq position (is-position y.control)
-    && eq x.current.p y.current.p && eq x.current.v y.current.v && (free || eq x.current.a y.current.a)
-    && (not position || eq x.target.p y.target.p) && eq x.target.v y.target.v && eq x.target.a y.target.a
-    && (not position || eq x.limits.v_max y.limits.v_max) && eq x.limits.a_max y.limits.a_max
-    && eq x.limits.j_max y.limits.j_max
-    && (not position || eq x.limits.v_min y.limits.v_min) && eq x.limits.a_min y.limits.a_min && (not position || eq x.tolerance y.tolerance)
+same x y = here (unlimited x.limits.j_max) x.current y.current && same-request x y
 
 -- The same timing: the same number, and both in whole cycles or both not.
 abbrev pub alike : timing-Timing → timing-Timing → Bool
