@@ -33,7 +33,6 @@ The first second covers $4-1/6=23/6$ m. The hold covers
 $(7/2+3)(1/2)/2=13/8$ m. Add them to get $131/24$ m,
 leaving $229/24$ m. The main trip starts with **negative
 acceleration**, so use the endpoint construction in Chapter 4.
-<!-- check at release: compare the nonzero-acceleration handoff to the final one-joint planner. -->
 
 Use `check` to ask which limit is exceeded. The `recovery` field of
 a successful trajectory tells how much time was spent getting back.
@@ -47,8 +46,14 @@ trip = motion.plan(*args)
 print(trip.recovery, trip.sample(trip.recovery), trip.duration)
 ```
 
-`check` names the overspeed. `plan` can accept the same request
-and recover. A state can also need recovery through its settled
+Here `check` reports rule 17, the excess velocity.
+[`outside/src/plan.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/outside/src/plan.rt)
+rounds the recovered state and brings any component still past its
+limit back to the boundary. It passes that state to the ordinary
+planner. At 1.5 s the sample is approximately $(5.45833,3,-1)$.
+Replacing the $-1$ by zero would allow the slide to coast at once,
+which the jerk bound forbids. The whole trip takes about 6.94011 s,
+including recovery. A state can also need recovery through its settled
 velocity alone. A target must already fit when read backwards.
 
 ## What exactly is minimized?
@@ -73,7 +78,7 @@ to remove braking acceleration without crossing the opposite speed
 limit. A ramp from $-A$ to zero loses $A^2/(2J)$, while the full
 speed range has width $2V$. In a narrower range the library uses
 a reduced recovery cap based on $2\sqrt{JV}$, rounded down.
-Read [the recovery rules](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/spec/motion.md#4-starting-outside-the-limits)
+Read [the recovery rules](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/spec/motion.md#4-starting-outside-the-limits)
 before using the formula outside the example.
 
 More generally the comparison requires an acceleration excess to be
@@ -86,16 +91,27 @@ inside. `recovery` rounds the time upwards, so sampling there reaches
 the main part. `duration` also rounds up for this kind of trip.
 `phases`, `extrema` and both first-time queries refuse it.
 
-[`Recovery.recoveryTime_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/lean/Trajectories/RecoveryCases.lean#L703)
+[`Recovery.recoveryTime_isLeast`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/RecoveryCases.lean#L703)
 covers the explicit construction with its range condition.
-[`recovery`](https://github.com/allwinlucious/verified-trajectories/tree/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/recovery/src/) and
-[`outside`](https://github.com/allwinlucious/verified-trajectories/tree/4b67c06d1d17b22f56e6e54e1a6280f6fcb2165c/rattle/outside/src/) separate the way back from the
+[`recovery`](https://github.com/allwinlucious/verified-trajectories/tree/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/recovery/src/) and
+[`outside`](https://github.com/allwinlucious/verified-trajectories/tree/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/outside/src/) separate the way back from the
 main plan. Minimizing each in order need not minimize the sum. A
-slower return could finish nearer the fixture. For a common finish
-each joint gets the time left after its own recovery. The common
-clock includes the returns. Staying on the requested line at every
-instant during recovery is tested.
-<!-- check at release: compare the time left after each recovery with the rebuilt group search. -->
+slower return could finish nearer the fixture.
+
+## How much of the common clock remains?
+
+Pair the overspeed slide with one making the original 9 s trip from
+rest. At a proposed common time $T$, joint $i$ has $T-T_{r,i}$ for
+its main trip. At 9 s that leaves the first slide $15/2$ s and the
+second all 9 s. With a half-second period they both finish on tick 18.
+The second slide was already moving while the first was braking.
+
+The group search treats each recovery as time already spent.
+Minimum durations and cycle counts include it. It neither stretches
+the recovery nor raises the limits to avoid a detour in a group
+waiting for recovery. On a line the leader sets both recovery phase
+times and the other joints scale its rate. Staying on the line at
+every instant during recovery is tested.
 
 A very large excess can be refused if rounding would make the step
 too large. With genuinely different directional limits a start
