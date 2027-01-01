@@ -1471,8 +1471,33 @@ class Wrapper(unittest.TestCase):
         for sign, hi, lo in ((1, 1e-6, -9), (-1, 9, -1e-6)):
             limits = dict(target=(0, 0, 0), v_max=hi, v_min=lo, a_max=1, j_max=1e6)
             self.assertEqual(motion.plan((0, 0, sign * 100), **limits).recovery, 0.0050995)
-            with self.assertRaises(motion.InvalidInput):
+            with self.assertRaisesRegex(motion.InvalidInput, "too far for a way back") as refused:
                 motion.plan((0, 0, sign * 2600), **limits)
+            self.assertNotIn("speed range", str(refused.exception))
+
+    def test_why_a_directional_return_was_refused(self):
+        with self.assertRaises(motion.InvalidInput) as refused:
+            motion.plan((0, 3, 0), (0, -0.5, 2), 2, 2, 2, v_min=-1, a_min=-1)
+        self.assertEqual(refused.exception.reason.rule, 20)
+        self.assertNotIn("speed range", str(refused.exception))
+        with self.assertRaisesRegex(motion.InvalidInput, "too far for a way back"):
+            motion.stop((0, 0, 10000), 2, 1e-6, 1e6, a_min=-1)
+
+    def test_speed_range_of_the_joint_that_needs_a_return(self):
+        velocity = dict(current=(0, 0, 3), target=(0, 0, 0), v_max=1, a_max=2, j_max=1, a_min=-1, control="velocity")
+        position = dict(velocity, control="position", current=(0, 2, 0), v_min=-0.5)
+        held = motion.plan(**velocity)
+        with self.assertRaisesRegex(motion.InvalidInput, "speed range"):
+            motion.replan(held, 1, 0.125, **position)
+        with self.assertRaisesRegex(motion.InvalidInput, "^joint 1: .*speed range") as refused:
+            motion.plan_joints([motion.Joint(**velocity), motion.Joint(**position)])
+        self.assertEqual(refused.exception.reason.joint, 1)
+
+    def test_omitted_speed_limit_gives_the_full_range(self):
+        ask = dict(current=(0, 2, 0), target=(0, 0, 0), v_max=1, a_max=1, a_min=-2, j_max=1)
+        implicit = motion.plan(**ask)
+        self.assertGreater(implicit.recovery, 0)
+        self.assertEqual(bytes(implicit._raw), bytes(motion.plan(**ask, v_min=-1)._raw))
 
     def test_width_at_the_last_bit(self):
         limits = dict(v_max=1.5, v_min=-0.5, a_max=2, a_min=-1, j_max=1)
