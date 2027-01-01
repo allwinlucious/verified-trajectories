@@ -71,6 +71,7 @@ if __name__ == "__main__":
     print("direct, peak squared", F(1+2, 2), 15+F(1+4, 2))
 
     # Chapter 3
+    assert (F(9, 2)+7*3)/10 == F(255, 100)
     assert tau(F(1, 4), 1) == 1
     assert advance((0, 0, 0), 1, F(1, 2))[2] == F(1, 2)
     for e in (0, 1):

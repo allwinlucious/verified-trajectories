@@ -4,13 +4,14 @@
 has to start at zero?** Let acceleration rise at 1 m/s² each second.
 The triangle under it has area $1/2$. The slide gains just $1/2$ m/s.
 By contrast, the first second in Chapter 1 bought a full 1 m/s.
-We now need two areas. The area under acceleration gives a change
+The calculation uses two areas. The area under acceleration gives a change
 in velocity. The area under that velocity gives displacement.
 
 ## A change between two steady velocities
 
 Jerk $j$ measures how quickly acceleration changes. Limiting its
-magnitude to $J$ means $|a(t)-a(s)|\le J|t-s|$ for every pair of times.
+magnitude to $J$ means $|a(t)-a(t')|\le J|t-t'|$ for any instants $t,t'$.
+The units of $J$ are m/s³.
 Acceleration can now have corners, but it cannot jump. Write $e=1/J$.
 A ramp from zero acceleration to $A$ lasts $Ae$. The return to zero
 takes the same time. Their two triangles supply $A^2e$ of velocity
@@ -39,22 +40,28 @@ zero acceleration at both ends.
 
 ## Join two changes
 
-Let a change from $v_0$ to $w$ last $t_1$. Its acceleration graph
-is symmetric about the midpoint. The area gained in the first $s$
-seconds equals the area still to come in the last $s$ seconds, so
+Take the **fastest** change from $v_0$ to $w$ with zero acceleration
+at both ends. Let it last $t_1$. Its acceleration triangle or
+trapezoid is symmetric about the midpoint. For any $t$ between
+0 and $t_1$ the first and last $t$ seconds have equal areas, so
 
 $$
-v(s)-v_0=w-v(t_1-s).
+v(t)-v_0=w-v(t_1-t).
 $$
 
 On the slide's rise from 0 to 3, the first and last seconds each
 add $1/2$ m/s. One second in, the velocity is $1/2$. One second
 before the end it is $5/2$. Pair every instant in the first half
 with its mirror in the second. Each pair sums to $v_0+w$, so the
-**mean velocity is $(v_0+w)/2$** even on a curved ramp.
+**mean velocity is $(v_0+w)/2$** for this change.
 
-Change to an intermediate velocity $w$, cruise there for $c$ seconds
-and change to $v_f$. Call the two change times $t_1=\tau(|w-v_0|)$
+A slower change need not have this symmetry. With no jerk limit,
+accelerate from 0 to 3 at 1 m/s² for 3 s, then coast for 7 s.
+The mean over those ten seconds is $(9/2+21)/10=2.55$ m/s.
+The two end readings alone would suggest 1.5 m/s.
+
+Use a fastest change to an intermediate velocity $w$, cruise there for $c$ seconds
+and use another fastest change to $v_f$. Call the two change times $t_1=\tau(|w-v_0|)$
 and $t_2=\tau(|w-v_f|)$. The complete account is
 
 $$
@@ -110,11 +117,10 @@ $$
 AD=w^2+A^2ew-\frac{v_0^2+v_f^2}{2}+A^2e\frac{v_0+v_f}{2}.
 $$
 
-[`OneIdea.way_held` and `way_free`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/lean/Trajectories/OneIdea.lean)
-check the expansion and connect the $e=0$ expression to the
-straight ramps. For our smooth rest trip the equation with no cruise
-would read $15=w^2+w$. Even $w=3$ gives only 12. This is why we
-needed the cruise. Check the threshold for **each** change before
+The proof checks this expansion and its reduction to straight ramps
+when $e=0$. For the smooth trip from rest, a peak without a cruise
+would require $15=w^2+w$. Even $w=3$ gives only 12. The remaining
+3 m explain why the slide needs the cruise. Check the threshold for **each** change before
 using this equation.
 With different positive and negative acceleration capacities, use the
 capacity of each change in its own $\tau$. The interface requires finite
@@ -130,19 +136,16 @@ for v0, vf in [(0, 0), (1, 2)]:
     print(trip.duration, [(p.length, p.jerk) for p in trip.phases()])
 ```
 
+```text
+9.0 [(1.0, 1.0), (2.0, 0.0), (1.0, -1.0), (1.0, 0.0), (1.0, -1.0), (2.0, 0.0), (1.0, 1.0)]
+6.333333333333333 [(1.0, 1.0), (1.0, 0.0), (1.0, -1.0), (1.3333333333333333, 0.0), (1.0, -1.0), (1.0, 1.0)]
+```
+
 The first call lists all seven phases. In the second, the last
 change loses just 1 m/s. Its two unit ramps supply the whole loss,
 so the negative acceleration hold has length zero. `phases()` skips
 it. The six lengths are $1,1,1,4/3,1,1$ s. The fourth piece is the
 cruise. The second also has zero jerk, but holds acceleration at 1.
-
-For one joint with equal limits and a jerk bound,
-[`one.rt`](https://github.com/allwinlucious/verified-trajectories/blob/d943cbbd522b08fd096bc3db6335d39048dbbe6e/rattle/fast/src/one.rt)
-tries a rest formula for the first request, which has zero position
-tolerance. For the moving gates it tries a quick candidate and checks
-both its landing and whether a shorter motion counts. If that fails,
-the planner can use the same two extreme motions as a group. Chapter 6
-shows why a group can need both even when a single joint takes one.
 
 ## Exercises
 
@@ -156,6 +159,14 @@ shows why a group can need both even when a single joint takes one.
    5 m. The cruise takes $4/3$ s, giving $19/3$ s in all.
 2. Each ramp lasts $\sqrt{1/4}=1/2$ s. Peak acceleration is $1/2$ m/s².
    The change takes 1 s with no hold.
+
+## Where this is in the code
+
+[OneIdea.way_held and way_free](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/lean/Trajectories/OneIdea.lean)
+give the distance identities. With equal limits and a jerk bound,
+[one.rt](https://github.com/allwinlucious/verified-trajectories/blob/aff5ff2d8e829f92ad79b3a84bd99a2897fc7ce6/rattle/fast/src/one.rt) tries the rest formula for the first call.
+For moving ends it can check a quick candidate before using the
+search of Chapter 6.
 
 ---
 
