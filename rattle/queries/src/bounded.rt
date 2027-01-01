@@ -2,7 +2,7 @@
 
 // The same scaled cubics as in leg.rt, carried as pairs of floats and a bound on their error.
 use motion::sample::{Trajectory, wellformed};
-use recovery::close::{Close, at_most, minus, plus, sub, times, word, zero};
+use recovery::close::{Close, at_most, parts, minus, plus, sub, times, word, zero};
 use std::marker::Model;
 
 ghost { from Rattle.ramps.specs use Each };
@@ -287,4 +287,109 @@ fn dip(g: &Leg) -> Option<Option<Spot>>
     let down = le(&g.rate, &zero())?;
     if down && le(&zero(), &g.rate)? { return flat(g); }
     bend(g, !down, sub(&times(&g.a, &g.a), &times(&two(), &times(&g.rate, &g.w))))
+}
+
+use crate::seek::Found;
+ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
+
+#[total]
+fn dips_to(x: &Close, lo: &Close, b: &Close, t: &Option<Spot>) -> Option<bool>
+    ensures { Each result λ yes. yes ≡ specs.dips-to x.now lo.now b.now t.now }
+{
+    match t {
+        None => Some(false),
+        Some(t) => Some(low(lo, &t.time)? && !low(b, &t.time)? && high(&t.value, x)?),
+    }
+}
+
+#[total]
+fn clear(g: &Leg, x: &Close, lo: &Close, b: &Close, t: &Option<Spot>) -> Option<bool>
+    requires { t.now ≡ specs.dip g.now }
+    requires above { specs.touches g.now x.now lo.now ≡ false }
+    ensures { Each result λ yes. yes ≡ specs.clear g.now x.now lo.now b.now }
+{
+    Some(le(b, lo)? || (le(&zero(), &sub(&height(g, b), x))? && !dips_to(x, lo, b, t)?))
+}
+
+#[total]
+fn value(x: &Close) -> f64 {
+    parts(x).0
+}
+
+#[total]
+fn numerator(r: &Root) -> f64 {
+    let n = value(&r.n);
+    let s = value(&r.r).sqrt();
+    if r.up { n + s } else { n - s }
+}
+
+#[total]
+fn guess(g: &Leg, x: &Close, lo: &Close, j: &Close, dip: &Option<Spot>) -> u64 {
+    let start = value(&g.start);
+    let k = value(&g.rate);
+    let a = 3.0 * value(&g.a);
+    let b = 6.0 * value(&g.w);
+    let c = value(&sub(&g.q, x));
+    let t = if k == 0.0 {
+        crate::estimate::crossing(a, b, c)
+    } else {
+        let from = value(lo);
+        let mut end = value(&g.end);
+        if let Some(low) = dip {
+            let at = numerator(&low.time) / value(&low.time.m);
+            if from < at && at < end && numerator(&low.value) <= value(x) * value(&low.value.m) {
+                end = at;
+            }
+        }
+        crate::estimate::cubic(k, a, b, c, from - start, end - start)
+    };
+    ((start + t) / value(j)).to_bits()
+}
+
+// Check the estimate against the cubic and its local minimum, then try the adjacent word on the side it missed.
+#[total]
+fn bracket(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>, w: u64) -> Option<u64>
+    requires { t.now ≡ specs.dip g.now }
+    requires above { specs.touches g.now x.now lo.now ≡ false }
+    ensures {
+        Each result λ r. (r + 1 ≤ 4664418596095524864) × (specs.clear g.now x.now lo.now (specs.value r ⊠ j.now) ≡ true)
+        × (specs.clear g.now x.now lo.now (specs.value (r + 1) ⊠ j.now) ≡ false)
+    }
+{
+    if w >= 4664418596095524863 { return None; }
+    if clear(g, x, lo, &times(&word(w), j), t)? {
+        if !clear(g, x, lo, &times(&word(w + 1), j), t)? { return Some(w); }
+        if !clear(g, x, lo, &times(&word(w + 2), j), t)? { return Some(w + 1); }
+    } else if w != 0 && clear(g, x, lo, &times(&word(w - 1), j), t)? {
+        return Some(w - 1);
+    }
+    None
+}
+
+#[total]
+fn strike(g: &Leg, x: &Close, lo: &Close, j: &Close) -> Option<Found>
+    requires { 𝟘 ≺ j.now }
+    ensures { Each result (specs.Struck g.now x.now lo.now j.now) }
+{
+    let t = dip(g)?;
+    if le(&sub(&height(g, lo), x), &zero())? { return None; }
+    let h = sub(&height(g, &g.end), x);
+    if le(&zero(), &h)? && !dips_to(x, lo, &g.end, &t)? && !le(&h, &zero())? {
+        return Some(Found::Never);
+    }
+    let r = bracket(g, x, lo, j, &t, guess(g, x, lo, j, &t))?;
+    Some(Found::At(r))
+}
+
+#[total]
+fn on(g: &Leg, x: &Close, from: &Close, j: &Close) -> Option<Found>
+    requires { 𝟘 ≺ j.now }
+    ensures { Each result (specs.Met g.now x.now (specs.later g.now.2 from.now) j.now) }
+{
+    let lo = if le(&g.start, from)? { copy(from) } else { copy(&g.start) };
+    if le(&zero(), &sub(&height(g, &lo), x))? {
+        strike(g, x, &lo, j)
+    } else {
+        strike(&mirror(g), &minus(x), &lo, j)
+    }
 }
