@@ -425,11 +425,28 @@ class CInterface(unittest.TestCase):
     def test_zero_limit_continues_from_the_last_phase(self):
         args = (0., 3., 0.), (10., 3., 0.), 10., 0., 10.
         move = motion.plan(*args, tolerance=1.)
-        self.assertEqual(move.sample(move.duration).p, 3. * move.duration)
+        self.assertEqual(move.sample(move.duration).p, model.toward_zero(3 * Fraction(move.duration)))
         self.assertLess(move.sample(move.duration).p, 10.)
         joint = motion.Joint((0., 0., 1.), (.5, 1., 1.), 10., 10., 0., tolerance=1.)
         for m in motion.plan_joints([joint, joint]):
             self.assertEqual(m.sample(2.), (2., 2., 1.))
+
+    def test_group_coasts_from_each_joints_own_endpoint(self):
+        # A third of a second rounds up for the group. The last phase passes zero by a small, measurable distance.
+        joint = motion.Joint((-.5, 0., 9.), (0., 3., 9.), 10., 10., 0.)
+        for mode in ("time", "line"):
+            for tolerances in ((1., 0.), (0., 1.)):
+                with self.subTest(mode=mode, tolerances=tolerances):
+                    group = motion.plan_joints([joint._replace(mode=mode, tolerance=w) for w in tolerances])
+                    end = model.upward(Fraction(1, 3))
+                    reached = (9 * Fraction(end)**2 - 1) / 2
+                    for move, w in zip(group, tolerances):
+                        self.assertEqual(move.duration, end)
+                        origin = reached if w else 0
+                        for t in (end, math.nextafter(end, INF)):
+                            elapsed = Fraction(t) - Fraction(end)
+                            expected = origin + 3 * elapsed + 9 * elapsed**2 / 2
+                            self.assertEqual(move.sample(t).p, model.toward_zero(expected))
 
     def test_tiny_way_outside_the_tolerance(self):
         args = (0., 0., 0.), (1e-61, 0., 0.), 1., 1., 1.
