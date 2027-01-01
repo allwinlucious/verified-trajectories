@@ -129,8 +129,8 @@ The jump is at the end of the direct ramp, and moves to 1.5 m as `J` grows. At e
 [Chapter 4](#4-where-the-least-time-jumps) lists the places where a least time with a jerk limit jumps. That the list is
 complete is the result of a scan and not of a proof.
 
-**A start outside the limits.** There a motion first gets back within them [as fast as it can](#the-way-back), and
-only then goes on in the fastest way. A slower way back covers more ground, so a *smaller* jerk limit can give the
+**A start outside the limits.** The library first takes [the shortest way back of its kind](#the-way-back), then plans from the
+state it reaches. A slower way back covers more ground, so a *smaller* jerk limit can give the
 shorter whole. From 3 m/s to rest over 10 m, with `V = A = 1` in both directions, it takes 8.5 s without a jerk limit
 and 8.432 s with `J = 2`. In tests with the library, all with equal limits in both directions, the time grew with `J` in
 this way by up to 9 %. The [width test](../spec/motion.md#a-start-outside-limits-per-direction) applies when the limits differ by direction.
@@ -813,8 +813,8 @@ intervals become `[−v_max, −v_min]` and `[−a_max, −a_min]`. For example,
 from (3, 0) the last row gives 0.5 s of ramp and 0.75 s of hold. From (−2, 0) the reflected third row gives 1 s.
 Without a jerk limit the library takes equal limits and brakes for `(v0 − v_max)/|a_min|`.
 
-After the way back an ordinary fastest motion follows. The whole is the fastest motion *after* the fastest way back. A
-slower way back can give a shorter whole ([an example](#without-a-jerk-limit-as-the-limit-of-it)).
+After the way back the main part has the usual [time and endpoint bounds](../spec/motion.md#promise-the-least-time-on-the-target).
+A slower way back can give a shorter whole ([an example](#without-a-jerk-limit-as-the-limit-of-it)).
 
 **Proved:** `Recovery.recovery_isLeast` (a fastest way back exists, for any limits), `Recovery.recoveryTime_isLeast`
 (the table), `Recovery.recovery_no_jerk`, `Recovery.recovery_then_motion`. Program: `recovery`.

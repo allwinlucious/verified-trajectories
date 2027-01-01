@@ -46,7 +46,8 @@ extern "C" {
 #define MOTION_POSITION 0 /* reach target.p, target.v and target.a */
 #define MOTION_VELOCITY 1 /* reach target.v and target.a; the position is not controlled */
 
-/* What the functions return. On anything but MOTION_OK the output is left as it was. */
+/* What the functions return. On an error, a joint output can name the joint or give MOTION_NO_JOINT,
+ * and motion_moves_sample can write the states before the first error. Other outputs are left as they were. */
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
 /* The library found no answer within the 7000 s cap. The request keeps the input rules apart from a start that permits recovery.
@@ -101,8 +102,9 @@ typedef struct {
  * Otherwise they are negative, from -1e-6 to above -1e9, and v_max, a_max and j_max are in [1e-6, 1e9) too: neither INFINITY nor 0.
  * MOTION_VELOCITY does not read v_min. With one that is read different from the other direction:
  *   - a current state past the allowed excess gets a way back. MOTION_POSITION requires
- *     2 j_max (v_max - v_min) >= max(a_max squared, a_min squared), using -v_max for a v_min set to zero.
- *   - after any recovery a passes its limits by at most 2e-12 of the larger of the two, and in MOTION_POSITION, until the motion ends, v its limits by 2e-11;
+ *     2 j_max (v_max - v_min) >= max(a_max squared, a_min squared), using the negated upper limit for a zero lower limit.
+ *   - after any recovery the acceleration allowance is 2e-12 times the larger acceleration limit in magnitude.
+ *     In MOTION_POSITION until the motion ends, the speed allowance is 2e-11 times the larger speed limit in magnitude.
  *   - motion_plan_joints and both controllers take it together with other joints, on a line too, with a minimum duration and with whole cycles.
  *     Planning them takes several times as long as with equal limits: docs/library.md, "Limits for each direction".
  *     A line shared with such a joint has no way back. MOTION_NO_LINE if any joint on it or the line itself starts outside its limits.
@@ -132,13 +134,12 @@ typedef struct motion_limits {
  * its limits, above or below, by more than that 1e-12, with the acceleration limit on that side. Not every such start has a motion: the way back may take more than 7000 s, for example. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
  *
  * If the current state and the target are both in motion, a rounded current state can miss a limit by a hair and need a
- * long detour. Where that saves at least 2^-10 of the time, the plan may raise v_max, a_max and j_max by up to 1024 units in the last
- * place each, the same number for all, and to less than 1e9. Speed, acceleration and jerk then pass the limits by at most a relative
- * 1e-12 in all. INFINITY stays INFINITY. A detour can be left all the same. Nothing is raised
- *   - for a current state that passes a limit by more than about 2.3e-13 (relative), the speeds above included. One outside the limits
- *     gets back within the limits as given, and the motion from there on can be raised,
+ * long detour. The plan may raise v_max, a_max and j_max by up to 1024 units in the last place each, to less than 1e9,
+ * if the original duration is at least 1 + 2^-10 times the raised one or no motion was found under the given limits.
+ * The limit bounds include the raise. INFINITY stays INFINITY. Nothing is raised
+ *   - for a current state outside the raised limits, the settled speed included. A way back uses the given limits,
  *   - in position control with a finite v_max above 999999999: give INFINITY there if no speed limit is meant,
- *   - for one joint with a limit of 0. In a group that limit stays 0, and the other limits are still raised.
+ *   - for a joint with a zero limit or limits that differ by direction.
  * In every cycle use motion_replan or a controller, not motion_plan: each plan uses up some of that room. */
 typedef struct motion_input {
     uint32_t control;
@@ -169,7 +170,7 @@ typedef struct {
  * "Promise: within the limits" and "the least time, on the target" in spec/motion.md. The speed limit is one of them in
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
  *
- * From a current state outside the limits the joint first gets back within them, and then takes the fastest motion from there.
+ * From a current state outside the limits the joint first gets back within them, then plans from there with the same time and endpoint bounds.
  * Where position limits differ, a speed range too narrow for the return is MOTION_INVALID_INPUT (see motion_limits).
  * In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full
  * jerk. "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. The two parts together need not be the
@@ -314,9 +315,9 @@ typedef struct {
  * acceleration at 1e9 or more. */
 uint32_t motion_check(const motion_input *MOTION_RESTRICT input, motion_reason *MOTION_RESTRICT reason);
 
-/* Several joints, as many as there are. Each is at rest at `start` and comes to rest at `target`, all in one duration up to
- * rounding. Every limit has to be in [1e-6, 1e9), also for motion_check_axes and motion_shortest_times: a motion_trajectory has room
- * only for a motion from rest to rest under all three limits. motion_plan_joints takes infinite and zero limits. */
+/* Several joints, as many as there are. Each is at rest at `start` and comes to rest at `target`. Stretching the phases may make
+ * the moving joints' durations differ by up to a share of 2^-40. Every limit has to be in [1e-6, 1e9), also for motion_check_axes
+ * and motion_shortest_times. motion_plan_joints takes infinite and zero limits. */
 typedef struct {
     double start, target;
     motion_limits limits;
@@ -332,8 +333,8 @@ uint32_t motion_plan_axes(const motion_axis *MOTION_RESTRICT axes, size_t count,
 /* As motion_check, for motion_plan_axes: the first joint that breaks a rule, and the first that it breaks. */
 uint32_t motion_check_axes(const motion_axis *MOTION_RESTRICT axes, size_t count, uint32_t line, motion_reason *MOTION_RESTRICT reason);
 
-/* The time that each joint would need alone, under its own limits, rounded toward zero; times_count has to be count.
- * The largest is the common duration of motion_plan_axes with line = 0, up to rounding. It refuses as invalid
+/* The duration, rounded toward zero, of each single-joint plan for its displacement rounded once. times_count has to be count.
+ * The largest sets the common duration of motion_plan_axes with line = 0. Agreement to a share of 1e-12 is tested. It refuses as invalid
  * what motion_plan_axes does, and returns MOTION_TRAJECTORY_DURATION if no answer within 7000 s was found for some joint alone. */
 uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t count, double *MOTION_RESTRICT times, size_t times_count);
 
@@ -342,9 +343,10 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * each mode promises.
  *
  * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
- * one group. A joint that is at rest at its target already stays there and is not part of it. The group arrives together in the
- * least time in which it can, up to a relative 2^-38 and 2^-40 s: for 4 s that is 15.5 ps. A longer time is found instead where a shorter one is missed, which is rare
- * (chapter 12 of spec/motion.md). A group of one joint takes its own fastest motion. Several joints with MOTION_LINE that
+ * one group. A joint that is already at rest at its target stays there and is left out. A common duration counts if the timing
+ * allows it and each joint can stay within its limits and end close enough to count, as in chapter 5 of spec/motion.md. The answer can take up to 2^-38 of
+ * a comparable duration plus 2^-40 s longer. The planner can miss a motion that exists.
+ * A group of one without timing has the bounds of motion_plan. Several joints with MOTION_LINE that
  * start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to
  * rounding. Otherwise the call is refused with MOTION_NO_LINE. Limits may be INFINITY or 0 in a
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint
@@ -369,11 +371,11 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * its ratio, which can pass its own a_max, also if it starts within its limits. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the
  * joint is named. If the group waits for a way back, a joint of it with a v_max or an a_max of INFINITY is refused with MOTION_LIMIT_RANGE,
  * as in every group, only where it might need 1e9 or more to be faster. */
-#define MOTION_TIME 0 /* arrives together with the group, in the least time in which all can */
+#define MOTION_TIME 0 /* arrives together with the group under the common duration bounds */
 #define MOTION_TIME_IF_NECESSARY 1 /* waits at a target at rest; as MOTION_TIME if it has to arrive moving */
 #define MOTION_MOVING_TOGETHER MOTION_TIME_IF_NECESSARY /* another name for it: only those that arrive moving arrive together */
 #define MOTION_LINE 2 /* the group stays on the straight line between start and target, or the call is refused */
-#define MOTION_INDEPENDENT 3 /* the joint's own fastest motion */
+#define MOTION_INDEPENDENT 3 /* the joint's own motion under the bounds of motion_plan */
 #define MOTION_OFF 4 /* not planned: goes on at current.a; target and limits are not used, but have to be initialized */
 #define MOTION_ALL_IF_MOVING 5 /* as MOTION_TIME if some joint of the list arrives moving, and else as MOTION_INDEPENDENT */
 
@@ -390,8 +392,8 @@ typedef struct motion_joint {
 #endif
 } motion_joint;
 
-/* The two settings are about the group, and are not read if there is none. 0 is no setting. With one, the group arrives at
- * the first time that is possible, not before min_duration and, with a cycle, after a whole number of control cycles. */
+/* The two settings are about the group, and are not read if there is none. 0 is no setting. The group arrives at or after
+ * min_duration and, with a cycle, after a whole number of control cycles. Chapter 5 of spec/motion.md gives the time bounds. */
 typedef struct {
     double min_duration; /* seconds */
     double cycle; /* the length of a control cycle in seconds */
@@ -415,16 +417,12 @@ typedef struct {
  *         motion_moves_sample(out, count, k < cycles ? k * cycle : duration, states, count);
  * A loop "while (k * cycle < duration)" runs one cycle more for about half of all numbers.
  *
- * It is proved that each planned joint in MOTION_POSITION keeps to v_max, within a relative 2e-12, from the end
- * of its way back until the last joint has ended, also after its own end. For a joint of a group that end itself is left out of this proof: there
- * the joint is in the state in which its way back ends, for which it is proved apart that it is within the limits.
+ * Each planned joint in MOTION_POSITION keeps the speed bounds after its way back and through the end of the last joint.
+ * The allowance is 2e-12 of v_max with equal limits and 2e-11 of the larger of v_max and |v_min| with unequal limits.
  *
- * Where some joint starts in motion and some target is in motion, the limits of all joints of the group may be raised to save a detour, all by the
- * same number of units in the last place, as motion_plan raises those of one. That includes a joint of the group that itself starts or arrives
- * at rest. Only a joint that starts more than about 2.3e-13 past a limit or, in position control, has a finite v_max above 999999999 keeps
- * its limits, and the others are raised all the same. A limit of 0 stays 0, and the other limits of its joint are raised. Speed and
- * acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with MOTION_LINE, for one that starts more than
- * about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, in MOTION_VELOCITY, a_max and j_max are INFINITY.
+ * Where some joint starts in motion and some target is in motion, limits may be raised under the rule of motion_plan, using the
+ * common duration. An eligible joint may be raised even if it starts or arrives at rest. A joint keeps its limits if it starts
+ * outside the raised limits, has a zero limit or limits that differ by direction, or has a finite v_max above 999999999 in position control.
  *
  * Do not call this in every cycle from the rounded states of the last plan: joints whose targets are in motion may then never arrive.
  * Keep the plan and sample it, or use the controller of motion_joints_controller.h.
@@ -466,8 +464,8 @@ typedef struct {
 
 /* The duration of a whole plan is `last`: from then on all of its joints have ended. `first` is less where they arrive
  * separately: with MOTION_INDEPENDENT or MOTION_TIME_IF_NECESSARY, and for a joint that is off or at its target already, which ends at 0.
- * The joints of a group of motion_plan_joints have the same duration, as the same double. Those of motion_plan_axes arrive together too, but
- * their durations can differ by rounding: do not ask first == last to learn whether joints arrived together. The motions are compared
+ * A group normally has one duration. In motion_plan_axes and where motion_plan_joints uses that rest-to-rest planner, stretching
+ * can make moving joints' durations differ by up to a share of 2^-40. The motions are compared
  * exactly, and both times are what motion_move_duration gives for that joint. That number is rounded up for a joint with a way back and
  * toward zero for one without, so first can be one rounding step more than last where the two ends are that close.
  * MOTION_INVALID_INPUT for a null `out`, no motions, and words that are not a motion. */

@@ -50,8 +50,9 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  * min_duration that is negative or not finite is MOTION_INVALID_INPUT without a joint, also if no joint would use it.
  * Only a mode or a control that does not exist comes before it: that is MOTION_INVALID_INPUT with the first such joint.
  * `cycle` has to be 0 or the controller's own cycle time, for durations in whole control cycles; others are MOTION_INVALID_INPUT without a
- * joint, also if a mode or a control does not exist. The first cycle in which such a joint reports `finished` then commands its target within
- * the requested tolerance (in velocity control the target's velocity and acceleration), unless the cycle time is changed on the way.
+ * joint, also if a mode or a control does not exist. With whole cycles and a fixed cycle time, the planned finishing cycle
+ * commands the end state within the requested tolerance plus the numerical endpoint allowance of chapter 11 of spec/motion.md.
+ * A joint left at rest on its target by recovery alone can finish early.
  * Another value of min_duration or cycle plans every joint again. Pass each commanded state
  * back as that joint's `current`. A joint whose fields are all as they were then keeps its motion, also while others are planned
  * again, so it arrives when that motion ends. The joints that arrive together are one group: if one of

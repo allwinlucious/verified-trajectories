@@ -75,8 +75,9 @@ class JointController(_Locked):
         to end. On an error the controller is left as it was, and the error's `joint` is the place of a joint that caused it, or None. A joint that is off counts as finished from the first
         cycle on, also while it moves, so a loop that ends when the output is `finished` leaves it moving.
 
-        The group arrives at the first possible time that is not before `min_duration` seconds and, with `whole_cycles`, at the end of a
-        control cycle. Each joint that waits for no other keeps to both by itself. They count from the cycle in which a joint is
+        The group arrives at or after `min_duration` seconds and, with `whole_cycles`, at the end of a control cycle, with
+        the time bounds of `plan_joints`. A joint left at rest on its target by recovery alone can finish early.
+        Each joint that waits for no other keeps to both by itself. They count from the cycle in which a joint is
         planned. Another value of the two plans every joint again. A joint that is at rest at its target has arrived, whatever the two are.
         One that waits for no other has the limits of a group of one in `plan_joints`. A negative `min_duration` is refused also if no
         joint would use it.
