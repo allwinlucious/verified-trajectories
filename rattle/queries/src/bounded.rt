@@ -508,10 +508,18 @@ fn before(x: &Root, y: &Root) -> Option<bool>
 }
 
 #[total]
-fn better(s: Spot, t: Spot) -> Option<Spot>
+fn better(g: &Leg, s: Spot, t: Spot) -> Option<Spot>
+    requires { specs.dip g.now ≡ Some s }
+    requires end { t ≡ specs.end-of g.now }
     ensures { Each result λ r. r ≡ specs.better s t }
 {
-    Some(if before(&s.value, &t.value)? { s } else { t })
+    if let Some(first) = before(&s.value, &t.value) { return Some(if first { s } else { t }); }
+    if le(&g.rate, &zero())? && le(&zero(), &g.rate)? { return None; }
+    // Close to a stop, subtracting two positions loses the gap. Express it in the final acceleration.
+    let d = sub(&times(&g.a, &g.a), &times(&two(), &times(&g.rate, &g.w)));
+    let z = plus(&g.a, &times(&g.rate, &g.len));
+    let e = times(&z, &sub(&times(&z, &z), &times(&three(), &d)));
+    Some(if apart(&e, &s.value.r, &zero())? { s } else { t })
 }
 
 #[total]
@@ -544,7 +552,7 @@ fn next(g: &Leg, best: (Spot, bool)) -> Option<(Spot, bool)>
         if low(&g.start, &t.time)? && high(&t.time, &g.end)? {
             let from = point(copy(&g.q), &g.start);
             if before(&from.value, &t.value)? { return endpoints(g, best, end); }
-            let lowest = better(t, point(end, &g.end))?;
+            let lowest = better(g, t, point(end, &g.end))?;
             return retain(best, lowest);
         }
     }
