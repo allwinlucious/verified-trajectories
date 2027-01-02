@@ -13,7 +13,7 @@ ghost { from std.Bool use cond };
 ghost { from Rattle.queries.types use Never };
 ghost { from Rattle.queries.specs.Model use SeenStart };
 ghost { from Rattle.ramps.specs use Each };
-ghost { from reals.Rational.Rat use ℚ, 𝟘, leb as qleb, ◌<◌ as ◌≺◌, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use ℚ, 𝟘, ◌-◌ as ◌⊟◌, leb as qleb, ◌<◌ as ◌≺◌, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
 
 #[total]
 #[inline(always)]
@@ -203,12 +203,13 @@ fn mirror(g: &Leg) -> Leg
 
 #[total]
 #[inline(always)]
-fn quick(g: &Leg) -> Leg
+fn quick(g: &Leg, acc: &Close) -> Leg
+    requires { acc.now ≡ g.now.0.0 ⊞ g.now.1 ⊠ (g.now.3 ⊟ g.now.2) }
     ensures { result ≡ specs.quick g.now }
 {
     Leg { a: copy(&g.rate), w: copy(&g.a), q: times(&six(), &g.w), rate: zero(),
         start: copy(&g.start), end: copy(&g.end), len: copy(&g.len),
-        last: times(&six(), &g.speed), speed: plus(&g.a, &times(&g.rate, &g.len)) }
+        last: times(&six(), &g.speed), speed: copy(acc) }
 }
 
 #[total]
@@ -396,8 +397,9 @@ fn scale(tr: &Trajectory) -> Option<Close>
 
 #[total]
 #[inline(always)]
-fn visit(g: &Leg, x: &Close, from: &Close, j: &Close, speed: bool) -> Option<Found>
+fn visit(g: &Leg, x: &Close, from: &Close, j: &Close, speed: bool, acc: &Close) -> Option<Found>
     requires { 𝟘 ≺ j.now }
+    requires end { acc.now ≡ g.now.0.0 ⊞ g.now.1 ⊠ (g.now.3 ⊟ g.now.2) }
     ensures {
         Each result λ r.
         ((qleb from.now g.now.3 ≡ false) × (r ≡ Never)) ⊎
@@ -405,7 +407,7 @@ fn visit(g: &Leg, x: &Close, from: &Close, j: &Close, speed: bool) -> Option<Fou
     }
 {
     if !le(from, &g.end)? { return Some(Found::Never); }
-    if speed { on(&quick(g), x, from, j) } else { on(g, x, from, j) }
+    if speed { on(&quick(g, acc), x, from, j) } else { on(g, x, from, j) }
 }
 
 #[total]
@@ -425,7 +427,7 @@ fn walk(tr: &Trajectory, x: &Close, from: &Close, j: &Close, speed: bool) -> Opt
     for i in 0..7 {
         let p = phase(tr, i)?;
         let (g, state, time) = advance(s, t, p);
-        match visit(&g, x, from, j, speed)? {
+        match visit(&g, x, from, j, speed, &state.0)? {
             Found::Never => {}
             found => return Some(found),
         }
