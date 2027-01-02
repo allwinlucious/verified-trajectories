@@ -249,8 +249,8 @@ motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1)
 - **All limits have to be there:** where one differs, each has a size in `[1e-6, 1e9)`, `j_max` too. Infinity, 0 and no jerk limit are refused. Velocity control reads neither `v_max` nor `v_min`.
 - **`plan`, `replan`, `check`, `stop`, both control loops and `plan_joints`** take them, from Python, C, C++ and Rust. The questions about a motion work as for every other one.
 - **A start past a limit** gets a [way back](#a-start-outside-the-limits) in both controls and for a stop.
-  In position control with different limits it needs [enough speed range](../spec/motion.md#a-start-outside-limits-per-direction)
-  to take either acceleration limit to zero at full jerk. Where several joints share a line and any has different limits,
+  In position control the return [caps each acceleration limit](../spec/motion.md#a-start-outside-limits-per-direction)
+  so the speed range holds a ramp from that limit to zero at full jerk. Where several joints share a line and any has different limits,
   a start outside on the line gives `motion.NoLine`. What a commanded state misses by rounding [is accepted](../spec/motion.md#promise-the-library-takes-limits-per-direction).
 - **Joints that arrive together** can have them next to joints with equal ones, in every mode, with a minimum duration and with whole cycles. On a line each joint keeps its own limit whichever way it runs.
   `plan_axes` takes equal limits only. **Planning such a group takes longer:** for 2 to 4 joints 1.0 ms (median) and at most 4.4 ms, on a line 0.6 and 2.1 ms, against 0.13 and 0.07 ms with equal limits.

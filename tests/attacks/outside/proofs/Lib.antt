@@ -7,8 +7,8 @@ pub mod Starts
 from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.motion.specs use value, Limit, Finite, infinity
-from Rattle.motion.specs.Lemmas.Words use either, mono, zero-word
-from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Words use either, mono, nonneg, zero-word
+from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low
 from Rattle.attack_outside.crate.needs use wrong-today-returns-goal, wrong-waits-returns-goal
 from Rattle.attack_outside.crate.proofs.Between use
     wrong-anywhere-end-requires, wrong-low-returns-then-j-eq4602678819172646912, wrong-both_speeds-low-wrong-requires, wrong-both_speeds-settle-right-requires,
@@ -18,13 +18,15 @@ from Rattle.attack_outside.crate.proofs.Between use
     wrong-zeros-turned_zero-requires
 from Rattle.attack_outside.specs use Today, Within-after
 from Rattle.motion.specs.Answer use Planned as Planned-main, Safe as Safe-main
-from Rattle.motion.types use input-Error, input-Input, Velocity, InvalidInput
-from Rattle.outside.specs use RidesAt, an, Both, Fastest-back, Jerks, Lasts, Out, Planned, Recovered, Recovers, Sampled, Shed, Slow-between, State3, brim, excess, sign-bit
-from Rattle.outside.types use parts-Motion
+from Rattle.motion.types use input-Error, input-Input, Position, Velocity, InvalidInput, TrajectoryDuration
+from Rattle.outside.specs use Cap, Capped, Eased, upper-a, lower-a, Chosen, WayAt, Squared, across, a-word, v-word, j-word, vn, RidesAt, an, Both, Fastest-back, Jerks, Lasts, Out, Planned, Recovered, Recovers, Sampled, Shed, Slow-between, State3, brim, excess, sign-bit
+from Rattle.outside.types use parts-Lead, parts-Motion
 from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleFloats.Ieee use Float
+use RattleFloats.Solve.Real as RR
+from reals.Dedekind.Real use ℝ_field
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use max, min, cond, Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from native.Rat use total
 from reals.Rational.Rat use ℚ, neg as qneg, 𝟘, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from std.Bool use false≢true
@@ -126,7 +128,72 @@ pub wrong-edge : (x a b j d : ℕ) → Shed x a j (Some d)
     → value (d + 1) ⊠ value j ≼ excess x b → ¬ (Shed x b j (Some d))
 wrong-edge x a b j d given room bad = bad.3 room
 
--- A range admitting a fastest return rules out refusal, including equality at the width boundary.
+-- Neither direction can give a width refusal.
+pub never-narrow : (i : input-Input) (acc : ℕ) → ¬ (Both i acc (Err InvalidInput))
+never-narrow i acc bad = bad.lower
+
 pub cannot-refuse : (i : input-Input) (acc d h : ℕ) (up : Bool)
-    → Fastest-back i acc (Ok (d, h, up)) → ¬ (Both i acc (Err InvalidInput))
-cannot-refuse i acc d h up good bad = bad.1.0.lower.1 good.0.1
+    → Fastest-back i acc (Ok (d, h, up)) → (¬ (Both i acc (Err InvalidInput))) × (¬ (Both i acc (Err TrajectoryDuration)))
+cannot-refuse i acc d h up good =
+    let best = good.0.3 in
+    (never-narrow i acc, λ bad.
+        let long = bad.0.2 in
+        long.2 (RR.lin (long.1.1 best.0 best.1.0 RR.& best.2) (reify RR.atom) unfold RR.follows in tt))
+
+-- The result of uncapped violates Chosen, hence no ramp and hold using it can meet WayAt.
+pub uncapped-refused : (i : input-Input) (acc : ℕ) → acc ≡ max (a-word i) (an i)
+    → ¬ (Squared (max (a-word i) (an i)) (across (vn i) (v-word i) (j-word i)))
+    → (¬ (Chosen i acc)) × ((l : parts-Lead) → ¬ (WayAt Position false i acc (Ok l)))
+uncapped-refused i acc given past = (no-choice, λ l way. no-choice way.0.lower)
+  where
+    no-choice : ¬ (Chosen i acc)
+    no-choice c = past (subst (λ w. Squared w (across (vn i) (v-word i) (j-word i))) given c.2.1)
+
+-- [-0.5, nextDown(1.5)], [-1, 2], j = 1. This holds for every start, including (-5, 0).
+pub uncapped-edge : (i : input-Input) (acc : ℕ) → acc ≡ max (a-word i) (an i)
+    → vn i ≡ 4602678819172646912 → v-word i ≡ 4609434218613702655 → j-word i ≡ 4607182418800017408
+    → an i ≡ 4607182418800017408 → a-word i ≡ 4611686018427387904
+    → (l : parts-Lead) → ¬ (WayAt Position false i acc (Ok l))
+uncapped-edge i acc given lo hi j n a =
+    (uncapped-refused i acc given (λ fits. past (subst (λ T. T)
+        (λ z. Squared (max (a z) (n z)) (across (lo z) (hi z) (j z))) fits))).1
+  where
+    past : ¬ (Squared 4611686018427387904 (across 4602678819172646912 4609434218613702655 4607182418800017408))
+    past h = lin h (reify atom) unfold follows in tt
+
+-- Read the bound at the actual word chosen, even when the witness in Capped is a different word.
+at-limit : (a m acc : ℕ) (q : ℚ) (x s : State3) → a ≤ m → Cap m q acc → Eased (value a) x s
+    → Capped q x s → Eased (value (min a acc)) x s
+at-limit a m acc q x s le cap given (w, hw, fits, small) = elim (either a acc) [
+    | inl below ↦ subst (λ b. Eased (value b) x s) (show-a below) given
+    | inr above ↦
+      let past : q ≺ value (acc + 1) ⊠ value (acc + 1) = elim cap.2 [
+          | inl same ↦ absurd (omega only (above, same, le))
+          | inr cut ↦ cut.1
+        ] in
+      let bound : w ≤ acc = elim (either w acc) [
+          | inl h ↦ h
+          | inr high ↦
+            let step = mono (acc + 1) w (omega only high) (limit-low w hw) in
+            let w0 = total _ _ (limit-pos w hw) in
+            let next0 = nonneg (acc + 1) (omega only (high, limit-low w hw)) in
+            absurd (past (lin (fits & step ✕ w0 & step ✕ next0) (reify atom) unfold follows in tt))
+        ] in
+      subst (λ b. Eased (value b) x s) (show-acc above)
+        (lin (small.0 & mono w acc bound (limit-low acc cap.0)) (reify atom) unfold follows in tt, small.1)
+  ]
+  where
+    show-a : a ≤ acc → a ≡ min a acc
+    show-a h = grind_qf only h
+    show-acc : acc < a → acc ≡ min a acc
+    show-acc h = grind_qf only h
+
+-- Neither a falling nor a rising ramp may use the rounding allowance of the uncapped limit.
+pub rides-capped : (i : input-Input) (acc dn : ℕ) (r : ℚ) (x s : State3) → Chosen i acc → RidesAt Position false i dn r x s
+    → Eased (cond (eqb dn 1) (value (lower-a i acc)) (value (upper-a i acc))) x s
+rides-capped i acc dn r x s choice ride = side (eqb dn 1) ride.0
+  where
+    side : (b : Bool) → Eased (cond b (value (an i)) (value (a-word i))) x s
+        → Eased (cond b (value (lower-a i acc)) (value (upper-a i acc))) x s
+    side true h = at-limit (an i) (max (a-word i) (an i)) acc _ x s (grind_qf) choice.2 h ride.2
+    side false h = at-limit (a-word i) (max (a-word i) (an i)) acc _ x s (grind_qf) choice.2 h ride.2

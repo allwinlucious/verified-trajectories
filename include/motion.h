@@ -101,8 +101,8 @@ typedef struct {
  * limits. In C a variable that is filled in field by field needs these two set as well; from C++14 on they start as 0.
  * Otherwise they are negative, from -1e-6 to above -1e9, and v_max, a_max and j_max are in [1e-6, 1e9) too: neither INFINITY nor 0.
  * MOTION_VELOCITY does not read v_min. With one that is read different from the other direction:
- *   - a current state past the allowed excess gets a way back. MOTION_POSITION requires
- *     2 j_max (v_max - v_min) >= max(a_max squared, a_min squared), using the negated upper limit for a zero lower limit.
+ *   - a current state past the allowed excess gets a way back. In MOTION_POSITION the way back caps each acceleration
+ *     magnitude at sqrt(2 j_max (v_max - v_min)), rounded down. A zero lower limit means the negated upper limit.
  *   - after any recovery the acceleration allowance is 2e-12 times the larger acceleration limit in magnitude.
  *     In MOTION_POSITION until the motion ends, the speed allowance is 2e-11 times the larger speed limit in magnitude.
  *   - motion_plan_joints and both controllers take it together with other joints, on a line too, with a minimum duration and with whole cycles.
@@ -171,7 +171,6 @@ typedef struct {
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
  *
  * From a current state outside the limits the joint first gets back within them, then plans from there with the same time and endpoint bounds.
- * Where position limits differ, a speed range too narrow for the return is MOTION_INVALID_INPUT (see motion_limits).
  * In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full
  * jerk. "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. The two parts together need not be the
  * shortest either. A start that is so far outside that a rounding step of binary64 is
@@ -302,7 +301,7 @@ typedef struct {
 
 /* The first rule that the input breaks. It returns MOTION_OK and fills in the reason, also when there is none; only a
  * null pointer is MOTION_INVALID_INPUT, and only changed settings are MOTION_FLOAT_SETTINGS. The rules 17 to 19 say that the current state is outside the limits. motion_plan then recovers
- * first, and refuses the input as invalid only if differing position limits fail the width test in motion_limits, the target breaks rule 20 too, a number on the way is too large for a double, or the start is
+ * first, and refuses the input as invalid only if the target breaks rule 20 too, a number on the way is too large for a double, or the start is
  * so far outside that a rounding step is large against the limits. With equal limits that can be so from about 4e8 on for the product of two
  * factors: that of the acceleration past its limit, and that of the speed past v_max. The speed is the one that has to come down, so
  * with a jerk limit the one that the joint reaches while its acceleration is taken away, |v + a |a| / (2 j_max)|, also where current.v

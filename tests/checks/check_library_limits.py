@@ -920,32 +920,47 @@ def wide_enough(c):
 
 def check_position_return(c, got):
     """Replay the ramp and hold exactly, then round the join on the side of each limit."""
-    if not wide_enough(c):
-        require(type(got) is motion.InvalidInput, "a narrow speed range", c, got)
-        return
-    if isinstance(got, motion.TrajectoryDuration):
-        return
-    require(isinstance(got, motion.Trajectory) and got._raw.lead == 1, "missing way back", c, got)
     (hi, lo), (up, down) = sizes(c)
-    p, v, a, j, d, h = map(Q, struct.unpack("<6d", bytes(got._raw.way)))
-    require((p, v, a) == c["current"] and j == c["j_max"] and min(d, h) >= 0, "wrong ramp", c, got)
-    state = v, a, -lo, hi, -down, up, j
+    p, v, a, j = map(Q, (*c["current"], c["j_max"]))
+    room = 2*j*(hi + lo)
+    peak = max(up, down)
+    cap = largest(lambda z: z*z <= room) if peak*peak > room else peak
+    low, high = min(down, cap), min(up, cap)
+    state = v, a, -lo, hi, -low, high, j
     status, rising, phases = recovery.reference(state)
-    require(status == "ok" and got._raw.down == int(not rising), "wrong direction", c, got)
+    long = isinstance(got, motion.TrajectoryDuration)
+    if status == recovery.TOO_LONG:
+        require(long, "the way back alone takes more than 7000 s", c, got)
+        return
+    require(status == "ok", "no way back under the cap", state)
+    if long:
+        # Find the join even on refusal, so the main part has to account for the duration.
+        r, x, hold = phases
+        d = largest(lambda t: recovery.sign(r - t, 1, x) >= 0)
+        h = Q(toward(hold))
+    else:
+        require(isinstance(got, motion.Trajectory) and got._raw.lead == 1, "missing way back", c, got)
+        *initial, d, h = map(Q, struct.unpack("<6d", bytes(got._raw.way)))
+        require(initial == [p, v, a, j] and min(d, h) >= 0, "wrong ramp", c, got)
+        require(got._raw.down == int(not rising), "wrong direction", c, got)
     recovery.check_profile(state, rising, phases, d, h)
-    jerk = -j if got._raw.down else j
+    jerk = j if rising else -j
     p += v*d + a*d*d/2 + jerk*d**3/6
     v += a*d + jerk*d*d/2
     a += jerk*d
     p += v*h + a*h*h/2
     v += a*h
     w = min(hi, max(-lo, Q(toward(v))))
-    b = min(up, max(-down, Q(toward(a))))
+    b = min(high, max(-low, Q(toward(a))))
     settled = w + b*abs(b)/(2*j)
     if settled > hi:
         w = -rules.rounded_up(b*b/(2*j) - hi)
     elif settled < -lo:
         w = rules.rounded_up(b*b/(2*j) - lo)
+    if long:
+        pf, vf, af = c["target"]
+        quickest(("sided", (Q(pf) - Q(toward(p)), w, b, vf, af, -lo, hi, -down, up, j)), got)
+        return
     start = numbers(got)[:3]
     require(start == (toward(p), w, b), "wrong join", c, start, (toward(p), w, b))
     require(-lo <= w <= hi and -lo <= Q(w) + b*abs(b)/(2*j) <= hi, "no room to stop", c, start)
@@ -1484,9 +1499,21 @@ def refused_together():
     """What stays refused in a group, by its place, and nothing else."""
     free, one = Joint((0, 0, 0), (1, 0, 0), 1, 2, 10), Joint((0, 0, 0), (1, 0, 0), 1, 2, 10, v_min=-0.5, a_min=-1.0)
     slope = one._replace(target=(0.5, 0, 0), mode="line")
+    for group, place in (([one._replace(current=(0, -0.6, 0), j_max=1), free], 0),
+                         ([free, one._replace(current=(0, 0, -1.1), j_max=1)], 1)):
+        plan = motion.plan_joints(group)
+        request = group[place]._asdict()
+        del request["mode"]
+        path = motion.plan(**request)
+        check_position_return(request, path)
+        require(plan[place].recovery == path.recovery > 0 == plan[1-place].recovery, "wrong return", group)
+        require(plan[0].duration == plan[1].duration, "different durations", group)
+        step = motion.JointController(0.01).update(group)
+        require([out.state for out in step.joints] == [m.sample(0.01) for m in plan], "wrong first cycle", group)
+    far = one._replace(current=(0, 0, 3500), v_min=-2e-6, v_max=1e-6, a_min=-1e4, a_max=1e4, j_max=1e6)
     for group, kind, place in (([free, one._replace(j_max=INF)], motion.InvalidInput, 1), ([one._replace(v_max=INF), free], motion.InvalidInput, 0),
-                               ([one, one._replace(a_min=-INF)], motion.InvalidInput, 1), ([one._replace(current=(0, -0.6, 0), j_max=1), free], motion.InvalidInput, 0),
-                               ([free, one._replace(current=(0, 0, -1.1), j_max=1)], motion.InvalidInput, 1), ([one._replace(target=(1, -0.6, 0)), free], motion.InvalidInput, 0),
+                               ([one, one._replace(a_min=-INF)], motion.InvalidInput, 1), ([far, free], motion.InvalidInput, 0),
+                               ([free, far], motion.InvalidInput, 1), ([one._replace(target=(1, -0.6, 0)), free], motion.InvalidInput, 0),
                                ([one._replace(mode="line"), slope._replace(target=(0.5, 0.1, 0))], motion.NoLine, 0),
                                # The second joint limits the first in one direction to less than 1e9, and in the other to more.
                                ([free._replace(v_max=INF, target=(1e3, 0, 0), mode="line"), slope._replace(target=(1e-6, 0, 0), v_max=1e5, v_min=-0.5)], motion.LimitRange, None)):
@@ -1580,8 +1607,7 @@ def named_on_lines(rng, count):
         out, past = [n for n in beyond if not differs[n]], [n for n in beyond if differs[n]]
         for n, one in enumerate(group):
             alone = attempt(lambda: motion.plan_joints([one]))  # noqa: B023
-            narrow = n in past and not wide_enough(one._asdict())
-            require(type(alone) is motion.InvalidInput if narrow else not isinstance(alone, motion.Error) and (alone[0].recovery > 0) == (n in beyond),
+            require(not isinstance(alone, motion.Error) and (alone[0].recovery > 0) == (n in beyond),
                     "a joint of a line alone", one, alone)
         odd = off_the_line(group, beyond)
         error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
