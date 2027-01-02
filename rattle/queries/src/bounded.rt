@@ -353,11 +353,11 @@ fn adjacent(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>, w: u64)
 #[total]
 fn strike(g: &Leg, x: &Close, lo: &Close, j: &Close, start: Close, full: bool) -> Option<Found>
     requires { 𝟘 ≺ j.now }
-    requires begins { start ≡ specs.height g.now lo.now }
+    requires begins { start ≡ specs.height g.now lo.now ⊟ x.now }
     requires full { full ≡ true → lo.now ≡ g.now.2 }
     ensures { Each result (specs.Struck g.now x.now lo.now j.now) }
 {
-    if nonpos(&sub(&start, x))? {
+    if nonpos(&start)? {
         let origin = nonpos(lo)? && nonneg(lo)?;
         let time = rounded(&whole(copy(lo)), j, origin)?;
         return Some(Found::At(time));
@@ -378,10 +378,11 @@ fn on(g: &Leg, x: &Close, from: &Close, j: &Close) -> Option<Found>
     ensures { Each result (specs.Met g.now x.now (specs.later g.now.2 from.now) j.now) }
 {
     let (lo, h, full) = place(g, from)?;
-    if nonneg(&sub(&h, x))? {
-        strike(g, x, &lo, j, h, full)
+    let delta = sub(&h, x);
+    if nonneg(&delta)? {
+        strike(g, x, &lo, j, delta, full)
     } else {
-        strike(&mirror(g), &minus(x), &lo, j, minus(&h), full)
+        strike(&mirror(g), &minus(x), &lo, j, minus(&delta), full)
     }
 }
 
@@ -528,6 +529,12 @@ fn before(x: &Root, y: &Root) -> Option<bool>
     ensures { Each result λ b. b ≡ specs.before x.now y.now }
 {
     if x.plain && y.plain { return earlier(&x.n, &y.n); }
+    if x.plain {
+        return apart(&sub(&y.n, &times(&x.n, &y.m)), &zero(), &y.r);
+    }
+    if y.plain {
+        return apart(&sub(&times(&y.n, &x.m), &x.n), &x.r, &zero());
+    }
     let e = sub(&times(&y.n, &x.m), &times(&x.n, &y.m));
     let p = times(&times(&y.m, &y.m), &x.r);
     let q = times(&times(&x.m, &x.m), &y.r);
