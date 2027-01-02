@@ -23,6 +23,7 @@ Newest first:
 
 | Date | Step |
 |---|---|
+| 2027-01-02 | [First crossings](../rattle/queries/src/bounded.rt) stop building phases at the first hit. [Endpoint signs](../rattle/queries/proofs/Turns.antt) rule out turns, and short phases use [one bound per polynomial](../rattle/recovery/src/close.rt). |
 | 2027-01-02 | [Extrema and first times](../rattle/queries/src/bounded.rt) on a stored trajectory use pairs of floats with proved error bounds. The comparisons certify which crossing comes first and how to round the answer. Where a bound leaves doubt, the exact search decides. |
 | 2027-01-02 | [Position returns](../spec/motion.md#a-start-outside-limits-per-direction) cap each acceleration magnitude at the largest binary64 value that leaves room for the ramp to zero. The [replay](performance.md#starts-outside-the-limits) answers all 2,000 directional starts for one joint and all 2,000 groups of seven. |
 | 2027-01-01 | [A start outside](../spec/motion.md#a-start-outside-limits-per-direction) gets a way back under signed speed and acceleration limits in both controls, for stops and in both loops. Several joints count their own return times toward a shared arrival. |
