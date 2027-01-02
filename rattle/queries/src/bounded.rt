@@ -159,7 +159,7 @@ fn advance(s: (Close, Close, Close), t: Close, p: (Close, bool, Close, u32)) -> 
     let a = if sets { acc } else { a };
     let k = rate(jerk);
     let end = plus(&t, &l);
-    let (na, nw, nq) = travel(&a, &w, &q, &k, &l);
+    let (na, nw, nq) = travel(&a, &w, &q, jerk, &l);
     (Leg { a, w, q, rate: k, start: t, end: copy(&end), len: l, last: copy(&nq), speed: copy(&nw) }, (na, nw, nq), end)
 }
 
@@ -213,9 +213,8 @@ pub(crate) fn height(g: &Leg, at: &Close) -> Close
     ensures { result ≡ specs.height g.now at.now }
 {
     let l = sub(at, &g.start);
-    let slope = plus(&times(&three(), &g.a), &times(&g.rate, &l));
-    let speed = plus(&times(&six(), &g.w), &times(&l, &slope));
-    plus(&g.q, &times(&l, &speed))
+    let b = plus(&g.a, &times(&g.rate, &l));
+    plus(&g.q, &change(&g.a, &b, &l, &g.w).1)
 }
 
 #[derive(Drop)]
@@ -723,13 +722,13 @@ fn place(g: &Leg, from: &Close) -> Option<(Close, Close, bool)>
 // Integrate a linear acceleration. The sum of the two accelerations gives the speed increment.
 #[total]
 #[inline(always)]
-fn travel(a: &Close, w: &Close, q: &Close, k: &Close, l: &Close) -> (Close, Close, Close)
-    ensures { result ≡ specs.advance k.now l.now (a.now, w.now, q.now) }
+fn travel(a: &Close, w: &Close, q: &Close, jerk: u32, l: &Close) -> (Close, Close, Close)
+    ensures { result ≡ specs.advance (specs.sign jerk) l.now (a.now, w.now, q.now) }
 {
     if let Some(true) = nonpos(l) {
         if let Some(true) = nonneg(l) { return (copy(a), copy(w), copy(q)); }
     }
-    let na = plus(a, &times(k, l));
+    let na = shifted(a, jerk, l);
     let (dw, dq) = change(a, &na, l, w);
     (na, plus(w, &dw), plus(q, &dq))
 }
@@ -880,4 +879,14 @@ fn skips(g: &Leg) -> bool
         return positive(&g.w) || positive(&minus(&g.a));
     }
     false
+}
+
+#[total]
+#[inline(always)]
+fn shifted(a: &Close, jerk: u32, l: &Close) -> Close
+    ensures { result ≡ a.now ⊞ specs.sign jerk ⊠ l.now }
+{
+    if jerk == 1 { return plus(a, l); }
+    if jerk == 2 { return sub(a, l); }
+    copy(a)
 }
