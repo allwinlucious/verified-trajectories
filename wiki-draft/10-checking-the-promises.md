@@ -125,8 +125,9 @@ right at the cap.
 the input passed the rules and the search found no acceptable answer
 within that cap. The exact target can take longer even when an
 allowed miss gives a short answer. A search can also fail on a
-feasible request. The contract allows up to 7001 s for a returned
-duration to leave room for rounding. That extra second is outside
+feasible request. The contract allows up to 7001 s for the main
+motion to leave room for rounding. This bounds the whole duration
+when there is no separate recovery. The extra second is outside
 the search budget.
 
 For an untimed joint starting outside its limits, recovery and the
