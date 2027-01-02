@@ -277,9 +277,8 @@ nothing between two calls.
 
 From a current state within the limits, `InvalidInput` is returned only for input outside of what this chapter accepts, and always
 for such input. So a move is never invalid because it is short, or because no simple motion fits it. From a state
-outside the limits the [return](#what-is-refused) can also fail. The start can be too far out, its return can end at a number
-too large for binary64, or the speed range can be [too narrow](#a-start-outside-limits-per-direction) in position control
-with limits that differ by direction.
+outside the limits the [return](#what-is-refused) can also fail. The start can be too far out or its return can end at a number
+too large for binary64.
 
 - **Contract:** `motion plan: planned`, `motion check: agrees`; `outside plan` (`Planned`, `Landed`).
 
@@ -691,7 +690,7 @@ So a way that stays above the acceleration limit for longer can be shorter. Exam
 back takes 8.5 s: the acceleration falls to 1 in the first second and stays there. Keeping the acceleration 2 for 3.75 s first
 would take 4.75 s. The library does not take such a way, as it is past the acceleration limit for longer than it has to be.
 
-In two cases, both with equal limits in position control with a jerk limit, the acceleration limit of the way back is smaller than the given one:
+With equal limits in position control with a jerk limit, the way back has a smaller acceleration limit in two cases. [Chapter 9](#a-start-outside-limits-per-direction) gives the cap for limits per direction.
 
 - **The speed limit is low for the acceleration limit:** `a_max² > 4·j_max·v_max`. The way back then has the acceleration limit
   `2·√(j_max·v_max)`, rounded down, which no motion within the limits ever exceeds.
@@ -753,7 +752,7 @@ exceeds it, and at the duration the motion has ended.
 
 | Error | When |
 |---|---|
-| `InvalidInput` | another rule of chapter 2 is broken as well (a target outside the limits is, as ever), the start is **too far outside** or the speed range is too narrow for a return in position control with limits that differ ([chapter 9](#a-start-outside-limits-per-direction)), or the way back ends at a number too large for binary64 |
+| `InvalidInput` | another rule of chapter 2 is broken as well (a target outside the limits is, as ever), the start is **too far outside**, or the way back ends at a number too large for binary64 |
 | `TrajectoryDuration` | for one of the two parts no motion of at most 7000 s was found; in a group that waits for a way back, and with a timing, for both together |
 | `NoMotion` | a limit that is read is 0 |
 | `LimitRange` | a limit is `∞`, and the main part might need a number from `10⁹` on in its place |
@@ -1637,7 +1636,6 @@ The list is for an input in which a limit that is read differs from the other di
 | a limit of `∞`, or no jerk limit | `InvalidInput`, rules 4 to 6 | the library takes only finite limits here, a jerk limit among them |
 | a limit of 0 (as `v_min` or `a_min` a 0 means the other direction), or one of a size below `10⁻⁶` or from `10⁹` on; a positive `v_min` or `a_min` | `InvalidInput`, rules 4 to 6 | the range of the planner. A joint that may move in one direction only has no motion that comes back from an overshoot, so a rounding error could leave it without any |
 | a target past the limit of its direction, or one that cannot be reached within it | `InvalidInput`, rules 15, 16 and 20 | no motion within the limits ends there |
-| a start outside in position control with too narrow a speed range, except on a shared line | `InvalidInput` | the width test below fails |
 | `plan_axes` | `InvalidInput`, rules 4 and 5 | it is the smaller call, for joints from rest to rest with equal limits. `plan_joints` takes the same joints with such limits |
 | a line whose tightest limits differ by direction, where one of the tightest speed or acceleration limits is missing or `10⁹` or more | `LimitRange`, no joint | the reference would have an infinite limit next to one that differs, the first line of this table. No joint on the line then has that limit itself, or it moves so little that its own allows the reference `10⁹` or more. The two `Line` cases with a joint outside its own limits, or with joints in no ratio, come before this one, and this one before the last line of this table |
 | two or more joints on a line, with a limit that differs on any of them and any joint outside its own limits | `Line`, naming the first outside joint. If the joints are not in one ratio it names one out of ratio with the reference. The first eligible outside joint leads. If none qualifies, an eligible joint leads. If any joint has a jerk limit only joints with one are eligible | the line would have to get back together and a follower could pass its own limits |
@@ -1650,14 +1648,15 @@ limits differ, so with equal limits it can be another one.
 ### A start outside limits per direction
 
 In position control a start outside gets the [shortest way back of its kind](#promise-the-way-back-is-the-shortest-of-its-kind)
-if the range of speeds holds a ramp from either acceleration limit to zero. The test is exact.
+with the given acceleration limits if the range of speeds holds a ramp from either acceleration limit to zero. The test is exact.
 
     2·j_max·(v_max − v_min) ≥ max(a_max², a_min²)
 
-For a narrower range the way back is refused as `InvalidInput`. The ramp could pass the opposite speed limit. The test
+For a narrower range the shortest way back of its kind uses each acceleration limit capped in magnitude at
+`√(2·j_max·(v_max − v_min))`, rounded down to binary64. Without the cap the ramp could pass the opposite speed limit. The test
 applies only to a way back. For speeds in [−0.5, 1.5], accelerations in [−1, 2] and jerk 1, both sides are 4.
 From speed 2.5 and acceleration 0 the joint reaches (1.5, −1) in 1.5 s. At an upper speed of 1.4999999999999998
-that start is refused and a start at rest is accepted.
+that start gets a way back with `a_max` capped at 1.9999999999999998 and a start at rest keeps the given limits.
 
 For speeds and accelerations in [−1, 2] and jerk 2, from (3, 0) the acceleration falls for 0.5 s and holds at −1 for
 0.75 s to reach (2, −1). From (−2, 0) it rises for 1 s to reach (−1, 2). From (1.5, 2) the settled speed is 2.5,

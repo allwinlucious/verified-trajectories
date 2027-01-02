@@ -7,9 +7,11 @@
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
 //     library_speed (plan | speed | sample | samples | follow | replan) JOINTS (rest | moving | through | own | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
-// is the only call of a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
+// uses a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
 // the time per call in each round and a digest of each answer. `speed` plans a change of the speed. `samples` reads all joints, 4 or 7, in one call; `own` is in motion, each joint by itself.
 // `short` and `short-moving` are loops of the first millisecond with a short cycle, from rest and from a start in motion. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
+//     library_speed starts (outside | returning) JOINTS moving (jerk | nojerk) 0 CASES SEED
+// prints each status and its inputs for tests/checks/measure_outside.py with the same build.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -552,7 +554,45 @@ template <size_t N> static void versions(char **arg) {
     v.run(arg[1], arg[3], std::string(arg[4]) == "jerk", std::atoi(arg[6]), std::strtoull(arg[7], nullptr, 10));
 }
 
+// Draw a sample time when every speed interval holds both ramps. This keeps the seed sequence independent of the answers.
+template <size_t N> static void starts(char **arg) {
+    Moves<N> source;
+    source.random.seed(std::strtoull(arg[8], nullptr, 10));
+    const bool sided = std::string(arg[2]) == "returning";
+    for (int i = 0; i < std::atoi(arg[7]); ++i) {
+        auto joints = source.joints(arg[4], std::string(arg[5]) == "jerk");
+        bool sample = true;
+        for (auto &q : joints) {
+            auto &l = q.limits;
+            if (sided) {
+                l.v_min = -l.v_max * source.draw(1, 3);
+                l.a_min = -l.a_max * source.draw(1, 3);
+                sample &= 2 * l.j_max * (l.v_max - l.v_min) >= l.a_min * l.a_min;
+            }
+            q.current.v = l.v_max * source.draw(1.01, 1.5);
+        }
+        motion_trajectory one{};
+        std::array<motion_move, N> plan{};
+        const motion_input in = source.single(joints[0]);
+        const auto status = N == 1 ? motion_plan(&in, &one)
+                                   : motion_plan_joints(joints.data(), N, nullptr, plan.data(), N, nullptr, nullptr);
+        std::printf("%u", unsigned(status));
+        for (const auto &q : joints)
+            std::printf(" %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g",
+                        q.current.p, q.current.v, q.current.a, q.target.p, q.limits.v_max, q.limits.a_max,
+                        q.limits.j_max, q.limits.v_min, q.limits.a_min);
+        std::puts("");
+        if (sample) source.draw(0, 1);
+    }
+}
+
 int main(int argc, char **argv) {
+    if (argc == 9 && std::string(argv[1]) == "starts") {
+        if (std::string(argv[3]) == "1") starts<1>(argv);
+        else if (std::string(argv[3]) == "7") starts<7>(argv);
+        else return 2;
+        return 0;
+    }
     if (argc != 8) return 2;
     time_the_clock();
     const int joints = std::atoi(argv[2]);
