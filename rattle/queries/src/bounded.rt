@@ -223,11 +223,13 @@ pub(crate) struct Root {
     pub(crate) r: Close,
     pub(crate) m: Close,
     pub(crate) up: bool,
+    plain: bool,
+    ghost endpoint: { plain ≡ true → (n, r, m, up) ≡ specs.whole n },
 }
 
 impl Model for Root {
     ghost Value = { specs.Root };
-    ghost Root = { λ n r m up. (n, r, m, up) };
+    ghost Root = { λ n r m up plain. (n, r, m, up) };
 }
 
 #[derive(Drop)]
@@ -253,6 +255,7 @@ fn under(z: &Close, r: &Close, up: bool) -> Option<bool>
 fn low(b: &Close, x: &Root) -> Option<bool>
     ensures { Each result λ v. v ≡ specs.low b.now x.now }
 {
+    if x.plain { return le(b, &x.n); }
     under(&sub(&times(b, &x.m), &x.n), &x.r, x.up)
 }
 
@@ -260,6 +263,7 @@ fn low(b: &Close, x: &Root) -> Option<bool>
 fn high(x: &Root, b: &Close) -> Option<bool>
     ensures { Each result λ v. v ≡ specs.high x.now b.now }
 {
+    if x.plain { return le(&x.n, b); }
     under(&sub(&x.n, &times(b, &x.m)), &x.r, !x.up)
 }
 
@@ -276,8 +280,8 @@ fn bend(g: &Leg, up: bool, d: Close) -> Option<Option<Spot>>
     let turned = sub(&times(&g.rate, &g.start), &g.a);
     let (at, k) = if up { (turned, copy(&g.rate)) } else { (minus(&turned), minus(&g.rate)) };
     Some(Some(Spot {
-        value: Root { n, r, m: kk, up: false },
-        time: Root { n: at, r: d, m: k, up },
+        value: Root { n, r, m: kk, up: false, plain: false },
+        time: Root { n: at, r: d, m: k, up, plain: false },
     }))
 }
 
@@ -289,8 +293,8 @@ fn flat(g: &Leg) -> Option<Option<Spot>>
     let n = sub(&times(&g.q, &g.a), &times(&three(), &times(&g.w, &g.w)));
     let at = sub(&times(&g.start, &g.a), &g.w);
     Some(Some(Spot {
-        value: Root { n, r: zero(), m: copy(&g.a), up: false },
-        time: Root { n: at, r: zero(), m: copy(&g.a), up: false },
+        value: Root { n, r: zero(), m: copy(&g.a), up: false, plain: false },
+        time: Root { n: at, r: zero(), m: copy(&g.a), up: false, plain: false },
     }))
 }
 
@@ -459,7 +463,7 @@ pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<Opti
 fn whole(n: Close) -> Root
     ensures { result ≡ specs.whole n }
 {
-    Root { n, r: zero(), m: one(), up: false }
+    Root { n, r: zero(), m: one(), up: false, plain: true }
 }
 
 #[total]
@@ -493,6 +497,7 @@ fn apart(e: &Close, p: &Close, q: &Close) -> Option<bool>
 fn before(x: &Root, y: &Root) -> Option<bool>
     ensures { Each result λ b. b ≡ specs.before x.now y.now }
 {
+    if x.plain && y.plain { return earlier(&x.n, &y.n); }
     let e = sub(&times(&y.n, &x.m), &times(&x.n, &y.m));
     let p = times(&times(&y.m, &y.m), &x.r);
     let q = times(&times(&x.m, &x.m), &y.r);
@@ -596,7 +601,7 @@ fn above(x: &Root, y: &Close) -> Option<u64>
 fn negative(x: Root) -> Root
     ensures { result ≡ specs.negative x }
 {
-    Root { n: minus(&x.n), r: x.r, m: x.m, up: !x.up }
+    Root { n: minus(&x.n), r: x.r, m: x.m, up: !x.up, plain: false }
 }
 
 #[total]
