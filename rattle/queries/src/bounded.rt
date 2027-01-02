@@ -9,6 +9,8 @@ use std::marker::Model;
 use crate::extrema::Extrema;
 use crate::seek::Found;
 
+ghost { from std.Bool use cond };
+ghost { from Rattle.queries.types use Never };
 ghost { from Rattle.queries.specs.Model use SeenStart };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use 𝟘, leb as qleb, ◌<◌ as ◌≺◌, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
@@ -379,33 +381,44 @@ fn on(g: &Leg, x: &Close, from: &Close, j: &Close) -> Option<Found>
 }
 
 #[total]
-fn seek(legs: &[Leg], x: &Close, from: &Close, j: &Close) -> Option<Found>
-    requires { 𝟘 ≺ j.now }
-    ensures { Each result (specs.Sought legs.now x.now from.now j.now) }
+fn scale(tr: &Trajectory) -> Option<Close>
+    ensures { Each result λ j. specs.Motion tr.now × (j ≡ specs.value tr.now.j) }
 {
-    for g in legs {
-        if le(from, &g.end)? {
-            match on(g, x, from, j)? {
-                Found::Never => {}
-                found => return Some(found),
-            }
-        }
-    }
-    Some(Found::Never)
+    if !wellformed(tr) { return None; }
+    let j = word(tr.j);
+    if at_most(&j, &zero())? { return None; }
+    Some(j)
 }
 
 #[total]
-fn pace(legs: &[Leg], x: &Close, from: &Close, j: &Close) -> Option<Found>
+fn visit(g: &Leg, x: &Close, from: &Close, j: &Close, speed: bool) -> Option<Found>
     requires { 𝟘 ≺ j.now }
-    ensures { Each result (specs.Sought (specs.speeds legs.now) x.now from.now j.now) }
+    ensures {
+        Each result λ r.
+        ((qleb from.now g.now.3 ≡ false) × (r ≡ Never)) ⊎
+        ((qleb from.now g.now.3 ≡ true) × specs.Met (cond speed (specs.quick g.now) g.now) x.now (specs.later g.now.2 from.now) j.now r)
+    }
 {
-    for g in legs {
-        if le(from, &g.end)? {
-            match on(&quick(g), x, from, j)? {
-                Found::Never => {}
-                found => return Some(found),
-            }
+    if !le(from, &g.end)? { return Some(Found::Never); }
+    if speed { on(&quick(g), x, from, j) } else { on(g, x, from, j) }
+}
+
+#[total]
+fn walk(tr: &Trajectory, x: &Close, from: &Close, j: &Close, speed: bool) -> Option<Found>
+    requires { (𝟘 ≺ j.now) × (j.now ≡ specs.value tr.now.j) }
+    ensures { Each result (specs.Sought (cond speed (specs.speeds (specs.legs tr.now)) (specs.legs tr.now)) x.now from.now j.now) }
+{
+    let mut s = initial(tr, j);
+    let mut t = zero();
+    for i in 0..7 {
+        let p = phase(tr, i)?;
+        let (g, state, time) = advance(s, t, p);
+        match visit(&g, x, from, j, speed)? {
+            Found::Never => {}
+            found => return Some(found),
         }
+        s = state;
+        t = time;
     }
     Some(Found::Never)
 }
@@ -423,14 +436,14 @@ pub(crate) fn position<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<O
     where l >= 1, logic l
     ensures { (out : _) → result ≡ Some out → specs.Answered tr.now x after (Ok out) }
 {
-    let (j, legs) = open(tr)?;
+    let j = scale(tr)?;
     let target = x.to_bits();
     let start = after.to_bits();
     valid(target, start)?;
     let y = times(&six(), &times(&j, &j));
     let place = times(&y, &word(target));
     let from = times(&j, &word(start));
-    match seek(&legs, &place, &from, &j)? {
+    match walk(tr, &place, &from, &j, false)? {
         Found::At(w) => return Some(Some(f64::from_bits(w))),
         Found::Never => {
             different(target, tr.pf)?;
@@ -445,14 +458,14 @@ pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<Opti
     where l >= 1, logic l
     ensures { (out : _) → result ≡ Some out → specs.SpeedAnswered tr.now x after (Ok out) }
 {
-    let (j, legs) = open(tr)?;
+    let j = scale(tr)?;
     let target = x.to_bits();
     let start = after.to_bits();
     valid(target, start)?;
     let y = times(&six(), &j);
     let place = times(&y, &word(target));
     let from = times(&j, &word(start));
-    match pace(&legs, &place, &from, &j)? {
+    match walk(tr, &place, &from, &j, true)? {
         Found::At(w) => return Some(Some(f64::from_bits(w))),
         Found::Never => {
             different(target, tr.vf)?;

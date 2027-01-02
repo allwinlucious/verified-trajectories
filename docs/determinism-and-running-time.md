@@ -342,8 +342,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | outside_joints | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | one plan of a joint as a group of one, with its way back |
 | queries | `src/bounded.rt` | `highest` | loop | 1 | the legs left | 7 | Compare the ends and the dip of a mirrored cubic with the best so far. |
 | queries | `src/bounded.rt` | `lowest` | loop | 1 | the legs left | 7 | Compare the ends and the dip with the best so far. |
-| queries | `src/bounded.rt` | `pace` | loop | 1 | the legs left | up to 7 | Check for a crossing on the derivative. |
-| queries | `src/bounded.rt` | `seek` | loop | 1 | the legs left | up to 7 | Check for a crossing on the cubic. |
+| queries | `src/bounded.rt` | `walk` | loop | 1 | the phases left | up to 7 | Stop at the first crossing of a cubic or its derivative. |
 | queries | `src/estimate.rt` | `cubic` | loop | 1 | the steps left | 12 | Evaluate the cubic and its slope. Bisect if the Newton step leaves the interval. |
 | queries | `src/leg.rt` | `forward` | loop | 1 | the legs left | 7 (18 for a joint of a group), the legs of a motion, or up to the first that ends before it starts | one compare of exact numbers |
 | queries | `src/leg.rt` | `lowest` | loop | 1 | the legs left | 7 (18 for a joint of a group) | the lowest point of a leg, one compare |
