@@ -27,7 +27,7 @@ pub fn word(x: &Root, y: &D) -> u64 {
 
 // The descending root of a quadratic. Use the other form of the root when the subtraction cancels.
 #[total]
-pub(crate) fn crossing(a: f64, b: f64, c: f64) -> f64 {
+fn crossing(a: f64, b: f64, c: f64) -> f64 {
     let d = (b * b - 4.0 * a * c).sqrt();
     if b < 0.0 { 2.0 * c / (d - b) } else { (-b - d) / (2.0 * a) }
 }
@@ -35,7 +35,7 @@ pub(crate) fn crossing(a: f64, b: f64, c: f64) -> f64 {
 // A crossing from above lies before the local minimum if that minimum is on the leg and below the
 // target. Keep the iterates inside the interval and halve it when Newton steps out.
 #[total]
-pub(crate) fn cubic(k: f64, a: f64, b: f64, c: f64, mut left: f64, mut right: f64) -> f64 {
+fn cubic(k: f64, a: f64, b: f64, c: f64, mut left: f64, mut right: f64) -> f64 {
     let mut t = (left + right) * 0.5;
     for _i in 0..12 {
         let f = ((k * t + a) * t + b) * t + c;
@@ -91,4 +91,41 @@ pub fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
     } else {
         ((lo + hi) / 2, 81)
     }
+}
+
+use crate::bounded::{Leg as Curve, Root as Bound, Spot as Minimum};
+use recovery::close::{Close, parts, sub};
+#[total]
+fn approx(x: &Close) -> f64 {
+    parts(x).0
+}
+
+#[total]
+fn top(r: &Bound) -> f64 {
+    let n = approx(&r.n);
+    let s = approx(&r.r).sqrt();
+    if r.up { n + s } else { n - s }
+}
+
+#[total]
+pub(crate) fn guess(g: &Curve, x: &Close, lo: &Close, j: &Close, dip: &Option<Minimum>) -> u64 {
+    let start = approx(&g.start);
+    let k = approx(&g.rate);
+    let a = 3.0 * approx(&g.a);
+    let b = 6.0 * approx(&g.w);
+    let c = approx(&sub(&g.q, x));
+    let t = if k == 0.0 {
+        crossing(a, b, c)
+    } else {
+        let from = approx(lo);
+        let mut end = approx(&g.end);
+        if let Some(low) = dip {
+            let at = top(&low.time) / approx(&low.time.m);
+            if from < at && at < end && top(&low.value) <= approx(x) * approx(&low.value.m) {
+                end = at;
+            }
+        }
+        cubic(k, a, b, c, from - start, end - start)
+    };
+    ((start + t) / approx(j)).to_bits()
 }

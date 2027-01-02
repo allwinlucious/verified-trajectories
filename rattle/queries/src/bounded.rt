@@ -2,7 +2,7 @@
 
 // The same scaled cubics as in leg.rt, carried as pairs of floats and a bound on their error.
 use motion::sample::{Trajectory, wellformed};
-use recovery::close::{Close, at_most, parts, minus, plus, sub, times, word, zero};
+use recovery::close::{Close, at_most, minus, plus, sub, times, word, zero};
 use std::marker::Model;
 
 ghost { from Rattle.ramps.specs use Each };
@@ -114,13 +114,13 @@ fn phase(tr: &Trajectory, i: u32) -> Option<(Close, u32)>
 }
 
 #[derive(Drop)]
-struct Leg {
-    a: Close,
-    w: Close,
-    q: Close,
-    rate: Close,
-    start: Close,
-    end: Close,
+pub(crate) struct Leg {
+    pub(crate) a: Close,
+    pub(crate) w: Close,
+    pub(crate) q: Close,
+    pub(crate) rate: Close,
+    pub(crate) start: Close,
+    pub(crate) end: Close,
 }
 
 impl Model for Leg {
@@ -204,11 +204,11 @@ fn height(g: &Leg, at: &Close) -> Close
 }
 
 #[derive(Drop)]
-struct Root {
-    n: Close,
-    r: Close,
-    m: Close,
-    up: bool,
+pub(crate) struct Root {
+    pub(crate) n: Close,
+    pub(crate) r: Close,
+    pub(crate) m: Close,
+    pub(crate) up: bool,
 }
 
 impl Model for Root {
@@ -217,9 +217,9 @@ impl Model for Root {
 }
 
 #[derive(Drop)]
-struct Spot {
-    value: Root,
-    time: Root,
+pub(crate) struct Spot {
+    pub(crate) value: Root,
+    pub(crate) time: Root,
 }
 
 impl Model for Spot {
@@ -311,40 +311,6 @@ fn clear(g: &Leg, x: &Close, lo: &Close, b: &Close, t: &Option<Spot>) -> Option<
     Some(le(b, lo)? || (le(&zero(), &sub(&height(g, b), x))? && !dips_to(x, lo, b, t)?))
 }
 
-#[total]
-fn value(x: &Close) -> f64 {
-    parts(x).0
-}
-
-#[total]
-fn numerator(r: &Root) -> f64 {
-    let n = value(&r.n);
-    let s = value(&r.r).sqrt();
-    if r.up { n + s } else { n - s }
-}
-
-#[total]
-fn guess(g: &Leg, x: &Close, lo: &Close, j: &Close, dip: &Option<Spot>) -> u64 {
-    let start = value(&g.start);
-    let k = value(&g.rate);
-    let a = 3.0 * value(&g.a);
-    let b = 6.0 * value(&g.w);
-    let c = value(&sub(&g.q, x));
-    let t = if k == 0.0 {
-        crate::estimate::crossing(a, b, c)
-    } else {
-        let from = value(lo);
-        let mut end = value(&g.end);
-        if let Some(low) = dip {
-            let at = numerator(&low.time) / value(&low.time.m);
-            if from < at && at < end && numerator(&low.value) <= value(x) * value(&low.value.m) {
-                end = at;
-            }
-        }
-        crate::estimate::cubic(k, a, b, c, from - start, end - start)
-    };
-    ((start + t) / value(j)).to_bits()
-}
 
 // Check the estimate against the cubic and its local minimum, then try the adjacent word on the side it missed.
 #[total]
@@ -377,7 +343,7 @@ fn strike(g: &Leg, x: &Close, lo: &Close, j: &Close) -> Option<Found>
     if le(&zero(), &h)? && !dips_to(x, lo, &g.end, &t)? && !le(&h, &zero())? {
         return Some(Found::Never);
     }
-    let r = bracket(g, x, lo, j, &t, guess(g, x, lo, j, &t))?;
+    let r = bracket(g, x, lo, j, &t, crate::estimate::guess(g, x, lo, j, &t))?;
     Some(Found::At(r))
 }
 
@@ -391,5 +357,84 @@ fn on(g: &Leg, x: &Close, from: &Close, j: &Close) -> Option<Found>
         strike(g, x, &lo, j)
     } else {
         strike(&mirror(g), &minus(x), &lo, j)
+    }
+}
+
+#[total]
+fn seek(legs: &[Leg], x: &Close, from: &Close, j: &Close) -> Option<Found>
+    requires { 𝟘 ≺ j.now }
+    ensures { Each result (specs.Sought legs.now x.now from.now j.now) }
+{
+    for g in legs {
+        if le(from, &g.end)? {
+            match on(g, x, from, j)? {
+                Found::Never => {}
+                found => return Some(found),
+            }
+        }
+    }
+    Some(Found::Never)
+}
+
+#[total]
+fn pace(legs: &[Leg], x: &Close, from: &Close, j: &Close) -> Option<Found>
+    requires { 𝟘 ≺ j.now }
+    ensures { Each result (specs.Sought (specs.speeds legs.now) x.now from.now j.now) }
+{
+    for g in legs {
+        if le(from, &g.end)? {
+            match on(&quick(g), x, from, j)? {
+                Found::Never => {}
+                found => return Some(found),
+            }
+        }
+    }
+    Some(Found::Never)
+}
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits, from_bits };
+use ramps::input::finite;
+
+#[total]
+fn valid(x: u64, start: u64) -> Option<()>
+    ensures { Each result λ _. specs.Finite x × specs.Time start }
+{
+    if !finite(x) || !finite(start) || !at_most(&zero(), &word(start))? { return None; }
+    Some(())
+}
+
+#[total]
+pub(crate) fn position<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
+    where l >= 1, logic l
+    ensures { (w : ℕ) → result ≡ Some w → specs.Answered tr.now x after (Ok (Some (from_bits w))) }
+{
+    let (j, legs) = open(tr)?;
+    let target = x.to_bits();
+    let start = after.to_bits();
+    valid(target, start)?;
+    let y = times(&six(), &times(&j, &j));
+    let place = times(&y, &word(target));
+    let from = times(&j, &word(start));
+    match seek(&legs, &place, &from, &j)? {
+        Found::At(w) => Some(w),
+        _ => None,
+    }
+}
+
+#[total]
+pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
+    where l >= 1, logic l
+    ensures { (w : ℕ) → result ≡ Some w → specs.SpeedAnswered tr.now x after (Ok (Some (from_bits w))) }
+{
+    let (j, legs) = open(tr)?;
+    let target = x.to_bits();
+    let start = after.to_bits();
+    valid(target, start)?;
+    let y = times(&six(), &j);
+    let place = times(&y, &word(target));
+    let from = times(&j, &word(start));
+    match pace(&legs, &place, &from, &j)? {
+        Found::At(w) => Some(w),
+        _ => None,
     }
 }
