@@ -366,18 +366,31 @@ Slow-back r v = Slow-between r v v
 abbrev pub Eased : ℚ → State3 → State3 → Type 0
 Eased a x s = (qneg (brim a) ≼ s.0) × (s.0 ≼ x.0)
 
-abbrev pub RidesAt : input-Control → Bool → input-Input → ℕ → ℚ → State3 → State3 → Type 0
-RidesAt Velocity u i dn r x s = Eased (cond (eqb dn 1) (value (an i)) (value (a-word i))) x s
-RidesAt Position true i dn r x s = Slow-back r (value (v-word i)) x s
-RidesAt Position false i dn r x s =
+-- A binary64 witness whose square fits is at most the square root rounded down. Together with Eased at
+-- the directional limit this gives Eased at the smaller of the two, including its rounding allowance.
+abbrev pub Capped : ℚ → State3 → State3 → Type 0
+Capped q x s = (acc : ℕ) × Limit acc × Squared acc q × Eased (value acc) x s
+
+-- A joint following a line takes the ramp planned under the line's limits. Its own limits must be paired.
+abbrev pub TravelAt : Bool → input-Control → Bool → input-Input → ℕ → ℚ → State3 → State3 → Type 0
+TravelAt line Velocity u i dn r x s = Eased (cond (eqb dn 1) (value (an i)) (value (a-word i))) x s
+TravelAt line Position true i dn r x s = Slow-back r (value (v-word i)) x s
+TravelAt line Position false i dn r x s =
     Eased (cond (eqb dn 1) (value (an i)) (value (a-word i))) x s
     × Slow-between r (cond (eqb dn 1) (value (vn i)) (value (v-word i))) (cond (eqb dn 1) (value (v-word i)) (value (vn i))) x s
+    × cond line (paired i ≡ true) (Capped (across (vn i) (v-word i) (j-word i)) x s)
+
+abbrev pub RidesAt : input-Control → Bool → input-Input → ℕ → ℚ → State3 → State3 → Type 0
+RidesAt = TravelAt false
 
 -- What the way back l keeps to under the limits that it was planned with, at every time before its end.
-abbrev pub Riding : input-Input → parts-Lead → Type 0
-Riding i l =
+abbrev pub Travel : Bool → input-Input → parts-Lead → Type 0
+Travel line i l =
     (t : ℚ) → Q0 ≼ t → t ≺ begins l
-    → RidesAt i.control (unlimited i) i l.down (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
+    → TravelAt line i.control (unlimited i) i l.down (value (led l).j) (facing l (initial (led l))) (facing l (exact (led l) t))
+
+abbrev pub Riding : input-Input → parts-Lead → Type 0
+Riding = Travel false
 
 -- Under the limits of the request, with the number that stands for an acceleration limit that is not there. Without a speed limit nothing is said
 -- of the speed.
@@ -598,7 +611,7 @@ Along i l v a None =
 
 -- And what holds until then, as for every way back.
 abbrev pub Carried : input-Input → parts-Lead → Option input-State → Type 0
-Carried i l (Some s) = (l.kind ≢ 0) × ((tr : sample-Trajectory) → Keeps (Ok (record { main = tr; lead = l }))) × Rides i l
+Carried i l (Some s) = (l.kind ≢ 0) × ((tr : sample-Trajectory) → Keeps (Ok (record { main = tr; lead = l }))) × Travel true (stood i) l
 Carried i l None = ⊤
 
 -- The way back, and then what motion answers from the state in which it ends, under the limits as given.

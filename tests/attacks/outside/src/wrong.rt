@@ -390,6 +390,30 @@ fn stops_at_the_wrong_boundary() {
     assert!(matches!(outside::stop::stop(&current, &limits), Ok(m) if m.lead.d1 == 4607182418800017408));
 }
 
+// The larger limit, even when the speed interval cannot hold its ramp.
+#[total]
+pub fn uncapped(input: &Input) -> u64
+    ensures { result ≡ max (O.a-word input.now) (O.an input.now) }
+{
+    let a = input.limits.a_max.to_bits();
+    let n = motion::sides::rate_low(&input.limits);
+    if a < n { n } else { a }
+}
+
+#[total]
+fn exact_steps<level l>(input: &Input) -> Option<u64>
+    where l >= 1, logic l
+{
+    if !outside(input) {
+        return None;
+    }
+    let mut exact = 0;
+    match outside::plan::back_counted(input, &mut exact) {
+        Ok(_) => Some(exact),
+        Err(_) => None,
+    }
+}
+
 // Replacing the lower limits by the upper magnitudes gives a shorter ramp and hold together.
 #[test]
 fn brakes_too_hard() {
@@ -400,6 +424,7 @@ fn brakes_too_hard() {
         target: State { p: 0.0, v: 0.0, a: 0.0 },
         limits, tolerance: 0.0,
     };
+    assert!(matches!(exact_steps(&input), Some(0)));
     let wrong = Input { limits: Limits { v_min: 0.0, a_min: 0.0, ..limits }, ..input };
     assert!(matches!(today(&input), Err(Error::InvalidInput)));
     assert!(matches!(plan(&wrong), Ok(m) if m.lead.d1 == ONE && m.lead.d2 == 0));
@@ -410,6 +435,8 @@ fn brakes_too_hard() {
     let edge = Input { limits: Limits { v_max: 1.5, ..narrow.limits }, ..narrow };
     assert!(matches!(plan(&edge), Ok(m) if m.lead.d1 == ONE && m.lead.d2 == ONE));
     let low = State { v: -5.0, ..input.current };
-    assert!(matches!(plan(&Input { current: low, ..narrow }), Ok(m) if m.lead.d1 == 4611686018427387903));
+    let rising = Input { current: low, ..narrow };
+    assert!(uncapped(&rising) == TWO);
+    assert!(matches!(plan(&rising), Ok(m) if m.lead.d1 == 4611686018427387903));
     assert!(matches!(plan(&Input { current: low, ..edge }), Ok(m) if m.lead.d1 == 4611686018427387904));
 }

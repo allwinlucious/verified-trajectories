@@ -73,7 +73,15 @@ template <size_t N> struct Moves {
 template <size_t N> static bool outside_sample_time(const std::array<motion_joint, N> &joints) {
     return std::all_of(joints.begin(), joints.end(), [](const motion_joint &q) {
         const auto &l = q.limits;
-        return l.v_min == 0 || 2 * l.j_max * (l.v_max - l.v_min) >= l.a_min * l.a_min;
+        if (l.v_min == 0 || std::isinf(l.j_max)) return true;
+        // The generator's magnitudes are in [0.5, 100]. In units of 2^-53 they are exact
+        // integers below 2^60, so both products (including the factor 2) fit in 128 bits.
+        auto units = [](double x) -> unsigned __int128 {
+            if (!(0.5 <= x && x <= 100)) std::exit(2);
+            return x * 0x1p53;
+        };
+        const auto peak = units(std::max(l.a_max, -l.a_min));
+        return 2 * units(l.j_max) * (units(l.v_max) + units(-l.v_min)) >= peak * peak;
     });
 }
 
@@ -383,6 +391,7 @@ template <size_t N> struct Compare : Moves<N> {
         Durations durations;
         double off = 0;
         const bool outside = what == "outside" || what == "returning";
+        size_t narrow = 0;
         for (size_t i = 0; i < cases; ++i) {
             Move<N> m = move(start, jerk);
             std::array<motion_move, N> plan{};
@@ -393,7 +402,9 @@ template <size_t N> struct Compare : Moves<N> {
                                        : motion_plan_joints(m.joints.data(), N, nullptr, plan.data(), N, nullptr, nullptr);
             const bool here = status == MOTION_OK;
             const bool there = int(otg.calculate(m.ruckig, trajectory)) >= 0;
-            const double fraction = (outside ? outside_sample_time(m.joints) : here && there) ? draw(0, 1) : 0;
+            const bool sample_time = outside ? outside_sample_time(m.joints) : here && there;
+            if (outside && !sample_time) ++narrow;
+            const double fraction = sample_time ? draw(0, 1) : 0;
             if (!rounds) {
                 std::printf("%u", unsigned(status));
                 for (const auto &q : m.joints)
@@ -422,6 +433,13 @@ template <size_t N> struct Compare : Moves<N> {
             if (sample) plans.push_back(plan), singles.push_back(one), trajectories.push_back(trajectory);
         }
         if (!rounds) return;
+        if (outside) {
+            if (moves.size() != cases) {
+                std::fprintf(stderr, "Only %zu of %zu outside starts answered by both libraries\n", moves.size(), cases);
+                std::exit(1);
+            }
+            std::printf(", \"narrow\": %zu", narrow);
+        }
         if (moves.empty()) {
             std::fprintf(stderr, "No common answers: library alone %zu, Ruckig alone %zu, neither %zu\n",
                          only_here, only_ruckig, neither);

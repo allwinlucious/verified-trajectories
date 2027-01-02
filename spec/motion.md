@@ -681,9 +681,10 @@ Without a speed limit no speed is outside, so only the acceleration gets back.
 With which ways back it is compared depends on the control:
 
 - **In velocity control, and for a stop:** with every way that keeps the jerk limit. Without a jerk limit no way back is needed.
-- **In position control with a jerk limit:** with every way that takes an acceleration past its limit away at the full jerk, keeps
-  the acceleration limit from then on, and lets the speed get no further past its limits than `v0` and taking all of `a0` away at
-  the full jerk make it. From `v0 = 2`, `a0 = 0`, `v_max = 1` no way counts that speeds up first.
+- **In position control with a jerk limit:** use the capped acceleration limits below in both directions. Compare with every way
+  that removes any excess acceleration at full jerk and keeps the capped limits from then on. Allow only the speed overshoot
+  already present at `v0` or unavoidable while removing `a0` at full jerk. From `v0 = 2`, `a0 = 0`, `v_max = 1` no way counts
+  that speeds up first.
 - **In position control without a jerk limit:** with every way that keeps the acceleration limit.
 
 So a way that stays above the acceleration limit for longer can be shorter. Example: `v0 = −10`, `a0 = 2`, all limits 1. The way
@@ -704,10 +705,10 @@ needs about `10⁻⁹ s` for each m/s.
 **The sum of the two parts need not be the least one.** A slower way back can end in a state from which the target is reached
 sooner.
 
-- **Contract:** `outside both`, `outside one`, `outside shed: soonest`, `outside usable` (`Fastest-back`, `Soonest`, `Usable`);
-  `recovery recover: fastest`.
-- **Lean**, for limits per direction: `Recovery.exists_recovery` (from every state there is one), `Recovery.recoveryTime_isLeast`,
-  `Recovery.recovery_isLeast`.
+- **Contract:** `outside both`, `outside one`, `outside shed: soonest`, `outside usable` (`Fastest-back`, `Soonest`, `Usable`),
+  `outside choose` (`Chosen`, `Cap`), `recovery recover: fastest`.
+- **Lean** proves existence for every speed range (`Recovery.exists_recovery`, `Recovery.recovery_isLeast`).
+  The formula for the least time (`Recovery.recoveryTime_isLeast`) requires `Wide`, which the capped limits satisfy.
 
 ### Promise: the way back gets no worse
 
@@ -719,9 +720,13 @@ On reversing signs replace each interval `[l, h]` by `[−h, −l]`. At every in
 - in position control the speed is at least the smaller of `v0` and `v_min`, and at most the largest of `v0`, `v_max` and, while `a0 > 0` is taken
   away, `v0 + a0²/(2·j_max)`, which no motion can avoid. Each speed limit has room of `2⁻¹⁸` of its own magnitude here.
 
-Where the acceleration is capped as above, the cap applies in both directions. The position is free.
+In position control with a jerk limit, apply the cap in both directions before turning the signs.
+The acceleration allowance of `2⁻¹⁸` is a share of the capped magnitude.
+The position is free.
 
-- **Contract:** `outside plan: kept, safe` (`Rides`, `Passing`); `outside back: kept`.
+- **Contract:** `outside plan: kept, safe` (`Rides`, `RidesAt`, `Capped`, `Eased`, `Passing`), `outside back: kept` (`Returning`),
+  `outside choose` (`Chosen`, `Cap`). The [proof of `rides-capped`](../tests/attacks/outside/proofs/Lib.antt) derives
+  the bound at `lower-a` or `upper-a` according to the direction.
 
 ### Promise: from there on, everything holds
 
@@ -799,7 +804,7 @@ never after it, and `duration` gives the same number for all joints of the group
 **A group on a line gets back along its line if all its joints have equal limits in both directions.** One joint leads: it is planned under the limits of the line (chapter 5). The
 others have the same two times `d₁` and `d₂`, and the rate of the leading joint times their ratio, rounded down. So all begin
 their main part at the same instant, each within its own limits. The way back of the joint that leads is the
-shortest one on the line, in the sense above.
+shortest one on the line, in the sense above. The cap is computed under the limits of the line before scaling the ramp.
 
 - The line can be outside its limits although no joint is outside its own, since the tightest speed limit and the tightest jerk
   limit can be those of different joints.
@@ -1676,7 +1681,8 @@ leaves ample room for the ramp. With speeds in [−9, 0.000001], acceleration in
 the return takes 0.0050995 s. From (0, 2600) the speed error bound exceeds 2⁻²⁰ times 0.000001 and the start is refused.
 Reversing all signs gives the same results.
 
-- **Contract:** `outside plan` (`Ways`, `Landed`, `Precise`, `Rides`), `recovery recover: fastest, exact, plain` (`Physical`).
+- **Contract:** `outside plan` (`Ways`, `Landed`, `Precise`, `Rides`), `outside choose` (`Chosen`, `Cap`),
+  `recovery recover: fastest, exact, plain` (`Physical`).
 
 ### Promise: a stop under limits per direction
 

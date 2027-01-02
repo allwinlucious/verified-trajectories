@@ -67,4 +67,8 @@ if __name__ == "__main__":
             require(len(rows) == 2000 and narrow == expected, "different sample", kind, jerk, n, len(rows), narrow)
             print(json.dumps(dict(kind=kind, limits=jerk, joints=n, answered=len(rows), narrow=narrow)), flush=True)
             if options.rounds:
-                subprocess.run([options.program, "compare", *args, str(options.rounds), *draw], check=True)
+                timed = json.loads(subprocess.check_output([options.program, "compare", *args, str(options.rounds), *draw], text=True))
+                require(timed["cases"] == len(rows) and timed["narrow"] == narrow, "different timing sample", timed)
+                require(not any(timed[k] for k in ("only_library_answers", "only_ruckig_answers", "neither_answers", "errors")),
+                        "missing timing answer", timed)
+                print(json.dumps(timed), flush=True)

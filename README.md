@@ -105,13 +105,14 @@ The proofs are only worth as much as what they state. Check the [spec](spec/moti
 
 Both libraries ran on the same core of an AMD Ryzen 7 9850X3D under Linux on WSL2.
 Medians in µs with a jerk limit. Outside starts include recovery. Samples and queries use stored plans.
-The outside counts show the inputs both libraries timed in that run.
+The directional timing covers wide speed ranges only. The [current replay](docs/performance.md#starts-outside-the-limits)
+answers all 2,000 groups, including the 1,278 that need the cap.
 
 | Call | Joints | Library | [Ruckig](https://github.com/pantor/ruckig) |
 |---|---:|---:|---:|
 | Moving to moving | 1 | 0.09 | 0.35 |
 | Outside, equal limits (2,000 of 2,000) | 1 | 0.51 | 0.09 |
-| Outside, directional limits (722 of 2,000) | 7 | 7.29 | 2.93 |
+| Outside, directional limits (722 groups with wide ranges) | 7 | 7.29 | 2.93 |
 | Cycle that follows | 7 | 0.38 | 0.081 |
 | Cycle that replans | 7 | 2.40 | 3.25 |
 | Sample all joints | 7 | 0.25 | 0.03 |
