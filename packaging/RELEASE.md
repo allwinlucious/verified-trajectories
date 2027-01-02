@@ -26,21 +26,21 @@ also matters for the compiler and binary. There is no guaranteed time per call.
 
 ## Speed
 
-With a jerk limit, seven joints moving to rest took 1.49 µs at the median against Ruckig’s 2.94 µs.
+With a jerk limit, seven joints moving to rest took 1.47 µs at the median against Ruckig’s 2.88 µs.
 The following are examples where Motion took longer, in median microseconds per call.
 
 | Call with a jerk limit unless stated | Motion | Ruckig |
 |---|---:|---:|
-| Two joints moving to rest | 0.72 | 0.57 |
+| Two joints moving to rest | 0.71 | 0.58 |
 | Two joints from rest to rest, limits per direction | 0.94 | 0.45 |
 | Two joints from rest to rest, no jerk limit | 0.22 | 0.14 |
-| One joint starting outside its limits | 0.51 | 0.09 |
-| Replan one joint | 0.37 | 0.13 |
-| Follow seven joints for one cycle | 0.38 | 0.081 |
+| One joint starting outside its limits | 0.48 | 0.09 |
+| Replan one joint | 0.35 | 0.13 |
+| Follow seven joints for one cycle | 0.38 | 0.08 |
 | Sample seven joints | 0.25 | 0.03 |
 | Stop one joint | 0.12 | 0.05 |
-| Position extrema on a stored motion | 23.83 | 0.03 |
-| First time at a position | 10.77 | 0.07 |
+| Position extrema on a stored motion | 1.14 | 0.03 |
+| First time at a position | 0.52 | 0.06 |
 
 The [measurements](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/performance.md) give the machine, inputs and slowest calls. Query times exclude planning.
 

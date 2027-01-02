@@ -105,19 +105,18 @@ The proofs are only worth as much as what they state. Check the [spec](spec/moti
 
 Both libraries ran on the same core of an AMD Ryzen 7 9850X3D under Linux on WSL2.
 Medians in µs with a jerk limit. Outside starts include recovery. Samples and queries use stored plans.
-The directional timing covers wide speed ranges only. The [current replay](docs/performance.md#starts-outside-the-limits)
-answers all 2,000 groups, including the 1,278 that need the cap.
+Both planners answered all [directional starts](docs/performance.md#starts-outside-the-limits), including the 1,278 groups that need the cap.
 
 | Call | Joints | Library | [Ruckig](https://github.com/pantor/ruckig) |
 |---|---:|---:|---:|
-| Moving to moving | 1 | 0.09 | 0.35 |
-| Outside, equal limits (2,000 of 2,000) | 1 | 0.51 | 0.09 |
-| Outside, directional limits (722 groups with wide ranges) | 7 | 7.29 | 2.93 |
-| Cycle that follows | 7 | 0.38 | 0.081 |
-| Cycle that replans | 7 | 2.40 | 3.25 |
+| Moving to moving | 1 | 0.09 | 0.34 |
+| Outside, equal limits (2,000 of 2,000) | 1 | 0.48 | 0.09 |
+| Outside, directional limits (2,000 of 2,000 groups) | 7 | 9.68 | 2.99 |
+| Cycle that follows | 7 | 0.38 | 0.08 |
+| Cycle that replans | 7 | 2.37 | 3.18 |
 | Sample all joints | 7 | 0.25 | 0.03 |
-| Position extrema | 1 | 23.83 | 0.03 |
-| First time at the midpoint | 1 | 10.77 | 0.07 |
+| Position extrema | 1 | 1.14 | 0.03 |
+| First time at the midpoint | 1 | 0.52 | 0.06 |
 
 [Full tables, common inputs, query setup and 99th percentiles](docs/performance.md)
 
