@@ -121,11 +121,13 @@ pub(crate) struct Leg {
     pub(crate) rate: Close,
     pub(crate) start: Close,
     pub(crate) end: Close,
+    len: Close,
+    ghost length: { end ≡ start ⊞ len },
 }
 
 impl Model for Leg {
     ghost Value = { specs.Leg };
-    ghost Leg = { λ a w q rate start end. ((a, w, q), rate, start, end) };
+    ghost Leg = { λ a w q rate start end len. ((a, w, q), rate, start, end) };
 }
 
 #[total]
@@ -150,7 +152,7 @@ fn advance(s: (Close, Close, Close), t: Close, p: (Close, u32)) -> (Leg, (Close,
     let na = plus(&a, &times(&k, &l));
     let nw = plus(&plus(&w, &times(&a, &l)), &times(&half(), &times(&k, &ll)));
     let nq = plus(&plus(&plus(&q, &times(&six(), &times(&w, &l))), &times(&three(), &times(&a, &ll))), &times(&k, &times(&ll, &l)));
-    (Leg { a, w, q, rate: k, start: t, end: copy(&end) }, (na, nw, nq), end)
+    (Leg { a, w, q, rate: k, start: t, end: copy(&end), len: l }, (na, nw, nq), end)
 }
 
 #[total]
@@ -184,14 +186,14 @@ fn open(tr: &Trajectory) -> Option<(Close, Vec<Leg>)>
 fn mirror(g: &Leg) -> Leg
     ensures { result ≡ specs.mirror g.now }
 {
-    Leg { a: minus(&g.a), w: minus(&g.w), q: minus(&g.q), rate: minus(&g.rate), start: copy(&g.start), end: copy(&g.end) }
+    Leg { a: minus(&g.a), w: minus(&g.w), q: minus(&g.q), rate: minus(&g.rate), start: copy(&g.start), end: copy(&g.end), len: copy(&g.len) }
 }
 
 #[total]
 fn quick(g: &Leg) -> Leg
     ensures { result ≡ specs.quick g.now }
 {
-    Leg { a: copy(&g.rate), w: copy(&g.a), q: times(&six(), &g.w), rate: zero(), start: copy(&g.start), end: copy(&g.end) }
+    Leg { a: copy(&g.rate), w: copy(&g.a), q: times(&six(), &g.w), rate: zero(), start: copy(&g.start), end: copy(&g.end), len: copy(&g.len) }
 }
 
 #[total]
@@ -437,4 +439,184 @@ pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
         Found::At(w) => Some(w),
         _ => None,
     }
+}
+
+ghost { from Rattle.queries.specs.Model use SeenStart };
+
+#[total]
+fn whole(n: Close) -> Root
+    ensures { result ≡ specs.whole n }
+{
+    Root { n, r: zero(), m: one(), up: false }
+}
+
+#[total]
+fn point(q: Close, t: &Close) -> Spot
+    ensures { result ≡ (specs.whole q, specs.whole t.now) }
+{
+    Spot { value: whole(q), time: whole(copy(t)) }
+}
+
+#[total]
+fn apart(e: &Close, p: &Close, q: &Close) -> Option<bool>
+    ensures { Each result λ b. b ≡ specs.apart e.now p.now q.now }
+{
+    let ee = times(e, e);
+    let factor = times(&four(), &ee);
+    if le(&zero(), e)? {
+        let g = sub(&sub(q, p), &ee);
+        Some(le(&g, &zero())? || le(&times(&g, &g), &times(&factor, p))?)
+    } else {
+        let h = sub(&sub(p, q), &ee);
+        Some(le(&zero(), &h)? && le(&times(&factor, q), &times(&h, &h))?)
+    }
+}
+
+#[total]
+fn before(x: &Root, y: &Root) -> Option<bool>
+    ensures { Each result λ b. b ≡ specs.before x.now y.now }
+{
+    let e = sub(&times(&y.n, &x.m), &times(&x.n, &y.m));
+    let p = times(&times(&y.m, &y.m), &x.r);
+    let q = times(&times(&x.m, &x.m), &y.r);
+    apart(&e, &p, &q)
+}
+
+#[total]
+fn better(s: Spot, t: Spot) -> Option<Spot>
+    ensures { Each result λ r. r ≡ specs.better s t }
+{
+    Some(if before(&s.value, &t.value)? { s } else { t })
+}
+
+#[total]
+fn endpoints(g: &Leg, best: Spot, end: Close) -> Option<Spot>
+    requires { end ≡ specs.height g.now g.now.3 }
+    requires seen { specs.before best.0 (specs.whole g.now.0.2) ≡ true }
+    ensures { Each result λ r. r ≡ specs.better best (specs.better (specs.start-of g.now) (specs.end-of g.now)) }
+{
+    if earlier(&g.q, &end)? { return Some(best); }
+    better(best, point(end, &g.end))
+}
+
+#[total]
+fn earlier(q: &Close, end: &Close) -> Option<bool>
+    ensures { Each result λ r. r ≡ specs.before (specs.whole q.now) (specs.whole end.now) }
+{
+    le(q, end)
+}
+
+#[total]
+fn next(g: &Leg, best: Spot) -> Option<Spot>
+    requires { specs.before best.0 (specs.whole g.now.0.2) ≡ true }
+    ensures { Each result λ r. r ≡ specs.better best (specs.lowest-on g.now) }
+{
+    if le(&g.len, &zero())? && le(&zero(), &g.len)? { return Some(best); }
+    let end = height(g, &g.end);
+    if let Some(t) = dip(g)? {
+        if low(&g.start, &t.time)? && high(&t.time, &g.end)? {
+            let from = point(copy(&g.q), &g.start);
+            let chosen = better(from, t)?;
+            let lowest = better(chosen, point(end, &g.end))?;
+            return better(best, lowest);
+        }
+    }
+    endpoints(g, best, end)
+}
+
+#[total]
+fn lowest(from: Spot, legs: &[Leg]) -> Option<Spot>
+    requires { SeenStart from legs.now }
+    ensures { Each result λ r. r ≡ specs.lowest from legs.now }
+{
+    let mut best = from;
+    for g in legs {
+        best = next(g, best)?;
+    }
+    Some(best)
+}
+
+#[total]
+fn highest(from: Spot, legs: &[Leg]) -> Option<Spot>
+    requires { SeenStart from (specs.mirrored legs.now) }
+    ensures { Each result λ r. r ≡ specs.lowest from (specs.mirrored legs.now) }
+{
+    let mut best = from;
+    for g in legs {
+        best = next(&mirror(g), best)?;
+    }
+    Some(best)
+}
+
+#[total]
+fn below(x: &Root, y: &Close) -> Option<u64>
+    ensures { Each result λ r. specs.Below x.now y.now r × (r + 1 < specs.infinity) }
+{
+    let w = crate::estimate::root(x, y);
+    if w >= 9218868437227405310 { return None; }
+    if low(&times(&word(w), y), x)? {
+        if !low(&times(&word(w + 1), y), x)? { return Some(w); }
+        if !low(&times(&word(w + 2), y), x)? { return Some(w + 1); }
+    } else if w != 0 && low(&times(&word(w - 1), y), x)? {
+        return Some(w - 1);
+    }
+    None
+}
+
+#[total]
+fn above(x: &Root, y: &Close) -> Option<u64>
+    ensures { Each result λ r. specs.Above x.now y.now r × (r ≤ specs.infinity) }
+{
+    let w = below(x, y)?;
+    Some(if high(x, &times(&word(w), y))? { w } else { w + 1 })
+}
+
+#[total]
+fn negative(x: Root) -> Root
+    ensures { result ≡ specs.negative x }
+{
+    Root { n: minus(&x.n), r: x.r, m: x.m, up: !x.up }
+}
+
+#[total]
+fn down(x: Root, y: &Close) -> Option<u64>
+    ensures { Each result (specs.Lowered x y.now) }
+{
+    if low(&zero(), &x)? { return Some(below(&x, y)?); }
+    Some(above(&negative(x), y)? + 9223372036854775808)
+}
+
+#[total]
+fn rounded(x: &Root, j: &Close) -> Option<u64>
+    requires { 𝟘 ≺ j.now }
+    ensures { Each result λ w. specs.Rounded x.now j.now (Some w) }
+{
+    if at_most(&x.m, &zero())? { return None; }
+    let r = below(x, j)?;
+    if r >= 4664418596095524864 { return None; }
+    Some(r)
+}
+
+use crate::extrema::Extrema;
+
+#[total]
+pub(crate) fn extrema<level l>(tr: &Trajectory) -> Option<Extrema>
+    where l >= 1, logic l
+    ensures { (out : _) → result ≡ Some out → specs.Extremes tr.now (Ok out) }
+{
+    let (j, legs) = open(tr)?;
+    let q = initial(tr, &j).2;
+    let y = times(&six(), &times(&j, &j));
+    let low = lowest(point(copy(&q), &zero()), &legs)?;
+    let high = highest(point(minus(&q), &zero()), &legs)?;
+    let least = down(low.value, &y)?;
+    let least_at = rounded(&low.time, &j)?;
+    let greatest = crate::number::opposite(down(high.value, &y)?);
+    let greatest_at = rounded(&high.time, &j)?;
+    Some(Extrema {
+        least: f64::from_bits(least),
+        least_at: f64::from_bits(least_at),
+        greatest: f64::from_bits(greatest),
+        greatest_at: f64::from_bits(greatest_at),
+    })
 }

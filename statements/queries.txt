@@ -37,10 +37,11 @@ use std::marker::Model;
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use 𝟘, leb as qleb, neg, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
 #[derive(Drop)] pub(crate) struct Leg { pub(crate) a: Close, pub(crate) w: Close, pub(crate) q: Close, pub(
-  crate) rate: Close, pub(crate) start: Close, pub(crate) end: Close, }
+  crate) rate: Close, pub(crate) start: Close, pub(crate) end: Close, len: Close, ghost length:
+  { end ≡ start ⊞ len }, }
 impl Model for Leg { ghost Value =
    { specs.Leg }; ghost Leg =
-   { λ a w q rate start end. ((a, w, q), rate, start, end) }; }
+   { λ a w q rate start end len. ((a, w, q), rate, start, end) }; }
 #[derive(Drop)] pub(crate) struct Root { pub(crate) n: Close, pub(crate) r: Close, pub(crate) m: Close, pub(
   crate) up: bool, }
 impl Model for Root { ghost Value =
@@ -60,6 +61,11 @@ use ramps::input::finite;
 #[total] pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
   where l >= 1, logic l
   ensures { (w : ℕ) → result ≡ Some w → specs.SpeedAnswered tr.now x after (Ok (Some (from_bits w))) }
+ghost { from Rattle.queries.specs.Model use SeenStart };
+use crate::extrema::Extrema;
+#[total] pub(crate) fn extrema<level l>(tr: &Trajectory) -> Option<Extrema>
+  where l >= 1, logic l
+  ensures { (out : _) → result ≡ Some out → specs.Extremes tr.now (Ok out) }
 
 == rattle/queries/src/estimate.rt
 #![dialect(Rust)]
@@ -81,6 +87,7 @@ use crate::number::Root;
 use crate::bounded::{ Leg as Curve, Root as Bound, Spot as Minimum };
 use recovery::close::{ Close, parts, sub };
 #[total] pub(crate) fn guess(g: &Curve, x: &Close, lo: &Close, j: &Close, dip: &Option<Minimum>) -> u64
+#[total] pub(crate) fn root(x: &Bound, y: &Close) -> u64
 
 == rattle/queries/src/extrema.rt
 #![dialect(Rattle)]
@@ -710,8 +717,8 @@ MotionGiven m (Err e) =
 
 == rattle/queries/specs/Model.antt
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, List, Option, eqb, false, not, true, ℕ, [], ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌||◌,
-  ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, ⊤, List, Option, eqb, false, not, true, ℕ, [], ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌||◌
+  , ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.motion.specs use Phase, State3, advance, enter, full, mag, sign
 from Rattle.ramps.specs use value
 from Rattle.queries.types use seek-Found, At, Beyond, Never
@@ -935,6 +942,12 @@ Sought (g ∷ gs) x from' j r =
   × Sought gs x from' j r)
   ⊎ ((r ≢ Never)
   × Met g x (later g.2 from') j r)))
+abbrev pub SeenStart : Spot → List Leg → Type 0
+SeenStart s [] =
+  ⊤
+SeenStart s (g ∷ gs) =
+  (before s.0 (whole g.0.2) ≡ true)
+  × SeenStart (better s (lowest-on g)) gs
 
 == rattle/queries/specs/Phases.antt
 from Prim.Native.Nat use ◌^◌

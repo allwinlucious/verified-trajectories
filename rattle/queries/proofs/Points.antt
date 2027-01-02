@@ -1,3 +1,7 @@
+from Rattle.queries.specs.Model use SeenStart, legs-from
+from Rattle.motion.specs use Phase, State3, enter, full, advance, sign
+from reals.Rational.Rat use ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, 𝟘 as Q0
+from RattleFloats.Solve.Rat use alike as alikeQ, atom as atomQ, ring as ringQ
 -- `lowest` gives a point of the motion that no other point is below, and no earlier point is as low.
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Proofs.Real use stable, total, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌
@@ -288,3 +292,42 @@ mirrored-forward (g ∷ gs) = ap (λ b. leb g.2 g.3 && b) (mirrored-forward gs)
 pub mirrored-chained : (gs : List Leg) (b : ℝ) → Chained b gs → Chained b (mirrored gs)
 mirrored-chained [] b h = tt
 mirrored-chained (g ∷ gs) b h = (h.0, mirrored-chained gs (rat g.3) h.1)
+
+-- The position at a join belongs to both legs. After considering the end of one, the running
+-- minimum wins a tie with the start of the next. This also covers a succession of empty legs.
+abbrev Continuous : ℚ → List Leg → Type 0
+Continuous q [] = ⊤
+Continuous q (g ∷ gs) = (q ≡ g.0.2) × Continuous (height g g.3) gs
+
+pub continuous : (ps : List Phase) (s : State3) (t : ℚ) → Continuous s.2 (legs-from ps s t)
+continuous [] s t = tt
+continuous (p ∷ ps) s t =
+    let l : t ⊞ p.0 ⊟ t ≡ p.0 = ringQ (reify atomQ) (unfold alikeQ in tt) in
+    let eq = ap (λ z. (advance (sign p.3) z (enter p s)).2) l in
+    (refl, subst (λ q. Continuous q (legs-from ps (full p s) (t ⊞ p.0))) (sym eq)
+      (continuous ps (full p s) (t ⊞ p.0)))
+
+pub turned-continuous : (gs : List Leg) (q : ℚ) → Continuous q gs → Continuous (qneg q) (mirrored gs)
+turned-continuous [] q h = tt
+turned-continuous (g ∷ gs) q (e, h) =
+    let eq : height (mirror g) g.3 ≡ qneg (height g g.3) = ringQ (reify atomQ) (unfold alikeQ in tt) in
+    (ap qneg e, subst (λ z. Continuous z (mirrored gs)) (sym eq) (turned-continuous gs _ h))
+
+seen : (gs : List Leg) (s : Spot) (T V : ℝ) (q : ℚ) → forward gs ≡ true → Continuous q gs
+    → Names s T V → V ≤ rat q → SeenStart s gs
+seen [] s T V q f c n v = tt
+seen (g ∷ gs) s T V q f (e, c) n v =
+    let (a, more) = both _ _ f in
+    let ahead = yes (leb_says g.2 g.3) a in
+    let (X, Y, m, _, _, _, least, _) = lowest-on_says g ahead in
+    let win = said (before_says s.0 (whole g.0.2) V (rat g.0.2) n.2 refl n.0 (means_whole g.0.2))
+        (subst (λ z. V ≤ rat z) e v) in
+    let last = subst (λ z. Y ≤ z) (sym (height_is g g.3)) (least (rat g.3) ahead (≤_refl _)) in
+    (win, elim (better_says s (lowest-on g) T V X Y n m) [
+      | inl (eq, le) ↦ subst (λ z. SeenStart z gs) (sym eq.lower)
+          (seen gs s T V _ more c n (≤_trans _ _ _ le.lower last))
+      | inr (eq, _) ↦ subst (λ z. SeenStart z gs) (sym eq.lower) (seen gs _ X Y _ more c m last)
+    ])
+
+pub seen-start : (gs : List Leg) (q : ℚ) → forward gs ≡ true → Continuous q gs → SeenStart (whole q, whole Q0) gs
+seen-start gs q f c = seen gs _ _ _ q f c (names_whole q Q0) (≤_refl _)
