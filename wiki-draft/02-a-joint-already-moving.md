@@ -75,8 +75,9 @@ new heights. No velocity can exceed
 $\min(V,v_0+At,v_f+A(T-t))$. When $|v_0|,|v_f|\le V$
 and $AT\ge|v_f-v_0|$, it connects the ends. At $t=0$ the other
 two entries are at least $v_0$, since $V\ge v_0$ and $v_f+AT\ge v_0$.
-At $t=T$ they are at least $v_f$ by the same test. Between them
-all three stay above $-V$ and the slopes are allowed. For $T<T_0$
+At $t=T$ they are at least $v_f$ by the same test. Between the endpoints
+the minimum stays at or above $-V$. Away from its corners its slope
+is $A$, 0 or $-A$. For $T<T_0$
 even full acceleration cannot join the velocities.
 Before the ceiling intervenes, the two sloping lines meet when
 $v_0+At=v_f+A(T-t)$. Add the two equal heights to get twice
@@ -128,8 +129,10 @@ since the requested final acceleration is zero.
 To look for a turn, `trip.extrema()` gives the lowest and highest
 positions and the first time at each. To look for a crossing, use
 `trip.first_time_at(position)` or `trip.first_time_at_speed(speed)`.
-The latter takes a signed velocity. These queries stop at the end
-of the motion. A missing crossing gives `None`. A touch counts, as
+The latter takes a signed velocity. For extrema and crossings the library
+first tries floating-point arithmetic with proved error bounds.
+If the bounds leave the answer uncertain, it uses exact comparisons.
+These queries stop at the end of the motion. A missing crossing gives `None`. A touch counts, as
 does the requested final velocity at the end.
 
 ## Exercises
