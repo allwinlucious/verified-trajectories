@@ -22,7 +22,7 @@ starts outside the limits, 6 several joints, 7 the step from real numbers to bin
 | The same, with limits per direction | the same | ✅ `Directional` | ✅ `fast` |
 | One joint in a given duration | a mix of the furthest and the least motion of that duration | ✅ `FixedDuration`, `Directional` | ✅ `fast` |
 | Braking, from every state that can stop within the limits | a stop within `v/a + 2a/j`; the fastest stop | ✅ `Brake`, `Recovery` | ✅ `fast`, as velocity control to rest |
-| The way back from outside the limits | one ramp and one hold, if the speed range is wide enough | ✅ `Recovery` | ✅ `recovery` |
+| The way back from outside the limits | one ramp and one hold under capped acceleration limits | ✅ `Recovery` | ✅ `recovery` |
 | Many joints, rest to rest | the slowest joint's `T*` | ✅ `Sync` without a jerk limit, `SyncGeneral` with one | ✅ `fast` |
 | Many joints, any states | the least candidate that every joint can do; no formula | ✅ `SyncSearch`, `DirectionalSync` | ✅ `fast` |
 | Blend, turning radius or turn rate, speed limit only | arc – straight – arc, if the legs are long enough | ✅ `Blend` | ⬜ |
@@ -133,7 +133,7 @@ complete is the result of a scan and not of a proof.
 state it reaches. A slower way back covers more ground, so a *smaller* jerk limit can give the
 shorter whole. From 3 m/s to rest over 10 m, with `V = A = 1` in both directions, it takes 8.5 s without a jerk limit
 and 8.432 s with `J = 2`. In tests with the library, all with equal limits in both directions, the time grew with `J` in
-this way by up to 9 %. The [width test](../spec/motion.md#a-start-outside-limits-per-direction) applies when the limits differ by direction.
+this way by up to 9 %. The [acceleration cap](../spec/motion.md#a-start-outside-limits-per-direction) applies when the limits differ by direction.
 
 **Proved**, for motions without acceleration at their ends unless another is named:
 `PositionJerkState1D.fastest_isLeast` (the fastest motion, equal limits), `PositionJerk1D.fastest_isLeast` and
@@ -807,8 +807,9 @@ With all limits 1: speed 2 without acceleration takes 1.5 s (ramp 1, hold 0.5); 
 3.5 s, and passes speed 2 on the way.
 
 **The table needs a wide speed range,** one that holds a ramp from either acceleration limit to zero:
-`2j (v_max − v_min) ≥ max(a_max, |a_min|)²`. For a narrower range with different limits the return is refused. With equal
-limits the acceleration magnitudes for the return are capped at `2√(j v_max)` rounded down. On reflection the
+`2j (v_max − v_min) ≥ max(a_max, |a_min|)²`. At either speed limit the acceleration pointing into the interval needs
+`a²/(2j)` of speed to reach zero. The library caps each acceleration magnitude for the return at
+`√(2j (v_max − v_min))` rounded down. For equal limits this is `2√(j v_max)` rounded down. On reflection the
 intervals become `[−v_max, −v_min]` and `[−a_max, −a_min]`. For example, with both intervals [−1, 2] and jerk 2,
 from (3, 0) the last row gives 0.5 s of ramp and 0.75 s of hold. From (−2, 0) the reflected third row gives 1 s.
 Without a jerk limit the library takes equal limits and brakes for `(v0 − v_max)/|a_min|`.
@@ -1258,5 +1259,5 @@ jerk in the plane, is on [the page on blends](blends.md): the model, each result
   leave a detour.
 - **No jerk limit as the limit of a growing one:** a proof for moves with accelerations at the ends, and a bound on what a
   smaller jerk limit can gain for a start outside the limits.
-- **The way back in a narrow speed range:** an explicit fastest one. That one exists is proved.
+- **The way back in a narrow speed range:** an explicit fastest one without the cap. That one exists is proved.
 - **Blends:** [the list on their page](blends.md#open).

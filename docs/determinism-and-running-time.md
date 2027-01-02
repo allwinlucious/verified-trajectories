@@ -450,6 +450,12 @@ Read from the code:
 - `stop` works out its peak and its three lengths from exact numbers and rounds each down. From an acceleration past its limit, and without a jerk limit, it is a plan to rest.
 - `plan_axes` is linear in the number of joints.
 - `plan_joints` gives the whole group to the planner. Its own loops are over the joints, and one is over all pairs of them.
+- For a position return with a jerk limit and different limits per direction, [`quick::wide`](../rattle/outside/src/quick.rt)
+  compares the larger acceleration square with twice the jerk times the speed interval using pairs of floats and their
+  proved error bounds. If the square fits, the comparison alone suffices. If it exceeds the bound or the comparison
+  is inconclusive, [`ceiling`](../rattle/outside/src/back.rt) repeats the comparison on exact numbers. Only a square
+  strictly too large starts the search in `root`. The [wide-range test](../tests/attacks/outside/src/wrong.rt) checks
+  that the entire return from speed 3 and acceleration 0 with both intervals [−1, 2] and jerk 2 uses zero exact steps.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then plans the main parts to one common time.
 - The loop for several joints (`joint_loop`) runs for each joint what the one-joint `update` runs, or one sample of its motion in the group. Its own loops are over the joints, and in a
   cycle that plans one is over all pairs of them. Its C functions work in the caller's places and touch only those of the joints in use.

@@ -7,9 +7,11 @@
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
 //     library_speed (plan | speed | sample | samples | follow | replan) JOINTS (rest | moving | through | own | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
-// is the only call of a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
+// uses a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
 // the time per call in each round and a digest of each answer. `speed` plans a change of the speed. `samples` reads all joints, 4 or 7, in one call; `own` is in motion, each joint by itself.
 // `short` and `short-moving` are loops of the first millisecond with a short cycle, from rest and from a start in motion. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
+//     library_speed starts (outside | returning) JOINTS moving (jerk | nojerk) 0 CASES SEED
+// prints each status and its inputs for tests/checks/measure_outside.py with the same build.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -66,6 +68,22 @@ template <size_t N> struct Moves {
 
     static motion_input single(const motion_joint &q) { return motion_input{q.control, q.current, q.target, q.limits}; }
 };
+
+// Preserve the outside-start timing corpus by consuming its original sample-time draws.
+template <size_t N> static bool outside_sample_time(const std::array<motion_joint, N> &joints) {
+    return std::all_of(joints.begin(), joints.end(), [](const motion_joint &q) {
+        const auto &l = q.limits;
+        if (l.v_min == 0 || std::isinf(l.j_max)) return true;
+        // The generator's magnitudes are in [0.5, 100]. In units of 2^-53 they are exact
+        // integers below 2^60, so both products (including the factor 2) fit in 128 bits.
+        auto units = [](double x) -> unsigned __int128 {
+            if (!(0.5 <= x && x <= 100)) std::exit(2);
+            return x * 0x1p53;
+        };
+        const auto peak = units(std::max(l.a_max, -l.a_min));
+        return 2 * units(l.j_max) * (units(l.v_max) + units(-l.v_min)) >= peak * peak;
+    });
+}
 
 // The library's control loop.
 template <size_t N> struct Controlled {
@@ -372,6 +390,8 @@ template <size_t N> struct Compare : Moves<N> {
         size_t only_here = 0, only_ruckig = 0, neither = 0;
         Durations durations;
         double off = 0;
+        const bool outside = what == "outside" || what == "returning";
+        size_t narrow = 0;
         for (size_t i = 0; i < cases; ++i) {
             Move<N> m = move(start, jerk);
             std::array<motion_move, N> plan{};
@@ -382,6 +402,9 @@ template <size_t N> struct Compare : Moves<N> {
                                        : motion_plan_joints(m.joints.data(), N, nullptr, plan.data(), N, nullptr, nullptr);
             const bool here = status == MOTION_OK;
             const bool there = int(otg.calculate(m.ruckig, trajectory)) >= 0;
+            const bool sample_time = outside ? outside_sample_time(m.joints) : here && there;
+            if (outside && !sample_time) ++narrow;
+            const double fraction = sample_time ? draw(0, 1) : 0;
             if (!rounds) {
                 std::printf("%u", unsigned(status));
                 for (const auto &q : m.joints)
@@ -389,7 +412,6 @@ template <size_t N> struct Compare : Moves<N> {
                                 q.current.p, q.current.v, q.current.a, q.target.p, q.limits.v_max, q.limits.a_max,
                                 q.limits.j_max, q.limits.v_min, q.limits.a_min);
                 std::puts("");
-                if (here && there) draw(0, 1);  // the sample time, to keep the stream in step
                 continue;
             }
             if (!here || !there) { ++(here ? only_here : there ? only_ruckig : neither); continue; }
@@ -397,7 +419,7 @@ template <size_t N> struct Compare : Moves<N> {
             if ((N == 1 ? motion_duration(&one, &span.last) : motion_moves_duration(plan.data(), N, &span)) != MOTION_OK)
                 std::exit(1);
             durations.add(span.last, trajectory.get_duration());
-            const double t = (what.find("first") != std::string::npos ? std::min(span.last, CYCLE) : span.last) * draw(0, 1);
+            const double t = (what.find("first") != std::string::npos ? std::min(span.last, CYCLE) : span.last) * fraction;
             if (sample && std::fabs(span.last - trajectory.get_duration()) <= 1e-9) {
                 std::array<double, N> p, v, a;
                 trajectory.at_time(t, p, v, a);
@@ -411,6 +433,13 @@ template <size_t N> struct Compare : Moves<N> {
             if (sample) plans.push_back(plan), singles.push_back(one), trajectories.push_back(trajectory);
         }
         if (!rounds) return;
+        if (outside) {
+            if (moves.size() != cases) {
+                std::fprintf(stderr, "Only %zu of %zu outside starts answered by both libraries\n", moves.size(), cases);
+                std::exit(1);
+            }
+            std::printf(", \"narrow\": %zu", narrow);
+        }
         if (moves.empty()) {
             std::fprintf(stderr, "No common answers: library alone %zu, Ruckig alone %zu, neither %zu\n",
                          only_here, only_ruckig, neither);
@@ -674,7 +703,42 @@ template <size_t N> static void versions(char **arg) {
     v.run(arg[1], arg[3], std::string(arg[4]) == "jerk", std::atoi(arg[6]), std::strtoull(arg[7], nullptr, 10));
 }
 
+template <size_t N> static void starts(char **arg) {
+    Moves<N> source;
+    source.random.seed(std::strtoull(arg[8], nullptr, 10));
+    const bool sided = std::string(arg[2]) == "returning";
+    for (int i = 0; i < std::atoi(arg[7]); ++i) {
+        auto joints = source.joints(arg[4], std::string(arg[5]) == "jerk");
+        for (auto &q : joints) {
+            auto &l = q.limits;
+            if (sided) {
+                l.v_min = -l.v_max * source.draw(1, 3);
+                l.a_min = -l.a_max * source.draw(1, 3);
+            }
+            q.current.v = l.v_max * source.draw(1.01, 1.5);
+        }
+        motion_trajectory one{};
+        std::array<motion_move, N> plan{};
+        const motion_input in = source.single(joints[0]);
+        const auto status = N == 1 ? motion_plan(&in, &one)
+                                   : motion_plan_joints(joints.data(), N, nullptr, plan.data(), N, nullptr, nullptr);
+        std::printf("%u", unsigned(status));
+        for (const auto &q : joints)
+            std::printf(" %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g",
+                        q.current.p, q.current.v, q.current.a, q.target.p, q.limits.v_max, q.limits.a_max,
+                        q.limits.j_max, q.limits.v_min, q.limits.a_min);
+        std::puts("");
+        if (outside_sample_time(joints)) source.draw(0, 1);
+    }
+}
+
 int main(int argc, char **argv) {
+    if (argc == 9 && std::string(argv[1]) == "starts") {
+        if (std::string(argv[3]) == "1") starts<1>(argv);
+        else if (std::string(argv[3]) == "7") starts<7>(argv);
+        else return 2;
+        return 0;
+    }
     if (argc != 8) return 2;
     time_the_clock();
     const int joints = std::atoi(argv[2]);

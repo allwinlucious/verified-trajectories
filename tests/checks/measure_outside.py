@@ -1,11 +1,12 @@
 """Replay the starts outside the limits from the paired measurement.
 
     MOTION_LIBRARY=... LD_LIBRARY_PATH=... python3 tests/checks/measure_outside.py build/library_speed
+
+Pass --rounds 7 with the Ruckig-enabled build to time both libraries on the same starts.
 """
+import argparse
 import json
 import subprocess
-import sys
-from collections import Counter
 
 import check_library_limits as limits
 import check_outside as equal
@@ -22,9 +23,7 @@ def check(line, n):
     joints = [read(words[i:i+9]) for i in range(0, len(words), 9)]
     require(len(joints) == n, "wrong size", n)
     narrow = any(q.v_min and not limits.wide_enough(q._asdict()) for q in joints)
-    require(int(status) == int(narrow), "unexpected status", status, joints)
-    if narrow:
-        return "narrow"
+    require(int(status) == 0, "unexpected refusal", status, joints)
     own = []
     for q in joints:
         c = q._asdict()
@@ -48,13 +47,28 @@ def check(line, n):
         for k in range(17):
             t = got.recovery + (got.duration - got.recovery) * k / 16
             limits.within(q._asdict(), got.sample(t))
-    return "answered"
+    return narrow
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("program", help="path to library_speed")
+    parser.add_argument("--rounds", type=int, default=0, help="timing rounds with the Ruckig-enabled build")
+    options = parser.parse_args()
+    if options.rounds < 0:
+        parser.error("--rounds must be nonnegative")
     for kind, jerk in (("outside", "jerk"), ("outside", "nojerk"), ("returning", "jerk")):
         for n in (1, 7):
-            args = [sys.argv[1], "starts", kind, str(n), "moving", jerk, "0", "2000", "1"]
-            rows = subprocess.check_output(args, text=True).splitlines()
-            tally = Counter(check(row, n) for row in rows)
-            print(json.dumps(dict(kind=kind, limits=jerk, joints=n, **tally)), flush=True)
+            args = [kind, str(n), "moving", jerk]
+            draw = ["2000", "1"]
+            rows = subprocess.check_output([options.program, "starts", *args, "0", *draw], text=True).splitlines()
+            narrow = sum(check(row, n) for row in rows)
+            expected = {1: 249, 7: 1278}[n] if kind == "returning" else 0
+            require(len(rows) == 2000 and narrow == expected, "different sample", kind, jerk, n, len(rows), narrow)
+            print(json.dumps(dict(kind=kind, limits=jerk, joints=n, answered=len(rows), narrow=narrow)), flush=True)
+            if options.rounds:
+                timed = json.loads(subprocess.check_output([options.program, "compare", *args, str(options.rounds), *draw], text=True))
+                require(timed["cases"] == len(rows) and timed["narrow"] == narrow, "different timing sample", timed)
+                require(not any(timed[k] for k in ("only_library_answers", "only_ruckig_answers", "neither_answers", "errors")),
+                        "missing timing answer", timed)
+                print(json.dumps(timed), flush=True)

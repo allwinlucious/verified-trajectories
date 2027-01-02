@@ -32,17 +32,18 @@ This convention uses the measured cost of two clock reads. Zero means the subtra
 
 Stop compares `motion_stop` with velocity-mode `calculate` targeting zero velocity and acceleration.
 For outside starts each joint begins 1–50% above its positive speed limit. The time includes recovery and the move to the target.
-Counts below apply per jerk setting. Only Ruckig answered the 249 singles and 1,278 groups that failed the [width test](#starts-outside-the-limits).
+The recorded directional timings cover wide speed ranges only. The [current replay](#starts-outside-the-limits)
+answers all 2,000 inputs per row, including 249 singles and 1,278 groups that need the directional cap.
 Queries exclude planning.
 
-| Call · joints | Common / drawn | Library · jerk | Ruckig · jerk | L/R | Library · no jerk | Ruckig · no jerk | L/R |
+| Call · joints | Timed inputs | Library · jerk | Ruckig · jerk | L/R | Library · no jerk | Ruckig · no jerk | L/R |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Outside · 1 | 2,000 / 2,000 | 0.51 / 0.74 / 2.05 | 0.09 / 0.4 / 0.45 | 5.67× | 0.16 / 0.22 / 0.23 | 0.06 / 0.07 / 0.08 | 2.67× |
-| Outside · 7 | 2,000 / 2,000 | 4.38 / 5.3 / 6.2 | 2.41 / 3.73 / 4.29 | 1.82× | 2.94 / 3.3 / 3.46 | 0.59 / 0.65 / 0.68 | 4.98× |
-| Outside, directional · 1 | 1,751 / 2,000 | 0.84 / 2.1 / 2.46 | 0.11 / 0.39 / 0.44 | 7.64× | — | — | — |
-| Outside, directional · 7 | 722 / 2,000 | 7.29 / 10.9 / 11.1 | 2.93 / 4.29 / 4.87 | 2.49× | — | — | — |
-| Extrema · 1 | 20,000 / 20,000 | 23.83 / 26.2 / 30.3 | 0.03 / 0.05 / 0.07 | 794× | 20.22 / 21.5 / 22.6 | 0 / 0 / 0.02 | >1010× |
-| First position · 1 | 20,000 / 20,000 | 10.77 / 16.8 / 19.1 | 0.07 / 0.15 / 0.2 | 154× | 8.48 / 14.4 / 15.6 | 0.02 / 0.03 / 0.05 | >423× |
+| Outside · 1 | 2,000 | 0.51 / 0.74 / 2.05 | 0.09 / 0.4 / 0.45 | 5.67× | 0.16 / 0.22 / 0.23 | 0.06 / 0.07 / 0.08 | 2.67× |
+| Outside · 7 | 2,000 | 4.38 / 5.3 / 6.2 | 2.41 / 3.73 / 4.29 | 1.82× | 2.94 / 3.3 / 3.46 | 0.59 / 0.65 / 0.68 | 4.98× |
+| Outside, directional · 1 (wide only) | 1,751 | 0.84 / 2.1 / 2.46 | 0.11 / 0.39 / 0.44 | 7.64× | — | — | — |
+| Outside, directional · 7 (wide only) | 722 | 7.29 / 10.9 / 11.1 | 2.93 / 4.29 / 4.87 | 2.49× | — | — | — |
+| Extrema · 1 | 20,000 | 23.83 / 26.2 / 30.3 | 0.03 / 0.05 / 0.07 | 794× | 20.22 / 21.5 / 22.6 | 0 / 0 / 0.02 | >1010× |
+| First position · 1 | 20,000 | 10.77 / 16.8 / 19.1 | 0.07 / 0.15 / 0.2 | 154× | 8.48 / 14.4 / 15.6 | 0.02 / 0.03 / 0.05 | >423× |
 | First speed · 1 | Library only | 11 / 16.7 / 17.8 | — | — | 8.79 / 9.77 / 10.1 | — | — |
 
 ## Queries on stored trajectories
@@ -257,20 +258,26 @@ All 697,130 returned plans passed the checks of their phases, limits and endpoin
 
 ### Starts outside the limits
 
-[Replay](../tests/checks/measure_outside.py) uses the timing inputs. The exact [width test](../spec/motion.md#a-start-outside-limits-per-direction)
-requires `2 j_max (v_max − v_min) ≥ max(a_max², a_min²)` for a directional return. A group needs room on every joint.
-Every refusal was `InvalidInput` on a range that failed this test. All targets are at rest, so each joint can wait at its
-target. Every group duration agreed with the maximum of the individual durations within the detour tolerance.
-The check also compares recovery times, samples after recovery and endpoints.
+[Replay](../tests/checks/measure_outside.py) uses the timing inputs and requires an answer for every draw.
+The [record](data/planner-checks.json) identifies this run separately under `outside_sha256`.
+To reproduce the seeded inputs, the generator consumes a sample-time draw for each equal-limit request and for
+each directional request whose joints all have a wide speed range. It compares both acceleration squares with the
+available range in exact integer units. With `--rounds`, both libraries must answer every draw and the timing
+run must have the same counts as the replay.
+The [directional return](../spec/motion.md#a-start-outside-limits-per-direction) caps each acceleration limit in magnitude at
+`√(2 j_max (v_max − v_min))`, rounded down to binary64, when the speed range calls for it. The cap applies on each joint
+only during recovery. All targets are at rest, so each joint can wait at its target. The check compares group durations
+with the maximum of the individual durations within the detour tolerance and checks recovery times, samples after recovery
+and endpoints.
 
-| Limits | Jerk | Joints | Answered | Too narrow |
+| Limits | Jerk | Joints | Answered | Inputs needing the directional cap |
 |---|---:|---:|---:|---:|
 | Equal | yes | 1 | 2000 | 0 |
 | Equal | yes | 7 | 2000 | 0 |
 | Equal | no | 1 | 2000 | 0 |
 | Equal | no | 7 | 2000 | 0 |
-| Directional | yes | 1 | 1751 | 249 |
-| Directional | yes | 7 | 722 | 1278 |
+| Directional | yes | 1 | 2000 | 249 |
+| Directional | yes | 7 | 2000 | 1278 |
 
 ## Known differences that the checks accept
 
