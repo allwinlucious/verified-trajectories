@@ -1,12 +1,18 @@
 #![dialect(Rattle)]
 
 // The same scaled cubics as in leg.rt, carried as pairs of floats and a bound on their error.
+
 use motion::sample::{Trajectory, wellformed};
 use recovery::close::{Close, at_most, minus, plus, sub, times, word, zero};
 use std::marker::Model;
-
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use 𝟘, leb as qleb, neg, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+use crate::seek::Found;
+ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits };
+use ramps::input::finite;
+ghost { from Rattle.queries.specs.Model use SeenStart };
+use crate::extrema::Extrema;
 
 #[total]
 #[inline(always)]
@@ -295,9 +301,6 @@ fn dip(g: &Leg) -> Option<Option<Spot>>
     bend(g, !down, sub(&times(&g.a, &g.a), &times(&two(), &times(&g.rate, &g.w))))
 }
 
-use crate::seek::Found;
-ghost { from reals.Rational.Rat use ◌<◌ as ◌≺◌ };
-
 #[total]
 fn dips_to(x: &Close, lo: &Close, b: &Close, t: &Option<Spot>) -> Option<bool>
     ensures { Each result λ yes. yes ≡ specs.dips-to x.now lo.now b.now t.now }
@@ -316,7 +319,6 @@ fn clear(g: &Leg, x: &Close, lo: &Close, b: &Close, t: &Option<Spot>) -> Option<
 {
     Some(le(b, lo)? || (le(&zero(), &sub(&height(g, b), x))? && !dips_to(x, lo, b, t)?))
 }
-
 
 // Check the estimate against the cubic and its local minimum, then try the adjacent word on the side it missed.
 #[total]
@@ -399,9 +401,6 @@ fn pace(legs: &[Leg], x: &Close, from: &Close, j: &Close) -> Option<Found>
     Some(Found::Never)
 }
 
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits, from_bits };
-use ramps::input::finite;
-
 #[total]
 fn valid(x: u64, start: u64) -> Option<()>
     ensures { Each result λ _. specs.Finite x × specs.Time start }
@@ -411,9 +410,9 @@ fn valid(x: u64, start: u64) -> Option<()>
 }
 
 #[total]
-pub(crate) fn position<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
+pub(crate) fn position<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<Option<f64>>
     where l >= 1, logic l
-    ensures { (w : ℕ) → result ≡ Some w → specs.Answered tr.now x after (Ok (Some (from_bits w))) }
+    ensures { (out : _) → result ≡ Some out → specs.Answered tr.now x after (Ok out) }
 {
     let (j, legs) = open(tr)?;
     let target = x.to_bits();
@@ -423,15 +422,19 @@ pub(crate) fn position<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u
     let place = times(&y, &word(target));
     let from = times(&j, &word(start));
     match seek(&legs, &place, &from, &j)? {
-        Found::At(w) => Some(w),
-        _ => None,
+        Found::At(w) => return Some(Some(f64::from_bits(w))),
+        Found::Never => {
+            different(target, tr.pf)?;
+            return Some(None);
+        }
+        Found::Beyond => None,
     }
 }
 
 #[total]
-pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
+pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<Option<f64>>
     where l >= 1, logic l
-    ensures { (w : ℕ) → result ≡ Some w → specs.SpeedAnswered tr.now x after (Ok (Some (from_bits w))) }
+    ensures { (out : _) → result ≡ Some out → specs.SpeedAnswered tr.now x after (Ok out) }
 {
     let (j, legs) = open(tr)?;
     let target = x.to_bits();
@@ -441,12 +444,14 @@ pub(crate) fn speed<level l>(tr: &Trajectory, x: f64, after: f64) -> Option<u64>
     let place = times(&y, &word(target));
     let from = times(&j, &word(start));
     match pace(&legs, &place, &from, &j)? {
-        Found::At(w) => Some(w),
-        _ => None,
+        Found::At(w) => return Some(Some(f64::from_bits(w))),
+        Found::Never => {
+            different(target, tr.vf)?;
+            return Some(None);
+        }
+        Found::Beyond => None,
     }
 }
-
-ghost { from Rattle.queries.specs.Model use SeenStart };
 
 #[total]
 fn whole(n: Close) -> Root
@@ -612,8 +617,6 @@ fn rounded(x: &Root, j: &Close, origin: bool) -> Option<u64>
     Some(r)
 }
 
-use crate::extrema::Extrema;
-
 #[total]
 pub(crate) fn extrema<level l>(tr: &Trajectory) -> Option<Extrema>
     where l >= 1, logic l
@@ -690,6 +693,7 @@ fn travel(a: &Close, w: &Close, q: &Close, k: &Close, l: &Close) -> (Close, Clos
     let nq = plus(q, &times(l, &slope));
     (na, nw, nq)
 }
+
 #[total]
 fn bracket(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>) -> Option<u64>
     requires { t.now ≡ specs.dip g.now }
@@ -765,4 +769,13 @@ fn phase(tr: &Trajectory, i: u32) -> Option<(Close, bool, Close, u32)>
         return None;
     }
     Some((zero(), false, zero(), 0))
+}
+
+// A final target may count even when the last polynomial misses it.
+#[total]
+fn different(x: u64, y: u64) -> Option<()>
+    ensures { Each result λ _. specs.value x ≢ specs.value y }
+{
+    if le(&word(x), &word(y))? && le(&word(y), &word(x))? { return None; }
+    Some(())
 }
