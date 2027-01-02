@@ -112,6 +112,7 @@ def build(work):
 
     with ThreadPoolExecutor(3) as pool:
         objects = list(pool.map(ruckig, (f for f in sorted((source / "src/ruckig").glob("*.cpp")) if "cloud_client" not in f.name)))
+    objects.append(ruckig(ROOT / "tools/trajectory_queries.cpp"))
     subprocess.run(["g++", *FLAGS, "-Wall", "-Werror", *include, f"-I{ROOT}/include", str(ROOT / "tools/library_speed.cpp"),
                     *objects, f"-L{work}", "-lmotion", "-o", str(work / "library_speed")], check=True)
     version = subprocess.run(["g++", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0]
@@ -144,18 +145,46 @@ def quietly(core, name, run):
     return attempts
 
 
-def next_to_ruckig(work, rounds, seed, core):
-    kinds = [("plan", joints, start, limits, 20000 if joints == 1 else 2000) for joints in (1, 3, 6, 7)
-             for start in ("rest", "moving", "through") for limits in ("jerk", "nojerk")]
-    kinds += [("sample", joints, "moving", "jerk", 20000 if joints == 1 else 2000) for joints in (1, 7)]
-    kinds += [("loop", joints, "rest", "jerk", 1500 if joints == 1 else 300) for joints in (1, 3, 6, 7)]
+def comparisons():
+    for limits in ("jerk", "nojerk"):
+        for n in (1, 2, 3, 6, 7, 16):
+            cases = 20000 if n == 1 else 2000
+            for what in (("plan", "sided") if limits == "jerk" else ("plan",)):
+                for start in ("rest", "moving", "through"):
+                    yield what, n, start, limits, cases
+            yield "sample", n, "moving", limits, cases
+            if n > 1:
+                yield "batch", n, "moving", limits, cases
+            yield "loop", n, "rest", limits, 1500 if n == 1 else 300
+            if n in (1, 7):
+                if limits == "jerk":
+                    yield "returning", n, "moving", limits, 2000
+                yield "outside", n, "moving", limits, 2000
+                yield "changed", n, "rest", limits, 300
+                yield "back", n, "moving", limits, 300
+            if n == 7:
+                yield "simpleloop", n, "rest", limits, 300
+                for digits in ("", "simple"):
+                    for call in ("sample", "batch"):
+                        for start in ("rest", "moving", "own", "outside"):
+                            for window in ("", "first"):
+                                what = digits + window + call
+                                if (what, start) not in (("sample", "moving"), ("batch", "moving")):
+                                    yield what, n, start, limits, cases
+            if n == 1:
+                for what in ("stop", "extrema", "position", "speed"):
+                    yield what, n, "moving", limits, cases
+        for n in (32, 43, 128):
+            yield "many", n, "rest", limits, 300
 
+
+def next_to_ruckig(work, rounds, seed, core):
     def compare(kind):
         return json.loads(subprocess.run(
             [str(work / "library_speed"), "compare", *map(str, kind[:4]), str(rounds), str(kind[4]), str(seed)],
             capture_output=True, text=True, check=True, env={**os.environ, "LD_LIBRARY_PATH": str(work)}).stdout)
 
-    return [row for kind in kinds for row in quietly(core, " ".join(map(str, kind[:4])), lambda: compare(kind))]
+    return [row for kind in comparisons() for row in quietly(core, " ".join(map(str, kind[:4])), lambda: compare(kind))]
 
 
 def c_library(cases, runs, reps, work):

@@ -1,12 +1,12 @@
 """Replay the starts outside the limits from the paired measurement.
 
-    g++ -std=c++17 -O3 -DWITHOUT_RUCKIG -Iinclude tools/library_speed.cpp -Lbuild -lmotion -o build/library_speed
     MOTION_LIBRARY=... LD_LIBRARY_PATH=... python3 tests/checks/measure_outside.py build/library_speed
+
+Pass --rounds 7 with the Ruckig-enabled build to time both libraries on the same starts.
 """
+import argparse
 import json
 import subprocess
-import sys
-from collections import Counter
 
 import check_library_limits as limits
 import check_outside as equal
@@ -51,11 +51,20 @@ def check(line, n):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("program", help="path to library_speed")
+    parser.add_argument("--rounds", type=int, default=0, help="timing rounds with the Ruckig-enabled build")
+    options = parser.parse_args()
+    if options.rounds < 0:
+        parser.error("--rounds must be nonnegative")
     for kind, jerk in (("outside", "jerk"), ("outside", "nojerk"), ("returning", "jerk")):
         for n in (1, 7):
-            args = [sys.argv[1], "starts", kind, str(n), "moving", jerk, "0", "2000", "1"]
-            rows = subprocess.check_output(args, text=True).splitlines()
-            tally = Counter(check(row, n) for row in rows)
+            args = [kind, str(n), "moving", jerk]
+            draw = ["2000", "1"]
+            rows = subprocess.check_output([options.program, "starts", *args, "0", *draw], text=True).splitlines()
+            narrow = sum(check(row, n) for row in rows)
             expected = {1: 249, 7: 1278}[n] if kind == "returning" else 0
-            require(len(rows) == 2000 and tally[True] == expected, "different sample", kind, jerk, n, tally)
-            print(json.dumps(dict(kind=kind, limits=jerk, joints=n, answered=len(rows), narrow=tally[True])), flush=True)
+            require(len(rows) == 2000 and narrow == expected, "different sample", kind, jerk, n, len(rows), narrow)
+            print(json.dumps(dict(kind=kind, limits=jerk, joints=n, answered=len(rows), narrow=narrow)), flush=True)
+            if options.rounds:
+                subprocess.run([options.program, "compare", *args, str(options.rounds), *draw], check=True)
