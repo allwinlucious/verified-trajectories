@@ -159,6 +159,7 @@ def comparisons():
             if n in (1, 7):
                 if limits == "jerk":
                     yield "returning", n, "moving", limits, 2000
+                    yield "returncycle", n, "moving", limits, 300
                 yield "outside", n, "moving", limits, 2000
                 yield "changed", n, "rest", limits, 300
                 yield "back", n, "moving", limits, 300
@@ -172,7 +173,7 @@ def comparisons():
                                 if (what, start) not in (("sample", "moving"), ("batch", "moving")):
                                     yield what, n, start, limits, cases
             if n == 1:
-                for what in ("stop", "extrema", "position", "speed"):
+                for what in ("stop", "extrema", "position", "speed", "planextrema", "planposition", "planspeed"):
                     yield what, n, "moving", limits, cases
         for n in (32, 43, 128):
             yield "many", n, "rest", limits, 300

@@ -1,8 +1,10 @@
 // Times the C interface of the library in one process, alone or next to Ruckig's C++ interface. Used by tools/library_speed.py.
-//     library_speed compare (plan | sided | returning | outside | sample | batch | stop | extrema | position | speed | loop) JOINTS (rest | moving | through) (jerk | nojerk) ROUNDS CASES SEED
+//     library_speed compare (plan | sided | returning | outside | back | returncycle | sample | batch | stop | extrema | position | speed | planextrema | planposition | planspeed | loop) JOINTS (rest | moving | through) (jerk | nojerk) ROUNDS CASES SEED
 // gives both the same seeded moves, in alternating rounds after a warm-up, and prints one JSON object. It fails if a timed call
 // gives an error, or if a cycle that should follow plans or the other way round. `moving` starts in motion
 // and ends at rest, `through` starts and ends in motion. Only cases that both answer are timed, and the others are counted.
+// With one joint, planextrema, planposition and planspeed time the plan and its first query together.
+// back and returncycle time the first and following cycles from outside equal and directional limits respectively.
 //     library_speed RUNS REPS < cases       a case: KIND CONTROL p v a  p v a  v_max a_max j_max
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
@@ -347,6 +349,8 @@ template <size_t N> struct Compare : Moves<N> {
     using Moves<N>::random, Moves<N>::draw, Moves<N>::single;
 
     std::string what;
+    bool returning() const { return what == "returning" || what == "returncycle"; }
+
     Move<N> move(const std::string &start, bool jerk) {
         Move<N> m;
         m.joints = this->joints(start, jerk, 0, what.find("simple") == 0);
@@ -354,7 +358,7 @@ template <size_t N> struct Compare : Moves<N> {
         std::array<double, N> low_v{}, low_a{};
         for (size_t i = 0; i < N; ++i) {
             motion_joint &q = m.joints[i];
-            if (what == "sided" || what == "returning") {
+            if (what == "sided" || returning()) {
                 low_v[i] = q.limits.v_min = -q.limits.v_max * draw(1, 3);
                 low_a[i] = q.limits.a_min = -q.limits.a_max * draw(1, 3);
             }
@@ -363,7 +367,7 @@ template <size_t N> struct Compare : Moves<N> {
                 modes[i] = own ? ruckig::Synchronization::None : ruckig::Synchronization::Time;
                 if (own) q.mode = MOTION_INDEPENDENT;
             }
-            if (what == "outside" || what == "returning" || what == "back" || start == "outside") q.current.v = q.limits.v_max * draw(1.01, 1.5);
+            if (what == "outside" || returning() || what == "back" || start == "outside") q.current.v = q.limits.v_max * draw(1.01, 1.5);
             m.ruckig.current_position[i] = q.current.p, m.ruckig.current_velocity[i] = q.current.v;
             m.ruckig.current_acceleration[i] = q.current.a, m.ruckig.target_position[i] = q.target.p;
             m.ruckig.target_velocity[i] = q.target.v, m.ruckig.target_acceleration[i] = 0;
@@ -371,7 +375,7 @@ template <size_t N> struct Compare : Moves<N> {
             if (jerk) m.ruckig.max_jerk[i] = q.limits.j_max;
         }
         if (what == "many" || start == "own") m.ruckig.per_dof_synchronization = modes;
-        if (what == "sided" || what == "returning") {
+        if (what == "sided" || returning()) {
             m.ruckig.min_velocity = low_v;
             m.ruckig.min_acceleration = low_a;
         }
@@ -450,15 +454,21 @@ template <size_t N> struct Compare : Moves<N> {
             for (size_t k = 0; k < N; ++k)
                 axes[i][k] = motion_axis{moves[i].joints[k].current.p, moves[i].joints[k].target.p, moves[i].joints[k].limits};
 
-        const bool is_extrema = what == "extrema";
-        const bool is_position = what == "position";
-        const bool is_speed = what == "speed";
+        const bool include_plan = what == "planextrema" || what == "planposition" || what == "planspeed";
+        const bool is_extrema = what == "extrema" || what == "planextrema";
+        const bool is_position = what == "position" || what == "planposition";
+        const bool is_speed = what == "speed" || what == "planspeed";
         const bool is_stop = what == "stop";
         const bool is_batch = what.find("batch") != std::string::npos;
         Side here, there, at_rest;
         const bool with_axes = what == "plan" && N > 1 && start == "rest" && jerk;
         size_t errors = 0;  // a call that fails leaves its answer unwritten, so only the others are used
         auto library = [&](size_t i) {
+            motion_trajectory fresh;
+            if (include_plan && motion_plan(&inputs[i], &fresh) != MOTION_OK) {
+                ++errors;
+                return;
+            }
             if (is_stop) {
                 motion_trajectory out;
                 if (motion_stop(&inputs[i].current, &inputs[i].limits, &out) == MOTION_OK) sum += out.row;
@@ -469,13 +479,13 @@ template <size_t N> struct Compare : Moves<N> {
                 else for (auto s : states) use(s.p, s.v, s.a);
             } else if (is_extrema) {
                 motion_range range;
-                if (motion_extrema(&singles[i], &range) == MOTION_OK) sum += range.greatest;
+                if (motion_extrema(include_plan ? &fresh : &singles[i], &range) == MOTION_OK) sum += range.greatest;
                 else ++errors;
             } else if (is_position || is_speed) {
                 motion_instant hit;
                 const auto status = is_position
-                    ? motion_first_time_at(&singles[i], (inputs[i].current.p + inputs[i].target.p) / 2, 0, &hit)
-                    : motion_first_time_at_speed(&singles[i], inputs[i].current.v / 2, 0, &hit);
+                    ? motion_first_time_at(include_plan ? &fresh : &singles[i], (inputs[i].current.p + inputs[i].target.p) / 2, 0, &hit)
+                    : motion_first_time_at_speed(include_plan ? &fresh : &singles[i], inputs[i].current.v / 2, 0, &hit);
                 if (status == MOTION_OK) sum += hit.time;
                 else ++errors;
             } else if (sample) {
@@ -517,9 +527,13 @@ template <size_t N> struct Compare : Moves<N> {
         }
         auto other = [&](size_t i) {
             if constexpr (N == 1) {
-                if (is_extrema) { sum += greatest_position(trajectories[i]); return; }
+                if (include_plan && int(otg.calculate(moves[i].ruckig, planned)) < 0) {
+                    ++errors;
+                    return;
+                }
+                if (is_extrema) { sum += greatest_position(include_plan ? planned : trajectories[i]); return; }
                 if (is_position) {
-                    sum += first_position(trajectories[i], (inputs[i].current.p + inputs[i].target.p) / 2);
+                    sum += first_position(include_plan ? planned : trajectories[i], (inputs[i].current.p + inputs[i].target.p) / 2);
                     return;
                 }
             }
@@ -556,7 +570,7 @@ template <size_t N> struct Compare : Moves<N> {
                 random.seed(seed);
                 const int side = (turn + round + 2) % 2;
                 for (size_t i = 0; i < cases; ++i) {
-                    Move<N> m = move(what == "back" ? "moving" : "rest", jerk);
+                    Move<N> m = move(what == "back" || returning() ? "moving" : "rest", jerk);
                     Controlled<N> loop(m.joints, CYCLE);
                     ruckig::Ruckig<N> otg{CYCLE};
                     ruckig::OutputParameter<N> answer;
@@ -680,7 +694,7 @@ template <size_t N> static void compare(char **arg) {
         if (what != "many") std::exit(2);
         c.initial(jerk, rounds, cases, seed);
     } else if (what == "loop") c.loop(jerk, rounds, cases, seed);
-    else if (what == "changed" || what == "back" || what == "simpleloop") c.initial(jerk, rounds, cases, seed);
+    else if (what == "changed" || what == "back" || what == "returncycle" || what == "simpleloop") c.initial(jerk, rounds, cases, seed);
     else {
         const bool read = what.find("sample") != std::string::npos || what.find("batch") != std::string::npos;
         c.plan_or_sample(read || what == "extrema" || what == "position" || what == "speed", start, jerk, rounds, cases);
