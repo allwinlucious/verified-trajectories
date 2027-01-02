@@ -4,7 +4,7 @@
 // that a moving target is never reached. So the rest of the motion held is kept unless a new one is strictly shorter. The
 // motion is held together with the input it was planned for, so that a limit that has changed since is always seen.
 
-ghost { from Rattle.motion.specs.Replan use Pace, elapsed, same as same_request, is-position as positional, here as same_state, aims as same_target, Holdable, Shorter, NotShorter, Replanned };
+ghost { from Rattle.motion.specs.Replan use Pace, elapsed, same as same_request, is-position as positional, here as same_state, agrees as agrees_with, aims as same_target, Holdable, Shorter, NotShorter, Replanned };
 ghost { from Rattle.motion.specs use length-of as length_of };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 
@@ -41,8 +41,19 @@ fn is_position(control: Control) -> bool
 pub fn same(x: &Input, y: &Input) -> bool
     ensures { result ≡ same_request x.now y.now }
 {
+    agrees(x, y, false)
+}
+
+// A controller also compares the state that it last commanded.
+#[inline(always)]
+#[total]
+pub fn agrees(x: &Input, y: &Input, current: bool) -> bool
+    ensures { result ≡ agrees_with current x.now y.now }
+{
     let position = is_position(x.control);
+    let free = x.limits.j_max.to_bits() == 9218868437227405312;
     position == is_position(y.control)
+        && (!current || here(free, &x.current, &y.current))
         && (!position || x.target.p == y.target.p)
         && x.target.v == y.target.v
         && x.target.a == y.target.a

@@ -14,19 +14,97 @@ from Rattle.outside.specs use Out
 from std.Bool use cond
 from std.Path use ap, refl, subst, sym
 
-pub not-out : (s : input-State) (l : input-Limits) → Inside s l → ¬ (Out (halt s l))
-not-out s l inside (r, _, (_, bad), same) =
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use true, Some, ℕ, max, ltb, ◌%◌, ◌-◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.motion.specs use Limit
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Sides use eased-is
+from Rattle.motion.specs.Lemmas.Words use strict, nonneg, negated
+from Rattle.motion.specs.Sides use Nearly, Among, lower, upper, eased
+from Rattle.motion.specs.Reason use First
+from Rattle.motion.types use reason-Rule, CurrentPastSpeed, CurrentPastAcceleration, NoStop, AccelerationLimit
+from Rattle.outside.specs use Fit-state, past, starts-past
+from RattleFloats.Ieee use binary64
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from native.Rat use total
+from reals.Rational.Rat use neg as qneg, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inr
+from std.Path use subst₂, ◌∙◌
+
+pub not-out : (s : input-State) (l : input-Limits) → sided (halt s l) ≡ false → Inside s l → ¬ (Out (halt s l))
+not-out s l same inside (r, _, (_, bad)) =
     bad (subst (λ b. cond b (HoldsSided Velocity (halt s l) r) (HoldsEven (halt s l) r)) (sym same) (halt-ruled s l inside r))
 
 -- The limit of the acceleration down is the one up where the two do not differ.
 pub same-low : (s : input-State) (l : input-Limits) → sided (halt s l) ≡ false → a-low l ≡ to_bits l.a_max
 same-low s l same = grind_qf only (same)
 
+-- A broken acceleration rule puts the start past the limit on its side.
+pub past-side : (x n a : ℕ) → x < 2 ^ 64 → Finite x → Limit n → Limit a → ¬ (Nearly x n a)
+    → past x (cond (ltb x (2 ^ 63)) a n)
+past-side x n a word fin hn ha far back = far (elim (which (ltb x (2 ^ 63))) [
+    | inl up ↦
+      let small : x < 2 ^ 63 = grind_qf only (up) in
+      let under : value x ≼ value a = subst₂ (λ y l. value y ≼ value l) (omega only small) (ap (λ b. cond b a n) up) back in
+      let is = stays x a small ha under in
+      let lo : lower x n m ≡ n = ap (λ b. cond b n (eased (x - 2 ^ 63) n m)) up in
+      let hi : upper x a m ≡ a = ap (λ b. cond b (eased x a m) a) up ∙ is in
+      subst₂ pair (sym lo) (sym hi) (hn, ha, (lin (nonneg x small & total _ _ (limit-pos n hn)) (reify atom) unfold follows in tt, under, fin))
+    | inr down ↦
+      let big : 2 ^ 63 ≤ x = grind_qf only (down) in
+      let y = x - 2 ^ 63 in
+      let small : y < 2 ^ 63 = omega only (word, big) in
+      let under : value y ≼ value n = subst₂ (λ y l. value y ≼ value l) (omega only (word, big)) (ap (λ b. cond b a n) down) back in
+      let lo : lower x n m ≡ n = ap (λ b. cond b n (eased y n m)) down ∙ stays y n small hn under in
+      let hi : upper x a m ≡ a = ap (λ b. cond b (eased x a m) a) down in
+      let eq : value x ≡ qneg (value y) = ap value (sym (show-sum x big)) ∙ negated y small in
+      subst₂ pair (sym lo) (sym hi) (hn, ha, (lin (eq & under) (reify atom) unfold follows in tt,
+        lin (eq & nonneg y small & total _ _ (limit-pos a ha)) (reify atom) unfold follows in tt, fin))
+  ])
+  where
+    show-sum : (z : ℕ) → 2 ^ 63 ≤ z → (z - 2 ^ 63) + 2 ^ 63 ≡ z
+    show-sum z big = omega
+    m : ℕ
+    m = max a n
+    pair : ℕ → ℕ → Type 0
+    pair l h = Limit l × Limit h × Among x l h
+    stays : (y h : ℕ) → y < 2 ^ 63 → Limit h → value y ≼ value h → eased y h m ≡ h
+    stays y h sy lh le = elim (eased-is y h m) [ inl same ↦ same | inr more ↦ absurd (strict h y more.0 sy le) ]
+
+outside-rate : (s : input-State) (l : input-Limits) (r : reason-Rule) → Fit-state s → Finite (to_bits s.a)
+    → Between (value (to_bits s.a)) (value (a-low l)) (value (to_bits l.a_max))
+    → starts-past r ≡ true → First (HoldsSided Velocity (halt s l)) (Some r) → ⊥
+outside-rate s l CurrentPastSpeed fit fin within p f = f.1 tt
+outside-rate s l NoStop fit fin within p f = f.1 tt
+outside-rate s l CurrentPastAcceleration fit fin within p f =
+    let limits = f.0 AccelerationLimit omega in
+    let x = to_bits s.a in
+    let small = to_bits-lt binary64 s.a fit.2 in
+    let bad = past-side x _ _ small fin limits.1 limits.0 f.1 in
+    elim (which (ltb x (2 ^ 63))) [
+      | inl up ↦
+        let low : x < 2 ^ 63 = grind_qf only (up) in
+        bad (subst₂ (λ h y. value y ≼ value h) (sym (ap (λ b. cond b (to_bits l.a_max) (a-low l)) up)) (omega only low) within.1)
+      | inr down ↦
+        let big : 2 ^ 63 ≤ x = grind_qf only (down) in
+        let back : (x % 2 ^ 63) + 2 ^ 63 ≡ x = omega only (big, small) in
+        let turned = ap value (sym back) ∙ negated (x % 2 ^ 63) omega in
+        bad (subst (λ h. value (x % 2 ^ 63) ≼ value h) (sym (ap (λ b. cond b (to_bits l.a_max) (a-low l)) down))
+          (lin (turned & within.0) (reify atom) unfold follows in tt))
+    ]
+outside-rate s l _ fit fin within p f = false≢true p
+
 -- The same from a state from which a stop keeps to limits that may differ by direction.
-pub not-out-each : (s : input-State) (l : input-Limits) → Finite (to_bits s.p) → Brakeable s l → Between (value (to_bits s.a)) (value (a-low l)) (value (to_bits l.a_max))
+pub not-out-each : (s : input-State) (l : input-Limits) → Fit-state s → Finite (to_bits s.p) → Brakeable s l → Between (value (to_bits s.a)) (value (a-low l)) (value (to_bits l.a_max))
     → ¬ (Out (halt s l))
-not-out-each s l place ((fv, fa), (_, _, la, lj), _, _, _) within (r, _, (_, bad), same) =
+not-out-each s l fit place ((fv, fa), (_, _, la, lj), _, _, _) within (r, p, f) = elim (which (sided (halt s l))) [
+    | inl on' ↦ outside-rate s l r fit fa within p (subst (λ b. First (λ t. cond b (HoldsSided Velocity (halt s l) t) (HoldsEven (halt s l) t)) (Some r)) on' f)
+    | inr same ↦
     let low = subst (λ w. Between (value (to_bits s.a)) (value w) (value (to_bits l.a_max))) (same-low s l same) within in
     let kept = halt-rules s l la lj (place, fv, or-none (unlimited (halt s l)) fa,
                  or-none (unlimited (halt s l)) (to_bits l.a_max, inl ((low.0, low.1, fa, limit-finite _ la), refl), la, (low.0, low.1, fa, limit-finite _ la))) in
-    bad (subst (λ b. cond b (HoldsSided Velocity (halt s l) r) (HoldsEven (halt s l) r)) (sym same) (kept r))
+    f.1 (subst (λ b. cond b (HoldsSided Velocity (halt s l) r) (HoldsEven (halt s l) r)) (sym same) (kept r))
+  ]

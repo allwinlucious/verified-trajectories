@@ -238,7 +238,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
 | motion | `src/reason.rt` | `broken_axis` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule |
 | motion | `src/reason.rt` | `check_axes` | loop | 1 | `length axes - i` | `n`, or up to the first joint that breaks a rule | one `broken_axis` |
-| motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
+| motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | one single-joint plan, one `search` of `src/sample.rt`, one `push` |
 | ffi | `src/phases.rt` | `listed` | loop | 1 | `length all - i` | at most 18, by the contract | one copy of a phase |
 | ffi | `src/more.rt` | `filled` | loop | 1 | `95 - i` | the length of the text, at most 95 | one byte |
 | ffi | `src/axes.rt` | `hand_over` | loop | 1 | `length planned - i` | `n` | one copy of a trajectory |
@@ -340,6 +340,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | outside_joints | `src/span.rt` | `latest` | loop | 1 | `length motions - i` | `n` | one exact comparison of two durations, on numbers of the heap |
 | outside_joints | `src/span.rt` | `earliest` | loop | 1 | `length motions - i` | `n` | the same |
 | outside_joints | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | one plan of a joint as a group of one, with its way back |
+| queries | `src/bounded.rt` | `highest` | loop | 1 | the legs left | 7 | Compare the ends and the dip of a mirrored cubic with the best so far. |
+| queries | `src/bounded.rt` | `lowest` | loop | 1 | the legs left | 7 | Compare the ends and the dip with the best so far. |
+| queries | `src/bounded.rt` | `walk` | loop | 1 | the phases left | up to 7 | Stop at the first crossing of a cubic or its derivative. |
+| queries | `src/estimate.rt` | `cubic` | loop | 1 | the steps left | 12 | Evaluate the cubic and its slope. Bisect if the Newton step leaves the interval. |
 | queries | `src/leg.rt` | `forward` | loop | 1 | the legs left | 7 (18 for a joint of a group), the legs of a motion, or up to the first that ends before it starts | one compare of exact numbers |
 | queries | `src/leg.rt` | `lowest` | loop | 1 | the legs left | 7 (18 for a joint of a group) | the lowest point of a leg, one compare |
 | queries | `src/leg.rt` | `mirrored` | loop | 1 | the legs left | 7 (18 for a joint of a group) | one `mirror`, one `push` |
@@ -351,8 +355,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | queries | `src/shared.rt` | `ruled` | loop | 1 | the phases left | 3 | one product, one `push` |
 | queries | `src/shared.rt` | `pushed` | loop | 1 | the phases left | 3 | two products, one `push` |
 | queries | `src/shared.rt` | `staged` | loop | 1 | the stages left | 18 | one `enter`: the state after a phase, one `push` |
-| queries | `src/number.rt` | `floor` | recursion | 1 | `hi - lo`: `9.2·10^18` | 63 probes, a plain bisection | `decode`, `times`, one compare with a root |
-| queries | `src/seek.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 63 probes, a plain bisection | `decode`, `times`, one `clear`: a height of the leg and a few compares, on exact numbers |
+| queries | `src/number.rt` | `floor` | recursion | 1 | `hi - lo`: `9.2·10^18` | at most one estimate, four nearby probes and 63 bisections | `decode`, `times`, one compare with a root |
+| queries | `src/seek.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | at most one estimate, four nearby probes and 63 bisections | `decode`, `times`, one `clear`: a height of the leg and a few compares, on exact numbers |
+| queries | `src/seek.rt` | `pace` | loop | 1 | the legs left | up to 7, through the first leg that reaches the speed | Form the derivative and search it with `on`. |
 | queries | `src/seek.rt` | `seek` | loop | 1 | the legs left | 7 (18 for a joint of a group), or up to the leg that gets there | one `meet`: at most one `search` |
 
 Library calls that were looked for and not found in the proved crates: `clone` of a vector, `to_vec`,
@@ -392,9 +397,9 @@ library reaches from a start outside the limits, and 100 per search of `sample` 
 | `stop` | none | with a jerk limit one search for the peak and three for the lengths, on exact numbers; from an acceleration past its limit, and without a jerk limit, as `plan` |
 | `plan_axes`, `n` joints | none | `plan` for each joint, or for one on a line; loops over the joints, and one of at most 8 in floats for each |
 | `plan_joints`, `n` joints | none | the float loops of `fast` for the group; loops over the joints, and one over all pairs of joints with an exact comparison. If the group is refused, `plan` for each joint, to name the reason |
-| `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
-| `first_time_at`, `first_time_at_speed`, `move_first_time_at`, `move_first_time_at_speed` | at most 1 on exact numbers, by halving (63): on the phase that is there first, or of the end | as `extrema` |
-| `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | as `extrema` |
+| `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | For a trajectory, try the 7 phases with bounded pairs first. On an uncertain comparison, loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
+| `first_time_at`, `first_time_at_speed`, `move_first_time_at`, `move_first_time_at_speed` | at most 1 on exact numbers, by halving (63): on the phase that is there first, or of the end | A trajectory can stop at the first crossing or rule out a late search from phase lengths alone. The exact fallback has the same phase limits as `extrema`. |
+| `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | exact loops over 7 phases for a trajectory and at most 18 for a joint of a group |
 | `check` | at most 1 on exact numbers (88), for the speed limit that applies under position control with a jerk limit | one loop of at most 20 over the rules |
 | from a start outside: `plan`, `replan`, and `stop` with a jerk limit from an acceleration past its limit | as `plan` without a solve, then `check` and at most three searches for the way back: two in `recover` or one for a quotient, one for the usable acceleration limit; then two of `sample` for the state between the parts, and `plan` from there | as those |
 | `recovery` | one on exact numbers, for the sum rounded toward zero; none without a way back | none |
@@ -450,6 +455,12 @@ Read from the code:
 - `stop` works out its peak and its three lengths from exact numbers and rounds each down. From an acceleration past its limit, and without a jerk limit, it is a plan to rest.
 - `plan_axes` is linear in the number of joints.
 - `plan_joints` gives the whole group to the planner. Its own loops are over the joints, and one is over all pairs of them.
+- For a position return with a jerk limit and different limits per direction, [`quick::wide`](../rattle/outside/src/quick.rt)
+  compares the larger acceleration square with twice the jerk times the speed interval using pairs of floats and their
+  proved error bounds. If the square fits, the comparison alone suffices. If it exceeds the bound or the comparison
+  is inconclusive, [`ceiling`](../rattle/outside/src/back.rt) repeats the comparison on exact numbers. Only a square
+  strictly too large starts the search in `root`. The [wide-range test](../tests/attacks/outside/src/wrong.rt) checks
+  that the entire return from speed 3 and acceleration 0 with both intervals [−1, 2] and jerk 2 uses zero exact steps.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then plans the main parts to one common time.
 - The loop for several joints (`joint_loop`) runs for each joint what the one-joint `update` runs, or one sample of its motion in the group. Its own loops are over the joints, and in a
   cycle that plans one is over all pairs of them. Its C functions work in the caller's places and touch only those of the joints in use.

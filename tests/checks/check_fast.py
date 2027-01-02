@@ -1,6 +1,11 @@
 """Checks that no answer of the fast planner takes much longer than a motion that ends within the errors of the table.
 
-    python3 tests/checks/check_fast.py build/fast_any_shared [short | edges | REQUESTS] [SEED]
+    python3 tests/checks/check_fast.py build/fast_any_shared [short | REQUESTS] [SEED] [--json FILE]
+    python3 tests/checks/check_fast.py build/fast_any_shared edges [SEED]
+
+The optional record gives each draw's counts and the block numbers to replay for exceptions.
+Use the same revision and library. Block i starts with random.Random(f"{seed} {kind} {jerk} {n} {i}").
+Convert a two-part kind back to a tuple before formatting it.
 
 Each request is drawn around a motion that is known, mostly next to a tie: where the shortest motion just misses the target, the fastest one that
 hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end within half of the table.
@@ -14,7 +19,9 @@ the ones of `DRAWN`, whose motions have round phases: there two motions meet, a 
 Before that the plans of seven joints are timed, the best of five calls each, and the largest of these has to stay below `SLOWEST`.
 Its check of an answer is asked only about rows next to `LONGEST`: it has to say yes up to exactly this time, and no to every later one.
 """
+import argparse
 import ctypes
+import json
 import math
 import random
 import sys
@@ -22,6 +29,7 @@ import time as clock
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction as F
+from pathlib import Path
 
 import check_fast_plain as one
 from check_fast_group import INF, KINDS as ORDINARY, RESCUED, Joint, Move, Planner, Ramps, Request, fresh, joint, lifted, most_refused, phases_of, ride
@@ -1085,10 +1093,18 @@ def most_unanswered(kind, jerk, n, count):
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    count = sys.argv[2] if len(sys.argv) > 2 else "4000"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("library")
+    parser.add_argument("count", nargs="?", default="4000")
+    parser.add_argument("seed", nargs="?", default="1")
+    parser.add_argument("--json", type=Path)
+    args = parser.parse_args()
+    count = args.count
     if count == "edges":
-        planner = Planner(sys.argv[1])
-        rng = random.Random("edges " + (sys.argv[3] if len(sys.argv) > 3 else "1"))
+        if args.json:
+            parser.error("edges has no table to record")
+        planner = Planner(args.library)
+        rng = random.Random("edges " + args.seed)
         for jerk in (True, False):
             for _ in range(400):
                 x, time = edge(rng, jerk)
@@ -1097,14 +1113,14 @@ def main():
                     if word != "right":
                         sys.exit(f"{word}: {asked}")
         return 0
-    count, seed = 800 if count == "short" else int(count), int(sys.argv[3]) if len(sys.argv) > 3 else 1
+    count, seed = 800 if count == "short" else int(count), int(args.seed)
     if count < 1:
         sys.exit("REQUESTS has to be at least 1")
-    failed = fixed(Planner(sys.argv[1]))
-    failed |= tops(Planner(sys.argv[1]))
-    failed |= allowed_times(Planner(sys.argv[1]))
-    failed |= timed(Planner(sys.argv[1]))
-    failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
+    failed = fixed(Planner(args.library))
+    failed |= tops(Planner(args.library))
+    failed |= allowed_times(Planner(args.library))
+    failed |= timed(Planner(args.library))
+    failed |= ending(Planner(args.library), 20 * count, seed)
     # Without a jerk limit the table has no room for rounded positions.
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk]
     rows += [(kind, True, 1) for kind in DRAWN]
@@ -1113,11 +1129,14 @@ def main():
              for n in ((2, 7) if jerk is not None else (2, 7, MANY + 8))]
     counted = [max(count // (16 if kind[0] in (LATER, ONE_WAIT) else 4), 1) if isinstance(kind, tuple) else count for kind, _, _ in rows]
     parts = [[min(BLOCK, most - at) for at in range(0, most, BLOCK)] for most in counted]
-    found = each(block, [(f"{seed} {kind} {jerk} {n} {i}", sys.argv[1], kind, jerk, n, part) for (kind, jerk, n), of in zip(rows, parts) for i, part in enumerate(of)], 1)
+    found = each(block, [(f"{seed} {kind} {jerk} {n} {i}", args.library, kind, jerk, n, part) for (kind, jerk, n), of in zip(rows, parts) for i, part in enumerate(of)], 1)
+    record = []
     for (kind, jerk, n), of, count in zip(rows, parts, counted):
-        counts, worst = Counter(), []
-        for _ in of:
+        counts, worst, exceptions = Counter(), [], []
+        for i in range(len(of)):
             more, longest = next(found)
+            if longest:
+                exceptions.append(i)
             counts += more
             worst += longest
         known = count - counts["unknown"]
@@ -1126,6 +1145,8 @@ def main():
         rescued = int(most_refused(RESCUED, known))
         bad = counts["right"] + min(counts["refused"], most) < known or known < LEAST_KNOWN * count or counts["only raised"] > rescued
         failed |= bad
+        if args.json:
+            record.append(dict(kind=kind, jerk=jerk, joints=n, drawn=count, **counts, exceptions=exceptions))
         longer = [x for x in worst if x[0]]
         print(f"{'FAIL' if bad else 'ok':5}{NAMES[jerk]:14}{', '.join(kind) if isinstance(kind, tuple) else kind:32}{n:2} joint{'s' if n > 1 else ' '} {known} of {count} with a known motion, "
               f"{counts['longer']} answers longer" + (f", up to {max(x[0] for x in longer):.3g} times and {max(x[1] for x in longer):.3g} s" if longer else "")
@@ -1134,6 +1155,9 @@ def main():
         if worst:
             times, _, asked, time = max(worst, key=lambda x: x[0])
             print(f"       {'the longest' if times else 'one without a right answer'}, where {time!r} s is enough: {asked}")
+    if args.json:
+        rows = ",\n".join(json.dumps(row, separators=(",", ":")) for row in record)
+        args.json.write_text(f'{{"seed":{seed},"block_size":{BLOCK},"results":[\n{rows}\n]}}\n')
     return failed
 
 

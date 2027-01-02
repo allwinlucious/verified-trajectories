@@ -1,8 +1,8 @@
 #![dialect(Rust)]
 
-//! A joint with a jerk limit and limits per direction. Alone it takes a furthest row when the joint opens.
-//! In a group it takes a mix of two such rows at the common time. The landing check uses the larger limits,
-//! then each row in use is checked against the limits of its direction.
+//! A joint with a jerk limit and limits per direction. A single joint first tries the cruise formula.
+//! Otherwise the planner checks a trial or takes a furthest row when the joint opens. In a group
+//! it takes a mix of two such rows at the common time.
 
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
@@ -206,7 +206,7 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
     keeps(x, v, row) && faults(&x.wide, v, time, row) == 0
 }
 
-/// The plan of a motion that the search found, if that answers: the one test that every answer passes.
+/// Check a trial outside the proved cruise or a row found by the search.
 #[total]
 fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
     where l >= 1, logic l
@@ -219,7 +219,20 @@ fn answer<level l>(x: &Sided, down: bool, q: &Row) -> Option<Plan>
         return None;
     }
     let time = summed(&row);
-    if lands(x, &v, time, &row) && excludes(x, span(&x.wide, &v, time), &Some(*q)) { Some(one::done(&x.wide, &v, time, &row, true)) } else { None }
+    checked(x, &v, time, &row)
+}
+
+/// Check the same words without sorting the endpoints or summing the phases again.
+#[total]
+fn checked<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> Option<Plan>
+    where l >= 1, logic l
+    requires {
+        specs.Sided-Held x.now × specs.Bounded row.now × specs.Within 300 time ×
+        ((o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sees q v.now)
+    }
+    ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
+{
+    if lands(x, v, time, row) && excludes(x, span(&x.wide, v, time), &Some(turned(v.back, row))) { Some(one::done(&x.wide, v, time, row, true)) } else { None }
 }
 
 /// At the first opening one extreme reaches the target within the errors. Try the larger share first.
@@ -263,10 +276,11 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
 }
 
 /// Try the speed limit, then the quadratic for two acceleration holds.
-/// The caller checks the landing and excludes shorter motions.
-#[inline(always)]
+/// For a cruise, bound both speed changes and the distance equation here.
 #[total]
-pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) -> Option<Row> {
+pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) -> Option<Row>
+    ensures formula { (r : _) → result ≡ Some r → specs.At-cap v.now a d m r }
+{
     let (p, h) = gaps::change_by(m - v.l, a);
     let (z, k) = gaps::change_by(m - v.r, d);
     let left = v.x2 - crate::level::way(v, m, p, h, z, k);
@@ -295,6 +309,64 @@ pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) ->
     Some(q)
 }
 
+/// The stored lengths are on the intended branches. Keep both changes of
+/// speed away from zero so the error bounds apply even at the smaller cap.
+#[inline(always)]
+#[total]
+pub(crate) fn shape(v: &View, r: &Row, m: f64) -> bool
+    ensures shape {
+        result ≡ true → specs.Bounded r.now → (q : _) → specs.Sees q v.now →
+        IsFinite m → val m ≼ specs.power 61 → specs.Shape v.now r.now m
+    }
+{
+    let below = 0.9990234375 * m;
+    (r.c >= 9.094947017729282e-13) & (r.p >= v.b) & (r.z >= -v.f)
+        & (r.h >= 0.0) & (r.k >= 0.0) & (m >= 9.5367431640625e-7)
+        & (v.l <= below) & (v.r <= below) & (r.p >= 0.0) & (r.z >= 0.0)
+}
+
+/// Leave room for rounding on both sides of each comparison. The last
+/// inequality pays for shortening the two end ramps of any earlier motion.
+#[inline(always)]
+#[total]
+pub(crate) fn space(s: &Sums, v: &View, t: f64) -> bool
+    ensures space {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now →
+        (T : _) → specs.Close t T → specs.Space q v.now T
+    }
+{
+    let m = s.speed.high;
+    let scale = m * t;
+    let far = if v.down { -s.d2.high } else { s.d2.high };
+    (t <= 6000.0 * s.jerk) & (s.mass <= 2.75 * m) & (s.size <= 15.0 * scale)
+        & (s.once <= 1.1368683772161603e-13 * scale)
+        & (far >= (0.25 * m + 1.0625 * (s.q0.high + s.q1.high)) * t)
+}
+
+/// Only a cruise can use the proof of the formula. Else check the same
+/// trial as before, including the case with two acceleration holds.
+#[inline(always)]
+#[total]
+fn quick<level l>(x: &Sided) -> Option<Plan>
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now }
+    ensures answers { (p : _) → result ≡ Some p → specs.Sided-Promised x.now p }
+{
+    let down = x.wide.d2.high < 0.0;
+    let v = view(&x.wide, down);
+    let (a, d, speed) = seen(x, &v);
+    let m = speed * x.jerk;
+    let row = direct(&x.wide, &v, a, d, m, true)?;
+    if !bounded(&row) {
+        return None;
+    }
+    let time = summed(&row);
+    if shape(&v, &row, m) && space(&x.wide, &v, span(&x.wide, &v, time)) {
+        return Some(one::done(&x.wide, &v, time, &row, true));
+    }
+    checked(x, &v, time, &row)
+}
+
 /// Read the row in the direction of the move, starting at its actual start.
 #[total]
 fn estimate(x: &Sided) -> Option<(bool, Row)>
@@ -318,10 +390,8 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
     if x.wide.here {
         return Ok(stands(&x));
     }
-    if let Some((down, row)) = estimate(&x) {
-        if let Some(p) = answer(&x, down, &row) {
-            return Ok(p);
-        }
+    if let Some(p) = quick(&x) {
+        return Ok(p);
     }
     let found = first_sided(&x, 0.87);
     if let Some(rows) = &found {

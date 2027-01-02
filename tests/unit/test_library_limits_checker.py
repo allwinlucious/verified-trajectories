@@ -1,5 +1,6 @@
 """tests/checks/check_library_limits.py refuses wrong motions of groups with limits per direction, and wrong commands of the loops."""
 import random
+import struct
 import sys
 import unittest
 from fractions import Fraction as Q
@@ -54,6 +55,18 @@ class Plan(list):
 SPEED = Joint((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), 2.0, 1.0, 1.0, "velocity", "time", -2.0, -0.5)
 RIGHT = [(1.0, 1.0), (1.0, -1.0)]                                    # up to the speed 1 in 2 s, the least time
 STILL = SPEED._replace(target=(0.0, 0.0, 0.0))
+
+
+class Returns(unittest.TestCase):
+    def test_uncapped_ramp_crosses_the_opposite_speed_limit(self):
+        # A two-second ramp and a 1.25 s hold reach (-0.5, 2). Taking away the acceleration reaches 1.5.
+        for sign in (1, -1):
+            hi, lo, up, down = (1.4999999999999998, -0.5, 2., -1.) if sign == 1 else (0.5, -1.4999999999999998, 1., -2.)
+            c = Joint((0., -5.*sign, 0.), (0., 0., 0.), hi, up, 1., v_min=lo, a_min=down)._asdict()
+            raw = checker.motion._Trajectory(lead=1, down=int(sign < 0))
+            raw.way[:] = struct.unpack("<6Q", struct.pack("<6d", *c["current"], 1., 2., 1.25))
+            with self.assertRaisesRegex(ValueError, "acceleration bound"):
+                checker.check_position_return(c, checker.motion.Trajectory(raw))
 
 
 class Groups(unittest.TestCase):

@@ -1,7 +1,9 @@
 """The check of the fast planner next to ties follows motions in fractions, and finds an answer that is longer, wrong or missing."""
+import json
 import math
 import random
 import sys
+import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -14,6 +16,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
+import measure_sided
+from measure_sided import judge, upper_displacement
 from check_fast import (FIXED, INF, LAST, LONGEST, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged, last,
                         last_steep, may_ask, mix_to, on_pace, one, reach, repaired, spare, table, through, up, whole)
 
@@ -30,6 +34,29 @@ def time_of(phases):
 
 
 class FastChecker(unittest.TestCase):
+    def test_refused_exact_motion_fails_even_if_later_draws_pass(self):
+        library = SimpleNamespace(fast_sided=lambda q, out: check_fast.NO_ANSWER)
+        refused = measure_sided.measure(library, measure_sided.bounded, 128, 1)
+        self.assertEqual(len(refused["misses"]), 1)
+        clean = {"misses": []}
+        with patch.object(measure_sided, "measure", side_effect=[refused, clean, clean]), redirect_stdout(StringIO()) as log:
+            self.assertEqual(measure_sided.main(library), 1)
+        self.assertEqual(len(log.getvalue().splitlines()), 3)
+        with patch.object(measure_sided, "measure", return_value=clean), redirect_stdout(StringIO()):
+            self.assertEqual(measure_sided.main(library), 0)
+
+    def test_exact_directional_cutoff(self):
+        def rest(distance):
+            return judge((distance, 0., 0., 0., 0., -2., 1., -1., 1., 1.), ramps=True)
+
+        self.assertEqual(rest(6998.), "miss at cutoff")
+        self.assertEqual(rest(6998.1), "over by table")
+        self.assertEqual(rest(6999.1), "over by ramps")
+        self.assertEqual(rest(7001.), "over by speed or acceleration")
+        self.assertEqual(judge((0., 1., 0., 1., 0., -1e-6, 1., -1e-6, 1., 1.), ramps=True), "miss before gap")
+        self.assertEqual(upper_displacement(F(0), F(0), F(4000), F(1), F(1)), 3500**2)
+        self.assertEqual(upper_displacement(F(-2), F(-1), F(1), F(1, 3500), F(1, 3500)), -5250)
+
     def test_follows_a_motion(self):
         state, speed, acceleration, rate = follow(REST, drawn(REST, (1, 1, 0, 0, 0), 1))
         self.assertEqual((state, speed, acceleration, rate), ((2, 0, 0), 1, 1, 1))
@@ -401,6 +428,26 @@ class FastChecker(unittest.TestCase):
         for count in ("0", "-1"):
             with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):
                 check_fast.main()
+
+    def test_record_identifies_the_block_to_replay(self):
+        def each(_, jobs, chunk):
+            for name, *_, count in jobs:
+                if name.endswith(" 1"):
+                    yield {"refused": 1}, [(0, 0, "refused request", 1)]
+                else:
+                    yield {"right": count}, []
+
+        checks = {name: lambda *_: False for name in ("fixed", "tops", "allowed_times", "timed", "ending")}
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+            path = Path(folder) / "counts.json"
+            args = ["check_fast.py", "unused", str(check_fast.BLOCK + 1), "331", "--json", str(path)]
+            with patch.object(sys, "argv", args), patch.multiple(check_fast, Planner=lambda _: None, each=each, **checks):
+                self.assertTrue(check_fast.main())
+            text = path.read_text()
+            rows = json.loads(text)["results"]
+            self.assertEqual(len(text.splitlines()), len(rows) + 2)
+            self.assertEqual(rows[0]["right"], check_fast.BLOCK)
+            self.assertEqual(rows[0]["exceptions"], [1])
 
     def test_a_planner_that_never_answers_is_refused(self):
         class Never:

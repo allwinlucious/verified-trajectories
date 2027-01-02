@@ -292,12 +292,63 @@ pub fn dip(g: &Leg) -> Option<Spot>
     bend(g, !down, sub(&times(&g.a, &g.a), &times(&constant(2, 0), &times(&g.rate, &g.w))))
 }
 
+#[total]
+pub(crate) fn equal(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ true → x.now.0 ≡ y.now.0 }
+{
+    if !leq(x, y) {
+        return false;
+    }
+    leq(y, x)
+}
+
+// A phase boundary has no radical or denominator to carry into the comparison.
+#[total]
+fn plain(x: &Root) -> bool
+    ensures { result ≡ true → x.now ≡ specs.whole x.now.0 }
+{
+    let zero = nought();
+    let one = constant(1, 0);
+    !x.up && equal(&x.r, &zero) && equal(&x.m, &one)
+}
+
+#[total]
+fn precedes(x: &Root, y: &Root) -> bool
+    ensures { result ≡ specs.before x.now y.now }
+{
+    if plain(x) && plain(y) {
+        return earlier(&x.n, &y.n);
+    }
+    before(x, y)
+}
+
 // The lower of two, and the first where they are level.
 #[total]
 fn better(s: Spot, t: Spot) -> Spot
     ensures { result ≡ specs.better s t }
 {
-    if before(&s.value, &t.value) { s } else { t }
+    if precedes(&s.value, &t.value) { s } else { t }
+}
+
+#[total]
+fn earlier(q: &D, last: &D) -> bool
+    requires { (q.now.1 ≤ 70368744177664) × (last.now.1 ≤ 70368744177664) }
+    ensures { result ≡ specs.before (specs.whole q.now.0) (specs.whole last.now.0) }
+{
+    leq(q, last)
+}
+
+// With no interior candidate the two heights are dyadic.
+#[total]
+fn ends(g: &Leg) -> Spot
+    ensures { result ≡ specs.better (specs.start-of g.now) (specs.end-of g.now) }
+{
+    if earlier(&g.q, &g.last) {
+        Spot { value: whole(&g.q), time: whole(&g.start) }
+    } else {
+        Spot { value: whole(&g.last), time: whole(&g.end) }
+    }
 }
 
 // The lowest point of a leg.
@@ -305,12 +356,21 @@ fn better(s: Spot, t: Spot) -> Spot
 fn lowest_on(g: &Leg) -> Spot
     ensures { result ≡ specs.lowest-on g.now }
 {
-    let start = Spot { value: whole(&g.q), time: whole(&g.start) };
-    let inner = match dip(g) {
-        None => start,
-        Some(t) => if low(&g.start, &t.time) && high(&t.time, &g.end) { better(start, t) } else { start },
-    };
-    better(inner, Spot { value: whole(&g.last), time: whole(&g.end) })
+    if leq(&g.end, &g.start) {
+        return ends(g);
+    }
+    match dip(g) {
+        None => ends(g),
+        Some(t) => {
+            if low(&g.start, &t.time) && high(&t.time, &g.end) {
+                let start = Spot { value: whole(&g.q), time: whole(&g.start) };
+                let end = Spot { value: whole(&g.last), time: whole(&g.end) };
+                better(better(start, t), end)
+            } else {
+                ends(g)
+            }
+        }
+    }
 }
 
 /// The lowest point of the legs and `from`.

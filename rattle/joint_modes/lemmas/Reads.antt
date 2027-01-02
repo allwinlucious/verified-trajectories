@@ -6,7 +6,8 @@ from Rattle.joint_modes.specs use Aimed-shared, Accelerates, At-target, Keeps-sh
 from Rattle.joint_modes.specs.Lemmas.Slower use Stored
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs use Fit-target, At-place, Toward, p-target, value
-from Rattle.motion.specs.Lemmas.Rounding use read-word, reads, toward-within, word-bits
+from Rattle.motion.specs.Lemmas.Rounding use float-within, reads
+from Rattle.motion.specs.Lemmas.Once use six-pos
 use Rattle.motion.specs as M
 from Rattle.motion.types use input-Control, input-Error, input-Input, input-State, Position, Velocity
 from Rattle.shared_motion.types use sample-Shared
@@ -33,15 +34,6 @@ after m t t0 past =
 abbrev six : ℚ
 six = 6 // (2 ^ 0)
 
-square-pos : (m : sample-Shared) → 𝟘 < value m.j → 𝟘 < S.square m
-square-pos m h = mul-pos _ _ (λ back. lin back (reify atom) (unfold follows in tt)) (mul-pos _ _ h h)
-
--- A word that rounds an exact number is within every bound that the number keeps to.
-pub bounded : (x : Float) (w : ℕ) (y q b : ℚ) → x ≡ from_bits w → Toward w y q → 𝟘 < y → S.Size q (y * b) → S.Size (value (to_bits x)) b
-bounded x w y q b is toward pos size =
-    let bits : to_bits x ≡ w = ap to_bits is ∙ word-bits w (read-word w y q toward).1 in
-    subst (λ z. S.Size z b) (sym (ap value bits)) (toward-within w y q b toward pos size)
-
 -- What the state read at a time t > 0 keeps, and that it is the target from the end on.
 abbrev pub BoundsAt : sample-Shared → ℚ → Result input-State input-Error → Type 0
 BoundsAt m t (Ok out) =
@@ -52,8 +44,8 @@ BoundsAt m t (Err e) = ⊤
 pub bounds-at : (m : sample-Shared) (t : ℚ) (r : Result input-State input-Error) → 𝟘 < t → S.Read m t r → BoundsAt m t r
 bounds-at m t (Err e) t0 s = tt
 bounds-at m t (Ok out) t0 (formed, g) =
-    (λ A h. bounded out.a g.2 _ _ A g.8 g.5 formed.9 (h t t0),
-     λ V h un. bounded out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h t t0 un))
+    (λ A h. float-within out.a g.2 _ _ A g.8 g.5 formed.9 (h t t0),
+     λ V h un. float-within out.v g.1 _ _ V g.7 g.4 (mul-pos _ _ formed.9 formed.8) (h t t0 un))
 
 -- A joint that is held at its target has no tolerance.
 aimed-at : (i : input-Input) (m : sample-Shared) → settles i ≡ Position → Aimed-shared i m → S.has-target m ≡ true
@@ -77,7 +69,7 @@ place m i t τ w x d0 j0 fit state toward x-is held still rest Position is =
     let d = value m.den in
     let j = value m.j in
     let end = six * (j * j * value m.pf) in
-    reads w x i.target.p (d * S.square m) _ fit toward (mul-pos _ _ d0 (square-pos m j0))
+    reads w x i.target.p (d * S.square m) _ fit toward (mul-pos _ _ d0 (six-pos _ j0))
       (ap (λ x. x.2) state
        ∙ ap (λ b. (S.advance 𝟘 τ (d * value m.af, d * (j * value m.vf), cond b (d * end) (S.own m (S.reference m (S.whole m))).2)).2) h.0
        ∙ ap (λ a. (S.advance 𝟘 τ (d * a, d * (j * value m.vf), d * end)).2) still

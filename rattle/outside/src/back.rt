@@ -46,10 +46,7 @@ pub fn usable(a: u64, v: u64, j: u64, exact: &mut u64) -> u64
     if let Some(r) = quick::usable(a, v, j) {
         return r;
     }
-    *exact = exact.saturating_add(1);
-    let room = times(&constant(4, 0), &times(&decode(j), &decode(v)));
-    let x = decode(a);
-    if at_most(&times(&x, &x), &room) { a } else { root(&room, LEAST, a) }
+    ceiling(a, v, v, j, exact)
 }
 
 /// The time in which |x| falls to the limit l at the rate r, rounded down, or None above 7000 s.
@@ -93,24 +90,95 @@ fn refused(e: Refusal) -> Error
     }
 }
 
+#[total]
+pub fn paired(input: &Input) -> bool
+    ensures { result ≡ specs.paired input.now }
+{
+    motion::sides::speed_low(&input.limits) == input.limits.v_max.to_bits()
+        && motion::sides::rate_low(&input.limits) == input.limits.a_max.to_bits()
+}
+
+// The interval holds the ramp from either limit to zero if its width times twice the jerk covers the larger square.
+#[total]
+fn ceiling(a: u64, lo: u64, v: u64, j: u64, exact: &mut u64) -> u64
+    requires { specs.Limit a × specs.Limit lo × specs.Limit v × specs.Limit j }
+    ensures { specs.Cap a (specs.across lo v j) result }
+{
+    if let Some(r) = quick::wide(a, lo, v, j) {
+        return r;
+    }
+    *exact = exact.saturating_add(1);
+    let jerk = decode(j);
+    let room = times(&plus(&jerk, &jerk), &plus(&decode(v), &decode(lo)));
+    let x = decode(a);
+    if at_most(&times(&x, &x), &room) { a } else { root(&room, LEAST, a) }
+}
+
+#[total]
+fn greater(a: u64, n: u64) -> u64
+    ensures { result ≡ max a n }
+{
+    if a < n { n } else { a }
+}
+
+#[total]
+pub fn choose(input: &Input, exact: &mut u64) -> u64
+    requires { specs.Limits input.now }
+    ensures { specs.Chosen input.now result }
+{
+    let a = input.limits.a_max.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if paired(input) {
+        return usable(a, v, j, exact);
+    }
+    let n = motion::sides::rate_low(&input.limits);
+    ceiling(greater(a, n), motion::sides::speed_low(&input.limits), v, j, exact)
+}
+
+#[total]
+pub fn upper_a(input: &Input, acc: u64) -> u64
+    ensures { result ≡ specs.upper-a input.now acc }
+{
+    let a = input.limits.a_max.to_bits();
+    if a < acc { a } else { acc }
+}
+
+#[total]
+pub fn lower_a(input: &Input, acc: u64) -> u64
+    ensures { result ≡ specs.lower-a input.now acc }
+{
+    let n = motion::sides::rate_low(&input.limits);
+    if n < acc { n } else { acc }
+}
+
 // Under a jerk limit in position control: the fastest way back of speed and acceleration together.
 #[total]
 pub fn both<level l>(input: &Input, acc: u64, exact: &mut u64) -> Result<Lead, Error>
     where l >= 1, logic l
-    requires { specs.Limits input.now × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
+    requires { specs.Limits input.now × specs.Chosen input.now acc }
     ensures { specs.Both input.now acc result }
 {
     let v0 = input.current.v.to_bits();
     let a0 = input.current.a.to_bits();
     let v = input.limits.v_max.to_bits();
     let j = input.limits.j_max.to_bits();
-    match recover_counted(v0, a0, v + SIGN, v, acc + SIGN, acc, j, exact) {
+    let lo = motion::sides::speed_low(&input.limits);
+    let n = lower_a(input, acc);
+    match recover_counted(v0, a0, lo + SIGN, v, n + SIGN, upper_a(input, acc), j, exact) {
         Ok(q) => {
             let down: u32 = if q.2 { 0 } else { 1 };
             Ok(Lead { kind: 1, down, p0: input.current.p.to_bits(), v0, a0, rate: j, d1: q.0, d2: q.1 })
         }
         Err(e) => Err(refused(e)),
     }
+}
+
+#[total]
+pub fn turn(input: &Input) -> u64
+    ensures { result ≡ specs.turn input.now }
+{
+    if input.current.a.to_bits() < SIGN { input.limits.a_max.to_bits() } else { motion::sides::rate_low(&input.limits) }
 }
 
 // With one number to bring back: the acceleration at the jerk limit in velocity control (`turning`), or the speed at the acceleration
@@ -128,7 +196,7 @@ pub fn one<level l>(input: &Input, turning: bool, exact: &mut u64) -> Result<Lea
     if turning {
         let down: u32 = if a0 < SIGN { 1 } else { 0 };
         let j = input.limits.j_max.to_bits();
-        match shed(a0, a, j, exact) {
+        match shed(a0, turn(input), j, exact) {
             Some(d) => Ok(Lead { kind: 1, down, p0, v0, a0, rate: j, d1: d, d2: 0 }),
             None => Err(Error::TrajectoryDuration),
         }

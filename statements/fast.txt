@@ -67,6 +67,7 @@ impl Seen {
 #[derive(Copy, Clone, Drop)] struct Far { row: Row, over: f64, slope: f64, slow: f64, peak: f64, held: bool,
   may: f64, room: f64, aim: f64, }
 #[inline(always)] #[total] pub(crate) fn change_by(x: f64, cap: f64) ->(f64, f64)
+  ensures changed { specs.Changed x cap result }
 const HIGH: f64 =
   0.92;
 impl Far {
@@ -154,14 +155,13 @@ impl<level l> Checks<l> for Near
 #![dialect(Rust)]
 use pairs::exact::Pair;
 use pairs::once::by;
-use crate::clear::clear;
 use crate::gaps::mix;
 use crate::group_check::{ Move, coasts, glides, halts, one_ramp, ramp_time, rests, seconds, stays, strays,
   strays_alone, strays_closely, whole, };
 use crate::level::{ Row, Sums, View, view };
-use crate::near::{ self, COUNTS };
-use crate::one_answer::{ closer, guess, length, words, words_of_level };
-use crate::one_check::{ Root, Stretch, accept, ends, least, stretch, turned };
+use crate::near;
+use crate::one_answer::{ guess, length, words, words_of_level };
+use crate::one_check::{ Root, Stretch, accept, ends, stretch, turned };
 use crate::plain::Joint;
 use crate::twice::{ max, min };
 use crate::why;
@@ -514,6 +514,11 @@ use crate::twice::max;
 pub const NONE: Root =
   Root { kind: 4, x: 0.0 };
 #[inline(always)] #[total] pub fn taken(q: &Row) -> Pair
+#[inline(always)] #[total] pub(crate) fn candidate<level l>(s: &Sums, v: &View, at: &Stretch, root: &mut Root)
+  -> Option<Pair>
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now }
+  ensures cruises { root.new.kind ≡ 3 → specs.Cruises s.now v.now result }
 #[inline(always)] #[total] pub fn fastest<level l>(s: &Sums, v: View, at: &Stretch) -> Option<Found>
   where l >= 1, logic l
   requires { at.now.why ≡ 0 → specs.Seen s.now v }
@@ -521,6 +526,7 @@ pub const NONE: Root =
 #[inline(always)] #[total] pub fn summed(q: &Row) -> Pair
   requires { specs.Bounded q.now }
   ensures summed { specs.Within 300 result }
+  ensures precise { specs.Precise q.now result }
 #[inline(always)] #[total] pub fn span<level l>(s: &Sums, v: &View, time: Pair) -> f64
   where l >= 1, logic l
   requires { specs.Seen s.now v.now
@@ -581,6 +587,15 @@ pub const COUNTS: f64 =
   requires { specs.Held s.now }
   ensures unbeaten
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Unbeaten-by q time }
+#[inline(always)] #[total] pub(crate) fn lower_bound<level l>(s: &Sums, v: &View, at: &Stretch, cruise: &
+  Option<Pair>, time: f64, positive: bool) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × (positive ≡ true → specs.Asked time) }
+  requires cruise { specs.Cruises s.now v.now cruise.now }
+  ensures bound
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q
+  v.now at.now → specs.Unmatched q (specs.real (specs.val time)) }
 #[inline(always)] #[total] pub fn joined(a: f64, b: f64) -> Pair
 
 == rattle/fast/src/one.rt
@@ -726,8 +741,7 @@ pub const CRUISE: u32 =
     { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q
   v.now) → result.1 ≡ true → (at : _) → at.shut ≡ false → specs.Found q v.now at result.0 }
 #[inline(always)] #[total] pub fn fair(x: f64) -> bool
-#[inline(always)] #[total] pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair
-  >
+#[inline(never)] #[total] pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair>
   where l >= 1, logic l
   requires { specs.Seen s.now v.now }
   ensures cruises { root.now.kind ≡ 3 → specs.Cruises s.now v.now result }
@@ -1327,8 +1341,16 @@ use crate::why;
   where l >= 1, logic l
   ensures planned { (p : _) → result ≡ Ok p → specs.Sided-Planned-jerk start.now target.now limits.now p }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
-#[inline(always)] #[total] pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) ->
-  Option<Row>
+#[total] pub(crate) fn direct(s: &Sums, v: &View, a: f64, d: f64, m: f64, holds: bool) -> Option<Row>
+  ensures formula { (r : _) → result ≡ Some r → specs.At-cap v.now a d m r }
+#[inline(always)] #[total] pub(crate) fn shape(v: &View, r: &Row, m: f64) -> bool
+  ensures shape
+    { result ≡ true → specs.Bounded r.now → (q : _) → specs.Sees q v.now → IsFinite m → val m ≼ specs.power 61 →
+  specs.Shape v.now r.now m }
+#[inline(always)] #[total] pub(crate) fn space(s: &Sums, v: &View, t: f64) -> bool
+  ensures space
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → (T : _) → specs.Close t T →
+  specs.Space q v.now T }
 #[derive(Copy, Clone, Drop)] pub struct Near { x: Sided, q: Seen, }
 impl Near {
   #[total] pub(crate) fn proposed(&self) -> Option<f64>
@@ -10443,6 +10465,93 @@ Lasting-at σ all z =
   × (real (val z) ≤ real σ.a)
   × ((p h : ℝ) → Level-of σ p h (real (val z)) 𝟘 → real all ≤ time p h (real (val z)) 𝟘)
 
+== rattle/fast/specs/Cruise.antt
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use bulk, mass, turned
+from reals.Rational.Rat use neg
+from Rattle.fast.specs.Steps use Bounded, Forward, full
+from Rattle.fast.types use level-Row, level-View
+from Rattle.fast.specs.Rest use Spread
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from Rattle.pairs.specs use part, power, Upto, Pair, exact
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+abbrev pub Changed : Float → Float → Float
+  × Float → Type 0
+Changed x a r =
+  let p =
+  val r.0 in
+  let h =
+  val r.1 in
+  Spread 100 150 x → Spread 20 30 a → (𝟘 ≤ p)
+  × (p ≤ val a)
+  × (val a * h ≡ p * h)
+  × (abs (p * (p + h) - val x) ≤ part 50 * val x)
+abbrev pub Ramp : (M : ℚ) (m l a p h : Float) → Type 0
+Ramp M m l a p h =
+  (𝟘 ≤ val p)
+  × (val p ≤ val a)
+  × (val a * val h ≡ val p * val h)
+  × (abs (val p * (val p + val h) - (val m - val l)) ≤ nat 48 * part 53 * M)
+abbrev pub Enough : (M : ℚ) (m l a : Float) → Type 0
+Enough M m l a =
+  Spread 20 30 a
+  × IsFinite l
+  × (part 80 ≤ val m - val l)
+  × (abs (val l) ≤ nat 3 * M)
+abbrev pub Equation : (m l r x p z h k c : ℚ) → ℚ
+Equation m l r x p z h k c =
+  (m + l) * (nat 2 * p + h) + (m + r) * (nat 2 * z + k) + nat 2 * m * c - x
+abbrev pub At-cap : level-View → Float → Float → Float → level-Row → Type 0
+At-cap v a d m r =
+  let p =
+  val r.p in
+  let z =
+  val r.z in
+  let h =
+  val r.h in
+  let k =
+  val r.k in
+  let c =
+  val r.c in
+  part 40 ≤ c → Bounded r → (M : ℚ) → part 40 ≤ M → M ≤ power 60 → Spread 20 61 m → val m ≤ (101 // 100) * M →
+  Enough M m v.l a → Enough M m v.r d → Upto 302 v.x2 → Ramp M m v.l a r.p r.h
+  × Ramp M m v.r d r.z r.k
+  × ((T : ℚ) → 𝟘 ≤ h → 𝟘 ≤ k → c ≤ T → nat 2 * p + h + nat 2 * z + k ≤ nat 2 * T → abs (Equation (val m) (val
+  v.l) (val v.r) (val v.x2) p z h k c) ≤ nat 96 * part 53 * (M * T))
+abbrev pub Precise : level-Row → Pair → Type 0
+Precise r t =
+  Forward r → abs (exact t - full r) ≤ part 96 * full r
+abbrev pub Close : Float → ℚ → Type 0
+Close t T =
+  IsFinite t
+  × (part 40 ≤ T)
+  × (T ≤ power 205)
+  × ((99 // 100) * T ≤ val t)
+  × (val t ≤ (101 // 100) * T)
+abbrev pub Space : Ask → level-View → ℚ → Type 0
+Space q v T =
+  let M =
+  q.v * q.j in
+  (T ≤ nat 7000 * q.j)
+  × (mass q ≤ (29 // 10) * M)
+  × (bulk q ≤ nat 16 * M * T)
+  × (q.r * (q.j * q.j) ≤ part 43 * M * T)
+  × (((1 // 10) * M + (1 // 2) * (q.b * q.b + q.f * q.f)) * T ≤ turned v.down (q.d * (q.j * q.j)))
+abbrev pub Shape : level-View → level-Row → Float → Type 0
+Shape v r m =
+  (part 40 ≤ val r.c)
+  × (val v.b ≤ val r.p)
+  × (neg (val v.f) ≤ val r.z)
+  × (𝟘 ≤ val r.h)
+  × (𝟘 ≤ val r.k)
+  × (part 20 ≤ val m)
+  × (part 80 ≤ val m - val v.l)
+  × (part 80 ≤ val m - val v.r)
+  × (𝟘 ≤ val r.p)
+  × (𝟘 ≤ val r.z)
+
 == rattle/fast/specs/Directed.antt
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -13112,6 +13221,9 @@ pub from Rattle.fast.specs.ParabolaRamps use Bow-Ramp, Bow-Words
 pub mod ParabolaPlan
 pub from Rattle.fast.specs.ParabolaPlan use Bow-Progress, Bow-Answered, Bow-Group-Answers-on, Bow-Group-on,
   Bow-Planned, Bow-Raised, Bow-Told, Each-read
+pub mod Cruise
+pub from Rattle.fast.specs.Cruise use Changed, At-cap, Precise, Close, Space, Shape
+pub from Rattle.pairs.specs use power
 
 == rattle/fast/specs/Near.antt
 from Rattle.core.specs.Numbers.F64 use from_bits

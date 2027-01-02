@@ -4,6 +4,7 @@
     python tools/benchmark.py one-idea                docs/media/{ramps,tie}-{light,dark}.png
     python tools/benchmark.py status                  docs/media/status-{light,dark}.png and status-history GIFs
     python tools/benchmark.py front-page              docs/media/speed-{light,dark}.png
+    python tools/benchmark.py performance             docs/media/timings-{light,dark}.png
 """
 import json
 import sys
@@ -81,13 +82,48 @@ def save(fig, filename, theme):
     plt.close(fig)
 
 
+def performance_main():
+    """Two quantiles for one joint and a synchronized group, on the same logarithmic scale."""
+    data = json.loads((ROOT / "docs/data/library-speed.json").read_text())
+    rows = {(r["what"], r["joints"], r["start"]): r for r in data["next_to_ruckig"] if r["limits"] == "jerk" and not r["disturbed"]}
+    labels = ["Rest → rest", "Moving → rest", "Moving → moving", "Follow", "Replan", "Sample"]
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme, 10)
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), dpi=150, sharey=True)
+        fig.subplots_adjust(left=.18, right=.97, top=.75, bottom=.12, wspace=.12)
+        fig.text(.035, .91, "Calls with a jerk limit", weight="bold", size=15)
+        fig.text(.035, .845, "Median (circle) and p99 (bar), log µs. Triangle at 0.02 µs for values at or below clock cost.", color=theme["text2"])
+        for n, ax in zip((1, 7), axes):
+            ax.set_title("One joint" if n == 1 else "Seven joints", loc="left", weight="bold", size=11)
+            ax.set_xscale("log")
+            ax.set_xlim(.007, 10)
+            ax.set_xticks([.01, .03, .1, .3, 1, 3, 10], ["0.01", "0.03", "0.1", "0.3", "1", "3", "10"])
+            ax.set_yticks(range(6), labels)
+            ax.set_ylim(5.5, -.5)
+            ax.grid(axis="x", color=theme["grid"])
+            ax.tick_params(length=0, pad=6)
+            ax.spines[["left", "bottom"]].set_visible(False)
+            calls = [("plan", s, "") for s in ("rest", "moving", "through")]
+            calls += [("loop", "rest", "_follows"), ("loop", "rest", "_plans"), ("batch" if n > 1 else "sample", "moving", "")]
+            for i, (what, start, suffix) in enumerate(calls):
+                for side, offset, color in zip(("library", "ruckig"), (-.16, .16), theme["series"]):
+                    row = rows[what, n, start][side + suffix]
+                    x, y = np.median(row["median_ns"]) / 1000, row["p99_ns"] / 1000
+                    floor = rows[what, n, start]["clock_ns"] / 1000
+                    ax.plot([max(x, floor), max(y, floor)], [i + offset] * 2, color=color, linewidth=1.6)
+                    ax.plot(max(y, floor), i + offset, "|", color=color, markersize=8, markeredgewidth=1.6)
+                    ax.plot(max(x, floor), i + offset, "<" if x <= floor else "o", color=color, markersize=5)
+        handles = [plt.Line2D([], [], color=c, marker="o", label=s) for c, s in zip(theme["series"], ("Library", "Ruckig"))]
+        fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(.98, .97), ncol=2, frameon=False)
+        save(fig, f"timings-{name}.png", theme)
+
+
 def front_page_main():
-    """The speed figure of docs/performance.md, from docs/data/benchmark-native.json: the closed-form solvers. docs/performance.md says
-    which binaries were timed."""
+    """The closed-form solvers, using the medians on inputs both solvers answered."""
     results = json.loads((ROOT / "docs" / "data" / "benchmark-native.json").read_text())
     names = {"velocity": "Change of speed", "position": "Move, rest to rest", "scurve": "Change of speed, jerk limit",
              "position_jerk": "Move, rest to rest, jerk limit", "brake": "Emergency stop, jerk limit"}
-    rows = [(names[p["phase"]], *((p["both_solved"] or p)[k]["median_ns"] for k in ("rattle_solver", "ruckig_solver")))
+    rows = [(names[p["phase"]], p["rattle_ns"], p["ruckig_ns"])
             for p in results["phases"]]
     top = max(max(row[1:]) for row in rows)
     for name, theme in THEMES.items():
@@ -517,7 +553,7 @@ def status_main():
         plt.close(fig)
 
 
-MODES = {"animate": animate_main, "one-idea": one_idea_main, "status": status_main, "front-page": front_page_main}
+MODES = {"performance": performance_main, "animate": animate_main, "one-idea": one_idea_main, "status": status_main, "front-page": front_page_main}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in MODES:

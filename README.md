@@ -61,12 +61,13 @@ The [spec](spec/motion.md) states each promise precisely and names its exception
 - From a start within the limits, the motion stays within the stated bounds.
 - The motion ends at the target within the [stated tolerances](spec/motion.md#11-all-tolerances).
 - No comparable motion to the target is shorter by more than the stated margin.
-- When a plan starts outside the limits, it first brings the joint back by the shortest way of its kind.
+- When a plan starts outside the limits, it first brings the joint back by the shortest way of its kind. With directional
+  limits, recovery caps acceleration if the speed range is too narrow for a ramp from either acceleration limit to zero.
 - The proofs also cover the contracts for stops, groups, control cycles and samples.
 
 Tests cover how often motions are missed, repeatability of general plans, memory use in following cycles, and the
 built library and its wrappers.
-The guarantees rely on the spec, Lean, Rattle and the final linking step.
+The guarantees rely on the spec, Lean, Rattle and the final build that recompiles the crates together without checking proofs.
 The planner can miss a motion that exists, and no running time is proved ([trust notes](docs/trust.md),
 [chapter 12 of the spec](spec/motion.md#12-what-is-not-proved)).
 
@@ -79,8 +80,8 @@ Open work is in the [issues](https://github.com/allwinlucious/verified-trajector
 
 ## Building
 
-The library targets x86-64-v3 Linux with glibc 2.34 or newer. There are no prebuilt packages yet, so build it with
-the Rattle compiler. [Build instructions](docs/library.md#build-it).
+The library targets x86-64-v3 Linux with glibc 2.34 or newer. See the [install guide](docs/install.md) for the archive and Python wheel
+for a published version, or [build the library from source](docs/library.md#build-it) with the Rattle compiler.
 
 To see something without building, replay a demo's recorded answers (needs Docker):
 
@@ -102,8 +103,23 @@ The proofs are only worth as much as what they state. Check the [spec](spec/moti
 
 ## Performance
 
-[docs/performance.md](docs/performance.md) has the setup and the numbers, next to [Ruckig](https://github.com/pantor/ruckig)
-on the same inputs. They are older than the present planner and will be measured again.
+Both libraries ran on the same core of an AMD Ryzen 7 9850X3D under Linux on WSL2.
+Medians in µs with a jerk limit. Outside starts include recovery. Samples and queries use stored plans.
+The directional timing covers wide speed ranges only. The [current replay](docs/performance.md#starts-outside-the-limits)
+answers all 2,000 groups, including the 1,278 that need the cap.
+
+| Call | Joints | Library | [Ruckig](https://github.com/pantor/ruckig) |
+|---|---:|---:|---:|
+| Moving to moving | 1 | 0.09 | 0.35 |
+| Outside, equal limits (2,000 of 2,000) | 1 | 0.51 | 0.09 |
+| Outside, directional limits (722 groups with wide ranges) | 7 | 7.29 | 2.93 |
+| Cycle that follows | 7 | 0.38 | 0.081 |
+| Cycle that replans | 7 | 2.40 | 3.25 |
+| Sample all joints | 7 | 0.25 | 0.03 |
+| Position extrema | 1 | 23.83 | 0.03 |
+| First time at the midpoint | 1 | 10.77 | 0.07 |
+
+[Full tables, common inputs, query setup and 99th percentiles](docs/performance.md)
 
 ## Folders
 

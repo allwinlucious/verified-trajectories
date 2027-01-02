@@ -5,12 +5,12 @@
 // b and is not above the position. So whether it is there before the time of a binary64 word is decided
 // by exact comparisons, and the last word before which it is not there is that first time rounded down.
 
-use ramps::nat::{D, copy, decode, minus, sub, times};
+use ramps::nat::{D, copy, decode, minus, times};
 
-use crate::leg::{Leg, Spot, dip, height, mirror};
-use crate::number::{high, leq, low, nought, overflow};
+use crate::leg::{Leg, Spot, dip, equal, height, mirror};
+use crate::number::{high, leq, low, overflow};
 
-ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
+ghost { from reals.Rational.Rat use leb as rat_leb, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, 𝟘 };
 
 /// What the search answers.
 #[derive(Copy, Clone, Drop)]
@@ -23,14 +23,34 @@ pub enum Found {
     Beyond,
 }
 
-// The leg's height over x at σ.
+// A search from a phase boundary already has the height there.
 #[total]
-fn over(g: &Leg, x: &D, at: &D) -> D
-    requires { (at.now.1 ≤ 4398046511104) × (x.now.1 ≤ 4296) }
-    ensures { result.0 ≡ specs.height g.now at.now.0 ⊟ x.now.0 }
-    ensures size { result.1 ≤ 140737488355328 }
+fn place(g: &Leg, at: &D) -> D
+    requires { at.now.1 ≤ 4398046511104 }
+    ensures { result.0 ≡ specs.height g.now at.now.0 }
+    ensures size { result.1 ≤ 70368744177664 }
 {
-    sub(&height(g, at), x)
+    if equal(at, &g.start) {
+        return copy(&g.q);
+    }
+    height(g, at)
+}
+
+// Compare the heights without constructing their difference.
+#[total]
+fn above(y: &D, x: &D) -> bool
+    requires { (y.now.1 ≤ 70368744177664) × (x.now.1 ≤ 4296) }
+    ensures { result ≡ rat_leb 𝟘 (y.now.0 ⊟ x.now.0) }
+{
+    leq(x, y)
+}
+
+#[total]
+fn below(y: &D, x: &D) -> bool
+    requires { (y.now.1 ≤ 70368744177664) × (x.now.1 ≤ 4296) }
+    ensures { result ≡ rat_leb (y.now.0 ⊟ x.now.0) 𝟘 }
+{
+    leq(y, x)
 }
 
 #[total]
@@ -51,7 +71,7 @@ fn free(g: &Leg, x: &D, lo: &D, b: &D, t: &Option<Spot>) -> bool
     requires dip { t.now ≡ specs.dip g.now }
     ensures { result ≡ specs.free g.now x.now.0 lo.now.0 b.now.0 }
 {
-    leq(&nought(), &over(g, x, b)) && !dips_to(x, lo, b, t)
+    above(&place(g, b), x) && !dips_to(x, lo, b, t)
 }
 
 // Whether the leg is not at x anywhere on [lo, b), where `touch` says whether it is at lo.
@@ -67,7 +87,8 @@ fn clear(g: &Leg, x: &D, lo: &D, b: &D, touch: bool, t: &Option<Spot>) -> bool
 
 // The last word in [from, to) before whose time, times j, the leg is not at x.
 #[total]
-fn search(g: &Leg, x: &D, lo: &D, j: &D, touch: bool, t: &Option<Spot>, from: u64, to: u64) -> u64
+fn search(g: &Leg, x: &D, lo: &D, j: &D, touch: bool, t: &Option<Spot>, from: u64, to: u64, guess: u64, step: u64) -> u64
+    requires step { (0 < step) × (step ≤ 81) }
     requires { (x.now.1 ≤ 4296) × (lo.now.1 ≤ 4398046511104) × (j.now.1 ≤ 1074) }
     requires dip { t.now ≡ specs.dip g.now }
     requires touch { touch ≡ specs.touches g.now x.now.0 lo.now.0 }
@@ -80,11 +101,11 @@ fn search(g: &Leg, x: &D, lo: &D, j: &D, touch: bool, t: &Option<Spot>, from: u6
     if to == from + 1 {
         return from;
     }
-    let mid = from + (to - from) / 2;
+    let (mid, wider) = crate::estimate::probe(from, to, guess, step);
     if clear(g, x, lo, &times(&decode(mid), j), touch, t) {
-        search(g, x, lo, j, touch, t, mid, to)
+        search(g, x, lo, j, touch, t, mid, to, guess, wider)
     } else {
-        search(g, x, lo, j, touch, t, from, mid)
+        search(g, x, lo, j, touch, t, from, mid, guess, wider)
     }
 }
 
@@ -95,18 +116,16 @@ fn strike(g: &Leg, x: &D, lo: &D, j: &D) -> Found
     requires start { 𝟘 ≼ lo.now.0 }
     ensures { specs.Struck g.now x.now.0 lo.now.0 j.now.0 result }
 {
-    let zero = nought();
     let t = dip(g);
-    let touch = leq(&over(g, x, lo), &zero);
+    let touch = below(&place(g, lo), x);
     // The height at the end is the one that the leg carries.
-    let left = sub(&g.last, x);
-    if !touch && leq(&zero, &left) && !dips_to(x, lo, &g.end, &t) && !leq(&left, &zero) {
+    if !touch && above(&g.last, x) && !dips_to(x, lo, &g.end, &t) && !below(&g.last, x) {
         return Found::Never;
     }
     if clear(g, x, lo, &times(&overflow(), j), touch, &t) {
         return Found::Beyond;
     }
-    Found::At(search(g, x, lo, j, touch, &t, 0, 9218868437227405312))
+    Found::At(search(g, x, lo, j, touch, &t, 0, 9218868437227405312, crate::estimate::time(g, x, lo, j, touch, &t), 1))
 }
 
 // The same for any leg.
@@ -116,11 +135,22 @@ fn meet(g: &Leg, x: &D, lo: &D, j: &D) -> Found
     requires start { 𝟘 ≼ lo.now.0 }
     ensures { specs.Met g.now x.now.0 lo.now.0 j.now.0 result }
 {
-    if leq(&nought(), &over(g, x, lo)) {
+    if above(&place(g, lo), x) {
         strike(g, x, lo, j)
     } else {
         strike(&mirror(g), &minus(copy(x)), lo, j)
     }
+}
+
+// The search starts at the later of the two lower bounds.
+#[total]
+fn on(g: &Leg, x: &D, from: &D, j: &D) -> Found
+    requires { (x.now.1 ≤ 4296) × (from.now.1 ≤ 4296) × (j.now.1 ≤ 1074) }
+    requires start { 𝟘 ≼ from.now.0 }
+    ensures { specs.Met g.now x.now.0 (specs.later g.now.2 from.now.0) j.now.0 result }
+{
+    let lo = if leq(&g.start, from) { copy(from) } else { copy(&g.start) };
+    meet(g, x, &lo, j)
 }
 
 /// The first σ from `from` on at which the legs are at x, as a time in the scale j.
@@ -132,8 +162,25 @@ pub fn seek(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
 {
     for g in legs {
         if leq(from, &g.end) {
-            let lo = if leq(&g.start, from) { copy(from) } else { copy(&g.start) };
-            match meet(g, x, &lo, j) {
+            match on(g, x, from, j) {
+                Found::Never => {}
+                found => return found,
+            }
+        }
+    }
+    Found::Never
+}
+
+// Form the derivative only for a phase the search visits.
+#[total]
+pub(crate) fn pace(legs: &[Leg], x: &D, from: &D, j: &D) -> Found
+    requires { (x.now.1 ≤ 4296) × (from.now.1 ≤ 4296) × (j.now.1 ≤ 1074) }
+    requires start { 𝟘 ≼ from.now.0 }
+    ensures { specs.Sought (specs.speeds legs.now) x.now.0 from.now.0 j.now.0 result }
+{
+    for g in legs {
+        if leq(from, &g.end) {
+            match on(&crate::leg::quick(g), x, from, j) {
                 Found::Never => {}
                 found => return found,
             }

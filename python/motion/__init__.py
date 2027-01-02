@@ -6,16 +6,15 @@
     trajectory.sample(0.5)       # State(p, v, a)
     trajectory.jerk(0.5)         # the jerk from then on
 
-`check` says why `plan` refuses an input, and an InvalidInput says the same. `shortest_times` gives the time that each
+`check` names the first rule a request breaks, including a start that needs recovery. InvalidInput can give a reason. `shortest_times` gives the time that each
 joint would need alone.
 
 A loop that plans in every cycle calls `replan`: with `plan` it may never reach a target that moves.
 Online, once per control cycle: `motion.Controller` for one joint (see controller.py) and `motion.JointController` for
 several (see joints_controller.py).
 
-It is proved that the sampled states of an answered motion stay within the limits and end on the
-target, within stated bounds; the speed limit in position control only. What is proved and what is not:
-spec/motion.md.
+After any recovery the sampled states obey the stated limit bounds, and the motion ends within the endpoint allowances.
+The speed limit applies in position control. See spec/motion.md.
 
 A thin ctypes layer over include/motion.h. The wheel of packaging/release.py carries the shared
 library (docs/install.md). In this repository it is built by `bazel build //ffi:motion_shared`
@@ -53,13 +52,16 @@ class InvalidInput(Error):
 
 
 class TrajectoryDuration(Error):
-    """The request keeps every rule, but the library found no answer within 7000 s.
+    """The library found no answer within the 7000 s cap. The request keeps the input rules apart from a start that permits recovery.
+
+    For an untimed joint on its own or a stop the cap applies separately to recovery and the main motion.
+    A group waiting for recovery or a joint with a timing has 7000 s for both parts together.
 
     The library can miss a motion. It can also find a short motion within the allowed error even when reaching the exact
     target would take longer than 7000 s.
 
     For a stop or a change of speed as defined in spec/motion.md, this error means every such motion takes longer than
-    7000 s. A stop from an acceleration within finite limits is never missed.
+    7000 s for the part that failed. A stop from an acceleration within finite limits is never missed.
 
     For one joint moving from rest to rest in position control with zero tolerance, this error means every motion takes
     at least 7000 * (1 - 2**-43) s if the positions are distinct and at most 2**996 in magnitude and all three limits
@@ -329,29 +331,29 @@ def _refused(request):
     return _Input(request.control, _State(request.current.p, 0, 0), request.target, request.limits, request.tolerance)
 
 
-def _differ(request):
-    """Whether a limit that is read differs by direction."""
-    limits = request.limits
-    return limits.a_min not in (0, -limits.a_max) or (request.control == 0 and limits.v_min not in (0, -limits.v_max))
-
-
 def _explained_stop(error, state, limits):
     """The error of a stop, saying why it was refused: for limits that `plan` does not take, v_max too, or a state that cannot come to rest under them."""
     requests = _Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits)
-    return _explained(error, *requests) if any(map(_differ, requests)) else _explained_start(error, *requests)
+    return _explained_start(error, *requests)
 
 
 def _explained_start(error, *requests):
     """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
-    if any(map(_differ, requests)):  # there is no way back into such limits, so a start outside them is a reason
-        return _explained(error, *requests)
-    explained = _explained(error, *map(_refused, requests))
-    if explained is error and any(_refused(request) is not request for request in requests):
+    outside = False
+    for request in requests:
+        checked = _refused(request)
+        if checked is not request:
+            outside = True
+        explained = _explained(error, checked)
+        if explained is not error:
+            return explained
+    if outside:
         where = "" if error.joint is None else f"joint {error.joint}: "
         explained = InvalidInput(f"{where}the current state is outside the limits, and too far for a way back in numbers of binary64, or no "
                                  "motion within the limits leads from the end of the way back to the target")
         explained.joint = error.joint
-    return explained
+        return explained
+    return error
 
 
 class Trajectory:
@@ -407,8 +409,8 @@ class Trajectory:
     def first_time_at(self, position, after=0.0):
         """The first time from `after` on at which the motion is at `position`, rounded down, or None if there is none.
 
-        At that time the motion may not be there yet, but it is before the next float. The end of a motion that its solver
-        brought near the target counts as being at the target with tolerance 0. With a positive tolerance it may never get there.
+        At that time the motion may not be there yet, but it is before the next float. In position control with tolerance 0 the end can count as
+        reaching the target position within the allowances of chapter 11 of spec/motion.md. With a positive tolerance it may never get there.
         """
         return queries.first_time("motion_first_time_at", self._raw, "position", position, after)
 
@@ -478,7 +480,7 @@ class GroupTrajectory(Trajectory):
     def first_time_at(self, position, after=0.0):
         """The first time from `after` on at which the joint is at `position`, rounded down, or None if there is none.
 
-        In position control with tolerance 0 the end counts as being at the target.
+        In position control with tolerance 0 the end counts as reaching the target if `after` is at or before this joint's end.
         """
         return queries.first_time("motion_move_first_time_at", self._raw, "position", position, after)
 
@@ -547,31 +549,36 @@ def _request(current, target, v_max, a_max, j_max, control, v_min=None, a_min=No
 
 
 def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None, tolerance=0.0):
-    """The fastest motion from `current` to `target`, each a (position, velocity, acceleration).
+    """A motion from `current` to `target`, each a (position, velocity, acceleration).
+
+    The time is bounded by comparison with motions that end close enough to count, as specified in chapter 3 of
+    spec/motion.md. The planner can miss a motion that exists.
 
     In position control, tolerance is the extra distance allowed at the end of each move. It must be between
     0 and 1e9 inclusive. The joint continues from the position reached.
-    control="velocity" reaches only the target's velocity and acceleration. Without j_max, or
+    control="velocity" ignores tolerance and reaches only the target's velocity and acceleration. Without j_max, or
     with j_max=math.inf, there is no jerk limit. v_max and a_max may be math.inf too, for no limit, and each limit
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
     With finite v_max and both a_max and j_max infinite, a joint at rest within tolerance of a target at rest stays there.
     Otherwise the speed jumps and the motion goes at v_max to the target.
     A sample at a jump gives the speed after it.
-    From a state outside the limits, unless one that is read differs by direction, the joint first gets back within them: until `recovery`, a limit may be exceeded.
+    From a state outside the limits the joint first gets back within them. Until `recovery`, a limit may be exceeded.
     In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk.
     "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. `check` says whether a
     start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
     limit of 0 one outside raises NoMotion. An argument of the wrong shape or type raises
-    InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
+    InvalidInput, as a value outside the accepted range does. That error can give a reason.
 
-    If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
-    limits may be raised by a hair, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
-    raised for a `current` more than about 2.3e-13 (relative) past a limit, with a limit of 0, or in position control with a finite v_max above 999999999: give math.inf if no speed limit is meant. In every cycle use
+    If `current` and `target` are both in motion, the limits may be raised by a hair if the original duration is at least
+    1 + 2**-10 times the raised one or no motion was found under the given limits. Nothing is raised if the start is outside
+    the raised limits, a limit is 0, or v_max is finite and above 999999999 in position control. In every cycle use
     `replan` or a controller: each plan on the way uses up some of that room.
 
     `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
-    same limits. Where one that is read differs, all limits have to be finite and not 0, j_max too, no limit is raised as above, and a `current` past a limit by more than a relative 1e-12 of
-    the larger of the two raises InvalidInput: there is no way back into such limits. The acceleration passes them by at most 2e-12 of the larger
+    same limits. Where one that is read differs, all limits have to be finite and not 0, j_max too, and no limit is raised as above.
+    In position control with a jerk limit the way back caps each acceleration magnitude at the square root of
+    2*j_max*(v_max - v_min), rounded down. The main part keeps the given limits.
+    After any recovery the acceleration passes them by at most 2e-12 of the larger
     one, and in position control, until the motion ends, the speed by 2e-11.
     """
     request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min, tolerance)
@@ -592,7 +599,7 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
     can be a detour, so the loop can fail to arrive. Each joint needs
     its own trajectory and count. The other arguments are those of `plan`, with the last commanded state as `current`.
 
-    The rest of the trajectory is kept if it was planned for the same control, target, tolerance and limits, `current` is
+    The rest of the trajectory is kept if the control and all fields read from the target, tolerance and limits agree, `current` is
     `trajectory.sample(count * cycle)`, and no plan is strictly shorter. Else there is a new motion from `current`, or the error
     of `plan`: a changed limit is never ignored, and a wrong count is not a jump. After an error `trajectory` is still the
     motion to follow, under the limits it was planned for: count one cycle more and sample it, or follow
@@ -628,11 +635,10 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
 def check(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None, tolerance=0.0):
     """The first rule that these values break, as a Reason, or None if they break none.
 
-    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first, unless a limit that is read differs by direction. It refuses
+    The rules 17 to 19 say that the current state is outside the limits. Then `plan` recovers first where the rounding test permits it. It refuses
     every other one.
-    A motion longer than 7000 s has no Reason, nor has an input for which `plan` raises NoMotion, Unbounded or LimitRange:
-    it is not invalid. An argument of the wrong shape or type raises
-    InvalidInput, as in `plan`.
+    Duration alone gives no Reason. NoMotion, Unbounded and LimitRange also describe valid inputs.
+    An argument of the wrong shape or type raises InvalidInput, as in `plan`.
     """
     return _reason("motion_check", _request(current, target, v_max, a_max, j_max, control, v_min, a_min, tolerance))
 
@@ -702,10 +708,11 @@ def _apart(request):
 
 
 def plan_axes(start, target, v_max, a_max, j_max, line=False):
-    """The fastest joint move from `start` to `target`: one Trajectory for each joint.
+    """A joint move from `start` to `target`: one Trajectory for each joint.
 
-    Every argument has one number for each joint. The joints take the same time up to
-    rounding; one that has almost nothing to move may stay still. With `line` they keep to the straight line
+    Each argument except `line` has one entry for each joint. For the rest-to-rest planner, stretching can make the moving
+    joints' durations differ by up to 2**-39 of the common time.
+    A joint that has almost nothing to move may stay still. With `line` the joints keep to the straight line
     between start and target. An argument of the wrong shape or type raises InvalidInput. At least one argument has to end,
     and no iterator may be given twice.
 
@@ -762,11 +769,11 @@ def _alone(i, joint):
 
 
 def shortest_times(start, target, v_max, a_max, j_max):
-    """The time in seconds that each joint would need alone, under its own limits.
+    """The duration in seconds of each joint's own plan for its displacement rounded once.
 
     Every argument has one number for each joint, and at least one argument has to end.
 
-    Without `line`, the largest is the common duration of `plan_axes`, up to rounding. TrajectoryDuration if the library
+    Without `line`, the largest sets the common duration of `plan_axes`. Agreement to a share of 1e-12 is tested. TrajectoryDuration if the library
     found no answer within 7000 s for some joint alone. If a limit is math.inf or 0, these are the durations and the errors of `plan`.
     """
     request = _joints(start, target, v_max, a_max, j_max)
@@ -783,19 +790,17 @@ def shortest_times(start, target, v_max, a_max, j_max):
 class Joint(NamedTuple):
     """One joint of `plan_joints`: what `plan` takes, and its mode.
 
-    mode="time": arrives together with the other joints of its group, in the least time in which all can.
+    mode="time": arrives together with the other joints of its group under the time bounds of `plan_joints`.
     mode="time_if_necessary": waits at a target at rest; the same as "time" if it has to arrive moving.
     mode="line": the group stays on the straight line between start and target, or NoLine is raised.
-    mode="independent": its own fastest motion.
+    mode="independent": its own motion with the bounds of `plan`.
     mode="moving_together": another name for "time_if_necessary": only the joints that arrive moving arrive together.
     mode="all_if_moving": as "time" if some joint of the list arrives moving, and else as "independent". On every joint it says:
         all arrive together as soon as one of them arrives moving.
     mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
 
-    `tolerance`, `v_min` and `a_min` are those of `plan`, in every mode. Where one that is read differs from the other direction, the joint has to start within its limits, and all
-    of them have to be finite and not 0. On a line, a joint without v_max or a_max next to such a one can raise LimitRange.
-    A line with such a joint has no way back: NoLine if a joint with equal limits on it, or only the line, starts outside its limits.
-    If only a joint whose limits differ does, it is InvalidInput.
+    `tolerance`, `v_min` and `a_min` are those of `plan`, in every mode. Where one that is read differs from the other direction, all limits read have to be finite and nonzero. On a line, a joint without v_max or a_max next to such a one can raise LimitRange.
+    A line shared with such a joint has no way back. NoLine if any joint on it or the line itself starts outside its limits.
     """
     current: tuple
     target: tuple = (0.0, 0.0, 0.0)
@@ -863,9 +868,10 @@ def plan_joints(joints, min_duration=None, cycle=None):
     `joints` is read to its end first, so an iterator has to end.
 
     Every joint can start and arrive moving. The joints with "time" or "line", and those with "time_if_necessary" that have
-    to arrive moving, are one group; a joint at rest at its target already is not part of it. The group arrives together in the
-    least time in which it can, up to a relative 2^-38 and 2^-40 s: for 4 s that is 15.5 ps. A longer time is found instead where a shorter one is
-    missed, which is rare (chapter 12 of spec/motion.md). One joint alone takes its own fastest motion. Several joints with "line" that
+    to arrive moving, are one group. A joint already at rest at its target is left out. A common duration counts if the timing
+    allows it and each joint can stay within its limits and end close enough to count, as in chapter 5 of spec/motion.md. The answer can take up to 2**-38 of
+    a comparable duration plus 2**-40 s longer. The planner can miss a motion that exists.
+    A group of one without timing has the bounds of `plan`. Several joints with "line" that
     start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to rounding.
     Otherwise NoLine is raised. Limits may be math.inf or 0 in a group too. A limit of 0 can leave a joint one duration only: the group takes it, or raises
     TrajectoryDuration without a joint if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in `plan`, but not
@@ -874,29 +880,27 @@ def plan_joints(joints, min_duration=None, cycle=None):
     it alone. LimitRange is also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not
     need the time by themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there.
 
-    Where a joint starts in motion and a target is in motion, the limits of the whole group may be raised by a hair to save a detour, as those of one
-    joint in `plan`. That includes a joint of the group that itself starts or arrives at rest. Only a joint that starts more than about 2.3e-13 past a limit
-    or, in position control, has a finite v_max above 999999999 keeps its limits, and the others are raised all the same. A limit of 0 stays 0, and
-    the other limits of its joint are raised. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line",
-    for one that starts more than about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, with control "velocity", a_max and
-    j_max are math.inf. Between the start and the end of the motion, both left out, the acceleration of a joint of such a
-    group changes no faster than j_max allows, or within a relative 1e-12 of that if the limits were raised.
+    Where some joint starts in motion and some target is in motion, limits may be raised under the rule of `plan`, using the
+    common duration. An eligible joint may be raised even if it starts or arrives at rest. A joint keeps its limits if it starts
+    outside the raised limits, has a zero limit or limits that differ by direction, or has a finite v_max above 999999999 in position control.
+    Between the start and the end, acceleration changes at most as fast as j_max allows, with a relative allowance of 1e-12
+    after a raise.
 
-    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion, unless one that is read differs by direction. Then the group
+    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
     arrives together. Joints with "line" get back together and stay on their line, unless such a limit of any of them differs (`Joint` says which error that is), all with the same
     `recovery`, under the limits that hold for all. Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
     its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
     targets nor the ways tell its ratio, that does, and without it NoLine can be raised or the ratio be off. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it
     might need 1e9 or more to be faster. `min_duration` and `cycle` are about the whole motion, the way back included.
 
-    `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
-    before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
+    `min_duration` and `cycle`, both in seconds, are about the group. It arrives at or after min_duration and, with a cycle,
+    after a whole number of control cycles, `cycles` of the answer.
 
     Do not call this in every cycle from the states of the last plan: joints whose targets are in motion may then never arrive. Keep the plan and
     sample it, or use `JointController`.
 
-    No joint gets a motion on an error, and the error's `joint` is the place of one that caused it. InvalidInput has a
-    `reason` if `plan` refuses that joint. What each mode promises: chapter 5 of spec/motion.md.
+    No joint gets a motion on an error, and the error's `joint` is the place of one that caused it. InvalidInput can give
+    a `reason` for that joint. Chapter 5 of spec/motion.md gives the bounds for each mode.
     """
     settings = [0.0 if x is None else _number(name, x) for name, x in (("min_duration", min_duration), ("cycle", cycle))]
     for name, x, given in zip(("min_duration", "cycle"), settings, (min_duration, cycle)):
@@ -930,9 +934,9 @@ def span(motions):
     `motions` is what `plan_joints` or `plan_axes` returned, or any other list of trajectories, at least one, that start together.
     It is read to its end first, so an iterator has to end.
     `first` is less than `last` where joints arrive separately: with "independent" or "time_if_necessary", and for a joint that
-    is off or at its target already, which ends at 0. The joints of a group of `plan_joints` have the same duration, as the same number.
-    Those of `plan_axes` arrive together too, but their durations can differ by rounding: do not ask
-    first == last to learn whether joints arrived together. The motions are compared exactly.
+    is off or at its target already, which ends at 0. Group moves normally have one duration. In `plan_axes` and where
+    `plan_joints` uses that rest-to-rest planner, stretching can make the moving joints' durations differ by up to 2**-39 of the common time.
+    The motions are compared exactly.
     """
     motions = _items("motions", motions)
     raw, out = (_Move * len(motions))(), _Span()

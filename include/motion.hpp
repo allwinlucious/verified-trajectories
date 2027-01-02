@@ -486,8 +486,8 @@ struct JointsLimits {
     }
 };
 
-// The control loop for several joints, with a protective stop of all of them. `create` takes the memory of `size` joints, 1,120
-// bytes each, and the class takes no more after it. In the library an update that plans asks for some. One with more joints is refused.
+// The control loop for several joints, with a protective stop of all of them. `create` allocates a place and an output for each
+// of `size` joints, 1,136 bytes per joint (1,088 + 48). An update that plans can ask for more memory. More joints are refused.
 class JointsController {
 public:
     static Result<JointsController> create(double cycle, std::size_t size) {
