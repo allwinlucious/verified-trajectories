@@ -94,7 +94,8 @@ The Python call takes two states in the order (position, velocity,
 acceleration), then the limits in the order speed, acceleration and
 optionally jerk. Omitting `j_max` permits acceleration jumps. For this
 single joint the starting acceleration is ignored and the requested
-final acceleration must be zero. `plan` returns a description of a
+final acceleration must be zero. `plan` plans a group of one with no
+minimum duration or cycle period. It returns a description of the
 whole motion, called a trajectory. Its `duration` is in seconds.
 `sample` reads a state at a given time. `phases()` lists the pieces
 in order, with their lengths and starting states.
