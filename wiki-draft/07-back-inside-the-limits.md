@@ -150,9 +150,22 @@ times and the other joints scale its rate. Staying on the line at
 every instant during recovery is tested.
 
 A very large excess can be refused if rounding would make the step
-too large. With genuinely different directional limits a start
-outside the small rounding allowance is refused. No recovery is
-available with a zero limit.
+too large. No recovery is available with a zero limit.
+
+## What if the limits differ by direction?
+
+In position control the room to release the acceleration is now
+$v_{\max}-v_{\min}$. A narrow range alone never rules out recovery.
+For the way back alone, cap each acceleration limit in magnitude at
+$\sqrt{2j_{\max}(v_{\max}-v_{\min})}$, rounded down to binary64.
+
+Take velocities in $[-0.5,1.5]$ m/s, accelerations in $[-3,1]$ m/s²
+and jerk limit 1 m/s³. The cap is $\sqrt{2\cdot1\cdot2}=2$ m/s²,
+so the braking limit becomes $-2$ and the upper limit stays at 1.
+From 4.5 m/s with zero acceleration, ramp to $-2$ in 2 s to lose
+2 m/s. Hold for another half second to lose 1 m/s. At 2.5 s the
+slide is back at 1.5 m/s. Releasing the brake at full jerk now costs
+$2^2/(2\cdot1)=2$ m/s, just enough to reach the opposite limit.
 
 ## Exercises
 
