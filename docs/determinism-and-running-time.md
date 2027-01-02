@@ -344,6 +344,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | queries | `src/bounded.rt` | `lowest` | loop | 1 | the legs left | 7 | Compare the ends and the dip with the best so far. |
 | queries | `src/bounded.rt` | `walk` | loop | 1 | the phases left | up to 7 | Stop at the first crossing of a cubic or its derivative. |
 | queries | `src/estimate.rt` | `cubic` | loop | 1 | the steps left | 12 | Evaluate the cubic and its slope. Bisect if the Newton step leaves the interval. |
+| queries | `src/screen.rt` | `misses` | loop | 1 | the phases left | up to 7 | Reject a speed when all three coefficients on each phase are on the same side. |
 | queries | `src/leg.rt` | `forward` | loop | 1 | the legs left | 7 (18 for a joint of a group), the legs of a motion, or up to the first that ends before it starts | one compare of exact numbers |
 | queries | `src/leg.rt` | `lowest` | loop | 1 | the legs left | 7 (18 for a joint of a group) | the lowest point of a leg, one compare |
 | queries | `src/leg.rt` | `mirrored` | loop | 1 | the legs left | 7 (18 for a joint of a group) | one `mirror`, one `push` |

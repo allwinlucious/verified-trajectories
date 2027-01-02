@@ -1,0 +1,114 @@
+#![dialect(Rattle)]
+
+use pairs::once::{by, plus, rounded, size};
+use pairs::watched::negated;
+use recovery::close::{Close, about};
+ghost { from Rattle.pairs.specs use Upto, val, nat, part, power, IsFinite };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use ℚ, 𝟘, ◌//◌, abs, neg, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+
+#[total]
+#[inline(always)]
+fn read(x: &Close) -> Option<f64>
+    ensures { Each result λ a. Upto 20 a × (abs (val a ⊟ x.now) ≼ part 31) }
+{
+    let (p, off) = about(x);
+    let a = rounded(p);
+    if size(a) <= 1048576.0 && off <= 2.2737367544323206e-13 { return Some(a); }
+    None
+}
+
+#[total]
+#[inline(always)]
+fn short(x: &Close) -> Option<f64>
+    ensures { Each result λ a. Upto 11 a × (abs (val a ⊟ x.now) ≼ part 31) }
+{
+    let a = read(x)?;
+    if size(a) <= 2048.0 { return Some(a); }
+    None
+}
+
+#[total]
+#[inline(always)]
+fn moved(a: f64, l: f64, jerk: u32) -> f64
+    requires { Upto 16 a × Upto 11 l }
+    ensures {
+        Upto 17 result × (abs (val result ⊟ (val a ⊞ specs.sign jerk ⊠ val l)) ≼ part 35)
+    }
+{
+    if jerk == 1 { return plus(a, l); }
+    if jerk == 2 { return plus(a, negated(l)); }
+    a
+}
+
+#[total]
+#[inline(always)]
+fn raise(w: f64, a: f64, l: f64) -> f64
+    requires { Upto 36 w × Upto 17 a × Upto 11 l }
+    ensures {
+        Upto 37 result × (abs (val result ⊟ (val w ⊞ val a ⊠ val l)) ≼ part 16)
+    }
+{
+    plus(w, by(a, l))
+}
+
+#[total]
+#[inline(always)]
+fn safe(w: f64, down: bool) -> bool
+    requires { Upto 37 w }
+    ensures { result ≡ true → part 8 ≺ specs.signed down (val w) }
+{
+    let d = if down { negated(w) } else { w };
+    d > 0.00390625
+}
+
+#[total]
+#[inline(always)]
+fn within(w: f64) -> bool
+    requires { Upto 37 w }
+    ensures { result ≡ true → Upto 36 w }
+{
+    size(w) <= 68719476736.0
+}
+
+#[total]
+#[inline(always)]
+fn small(a: f64) -> bool
+    requires { Upto 17 a }
+    ensures { result ≡ true → Upto 16 a }
+{
+    size(a) <= 65536.0
+}
+
+use motion::sample::Trajectory;
+use recovery::close::{word, sub, times};
+ghost { from Rattle.queries.types use Never };
+
+// The three Bernstein coefficients of twice the speed difference on a phase are
+// w, w + a l and w + (a + b) l. The second addition uses the final acceleration b.
+#[total]
+pub(crate) fn misses(tr: &Trajectory, x: u64, down: bool) -> Option<()>
+    requires { specs.Forward tr.now }
+    ensures {
+        Each result λ _. specs.Sought (specs.speeds (specs.legs tr.now))
+            ((6 // 1) ⊠ specs.value tr.now.j ⊠ specs.value x) 𝟘 (specs.value tr.now.j) Never
+    }
+{
+    if tr.row != 3 && tr.row != 7 { return None; }
+    let mut a = short(&word(tr.a0))?;
+    let gap = sub(&word(tr.v0), &word(x));
+    let mut w = read(&times(&word(4611686018427387904), &times(&word(tr.j), &gap)))?;
+    if !safe(w, down) { return None; }
+    for i in 0..7 {
+        let (len, k) = crate::bounded::general(tr, i)?;
+        let l = short(&len)?;
+        let b = moved(a, l, k);
+        let m = raise(w, a, l);
+        if !within(m) || !safe(m, down) { return None; }
+        let v = raise(m, b, l);
+        if !within(v) || !small(b) || !safe(v, down) { return None; }
+        a = b;
+        w = v;
+    }
+    Some(())
+}
