@@ -133,8 +133,10 @@ With $s=9$ s this permits $37/2^{40}$ s extra. With $b=3$ m a
 13.5 m rest-to-rest trip in $17/2$ s counts, since it misses by
 $3/2$ m. The 12 m solution uses the whole 3 m allowance. It is an
 eligible endpoint, yet the comparison does not require the planner
-to beat that particular solution. Hence the opening calculation
-alone cannot predict the returned duration.
+to beat that particular solution. The planner can choose a landing within
+the full 3 m allowance that beats the counted rivals within the time
+slack. The earliest ideal trip to 12 m fixes neither the landing
+nor the returned duration.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/interval-dark.svg">
@@ -158,7 +160,9 @@ directly before working through blocked times.
 
 ## Which times count together?
 
-For a group, the comparison uses the $2^{-38}s+2^{-40}$ seconds of slack for the common clock.
+For a group of one with no timing request the single-joint comparison
+above applies. With a timing request or several joints, the common
+clock gets $2^{-38}s+2^{-40}$ seconds of slack.
 A competing time must be representable in binary64, meet the timing
 request and leave each joint a counted motion after its recovery.
 Each uses its own $b$. With equal limits and a jerk bound, the same
@@ -221,17 +225,6 @@ The start including its settled velocity must fit. A zero limit,
 unequal directions or a finite position-control speed limit above
 999999999 excludes the increase.
 
-Alone, both ends must be moving. Velocity counts, and acceleration
-counts only with a jerk bound. In a group one joint can supply the
-moving start and another the moving finish. The saving is measured
-on the common clock. All eligible members can then get the increase,
-even a member at rest at both ends. Excluded members keep their
-limits. A group waiting for recovery gets no such retry.
-The planner records whether there was an ordinary answer. The public
-library does not expose that distinction, so the saving test is a
-planner guarantee. Finding every useful shortcut and accepting every
-rounded state again are tested.
-
 Move the second gate back by $2^{-43}$ m, or 512 steps below 2.
 Without jerk limits the direct ramp at $A=1$ overshoots by that
 amount, more than the ordinary landing budget. Raising $A$ by
@@ -251,17 +244,27 @@ print(trip.duration, trip.phases()[0].a)
 0.9999999999998862 1.0000000000002274
 ```
 
+The gates have motion at both ends, as the retry requires. Nonzero
+velocity counts, as does nonzero acceleration with a jerk bound.
+In a group different joints can supply the moving start and finish.
+The saving is measured on the common clock. All eligible members can
+get the increase, even one at rest at both ends. A group waiting for
+recovery gets no retry.
+
+Only the planner records whether it found an ordinary answer, so the
+saving test is a planner guarantee. Finding every useful shortcut
+and accepting every rounded state again are tested.
+
 ## Read the motion once
 
 `sample` evaluates the returned trajectory at the supplied time and
 rounds each component once towards zero. For example $1/6$ becomes
 $\lfloor 2^{55}/6\rfloor/2^{55}$ since the spacing there is
 $2^{-55}$. The floor means the greatest integer no larger than its
-argument. The sampler can use
-a pair of floating-point numbers and a bound on the remaining
-error. If the entire interval rounds to one value, that answer is
-settled. Otherwise it can fall back to exact arithmetic. Repeatedly
-adding the previous rounded sample would solve a different problem.
+argument. The sampler bounds the exact component in an interval.
+If both ends round towards zero to the same binary64 value, it
+returns that value. Otherwise it falls back to exact arithmetic.
+Repeatedly adding the previous rounded sample would solve a different problem.
 
 After arrival, the target velocity and acceleration take effect.
 With zero tolerance in position control the position starts this
