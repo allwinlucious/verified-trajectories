@@ -166,33 +166,6 @@ fn advance(s: (Close, Close, Close), t: Close, p: (Close, bool, Close, u32)) -> 
 }
 
 #[total]
-fn open(tr: &Trajectory) -> Option<(Close, Vec<Leg>)>
-    ensures { Each result λ r. specs.Motion tr.now × (r.0 ≡ specs.value tr.now.j) × (r.1 ≡ specs.legs tr.now) }
-{
-    if !wellformed(tr) { return None; }
-    let j = word(tr.j);
-    if at_most(&j, &zero())? { return None; }
-    let s = initial(tr, &j);
-    let t = zero();
-    let mut out = Vec::with_capacity(7);
-    let (g, s, t) = advance(s, t, phase(tr, 0)?);
-    out.push(g);
-    let (g, s, t) = advance(s, t, phase(tr, 1)?);
-    out.push(g);
-    let (g, s, t) = advance(s, t, phase(tr, 2)?);
-    out.push(g);
-    let (g, s, t) = advance(s, t, phase(tr, 3)?);
-    out.push(g);
-    let (g, s, t) = advance(s, t, phase(tr, 4)?);
-    out.push(g);
-    let (g, s, t) = advance(s, t, phase(tr, 5)?);
-    out.push(g);
-    let (g, s, t) = advance(s, t, phase(tr, 6)?);
-    out.push(g);
-    Some((j, out))
-}
-
-#[total]
 fn mirror(g: &Leg) -> Leg
     ensures { result ≡ specs.mirror g.now }
 {
@@ -606,29 +579,30 @@ fn next(g: &Leg, best: (Spot, bool)) -> Option<(Spot, bool)>
 }
 
 #[total]
-fn lowest(from: Spot, legs: &[Leg]) -> Option<(Spot, bool)>
-    requires { SeenStart from legs.now }
-    ensures { Each result λ r. r.0 ≡ specs.lowest from legs.now }
-    ensures kept { Each result λ r. r.1 ≡ true → r.0 ≡ from }
-{
-    let mut best = (from, true);
-    for g in legs {
-        best = next(g, best)?;
+fn range(tr: &Trajectory, j: &Close, from: Spot, back: Spot) -> Option<((Spot, bool), (Spot, bool))>
+    requires { j.now ≡ specs.value tr.now.j }
+    requires seen { SeenStart from (specs.legs tr.now) × SeenStart back (specs.mirrored (specs.legs tr.now)) }
+    ensures {
+        Each result λ r.
+          (r.0.0 ≡ specs.lowest from (specs.legs tr.now))
+        × (r.1.0 ≡ specs.lowest back (specs.mirrored (specs.legs tr.now)))
+        × (r.0.1 ≡ true → r.0.0 ≡ from)
+        × (r.1.1 ≡ true → r.1.0 ≡ back)
     }
-    Some(best)
-}
-
-#[total]
-fn highest(from: Spot, legs: &[Leg]) -> Option<(Spot, bool)>
-    requires { SeenStart from (specs.mirrored legs.now) }
-    ensures { Each result λ r. r.0 ≡ specs.lowest from (specs.mirrored legs.now) }
-    ensures kept { Each result λ r. r.1 ≡ true → r.0 ≡ from }
 {
-    let mut best = (from, true);
-    for g in legs {
-        best = next(&mirror(g), best)?;
+    let mut low = (from, true);
+    let mut high = (back, true);
+    let mut s = initial(tr, j);
+    let mut t = zero();
+    for i in 0..7 {
+        let p = phase(tr, i)?;
+        let (g, state, time) = advance(s, t, p);
+        low = next(&g, low)?;
+        high = next(&mirror(&g), high)?;
+        s = state;
+        t = time;
     }
-    Some(best)
+    Some((low, high))
 }
 
 #[total]
@@ -686,11 +660,12 @@ pub(crate) fn extrema<level l>(tr: &Trajectory) -> Option<Extrema>
     where l >= 1, logic l
     ensures { (out : _) → result ≡ Some out → specs.Extremes tr.now (Ok out) }
 {
-    let (j, legs) = open(tr)?;
+    let j = scale(tr)?;
     let q = initial(tr, &j).2;
     let y = times(&six(), &times(&j, &j));
-    let (low, first) = lowest(point(copy(&q), &zero()), &legs)?;
-    let (high, last) = highest(point(minus(&q), &zero()), &legs)?;
+    let (lo, hi) = range(tr, &j, point(copy(&q), &zero()), point(minus(&q), &zero()))?;
+    let (low, first) = lo;
+    let (high, last) = hi;
     let least = ordinate(low.value, &y, first, tr, false)?;
     let least_at = rounded(&low.time, &j, first)?;
     let greatest = crate::number::opposite(ordinate(high.value, &y, last, tr, true)?);

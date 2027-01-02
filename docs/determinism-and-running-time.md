@@ -340,8 +340,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | outside_joints | `src/span.rt` | `latest` | loop | 1 | `length motions - i` | `n` | one exact comparison of two durations, on numbers of the heap |
 | outside_joints | `src/span.rt` | `earliest` | loop | 1 | `length motions - i` | `n` | the same |
 | outside_joints | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | one plan of a joint as a group of one, with its way back |
-| queries | `src/bounded.rt` | `highest` | loop | 1 | the legs left | 7 | Compare the ends and the dip of a mirrored cubic with the best so far. |
-| queries | `src/bounded.rt` | `lowest` | loop | 1 | the legs left | 7 | Compare the ends and the dip with the best so far. |
+| queries | `src/bounded.rt` | `range` | loop | 1 | the phases left | 7 | Compare both extrema while reading each phase. |
 | queries | `src/bounded.rt` | `walk` | loop | 1 | the phases left | up to 7 | Stop at the first crossing of a cubic or its derivative. |
 | queries | `src/estimate.rt` | `cubic` | loop | 1 | the steps left | 12 | Evaluate the cubic and its slope. Bisect if the Newton step leaves the interval. |
 | queries | `src/screen.rt` | `misses` | loop | 1 | the phases left | up to 7 | Reject a speed when all three coefficients on each phase are on the same side. |
