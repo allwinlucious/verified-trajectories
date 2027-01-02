@@ -1,11 +1,11 @@
 # How soon can a joint arrive?
 
 A slide carries a part from the loading station at 0 m to a fixture at 15 m.
-Its position along the rail is one **joint**, a coordinate the motor can control.
-It must come to rest at the fixture. The motor can change its velocity by
-1 m/s each second, up to 3 m/s in either direction. Budget 5 s for the
-trip and the slide would have to move at its speed limit the entire time.
-How much time must the schedule allow for starting and stopping?
+Its position along the rail is one **joint**, a coordinate the motor can
+control. It must come to rest at the fixture. The motor can change its velocity
+by 1 m/s each second, up to 3 m/s in either direction. With only 5 s for the
+trip, the slide would have to move at its speed limit the entire time. How much
+time must the schedule allow for starting and stopping?
 
 1. [From rest to rest](01-from-rest-to-rest.md) — How much distance fits under a triangle or a trapezoid of velocity?
 2. [A joint already moving](02-a-joint-already-moving.md) — The distance and the velocities at both ends decide whether to aim for a peak or a trough.
@@ -24,19 +24,19 @@ With abrupt changes of acceleration, the slide takes 3 s to reach its speed
 limit, cruises for 2 s and brakes for 3 s. The three distances are
 9/2, 6 and 9/2 m. The trip takes **8 s**.
 
-Now allow the acceleration to change by at most 1 m/s² each second.
-This limit on the rate of change is the jerk limit. The seven pieces last
-1, 2, 1, 1, 1, 2 and 1 s. The two changes of velocity each cover 6 m,
-and the cruise covers 3 m. The trip takes **9 s**.
+Now allow the acceleration to change by at most 1 m/s² each second. This limit
+on the rate of change is the jerk limit. The trip now has seven pieces, which
+last 1, 2, 1, 1, 1, 2 and 1 s. The two changes of velocity each cover 6 m, and
+the cruise between them covers 3 m. The trip takes **9 s**.
 
-A pair of gates on the first trip stands at 1/2 and 2 m. The slide passes
-them at 1 and 2 m/s. Keep those readings for the chapters on moving
-endpoints and common arrival. Later, the same slide enters too fast at
-4 m/s, the fixture accepts a position error of 3 m for a demonstration,
-and the controller reports every 1/2 s. A hand calculation uses exact
-numbers. A sample from the program can differ in the last digits.
-Chapter 8 explains the allowances and why a small change near the
-gates can alter the time by seconds.
+Two gates stand beside the rail, at 1/2 and 2 m. On the 8 s trip the slide
+passes them at 1 and 2 m/s. The chapters on moving endpoints and common arrival
+use these readings. In later chapters the same slide enters too fast at 4 m/s,
+the fixture accepts a position error of 3 m for a demonstration, and the
+controller reports every 1/2 s. A hand calculation uses exact numbers, while a
+sample from the program can differ in the last digits. Chapter 8 explains the
+allowances for this and why a small change near the gates can alter the time by
+seconds.
 
 [Symbols and units](Symbols.md) are at the end of the book.
 
