@@ -15,8 +15,8 @@ steps="demo library -usage call check-demos -check-demos crates proofs built-tes
 
 system=
 image=
-trap '[ -z "$system" ] || docker rm -f -v "$system" > /dev/null
-  [ -z "$image" ] || docker image rm "$image" > /dev/null' EXIT
+trap '[ -z "$system" ] || docker rm -f -v "$system" > /dev/null || true
+  [ -z "$image" ] || docker image rm "$image" > /dev/null || true' EXIT
 failed=0
 [ $# -gt 0 ] || set -- debian fedora
 for name; do
