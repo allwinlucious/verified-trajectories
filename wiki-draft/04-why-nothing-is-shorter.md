@@ -84,10 +84,11 @@ Write $\ell=\tau(M)-t$ for the time left in the change. The ramp
 lasts at most $A/J$, so $0\le\ell\le A/J$ and the drawn acceleration
 is $J\ell$. Call the rival's acceleration there $\alpha$.
 
-- If $\alpha\ge J\ell$, even full negative jerk needs $\alpha/J$
-  seconds to cancel it. That time is available because the trip ends
-  with zero acceleration. Velocity must still rise by at least
-  $\alpha^2/(2J)\ge J\ell^2/2$. The drawn change has exactly
+- If $\alpha\ge J\ell$, at least $\alpha/J$ seconds remain.
+  Acceleration must return to zero by $T$ and can fall by at most
+  $J$ per second. During that time velocity rises by at least
+  $\int_0^{\alpha/J}(\alpha-Js)\,ds=\alpha^2/(2J)\ge J\ell^2/2$.
+  The drawn change has exactly
   $J\ell^2/2$ left to gain. Since the rival cannot pass $M$, it
   cannot be ahead now.
 - If $\alpha<J\ell$, look backwards. At every earlier $t'$ its
@@ -138,8 +139,9 @@ $T\ge t_1+t_2$. So raising the peak cannot hurt.
 Start at the direct change, increase the peak
 until the time is used up, or cruise if the peak reaches $V$ first.
 This gives the greatest displacement $U(T)$. Reflection gives the
-least $L(T)$. At the direct change the two answers agree. For a
-larger requested displacement the first crossing of $U(T)$ gives
+least $L(T)$. At the direct change time $T=\tau(|v_f-v_0|)$,
+the two answers agree. For a larger requested displacement
+the first crossing of $U(T)$ gives
 the shortest time. Until then every motion falls short.
 
 An acceleration already present needs care. The fastest way to remove
@@ -183,11 +185,11 @@ positive and negative areas, exactly the zero change required.
   <img src="figures/line-light.svg" width="760" alt="Upper and lower acceleration bounds enclose the clipped falling line. Moving its zero from five seconds to four balances the two areas.">
 </picture>
 
-Subtract this acceleration from any rival's. The difference starts
-nonpositive. On the falling line the rival's acceleration cannot
-fall faster than $J$, so the difference cannot decrease. On the
-last part it is nonnegative. It can therefore change sign only
-from minus to plus. Its integral starts at zero and ends at zero
+Subtract this acceleration from any rival's. The difference is
+nonpositive while the chosen acceleration follows the upper bound.
+On the falling line the rival cannot fall faster than $J$, so the
+difference cannot decrease. On the lower bound it is nonnegative.
+It can therefore cross zero only upwards. Its integral starts at zero and ends at zero
 because both motions gain the same velocity. It can only fall and
 then rise, so it never becomes positive. This integral is the
 rival's velocity minus the chosen velocity. Integrate once more
@@ -221,8 +223,9 @@ works. Read the other side backwards. In between, use the speed limit.
 For a rising first and last ramp, extending or cutting them to zero
 acceleration gives the two steady ends of Chapter 3. The velocity
 corrections are triangular areas. Integrating the little curved segments
-also corrects the distance. For a ramp from zero acceleration to $a$,
-ending at velocity $v$, that distance is
+also corrects the distance. Follow the line of slope $+J$ from zero
+acceleration to $a$ at velocity $v$. The signed time is $ae$,
+backwards if $a<0$, so the signed displacement is
 $(v-a^2e/2)ae+J(ae)^3/6=vae-a^3e^2/3$. Thus use
 
 $$
@@ -250,12 +253,6 @@ there is no cruise point on it. Use the acceleration construction
 directly. For instance, between $t=1/2$ and $t=1$ on the slide
 acceleration rises from $1/2$ to 1. The entire half second is needed
 for that rise. A shorter duration fails even before checking area.
-Shorten the segment to the last quarter second of that ramp.
-The end accelerations differ by exactly $1/4$, the full change
-$J/4$ available. Each magnitude, $3/4$ and 1, is greater than
-$1/4$, so neither end can reach zero within that time. Measure
-acceleration relative to the mean $7/8$ instead. The offsets are
-$-1/8$ and $1/8$, which keeps the small changes visible.
 
 ## Exercises
 
