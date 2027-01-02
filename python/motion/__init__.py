@@ -331,21 +331,6 @@ def _refused(request):
     return _Input(request.control, _State(request.current.p, 0, 0), request.target, request.limits, request.tolerance)
 
 
-def _differ(request):
-    """Whether a limit that is read differs by direction."""
-    limits = request.limits
-    return limits.a_min not in (0, -limits.a_max) or (request.control == 0 and limits.v_min not in (0, -limits.v_max))
-
-
-def _too_narrow(limits):
-    """Compare the speed range exactly, since even the subtraction can round a smaller range up to equality."""
-    from fractions import Fraction
-
-    width = Fraction(limits.v_max) - Fraction(limits.v_min or -limits.v_max)
-    peak = Fraction(max(limits.a_max, -limits.a_min))
-    return 2 * Fraction(limits.j_max) * width < peak**2
-
-
 def _explained_stop(error, state, limits):
     """The error of a stop, saying why it was refused: for limits that `plan` does not take, v_max too, or a state that cannot come to rest under them."""
     requests = _Input(0, _State(), _State(), limits), _Input(1, state, _State(), limits)
@@ -359,10 +344,6 @@ def _explained_start(error, *requests):
         checked = _refused(request)
         if checked is not request:
             outside = True
-            if request.control == 0 and _differ(request) and _too_narrow(request.limits):
-                explained = _explained(error, request)
-                explained.args = (f"{explained} (a return requires enough speed range to remove either limiting acceleration at full jerk)",)
-                return explained
         explained = _explained(error, checked)
         if explained is not error:
             return explained
@@ -595,9 +576,8 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
 
     `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
     same limits. Where one that is read differs, all limits have to be finite and not 0, j_max too, and no limit is raised as above.
-    For differing limits in position control a return requires 2*j_max*(v_max - v_min) >= max(a_max**2, a_min**2), else InvalidInput.
-    In this test an omitted or zero lower limit counts as the negative of its upper limit. In Python omit it or give the
-    negated limit when the upper limit is nonzero.
+    In position control with a jerk limit the way back caps each acceleration magnitude at the square root of
+    2*j_max*(v_max - v_min), rounded down. The main part keeps the given limits.
     After any recovery the acceleration passes them by at most 2e-12 of the larger
     one, and in position control, until the motion ends, the speed by 2e-11.
     """
@@ -655,7 +635,7 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
 def check(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None, tolerance=0.0):
     """The first rule that these values break, as a Reason, or None if they break none.
 
-    The rules 17 to 19 say that the current state is outside the limits. Then `plan` recovers first where the width and rounding tests permit it. It refuses
+    The rules 17 to 19 say that the current state is outside the limits. Then `plan` recovers first where the rounding test permits it. It refuses
     every other one.
     Duration alone gives no Reason. NoMotion, Unbounded and LimitRange also describe valid inputs.
     An argument of the wrong shape or type raises InvalidInput, as in `plan`.

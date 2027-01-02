@@ -46,10 +46,7 @@ pub fn usable(a: u64, v: u64, j: u64, exact: &mut u64) -> u64
     if let Some(r) = quick::usable(a, v, j) {
         return r;
     }
-    *exact = exact.saturating_add(1);
-    let room = times(&constant(4, 0), &times(&decode(j), &decode(v)));
-    let x = decode(a);
-    if at_most(&times(&x, &x), &room) { a } else { root(&room, LEAST, a) }
+    ceiling(a, v, v, j, exact)
 }
 
 /// The time in which |x| falls to the limit l at the rate r, rounded down, or None above 7000 s.
@@ -101,24 +98,58 @@ pub fn paired(input: &Input) -> bool
         && motion::sides::rate_low(&input.limits) == input.limits.a_max.to_bits()
 }
 
+// The interval holds the ramp from either limit to zero if its width times twice the jerk covers the larger square.
+#[total]
+fn ceiling(a: u64, lo: u64, v: u64, j: u64, exact: &mut u64) -> u64
+    requires { specs.Limit a × specs.Limit lo × specs.Limit v × specs.Limit j }
+    ensures { specs.Cap a (specs.across lo v j) result }
+{
+    if let Some(r) = quick::wide(a, lo, v, j) {
+        return r;
+    }
+    *exact = exact.saturating_add(1);
+    let jerk = decode(j);
+    let room = times(&plus(&jerk, &jerk), &plus(&decode(v), &decode(lo)));
+    let x = decode(a);
+    if at_most(&times(&x, &x), &room) { a } else { root(&room, LEAST, a) }
+}
+
+#[total]
+fn greater(a: u64, n: u64) -> u64
+    ensures { result ≡ max a n }
+{
+    if a < n { n } else { a }
+}
+
 #[total]
 pub fn choose(input: &Input, exact: &mut u64) -> u64
     requires { specs.Limits input.now }
     ensures { specs.Chosen input.now result }
 {
     let a = input.limits.a_max.to_bits();
+    let v = input.limits.v_max.to_bits();
+    let j = input.limits.j_max.to_bits();
     if paired(input) {
-        usable(a, input.limits.v_max.to_bits(), input.limits.j_max.to_bits(), exact)
-    } else {
-        a
+        return usable(a, v, j, exact);
     }
+    let n = motion::sides::rate_low(&input.limits);
+    ceiling(greater(a, n), motion::sides::speed_low(&input.limits), v, j, exact)
+}
+
+#[total]
+pub fn upper_a(input: &Input, acc: u64) -> u64
+    ensures { result ≡ specs.upper-a input.now acc }
+{
+    let a = input.limits.a_max.to_bits();
+    if a < acc { a } else { acc }
 }
 
 #[total]
 pub fn lower_a(input: &Input, acc: u64) -> u64
     ensures { result ≡ specs.lower-a input.now acc }
 {
-    if paired(input) { acc } else { motion::sides::rate_low(&input.limits) }
+    let n = motion::sides::rate_low(&input.limits);
+    if n < acc { n } else { acc }
 }
 
 // Under a jerk limit in position control: the fastest way back of speed and acceleration together.
@@ -134,7 +165,7 @@ pub fn both<level l>(input: &Input, acc: u64, exact: &mut u64) -> Result<Lead, E
     let j = input.limits.j_max.to_bits();
     let lo = motion::sides::speed_low(&input.limits);
     let n = lower_a(input, acc);
-    match recover_counted(v0, a0, lo + SIGN, v, n + SIGN, acc, j, exact) {
+    match recover_counted(v0, a0, lo + SIGN, v, n + SIGN, upper_a(input, acc), j, exact) {
         Ok(q) => {
             let down: u32 = if q.2 { 0 } else { 1 };
             Ok(Lead { kind: 1, down, p0: input.current.p.to_bits(), v0, a0, rate: j, d1: q.0, d2: q.1 })

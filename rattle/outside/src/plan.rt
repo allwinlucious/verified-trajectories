@@ -6,7 +6,7 @@ use motion::input::{Control, Error, Input, Limits, State};
 use motion::reason::{Rule, check};
 
 
-use crate::back::{both, fine, one, choose, lower_a, paired};
+use crate::back::{both, fine, one, choose, upper_a, lower_a, paired};
 use crate::landing::{clamp, end, adjust};
 use crate::parts::{Lead, Motion, led, none};
 use crate::plain::surely;
@@ -93,13 +93,17 @@ fn precise(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> bool
     ensures { result ≡ true → specs.Precise input.now acc lead.now }
     ensures back { result ≡ false → ¬ (specs.Precise input.now acc lead.now) }
 {
-    if !fine(input, lead, acc, exact) {
+    if let Control::Velocity = input.control {
+        return fine(input, lead, acc, exact);
+    }
+    if input.limits.j_max.to_bits() == INFINITY {
+        return fine(input, lead, acc, exact);
+    }
+    let p = upper_a(input, acc);
+    if !fine(input, lead, p, exact) {
         return false;
     }
-    if let Control::Velocity = input.control {
-        return true;
-    }
-    if input.limits.j_max.to_bits() == INFINITY || paired(input) {
+    if paired(input) {
         return true;
     }
     let n = lower_a(input, acc);
@@ -108,7 +112,7 @@ fn precise(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> bool
         a_max: input.limits.a_max, a_min: input.limits.a_min, j_max: input.limits.j_max,
     };
     let other = Input { control: input.control, current: input.current, target: input.target, tolerance: input.tolerance, limits };
-    fine(input, lead, n, exact) && fine(&other, lead, acc, exact) && fine(&other, lead, n, exact)
+    fine(input, lead, n, exact) && fine(&other, lead, p, exact) && fine(&other, lead, n, exact)
 }
 
 // The state in which the main part starts.
@@ -138,7 +142,7 @@ fn landed<level l>(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> Res
     let lo = motion::sides::speed_low(&input.limits);
     let n = lower_a(input, acc);
     let sp = clamp(found.1, edge(found.1, lo, v));
-    let a = clamp(found.2, edge(found.2, n, acc));
+    let a = clamp(found.2, edge(found.2, n, upper_a(input, acc)));
     Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(adjust(sp, a, larger(lo, v), edge(a, lo, v), j, exact)), a: f64::from_bits(a) })
 }
 
