@@ -201,7 +201,7 @@ fn quick(g: &Leg) -> Leg
 }
 
 #[total]
-fn height(g: &Leg, at: &Close) -> Close
+pub(crate) fn height(g: &Leg, at: &Close) -> Close
     ensures { result ≡ specs.height g.now at.now }
 {
     let l = sub(at, &g.start);
@@ -319,7 +319,7 @@ fn clear(g: &Leg, x: &Close, lo: &Close, b: &Close, t: &Option<Spot>) -> Option<
 
 // Check the estimate against the cubic and its local minimum, then try the adjacent word on the side it missed.
 #[total]
-fn bracket(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>, w: u64) -> Option<u64>
+fn adjacent(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>, w: u64) -> Option<u64>
     requires { t.now ≡ specs.dip g.now }
     requires above { specs.touches g.now x.now lo.now ≡ false }
     ensures {
@@ -349,7 +349,7 @@ fn strike(g: &Leg, x: &Close, lo: &Close, j: &Close, start: Close) -> Option<Fou
     if le(&zero(), &h)? && !dips_to(x, lo, &g.end, &t)? && !le(&h, &zero())? {
         return Some(Found::Never);
     }
-    let r = bracket(g, x, lo, j, &t, crate::estimate::guess(g, x, lo, j, &t))?;
+    let r = bracket(g, x, lo, j, &t)?;
     Some(Found::At(r))
 }
 
@@ -688,4 +688,17 @@ fn travel(a: &Close, w: &Close, q: &Close, k: &Close, l: &Close) -> (Close, Clos
     let slope = plus(&times(&six(), w), &times(l, &plus(a, &both)));
     let nq = plus(q, &times(l, &slope));
     (na, nw, nq)
+}
+#[total]
+fn bracket(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>) -> Option<u64>
+    requires { t.now ≡ specs.dip g.now }
+    requires above { specs.touches g.now x.now lo.now ≡ false }
+    ensures {
+        Each result λ r. (r + 1 ≤ 4664418596095524864) × (specs.clear g.now x.now lo.now (specs.value r ⊠ j.now) ≡ true)
+        × (specs.clear g.now x.now lo.now (specs.value (r + 1) ⊠ j.now) ≡ false)
+    }
+{
+    let w = crate::estimate::guess(g, x, lo, j, t);
+    if let Some(r) = adjacent(g, x, lo, j, t, w) { return Some(r); }
+    adjacent(g, x, lo, j, t, crate::estimate::refine(g, x, j, w))
 }

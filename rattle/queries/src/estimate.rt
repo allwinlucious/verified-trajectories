@@ -94,7 +94,9 @@ pub fn probe(lo: u64, hi: u64, guess: u64, step: u64) -> (u64, u64)
 }
 
 use crate::bounded::{Leg as Curve, Root as Bound, Spot as Minimum};
-use recovery::close::{Close, parts, sub};
+use recovery::close::{Close, parts, sub, times, word as from_word};
+use recovery::guess::quotient;
+
 #[total]
 fn approx(x: &Close) -> f64 {
     parts(x).0
@@ -132,5 +134,25 @@ pub(crate) fn guess(g: &Curve, x: &Close, lo: &Close, j: &Close, dip: &Option<Mi
 
 #[total]
 pub(crate) fn root(x: &Bound, y: &Close) -> u64 {
-    (top(x) / (approx(&x.m) * approx(y))).to_bits()
+    let (a, b) = parts(&x.r);
+    let (n, low) = parts(&x.n);
+    let d = parts(&times(&x.m, y));
+    if a == 0.0 { return quotient((n, low), d); }
+    let s = a.sqrt();
+    let rest = ((-s).mul_add(s, a) + b) / (2.0 * s);
+    let h = if x.up { s } else { -s };
+    let l = if x.up { rest } else { -rest };
+    let v = n + h;
+    let u = v - n;
+    quotient((v, (n - (v - u)) + (h - u) + (low + l)), d)
+}
+
+// A Newton correction from the residual of the pair evaluation, in seconds.
+#[total]
+pub(crate) fn refine(g: &Curve, x: &Close, j: &Close, w: u64) -> u64 {
+    let at = times(&from_word(w), j);
+    let t = approx(&sub(&at, &g.start));
+    let residual = approx(&sub(&crate::bounded::height(g, &at), x));
+    let slope = 6.0 * approx(&g.w) + t * (6.0 * approx(&g.a) + 3.0 * approx(&g.rate) * t);
+    quotient((f64::from_bits(w), -residual / (slope * approx(j))), (1.0, 0.0))
 }
