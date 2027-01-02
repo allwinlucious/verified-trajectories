@@ -8,20 +8,20 @@ change the target during a control loop, or request a protective stop.
 ## Install
 
 The binaries require x86-64-v3 Linux and glibc 2.34 or newer. Use the default floating-point settings.
-Follow the [install guide](../docs/install.md) to check the downloads against `SHA256SUMS`.
+Follow the [install guide](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/install.md) to check the downloads against `SHA256SUMS`.
 Unpack the archive for C, C++17 or Rust through the C interface. For Python 3.9 or newer, install the wheel
-with pip in a virtual environment. The [examples](../examples/library/README.md) start with a single move.
-The [license](../LICENSE) allows noncommercial use. [Commercial use](../COMMERCIAL.md) requires a paid license.
+with pip 20.3 or newer in a virtual environment. The [examples](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/examples/library/README.md) start with a single move.
+The [license](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/LICENSE) allows noncommercial use. [Commercial use](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/COMMERCIAL.md) requires a paid license.
 
 ## Guarantees
 
-For a successful plan the proofs cover the limits, arrival and least time under the [specification](../spec/motion.md),
+For a successful plan the proofs cover the limits, arrival and least time under the [specification](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/spec/motion.md),
 including its tolerances and the conditions on competing motions. A return from outside the limits and the move
 that follows have separate guarantees. Their sum need not be shortest. A sample gives the exact state of the
 stored motion with each component rounded once toward zero.
 
 Tests check the language bindings, detection of changed floating-point settings and how often the planner
-finds an answer. In general a refusal leaves open whether a move exists. The [proof boundary](../docs/trust.md)
+finds an answer. In general a refusal leaves open whether a move exists. The [proof boundary](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/trust.md)
 also matters for the compiler and binary. There is no guaranteed time per call.
 
 ## Speed
@@ -42,10 +42,9 @@ The following are examples where Motion took longer, in median microseconds per 
 | Position extrema on a stored motion | 23.83 | 0.03 |
 | First time at a position | 10.77 | 0.07 |
 
-The [measurements](../docs/performance.md) give the machine, inputs and slowest calls. Query times exclude planning.
+The [measurements](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/performance.md) give the machine, inputs and slowest calls. Query times exclude planning.
 
 ## Limits of this release
 
 - There are no intermediate waypoints, obstacle checks or position limits.
-- With different limits per direction, every applicable limit must be finite and positive in magnitude, including the jerk limit.
-- **Narrow speed range.** In position control with different limits per direction, recovery can be refused if the speed range is too narrow to bring either acceleration limit to zero at full jerk.
+- With different limits per direction, the magnitude of each applicable limit, including jerk, must lie in `[10⁻⁶, 10⁹)`.

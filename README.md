@@ -80,8 +80,8 @@ Open work is in the [issues](https://github.com/allwinlucious/verified-trajector
 
 ## Building
 
-The library targets x86-64-v3 Linux with glibc 2.34 or newer. There are no prebuilt packages yet, so build it with
-the Rattle compiler. [Build instructions](docs/library.md#build-it).
+The library targets x86-64-v3 Linux with glibc 2.34 or newer. See the [install guide](docs/install.md) for the archive and Python wheel
+for a published version, or [build the library from source](docs/library.md#build-it) with the Rattle compiler.
 
 To see something without building, replay a demo's recorded answers (needs Docker):
 

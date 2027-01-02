@@ -1,7 +1,7 @@
 # Installing the library (0.1.0)
 
 A library that plans and samples the motion of one joint, or of any number of joints together. Using the packaged form needs no Rattle, Bazel or Lean.
-After publication, [download the files](#download) from the [release page](https://github.com/allwinlucious/verified-trajectories/releases/tag/v0.1.0). Before then, [make them yourself](#make-the-files).
+For a published version, [download the files](#download) from its [release page](https://github.com/allwinlucious/verified-trajectories/releases/tag/v0.1.0). You can also [make them yourself](#make-the-files).
 No package index has the library.
 
 | File | What is in it |
@@ -20,11 +20,11 @@ No package index has the library.
 - **For the wheel, Python 3.9 and pip 20.3, or newer.** An older pip refuses the file as not made for the platform. It is the pip inside the environment that counts.
 - **The floating-point settings of the calling thread must be the default ones:** round to nearest, subnormals kept. Linking
   with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Every call checks this first, and under other settings it changes nothing
-  and returns `MOTION_FLOAT_SETTINGS` ([what to do](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#changed-floating-point-settings)). Unmasked exceptions are not
+  and returns `MOTION_FLOAT_SETTINGS` ([what to do](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/library.md#changed-floating-point-settings)). Unmasked exceptions are not
   checked: they end the program with a signal.
 - Call it from any thread, but not from a signal handler, and do not `longjmp` or unwind through a call. Calls on
-  [one controller](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
-  [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/main/rattle/compiler/backend/abi/ffi/README.md).)
+  [one controller](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/library.md#once-per-control-cycle) must not overlap. After a `fork` in a program with several threads, do not call it in the child. (These are
+  [Rattle's rules for foreign callers](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/abi/ffi/README.md).)
 - **Headers and library have to be of the same version.** After an update compile C and C++ programs again, and compare the structs that a Rust
   program declares by hand with the headers. The size of `motion_controller` changes between versions, and no call can notice a struct that is too small.
 - No bound on the time or memory of a call is proved, so it makes no real-time promise.
@@ -128,18 +128,18 @@ print(move.duration)
 print(move.sample(0.5))
 ```
 
-[Using the library](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md) has [all functions](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#the-functions) of Python, C++ and C, the control loop, the
+[Using the library](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/library.md) has [all functions](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/library.md#the-functions) of Python, C++ and C, the control loop, the
 protective stop and joints together. The headers in `include/` say what each C function does.
 
 ## What is proved
 
 The proofs cover every motion that the library plans: it keeps its limits, ends on its target and takes the least time, each under the conditions
-that the specification states ([one joint](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#3-one-joint), [a start outside the limits](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind),
-[several joints](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#5-several-joints)) and within [its tolerances](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#11-all-tolerances).
+that the specification states ([one joint](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/spec/motion.md#3-one-joint), [a start outside the limits](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind),
+[several joints](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/spec/motion.md#5-several-joints)) and within [its tolerances](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/spec/motion.md#11-all-tolerances).
 For directional limits, recovery caps acceleration in a narrow speed range. From outside the limits the whole motion need not
-be the shortest. In the same place [a list](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#12-what-is-not-proved) says what is tested or assumed only.
+be the shortest. In the same place [a list](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/spec/motion.md#12-what-is-not-proved) says what is tested or assumed only.
 No proof covers the step that compiles and joins the proved code into `libmotion.so`, the headers, the Python wrapper, your own declarations, or the packaging script:
-[what you have to trust](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/trust.md).
+[what you have to trust](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/trust.md).
 
 ## Make the files
 
@@ -156,4 +156,4 @@ docker compose run --rm rattle python3 packaging/release.py
 packaging/release_smoke.sh
 ```
 
-CI tries both on each pull request and after each merge, with the proofs that the run has at hand, on a pull request mostly ones that a run on main made ([`--disk-cache`](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/trust.md#the-tools)), and publishes nothing.
+CI tries both on each pull request and after each merge, with the proofs that the run has at hand, on a pull request mostly ones that a run on main made ([`--disk-cache`](https://github.com/allwinlucious/verified-trajectories/blob/v0.1.0/docs/trust.md#the-tools)), and publishes nothing.

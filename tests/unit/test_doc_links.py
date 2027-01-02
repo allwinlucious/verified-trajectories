@@ -116,9 +116,15 @@ class DocLinks(unittest.TestCase):
 
     def test_relative_links_resolve(self):
         self.assertIn(ROOT / "README.md", PAGES)
+        blobs = "https://github.com/allwinlucious/verified-trajectories/blob/"
+        release = blobs + "v" + (ROOT / "VERSION").read_text().strip() + "/"
         for page in PAGES:
             text = re.sub(r"^```.*?^```", "", page.read_text(), flags=re.M | re.S)
             for link in references(text):
+                # Check the release links against this tree before the tag exists.
+                if page == ROOT / "packaging/RELEASE.md" or (page == ROOT / "docs/install.md" and link.startswith(blobs)):
+                    self.assertTrue(link.startswith(release), link)
+                    link = "../" + link[len(release):]
                 if re.match(r"\w+:", link):
                     continue
                 with self.subTest(page=str(page.relative_to(ROOT)), link=link):
