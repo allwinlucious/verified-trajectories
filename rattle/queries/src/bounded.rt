@@ -122,12 +122,15 @@ pub(crate) struct Leg {
     pub(crate) start: Close,
     pub(crate) end: Close,
     len: Close,
+    last: Close,
+    speed: Close,
+    ghost ends: { (last ≡ (specs.advance rate len (a, w, q)).2) × (speed ≡ (specs.advance rate len (a, w, q)).1) },
     ghost length: { end ≡ start ⊞ len },
 }
 
 impl Model for Leg {
     ghost Value = { specs.Leg };
-    ghost Leg = { λ a w q rate start end len. ((a, w, q), rate, start, end) };
+    ghost Leg = { λ a w q rate start end len last speed. ((a, w, q), rate, start, end) };
 }
 
 #[total]
@@ -148,11 +151,8 @@ fn advance(s: (Close, Close, Close), t: Close, p: (Close, u32)) -> (Leg, (Close,
     let (l, jerk) = p;
     let k = rate(jerk);
     let end = plus(&t, &l);
-    let ll = times(&l, &l);
-    let na = plus(&a, &times(&k, &l));
-    let nw = plus(&plus(&w, &times(&a, &l)), &times(&half(), &times(&k, &ll)));
-    let nq = plus(&plus(&plus(&q, &times(&six(), &times(&w, &l))), &times(&three(), &times(&a, &ll))), &times(&k, &times(&ll, &l)));
-    (Leg { a, w, q, rate: k, start: t, end: copy(&end), len: l }, (na, nw, nq), end)
+    let (na, nw, nq) = travel(&a, &w, &q, &k, &l);
+    (Leg { a, w, q, rate: k, start: t, end: copy(&end), len: l, last: copy(&nq), speed: copy(&nw) }, (na, nw, nq), end)
 }
 
 #[total]
@@ -186,14 +186,18 @@ fn open(tr: &Trajectory) -> Option<(Close, Vec<Leg>)>
 fn mirror(g: &Leg) -> Leg
     ensures { result ≡ specs.mirror g.now }
 {
-    Leg { a: minus(&g.a), w: minus(&g.w), q: minus(&g.q), rate: minus(&g.rate), start: copy(&g.start), end: copy(&g.end), len: copy(&g.len) }
+    Leg { a: minus(&g.a), w: minus(&g.w), q: minus(&g.q), rate: minus(&g.rate),
+        start: copy(&g.start), end: copy(&g.end), len: copy(&g.len),
+        last: minus(&g.last), speed: minus(&g.speed) }
 }
 
 #[total]
 fn quick(g: &Leg) -> Leg
     ensures { result ≡ specs.quick g.now }
 {
-    Leg { a: copy(&g.rate), w: copy(&g.a), q: times(&six(), &g.w), rate: zero(), start: copy(&g.start), end: copy(&g.end), len: copy(&g.len) }
+    Leg { a: copy(&g.rate), w: copy(&g.a), q: times(&six(), &g.w), rate: zero(),
+        start: copy(&g.start), end: copy(&g.end), len: copy(&g.len),
+        last: times(&six(), &g.speed), speed: plus(&g.a, &times(&g.rate, &g.len)) }
 }
 
 #[total]
@@ -201,8 +205,7 @@ fn height(g: &Leg, at: &Close) -> Close
     ensures { result ≡ specs.height g.now at.now }
 {
     let l = sub(at, &g.start);
-    let ll = times(&l, &l);
-    plus(&plus(&plus(&g.q, &times(&six(), &times(&g.w, &l))), &times(&three(), &times(&g.a, &ll))), &times(&g.rate, &times(&ll, &l)))
+    travel(&g.a, &g.w, &g.q, &g.rate, &l).2
 }
 
 #[derive(Drop)]
@@ -335,13 +338,14 @@ fn bracket(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>, w: u64) 
 }
 
 #[total]
-fn strike(g: &Leg, x: &Close, lo: &Close, j: &Close) -> Option<Found>
+fn strike(g: &Leg, x: &Close, lo: &Close, j: &Close, start: Close) -> Option<Found>
     requires { 𝟘 ≺ j.now }
+    requires begins { start ≡ specs.height g.now lo.now }
     ensures { Each result (specs.Struck g.now x.now lo.now j.now) }
 {
     let t = dip(g)?;
-    if le(&sub(&height(g, lo), x), &zero())? { return None; }
-    let h = sub(&height(g, &g.end), x);
+    if le(&sub(&start, x), &zero())? { return None; }
+    let h = sub(&last(g), x);
     if le(&zero(), &h)? && !dips_to(x, lo, &g.end, &t)? && !le(&h, &zero())? {
         return Some(Found::Never);
     }
@@ -354,11 +358,11 @@ fn on(g: &Leg, x: &Close, from: &Close, j: &Close) -> Option<Found>
     requires { 𝟘 ≺ j.now }
     ensures { Each result (specs.Met g.now x.now (specs.later g.now.2 from.now) j.now) }
 {
-    let lo = if le(&g.start, from)? { copy(from) } else { copy(&g.start) };
-    if le(&zero(), &sub(&height(g, &lo), x))? {
-        strike(g, x, &lo, j)
+    let (lo, h) = place(g, from)?;
+    if le(&zero(), &sub(&h, x))? {
+        strike(g, x, &lo, j, h)
     } else {
-        strike(&mirror(g), &minus(x), &lo, j)
+        strike(&mirror(g), &minus(x), &lo, j, minus(&h))
     }
 }
 
@@ -519,7 +523,7 @@ fn next(g: &Leg, best: (Spot, bool)) -> Option<(Spot, bool)>
     ensures kept { Each result λ r. r.1 ≡ true → (r.0 ≡ best.0) × (best.1 ≡ true) }
 {
     if le(&g.len, &zero())? && le(&zero(), &g.len)? { return Some(best); }
-    let end = height(g, &g.end);
+    let end = last(g);
     if let Some(t) = dip(g)? {
         if low(&g.start, &t.time)? && high(&t.time, &g.end)? {
             let from = point(copy(&g.q), &g.start);
@@ -655,4 +659,33 @@ fn ordinate(x: Root, y: &Close, first: bool, tr: &Trajectory, flip: bool) -> Opt
         return Some(if flip { m + 9223372036854775808 } else { m });
     }
     Some(if flip { m } else { m + 9223372036854775808 })
+}
+
+#[total]
+fn last(g: &Leg) -> Close
+    ensures { result ≡ specs.height g.now g.now.3 }
+{
+    copy(&g.last)
+}
+
+#[total]
+fn place(g: &Leg, from: &Close) -> Option<(Close, Close)>
+    ensures { Each result λ r. (r.0 ≡ specs.later g.now.2 from.now) × (r.1 ≡ specs.height g.now r.0) }
+{
+    if le(from, &g.start)? { return Some((copy(&g.start), copy(&g.q))); }
+    Some((copy(from), height(g, from)))
+}
+
+// Integrate a linear acceleration. The sum of the two accelerations gives the speed increment.
+#[total]
+#[inline(always)]
+fn travel(a: &Close, w: &Close, q: &Close, k: &Close, l: &Close) -> (Close, Close, Close)
+    ensures { result ≡ specs.advance k.now l.now (a.now, w.now, q.now) }
+{
+    let na = plus(a, &times(k, l));
+    let both = plus(a, &na);
+    let nw = plus(w, &times(&half(), &times(l, &both)));
+    let slope = plus(&times(&six(), w), &times(l, &plus(a, &both)));
+    let nq = plus(q, &times(l, &slope));
+    (na, nw, nq)
 }
