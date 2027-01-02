@@ -87,8 +87,8 @@ fn signed(down: bool, x: Close) -> Close
 }
 
 #[total]
-fn phase(tr: &Trajectory, i: u32) -> Option<(Close, u32)>
-    requires { (tr.now.row ≡ 3) × (i < 7) }
+fn general(tr: &Trajectory, i: u32) -> Option<(Close, u32)>
+    requires { ((tr.now.row ≡ 3) ⊎ (tr.now.row ≡ 7)) × (i < 7) }
     ensures { Each result λ p. (p.0, false, 𝟘, p.1) ≡ specs.phase tr.now i }
 {
     let down = tr.flip == 1;
@@ -142,13 +142,14 @@ fn initial(tr: &Trajectory, j: &Close) -> (Close, Close, Close)
 }
 
 #[total]
-fn advance(s: (Close, Close, Close), t: Close, p: (Close, u32)) -> (Leg, (Close, Close, Close), Close)
-    ensures { result.0 ≡ (s, specs.sign p.1, t, t ⊞ p.0) }
-    ensures next { result.1 ≡ specs.advance (specs.sign p.1) p.0 s }
+fn advance(s: (Close, Close, Close), t: Close, p: (Close, bool, Close, u32)) -> (Leg, (Close, Close, Close), Close)
+    ensures { result.0 ≡ (specs.enter p s, specs.sign p.3, t, t ⊞ p.0) }
+    ensures next { result.1 ≡ specs.full p s }
     ensures end { result.2 ≡ t ⊞ p.0 }
 {
     let (a, w, q) = s;
-    let (l, jerk) = p;
+    let (l, sets, acc, jerk) = p;
+    let a = if sets { acc } else { a };
     let k = rate(jerk);
     let end = plus(&t, &l);
     let (na, nw, nq) = travel(&a, &w, &q, &k, &l);
@@ -159,12 +160,12 @@ fn advance(s: (Close, Close, Close), t: Close, p: (Close, u32)) -> (Leg, (Close,
 fn open(tr: &Trajectory) -> Option<(Close, Vec<Leg>)>
     ensures { Each result λ r. specs.Motion tr.now × (r.0 ≡ specs.value tr.now.j) × (r.1 ≡ specs.legs tr.now) }
 {
-    if tr.row != 3 || !wellformed(tr) { return None; }
+    if !wellformed(tr) { return None; }
     let j = word(tr.j);
     if at_most(&j, &zero())? { return None; }
     let s = initial(tr, &j);
     let t = zero();
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(7);
     let (g, s, t) = advance(s, t, phase(tr, 0)?);
     out.push(g);
     let (g, s, t) = advance(s, t, phase(tr, 1)?);
@@ -701,4 +702,67 @@ fn bracket(g: &Leg, x: &Close, lo: &Close, j: &Close, t: &Option<Spot>) -> Optio
     let w = crate::estimate::guess(g, x, lo, j, t);
     if let Some(r) = adjacent(g, x, lo, j, t, w) { return Some(r); }
     adjacent(g, x, lo, j, t, crate::estimate::refine(g, x, j, w))
+}
+
+#[total]
+fn ramps(tr: &Trajectory, i: u32) -> Option<(Close, u32)>
+    requires { ((tr.now.row ≡ 1) ⊎ (tr.now.row ≡ 4) ⊎ (tr.now.row ≡ 6)) × (i < 7) }
+    ensures { Each result λ p. (p.0, false, 𝟘, p.1) ≡ specs.phase tr.now i }
+{
+    let j = word(tr.j);
+    let first = if tr.flip == 1 { 2 } else { 1 };
+    let last = if tr.flip == 1 { 1 } else { 2 };
+    if tr.row == 6 {
+        let w = word(tr.w0);
+        if i == 1 { return Some((times(&j, &sub(&word(tr.w1), &times(&two(), &w))), 0)); }
+        if i == 0 || i == 2 {
+            let k = word(tr.w2);
+            let dir = if le(&k, &zero())? {
+                if le(&zero(), &k)? { 0 } else if i == 0 { 2 } else { 1 }
+            } else if i == 0 { 1 } else { 2 };
+            return Some((times(&j, &w), dir));
+        }
+        return Some((zero(), 0));
+    }
+    if i == 0 { return Some((times(&j, &word(tr.w0)), first)); }
+    if i == 1 { return Some((times(&j, &word(tr.w1)), 0)); }
+    if tr.row == 1 {
+        if i == 2 { return Some((times(&j, &word(tr.w2)), last)); }
+        return Some((zero(), 0));
+    }
+    if i == 2 { return Some((times(&j, &word(tr.w0)), last)); }
+    if i == 3 { return Some((times(&j, &word(tr.w2)), 0)); }
+    if i == 4 { return Some((times(&j, &word(tr.w3)), last)); }
+    if i == 5 { return Some((times(&j, &word(tr.w4)), 0)); }
+    Some((times(&j, &word(tr.w3)), first))
+}
+
+#[total]
+fn phase(tr: &Trajectory, i: u32) -> Option<(Close, bool, Close, u32)>
+    requires { i < 7 }
+    ensures { Each result λ p. p ≡ specs.phase tr.now i }
+{
+    if tr.row == 3 || tr.row == 7 {
+        let (l, k) = general(tr, i)?;
+        return Some((l, false, zero(), k));
+    }
+    if tr.row == 1 || tr.row == 4 || tr.row == 6 {
+        let (l, k) = ramps(tr, i)?;
+        return Some((l, false, zero(), k));
+    }
+    let down = tr.flip == 1;
+    if tr.row == 0 {
+        if i == 0 { return Some((word(tr.w1), true, word(tr.w0), 0)); }
+    } else if tr.row == 5 {
+        if i == 0 { return Some((word(tr.w0), true, signed(down, word(tr.w2)), 0)); }
+        if i == 1 { return Some((sub(&word(tr.w1), &times(&two(), &word(tr.w0))), true, zero(), 0)); }
+        if i == 2 { return Some((word(tr.w0), true, signed(!down, word(tr.w2)), 0)); }
+    } else if tr.row == 2 || tr.row == 8 {
+        if i == 0 { return Some((word(tr.w0), true, signed(down, word(tr.lim)), 0)); }
+        if i == 1 { return Some((word(tr.w1), true, zero(), 0)); }
+        if i == 2 { return Some((word(tr.w2), true, signed(!down, word(tr.lim)), 0)); }
+    } else {
+        return None;
+    }
+    Some((zero(), false, zero(), 0))
 }

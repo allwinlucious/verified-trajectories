@@ -398,9 +398,9 @@ library reaches from a start outside the limits, and 100 per search of `sample` 
 | `stop` | none | with a jerk limit one search for the peak and three for the lengths, on exact numbers; from an acceleration past its limit, and without a jerk limit, as `plan` |
 | `plan_axes`, `n` joints | none | `plan` for each joint, or for one on a line; loops over the joints, and one of at most 8 in floats for each |
 | `plan_joints`, `n` joints | none | the float loops of `fast` for the group; loops over the joints, and one over all pairs of joints with an exact comparison. If the group is refused, `plan` for each joint, to name the reason |
-| `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | For a general jerk trajectory, try the 7 phases with bounded pairs first. On an uncertain comparison, loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
+| `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | For a trajectory, try the 7 phases with bounded pairs first. On an uncertain comparison, loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
 | `first_time_at`, `first_time_at_speed`, `move_first_time_at`, `move_first_time_at_speed` | at most 1 on exact numbers, by halving (63): on the phase that is there first, or of the end | as `extrema` |
-| `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | as `extrema` |
+| `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | exact loops over 7 phases for a trajectory and at most 18 for a joint of a group |
 | `check` | at most 1 on exact numbers (88), for the speed limit that applies under position control with a jerk limit | one loop of at most 20 over the rules |
 | from a start outside: `plan`, `replan`, and `stop` with a jerk limit from an acceleration past its limit | as `plan` without a solve, then `check` and at most three searches for the way back: two in `recover` or one for a quotient, one for the usable acceleration limit; then two of `sample` for the state between the parts, and `plan` from there | as those |
 | `recovery` | one on exact numbers, for the sum rounded toward zero; none without a way back | none |
