@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
 use pairs::exact::Pair;
+use pairs::pair::{add_any, multiply_any};
 use pairs::pair::{above, below};
 use pairs::once::opposite;
 use pairs::watched::{Watched, add, float, multiply, negated, reach, size};
@@ -236,4 +237,56 @@ pub fn toward(q: &Close, y: &Close) -> Option<u64>
     }
     let r = floored(&minus(q), y)?;
     Some(if r == 0 { 0 } else { r + SIGN })
+}
+
+// These are the input boxes for the two phase increments, in jerk-scaled coordinates.
+#[total]
+#[inline(always)]
+fn narrow(x: &Close) -> Option<Pair>
+    ensures { Each result λ p. Normal p × (abs (sum p ⊟ x.now) ≼ part 98) × (abs x.now ≼ nat 18) }
+{
+    if size(Watched { at: x.at, sure: false }) <= 16.0 && x.off <= 3.1554436208840472e-30 {
+        return Some(x.at);
+    }
+    None
+}
+
+#[total]
+#[inline(always)]
+fn narrow_speed(x: &Close) -> Option<Pair>
+    ensures { Each result λ p. Normal p × (abs (sum p ⊟ x.now) ≼ part 82) × (abs x.now ≼ power 11) }
+{
+    if size(Watched { at: x.at, sure: false }) <= 1024.0 && x.off <= 2.0679515313825692e-25 {
+        return Some(x.at);
+    }
+    None
+}
+
+/// Integrate from acceleration a to b over length l. Each polynomial has one error allowance.
+#[total]
+pub fn increments(a: &Close, b: &Close, l: &Close, w: &Close) -> Option<(Close, Close)>
+    ensures {
+        Each result λ r.
+          (r.0 ≡ (1 // (2 ^ 1)) ⊠ (l.now ⊠ (a.now ⊞ b.now)))
+        × (r.1 ≡ l.now ⊠ ((6 // (2 ^ 0)) ⊠ w.now ⊞ l.now ⊠ (a.now ⊞ (a.now ⊞ b.now))))
+    }
+{
+    let x = narrow(a)?;
+    let y = narrow(b)?;
+    let t = narrow(l)?;
+    let v = narrow_speed(w)?;
+    let both = add_any(x, y);
+    let half = float(0.5, false).at;
+    let six = float(6.0, false).at;
+    let dw = multiply_any(half, multiply_any(t, both));
+    let slope = add_any(multiply_any(six, v), multiply_any(t, add_any(x, both)));
+    let dq = multiply_any(t, slope);
+    let total = exact::sum(&a.exact, &b.exact);
+    let speed = exact::product(&exact::dyadic(1, 1), &exact::product(&l.exact, &total));
+    let start = exact::product(&exact::dyadic(6, 0), &w.exact);
+    let change = exact::product(&l.exact, &exact::sum(&a.exact, &total));
+    let place = exact::product(&l.exact, &exact::sum(&start, &change));
+    // 2^-89 for speed, 2^-74 for position.
+    Some((Close { at: dw, off: 1.6155871338926322e-27, exact: speed },
+          Close { at: dq, off: 5.293955920339377e-23, exact: place }))
 }
