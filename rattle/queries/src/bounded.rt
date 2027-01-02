@@ -233,8 +233,8 @@ impl Model for Spot {
 fn under(z: &Close, r: &Close, up: bool) -> Option<bool>
     ensures { Each result λ b. b ≡ specs.under z.now r.now up }
 {
-    let low = le(z, &zero())?;
-    Some(if up { low || le(&times(z, z), r)? } else { low && le(r, &times(z, z))? })
+    let square = times(z, z);
+    Some(if up { le(&square, r)? || le(z, &zero())? } else { le(r, &square)? && le(z, &zero())? })
 }
 
 #[total]
@@ -462,6 +462,11 @@ fn apart(e: &Close, p: &Close, q: &Close) -> Option<bool>
     ensures { Each result λ b. b ≡ specs.apart e.now p.now q.now }
 {
     let ee = times(e, e);
+    // At a turn near an endpoint the rational parts can be indistinguishable.
+    // The radical alone can still put the dip below the endpoint.
+    if let Some(true) = le(q, &zero()) {
+        if let Some(true) = le(&ee, p) { return Some(true); }
+    }
     let factor = times(&four(), &ee);
     if le(&zero(), e)? {
         let g = sub(&sub(q, p), &ee);
@@ -490,13 +495,14 @@ fn better(s: Spot, t: Spot) -> Option<Spot>
 }
 
 #[total]
-fn endpoints(g: &Leg, best: Spot, end: Close) -> Option<Spot>
+fn endpoints(g: &Leg, best: (Spot, bool), end: Close) -> Option<(Spot, bool)>
     requires { end ≡ specs.height g.now g.now.3 }
-    requires seen { specs.before best.0 (specs.whole g.now.0.2) ≡ true }
-    ensures { Each result λ r. r ≡ specs.better best (specs.better (specs.start-of g.now) (specs.end-of g.now)) }
+    requires seen { specs.before best.0.0 (specs.whole g.now.0.2) ≡ true }
+    ensures { Each result λ r. r.0 ≡ specs.better best.0 (specs.better (specs.start-of g.now) (specs.end-of g.now)) }
+    ensures kept { Each result λ r. r.1 ≡ true → (r.0 ≡ best.0) × (best.1 ≡ true) }
 {
     if earlier(&g.q, &end)? { return Some(best); }
-    better(best, point(end, &g.end))
+    retain(best, point(end, &g.end))
 }
 
 #[total]
@@ -507,9 +513,10 @@ fn earlier(q: &Close, end: &Close) -> Option<bool>
 }
 
 #[total]
-fn next(g: &Leg, best: Spot) -> Option<Spot>
-    requires { specs.before best.0 (specs.whole g.now.0.2) ≡ true }
-    ensures { Each result λ r. r ≡ specs.better best (specs.lowest-on g.now) }
+fn next(g: &Leg, best: (Spot, bool)) -> Option<(Spot, bool)>
+    requires { specs.before best.0.0 (specs.whole g.now.0.2) ≡ true }
+    ensures { Each result λ r. r.0 ≡ specs.better best.0 (specs.lowest-on g.now) }
+    ensures kept { Each result λ r. r.1 ≡ true → (r.0 ≡ best.0) × (best.1 ≡ true) }
 {
     if le(&g.len, &zero())? && le(&zero(), &g.len)? { return Some(best); }
     let end = height(g, &g.end);
@@ -518,18 +525,19 @@ fn next(g: &Leg, best: Spot) -> Option<Spot>
             let from = point(copy(&g.q), &g.start);
             let chosen = better(from, t)?;
             let lowest = better(chosen, point(end, &g.end))?;
-            return better(best, lowest);
+            return retain(best, lowest);
         }
     }
     endpoints(g, best, end)
 }
 
 #[total]
-fn lowest(from: Spot, legs: &[Leg]) -> Option<Spot>
+fn lowest(from: Spot, legs: &[Leg]) -> Option<(Spot, bool)>
     requires { SeenStart from legs.now }
-    ensures { Each result λ r. r ≡ specs.lowest from legs.now }
+    ensures { Each result λ r. r.0 ≡ specs.lowest from legs.now }
+    ensures kept { Each result λ r. r.1 ≡ true → r.0 ≡ from }
 {
-    let mut best = from;
+    let mut best = (from, true);
     for g in legs {
         best = next(g, best)?;
     }
@@ -537,11 +545,12 @@ fn lowest(from: Spot, legs: &[Leg]) -> Option<Spot>
 }
 
 #[total]
-fn highest(from: Spot, legs: &[Leg]) -> Option<Spot>
+fn highest(from: Spot, legs: &[Leg]) -> Option<(Spot, bool)>
     requires { SeenStart from (specs.mirrored legs.now) }
-    ensures { Each result λ r. r ≡ specs.lowest from (specs.mirrored legs.now) }
+    ensures { Each result λ r. r.0 ≡ specs.lowest from (specs.mirrored legs.now) }
+    ensures kept { Each result λ r. r.1 ≡ true → r.0 ≡ from }
 {
-    let mut best = from;
+    let mut best = (from, true);
     for g in legs {
         best = next(&mirror(g), best)?;
     }
@@ -587,10 +596,11 @@ fn down(x: Root, y: &Close) -> Option<u64>
 }
 
 #[total]
-fn rounded(x: &Root, j: &Close) -> Option<u64>
-    requires { 𝟘 ≺ j.now }
+fn rounded(x: &Root, j: &Close, origin: bool) -> Option<u64>
+    requires { (𝟘 ≺ j.now) × (origin ≡ true → x.now ≡ specs.whole 𝟘) }
     ensures { Each result λ w. specs.Rounded x.now j.now (Some w) }
 {
+    if origin { return Some(0); }
     if at_most(&x.m, &zero())? { return None; }
     let r = below(x, j)?;
     if r >= 4664418596095524864 { return None; }
@@ -607,16 +617,42 @@ pub(crate) fn extrema<level l>(tr: &Trajectory) -> Option<Extrema>
     let (j, legs) = open(tr)?;
     let q = initial(tr, &j).2;
     let y = times(&six(), &times(&j, &j));
-    let low = lowest(point(copy(&q), &zero()), &legs)?;
-    let high = highest(point(minus(&q), &zero()), &legs)?;
-    let least = down(low.value, &y)?;
-    let least_at = rounded(&low.time, &j)?;
-    let greatest = crate::number::opposite(down(high.value, &y)?);
-    let greatest_at = rounded(&high.time, &j)?;
+    let (low, first) = lowest(point(copy(&q), &zero()), &legs)?;
+    let (high, last) = highest(point(minus(&q), &zero()), &legs)?;
+    let least = ordinate(low.value, &y, first, tr, false)?;
+    let least_at = rounded(&low.time, &j, first)?;
+    let greatest = crate::number::opposite(ordinate(high.value, &y, last, tr, true)?);
+    let greatest_at = rounded(&high.time, &j, last)?;
     Some(Extrema {
         least: f64::from_bits(least),
         least_at: f64::from_bits(least_at),
         greatest: f64::from_bits(greatest),
         greatest_at: f64::from_bits(greatest_at),
     })
+}
+
+#[total]
+fn retain(best: (Spot, bool), t: Spot) -> Option<(Spot, bool)>
+    ensures { Each result λ r. r.0 ≡ specs.better best.0 t }
+    ensures kept { Each result λ r. r.1 ≡ true → (r.0 ≡ best.0) × (best.1 ≡ true) }
+{
+    Some(if before(&best.0.value, &t.value)? { best } else { (t, false) })
+}
+
+// The start is a stored float. If it won every comparison, dividing its scaled value
+// back by the scale would ask an enclosure to prove equality at a rounding boundary.
+#[total]
+fn ordinate(x: Root, y: &Close, first: bool, tr: &Trajectory, flip: bool) -> Option<u64>
+    requires { specs.Scale tr.now × (y.now ≡ specs.six-jj tr.now) }
+    requires start { first ≡ true → x ≡ specs.whole (specs.signed flip (specs.initial tr.now).2) }
+    ensures { Each result (specs.Lowered x y.now) }
+{
+    if !first { return down(x, y); }
+    let m = tr.p0 % 9223372036854775808;
+    if m >= 9218868437227405311 { return None; }
+    if m == 0 { return Some(0); }
+    if tr.p0 < 9223372036854775808 {
+        return Some(if flip { m + 9223372036854775808 } else { m });
+    }
+    Some(if flip { m } else { m + 9223372036854775808 })
 }
