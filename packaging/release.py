@@ -50,12 +50,12 @@ def version():
                        ("python/motion/__init__.py", f'__version__ = "{number}"')):
         if line not in (ROOT / path).read_text().splitlines():
             sys.exit(f"{path} does not say {line!r}, as VERSION does")
-    # The guide ships in both files: its title and its file names.
+    # Check the shipped guide's title, file names and versioned links.
     guide = (ROOT / "docs/install.md").read_text()
     lost = [link for link in re.findall(r"\]\(([^)\s]+)", guide) if not link.startswith(("https://", "#"))]
     if lost:
         sys.exit(f"docs/install.md links {', '.join(lost)}, which leads nowhere from inside the packages")
-    stated = set(re.findall(r"(?:\(|motion-)(\d+\.\d+\.\d+)", guide))
+    stated = set(re.findall(r"(?:\(|motion-|/v)(\d+\.\d+\.\d+)", guide))
     if stated != {number}:
         sys.exit(f"docs/install.md names version {', '.join(sorted(stated))}, but VERSION says {number}")
     return number
@@ -63,6 +63,10 @@ def version():
 
 def commit():
     """The commit that the tree is, without any change or new file, else None."""
+    # An unpacked archive may even be inside an unrelated checkout.
+    if not (ROOT / ".git").exists():
+        return None
+
     def git(*words):
         return subprocess.run(["git", "-c", "safe.directory=*", "--no-optional-locks", *words], cwd=ROOT, check=True,
                               stdout=subprocess.PIPE, text=True).stdout.strip()

@@ -18,7 +18,23 @@ mkdir -p build && git archive --prefix=verified-trajectories/ -o build/sources.t
 packaging/check_archive.sh build/sources.tar.gz
 ```
 
-It belongs before every release, and takes about three hours for both on 15 processors, most of it for downloads and proofs.
+Allow several hours for both systems, including downloads. The script starts a privileged container on each run for its own Docker daemon.
+To repeat one system, pass `debian` or `fedora` after the archive name. Check `build/check_archive/<system>/` for one log per step.
+A leading dash marks an offline step. If the Lean download fails, its offline check can fail too because the cache is incomplete.
+## Making a release
+
+1. Check the [release notes](../packaging/RELEASE.md) against `VERSION` and the [measurements](performance.md).
+   Check the download instructions in the README and [install guide](install.md), including the tag in each link.
+   Start with a clean checkout of the final commit. Record `git rev-parse HEAD`.
+2. Run [both archive checks](#from-an-archive). Then [make and test the packages](install.md#make-the-files),
+   including `packaging/release_smoke.sh`. Save `build/release/SHA256SUMS` outside that directory.
+3. Build again with `docker compose run --rm rattle python3 packaging/release.py`, without `--disk-cache`.
+   Check that `build/release-source.json` names the recorded commit, that the sums match the saved copy
+   and that `sha256sum -c SHA256SUMS` passes in `build/release/`. Stop on any difference.
+4. On release day, tag that commit with an annotated tag (`v0.1.0` for the first release) and push just the tag.
+   Draft a GitHub release for it. Paste the release notes from that commit and follow their links.
+5. Attach only the tarball, wheel and `SHA256SUMS` from the final build. Publish the release, then
+   [download and verify the files](install.md#download) and compare the published sums with the saved copy.
 
 ## The Lean proofs
 

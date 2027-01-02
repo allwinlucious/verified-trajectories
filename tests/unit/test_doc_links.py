@@ -7,9 +7,10 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = [p for d in (".", "docs", "spec", "rattle/*", "tools/*", "examples", "examples/*", "examples/*/*", "tests", "tests/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
+PAGES = [p for d in (".", "docs", "packaging", "spec", "rattle/*", "tools/*", "examples", "examples/*", "examples/*/*", "tests", "tests/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
 # Every Markdown file there is. A fact goes into one of them, not into a new one.
 KNOWN_PAGES = {
+    "packaging/RELEASE.md",
     ".claude/skills/antt/SKILL.md", ".claude/skills/rattle/SKILL.md", ".claude/skills/rattle/references/errors.md",
     ".claude/skills/rattle/references/large.md", ".claude/skills/rattle/references/lemmas.md", "CLAUDE.md",
     "COMMERCIAL.md", "README.md", "docs/blends.md", "docs/determinism-and-running-time.md", "docs/install.md",
@@ -115,9 +116,15 @@ class DocLinks(unittest.TestCase):
 
     def test_relative_links_resolve(self):
         self.assertIn(ROOT / "README.md", PAGES)
+        blobs = "https://github.com/allwinlucious/verified-trajectories/blob/"
+        release = blobs + "v" + (ROOT / "VERSION").read_text().strip() + "/"
         for page in PAGES:
             text = re.sub(r"^```.*?^```", "", page.read_text(), flags=re.M | re.S)
             for link in references(text):
+                # Check the release links against this tree before the tag exists.
+                if page == ROOT / "packaging/RELEASE.md" or (page == ROOT / "docs/install.md" and link.startswith(blobs)):
+                    self.assertTrue(link.startswith(release), link)
+                    link = "../" + link[len(release):]
                 if re.match(r"\w+:", link):
                     continue
                 with self.subTest(page=str(page.relative_to(ROOT)), link=link):
