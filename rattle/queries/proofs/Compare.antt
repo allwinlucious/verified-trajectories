@@ -1,10 +1,35 @@
+from std.Bool use cond
+from Rattle.queries.crate.needs use
+    bounded-strike-rounded-time-requires-goal, bounded-strike-returns-then-nonpos-goal,
+    bounded-low-returns-then-plain-goal, bounded-high-returns-then-plain-goal,
+    bounded-earlier-returns-goal, bounded-next-returns-then-nonneg-goal
+from Rattle.queries.specs use height, Leg, lowest-on, better, start-of, end-of
+from RattleFloats.Solve.Rat use ring, alike
+from reals.Rational.Rat use ◌+◌ as ◌⊞◌
+from RattleGenerated.Prelude use true
 from RattleGenerated.Prelude use ThisTarget
 mod Compare ⦃this_target : ThisTarget⦄ where
 
-from Rattle.queries.crate.needs use number-leq-returns-goal
+from Rattle.queries.crate.needs use number-leq-returns-goal, leg-earlier-returns-goal,
+    leg-lowest_on-returns-then-leq-goal, leg-equal-returns-goal, seek-above-returns-goal, seek-below-returns-goal
+from RattleFloats.Solve.Rat use atom, lin, follows
+from Rattle.queries.crate.proofs.Zero use no as fails
+from reals.Rational.Rat use 𝟘, ◌-◌ as ◌⊟◌, leb
+from Rattle.queries.crate.proofs.Points use no-room
+from Rattle.queries.crate.proofs.Zero use yes as holds
+from native.Rat use ≤_antisymm
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
 from std.Logic use inl, inr
-from std.Path use sym, ◌∙◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.queries.crate.proofs.Numbers use low_says, high_says, Says, before_says, leb_says, means_whole, said, denied, yes, no
+from Rattle.queries.specs use low, high, before, whole, touches, value, overflow, clear, Rounded, Struck
+from Rattle.queries.types use At
+from RattleGenerated.Prelude use false, ℕ, ◌+◌
+from std.Option use some
+from reals.Rational.Rat use ℚ, ◌*◌ as ◌⊠◌
+from RattleGenerated.Prelude use Bool
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat
 
 pub number-leq-returns {𝓁} : number-leq-returns-goal {𝓁}
 number-leq-returns k =
@@ -12,3 +37,102 @@ number-leq-returns k =
       | inl y ↦ y ∙ sym (leb_yes _ _ (k.at_most.ensures.value y))
       | inr n ↦ n ∙ sym (leb_no _ _ (k.at_most.ensures.back n))
     ]
+
+agree : {p : Type 0} (b c : Bool) → Says b p → Says c p → b ≡ c
+agree b c h k = elim (which b) [
+  | inl y ↦ y ∙ sym (said k (yes h y))
+  | inr n ↦ n ∙ sym (denied k (no h n))
+]
+
+pub leg-earlier-returns {𝓁} : leg-earlier-returns-goal {𝓁}
+leg-earlier-returns k =
+    let q = k.args.q.now.0 in
+    let r = k.args.last.now.0 in
+    k.leq.ensures.value ∙ agree _ (before (whole q) (whole r)) (leb_says q r)
+      (before_says (whole q) (whole r) (rat q) (rat r) refl refl (means_whole q) (means_whole r))
+
+pub leg-lowest_on-returns-then-leq {𝓁} : leg-lowest_on-returns-then-leq-goal {𝓁}
+leg-lowest_on-returns-then-leq k =
+    k.ends.ensures.value ∙ sym (no-room k.args.g.now
+      (ap (λ g. leb g.3 g.2) k.fields_of-g.is ∙ sym k.leq.ensures.value ∙ k.if-leq.is))
+
+pub leg-equal-returns {𝓁} : leg-equal-returns-goal {𝓁}
+leg-equal-returns k y = ≤_antisymm _ _
+    (holds _ _ (sym k.leq.ensures.value ∙ k.if-not-leq.is))
+    (holds _ _ (sym k.leq-2.ensures.value ∙ y))
+
+pub seek-above-returns {𝓁} : seek-above-returns-goal {𝓁}
+seek-above-returns k =
+    let x = k.args.x.now.0 in
+    let y = k.args.y.now.0 in
+    k.leq.ensures.value ∙ elim (which (leb x y)) [
+      | inl e ↦ e ∙ sym (leb_yes 𝟘 (y ⊟ x) (lin (holds _ _ e) (reify atom) unfold follows in tt))
+      | inr e ↦ e ∙ sym (leb_no 𝟘 (y ⊟ x) (λ h. fails _ _ e (lin h (reify atom) unfold follows in tt)))
+    ]
+
+pub seek-below-returns {𝓁} : seek-below-returns-goal {𝓁}
+seek-below-returns k =
+    let x = k.args.x.now.0 in
+    let y = k.args.y.now.0 in
+    k.leq.ensures.value ∙ elim (which (leb y x)) [
+      | inl e ↦ e ∙ sym (leb_yes (y ⊟ x) 𝟘 (lin (holds _ _ e) (reify atom) unfold follows in tt))
+      | inr e ↦ e ∙ sym (leb_no (y ⊟ x) 𝟘 (λ h. fails _ _ e (lin h (reify atom) unfold follows in tt)))
+    ]
+
+pub bounded-earlier-returns {𝓁} : bounded-earlier-returns-goal {𝓁}
+bounded-earlier-returns k b is =
+    let q = k.args.q.now in
+    let r = k.args.end.now in
+    k.le.ensures.value b is ∙ agree _ (before (whole q) (whole r)) (leb_says q r)
+      (before_says (whole q) (whole r) (rat q) (rat r) refl refl (means_whole q) (means_whole r))
+
+empty : (g : Leg) → g.3 ≡ g.2 → lowest-on g ≡ start-of g
+empty g eq =
+    let same : height g g.3 ≡ g.0.2 = ap (height g) eq ∙ ring (reify atom) (unfold alike in tt) in
+    let level : leb g.3 g.2 ≡ true = leb_yes _ _ (lin eq (reify atom) unfold follows in tt) in
+    let tie : before (whole g.0.2) (whole (height g g.3)) ≡ true =
+        sym (agree _ _ (leb_says _ _) (before_says _ _ _ _ refl refl (means_whole g.0.2) (means_whole (height g g.3))))
+        ∙ leb_yes _ _ (lin same (reify atom) unfold follows in tt) in
+    no-room g level ∙ ap (λ b. cond b (start-of g) (end-of g)) tie
+
+pub bounded-next-returns-then-nonneg {𝓁} : bounded-next-returns-then-nonneg-goal {𝓁}
+bounded-next-returns-then-nonneg k r is =
+    let g = k.fields_of-g in
+    let z : g.len ≡ 𝟘 = ≤_antisymm _ _ (holds _ _ (grind)) (holds _ _ (grind)) in
+    let e : g.end ≡ g.start = k.invariant_of-g.length ∙ ap (λ x. g.start ⊞ x) z ∙ ring (reify atom) (unfold alike in tt) in
+    let eq : k.args.g.now.3 ≡ k.args.g.now.2 = grind (e) in
+    grind (empty k.args.g.now eq)
+
+pub bounded-low-returns-then-plain {𝓁} : bounded-low-returns-then-plain-goal {𝓁}
+bounded-low-returns-then-plain k b is =
+    let n = k.fields_of-x.n in
+    let eq = agree (leb k.args.b.now n) (low k.args.b.now (whole n)) (leb_says k.args.b.now n) (low_says k.args.b.now (whole n) (rat n) (means_whole n)) in
+    grind (eq)
+
+pub bounded-high-returns-then-plain {𝓁} : bounded-high-returns-then-plain-goal {𝓁}
+bounded-high-returns-then-plain k b is =
+    let n = k.fields_of-x.n in
+    let eq = agree (leb n k.args.b.now) (high (whole n) k.args.b.now) (leb_says n k.args.b.now) (high_says (whole n) k.args.b.now (rat n) (means_whole n)) in
+    grind (eq)
+
+pub bounded-strike-rounded-time-requires {𝓁} : bounded-strike-rounded-time-requires-goal {𝓁}
+bounded-strike-rounded-time-requires k =
+    (k.requires.unnamed-1, λ is.
+        let z : k.args.lo.now ≡ 𝟘 = ≤_antisymm _ _ (holds _ _ (grind)) (holds _ _ (grind)) in
+        grind (z))
+
+-- A crossing at the left boundary leaves exactly the probes at or before that boundary clear.
+at-left : (g : Leg) (x lo j : ℚ) (w : ℕ) → touches g x lo ≡ true → Rounded (whole lo) j (some w) → Struck g x lo j (At w)
+at-left g x lo j w h (past, (a, b, good, next')) =
+    let same : (t : ℚ) → clear g x lo t ≡ low t (whole lo) = λ t.
+        let r = agree (leb t lo) (low t (whole lo)) (leb_says t lo) (low_says t (whole lo) (rat lo) (means_whole lo)) in
+        grind (r) in
+    (grind, same (overflow ⊠ j) ∙ past, (a, b, same (value w ⊠ j) ∙ good,
+        elim next' [ inl e ↦ inl e | inr e ↦ inr (same (value (w + 1) ⊠ j) ∙ e) ]))
+
+pub bounded-strike-returns-then-nonpos {𝓁} : bounded-strike-returns-then-nonpos-goal {𝓁}
+bounded-strike-returns-then-nonpos k r is =
+    let t = k.in_ok-time.field-0 in
+    let h = at-left k.args.g.now k.args.x.now k.args.lo.now k.args.j.now t (grind)
+        (grind (k.rounded-time.ensures.value t k.in_ok-time.is)) in
+    grind (h)
